@@ -81,7 +81,7 @@ Follows `material-web` `_md-comp-switch.scss` color and state semantics scaled p
 
 ### 2.5 Slider — M3 Expressive Desktop (`C3`)
 
-`z-shell` adopts the **M3 2024+ / Expressive vertical-handle slider** across all continuous hardware and configuration controls (`01 · Main`, `04 · Sound`, `11 · OSD`, `22B · Bar & Layout`, `22H · Niri Overview`), unifying straight tracks with clear drag affordance:
+`z-shell` adopts the **M3 2024+ / Expressive vertical-handle slider** across all continuous hardware and configuration controls (`01 · Main`, `04 · Sound`, `11 · OSD`, `22B · Bar & Layout`, `22H · Niri`), unifying straight tracks with clear drag affordance:
 
 - **Overall Hit Height**: `24px` interactive lane (`20px` visual handle height).
 - **Active Track**: `10px` tall (`8px` in compact rows), `primary`, outer left radius `5px`, inner gap-facing radius `2px`.

@@ -4,6 +4,7 @@ import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import type { MediaRef } from "@z-shell/sdk";
+import { describePluginBusPermissions, describePluginHostCapabilities } from "../../topics.ts";
 import type {
   CatalogDetailResponse,
   PluginAuditResponse,
@@ -340,13 +341,13 @@ export function PluginDetailView(props: {
               <text class={styles.auditMono} data-error={!a().digest_matches ? "true" : "false"}>
                 {a().digest_matches ? "Bundle digest verified" : "WARNING: Bundle digest drift detected"}
               </text>
-              <Show when={a().net_added_host_capabilities.length > 0}>
-                <text class={styles.auditErrorMono}>
-                  {`Net added host permissions: ${a().net_added_host_capabilities.join(", ")}`}
-                </text>
+              <Show when={describePluginHostCapabilities(a().net_added_host_capabilities).join(", ")}>
+                {added => <text class={styles.auditErrorMono}>
+                  {`Net added host permissions: ${added()}`}
+                </text>}
               </Show>
               <text class={styles.auditMutedMono}>
-                {`Host commands: ${a().requested_capabilities.host.commands.join(", ") || "none"} · Bus commands: ${a().requested_capabilities.bus.commands_register.join(", ") || "none"}`}
+                {`Host commands: ${a().requested_capabilities.host.commands.join(", ") || "none"} · Bus: ${describePluginBusPermissions(a().requested_capabilities.bus).join(", ") || "none"}`}
               </text>
             </column>
           )}

@@ -1,4 +1,5 @@
-import { Button, For, LayerSurface, Show, createMemo, cx, type Accessor, type Monitor, type NativeChild } from "@hewel/zgui";
+import { Button, For, Show, createMemo, cx, type Accessor, type Monitor, type NativeChild } from "@hewel/zgui";
+import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
@@ -189,10 +190,10 @@ function PopupOnMonitor(props: { monitor: Monitor; panel: Accessor<DesktopImePan
   });
 
   return (
-    <LayerSurface name="kimpanel-popup" output={props.monitor.id} layer="overlay" anchor={["top", "left"]}
+    <ShellLayerSurface namespace="z-shell-kimpanel" name="kimpanel-popup" output={props.monitor.id} layer="overlay" anchor={["top", "left"]}
       margin={placement().margin} width={placement().popupWidth} height={placement().popupHeight} keyboard="none">
       <CandidateCard panel={props.panel} vertical={vertical} width={placement().popupWidth} height={placement().popupHeight} />
-    </LayerSurface>
+    </ShellLayerSurface>
   );
 }
 

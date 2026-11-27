@@ -12,6 +12,10 @@ import {
   type CommandInvokeResult,
   type CommandSummary,
   type InhibitorScope,
+  type LauncherProviderActivateNotification,
+  type LauncherProviderHandlers,
+  type LauncherProviderQueryNotification,
+  type LauncherProviderReplyItem,
   type RequestId,
   type TopicListEntry,
   type TopicRemovedNotification,
@@ -66,6 +70,7 @@ export class ZShellClient {
   readonly #pending = new Map<RequestId, PendingRequest>();
   readonly #topics = new Map<string, TopicSubscriptionState>();
   readonly #commandHandlers = new Map<string, RegisteredCommandEntry>();
+  readonly #launcherProviders = new Map<string, LauncherProviderHandlers>();
   readonly #onError?: ClientErrorListener;
   readonly #unsubLine: Unsubscribe;
   readonly #unsubClose: Unsubscribe;
@@ -252,6 +257,24 @@ export class ZShellClient {
     };
   }
 
+  async registerLauncherProvider(
+    entry: string,
+    prefix: string,
+    handlers: LauncherProviderHandlers,
+  ): Promise<() => Promise<void>> {
+    const { data } = await this.invokeCommand("launcher.register-provider", [], { entry, prefix });
+    const providerId = data && typeof data === "object" && "provider_id" in data ? data.provider_id : undefined;
+    if (typeof providerId !== "string" || providerId === "") {
+      throw new Error("launcher registration did not return a provider_id");
+    }
+    if (this.#closed) throw new Error("z-shell bus client is closed");
+    this.#launcherProviders.set(providerId, handlers);
+    let unregistered: Promise<void> | undefined;
+    return () => unregistered ??= this.#launcherProviders.delete(providerId)
+      ? this.invokeCommand("launcher.unregister-provider", [], { provider_id: providerId }).then(() => undefined)
+      : Promise.resolve();
+  }
+
   acquireInhibitor(
     scope: InhibitorScope,
     reason: string,
@@ -274,6 +297,7 @@ export class ZShellClient {
     this.#transport.close();
     this.#topics.clear();
     this.#commandHandlers.clear();
+    this.#launcherProviders.clear();
     this.#rejectAllPending(new Error("z-shell bus client closed"));
   }
 
@@ -282,6 +306,7 @@ export class ZShellClient {
     this.#closed = true;
     this.#topics.clear();
     this.#commandHandlers.clear();
+    this.#launcherProviders.clear();
     this.#rejectAllPending(new Error("z-shell bus connection closed"));
   }
 
@@ -390,6 +415,61 @@ export class ZShellClient {
     if (frame.method === METHODS.COMMAND_DISPATCH) {
       const dispatch = frame.params as CommandDispatchNotification;
       void this.#handleCommandDispatch(dispatch);
+    } else if (frame.method === METHODS.LAUNCHER_PROVIDER_QUERY) {
+      void this.#handleLauncherQuery(frame.params as LauncherProviderQueryNotification);
+    } else if (frame.method === METHODS.LAUNCHER_PROVIDER_ACTIVATE) {
+      void this.#handleLauncherActivation(frame.params as LauncherProviderActivateNotification);
+    }
+  }
+
+  async #handleLauncherQuery(params: LauncherProviderQueryNotification): Promise<void> {
+    const handlers = this.#launcherProviders.get(params.provider_id);
+    if (!handlers) return;
+    let items: readonly LauncherProviderReplyItem[];
+    try {
+      items = await handlers.onQuery({
+        requestId: params.request_id,
+        queryId: params.query_id,
+        providerId: params.provider_id,
+        query: params.query,
+        limit: params.limit,
+      });
+    } catch {
+      items = [];
+    }
+    await this.#replyToLauncher(params.provider_id, {
+      request_id: params.request_id,
+      items: items.slice(0, Math.min(params.limit, 48)),
+    });
+  }
+
+  async #handleLauncherActivation(params: LauncherProviderActivateNotification): Promise<void> {
+    const handlers = this.#launcherProviders.get(params.provider_id);
+    if (!handlers) return;
+    let activated = false;
+    try {
+      activated = Boolean(await handlers.onActivate({
+        requestId: params.request_id,
+        queryId: params.query_id,
+        providerId: params.provider_id,
+        itemId: params.item_id,
+        actionId: params.action_id ?? null,
+        ...(typeof params.activation_token === "string" ? { activationToken: params.activation_token } : {}),
+      }));
+    } catch {
+      // A failed handler is a declined activation, not a missing reply.
+    }
+    await this.#replyToLauncher(params.provider_id, { request_id: params.request_id, activated });
+  }
+
+  async #replyToLauncher(providerId: string, payload: unknown): Promise<void> {
+    if (!this.#launcherProviders.has(providerId)) return;
+    try {
+      await this.invokeCommand("launcher.provider-reply", [], payload);
+    } catch (error) {
+      if (!this.#closed && !(error instanceof BusRpcError && error.code === "not_found")) {
+        this.#reportError(error);
+      }
     }
   }
 

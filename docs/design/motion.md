@@ -161,11 +161,11 @@ Uses GPU-friendly **M3 Shared Axis X** while keeping Wayland `PopupSurface heigh
 - **Inline Container Expansions** (`01 · Main` Power Menu bar, `02 · Wi-Fi` Password Prompt row, `16 · AI Usage` provider accordions):
   - Scale/opacity reveal + chevron `rotate(0deg → 180deg)` via `fast.spatial` and `fast.effects`.
 
-### 5.4 Settings Window (`22 · Appearance` through `22H · Niri Overview`)
+### 5.4 Settings Window (`22 · Appearance` through `22H · Niri`)
 
 Uses **M3 Fade Through** + **Sliding Sidebar Indicator** [[M3-Transitions]](#references):
 - **Window Open / Close**: Centered modal enter (`scale 0.96 → 1.0`, `translateY 10px → 0` via `default.spatial`, scrim `0 → 1` via `default.effects`).
-- **Sidebar Tab Switch** (`Appearance` ↔ `Bar & layout` ↔ `Idle & sleep` ↔ `Power & battery` ↔ `Plugins` ↔ `AI usage` ↔ `Theme bridges` ↔ `Niri overview`):
+- **Sidebar Tab Switch** (`Appearance` ↔ `Bar & layout` ↔ `Idle & sleep` ↔ `Power & battery` ↔ `Plugins` ↔ `AI usage` ↔ `Theme bridges` ↔ `Niri`):
   - Active `primary-container` indicator pill slides vertically between nav rows using `fast.spatial` (continuous retargeting if the user presses `↑`/`↓` quickly!).
   - Right content pane (`604px`) uses **M3 Fade Through**: outgoing pane fades `opacity(1 → 0)` in `short2` (`100ms`, `standard-accelerate`), incoming pane enters with `opacity(0 → 1)` (`default.effects`) + subtle `translateY(6px → 0)` (`fast.spatial`). Never slide horizontally between unrelated sidebar tabs—horizontal motion is reserved strictly for parent-child Shared Axis navigation.
 - **Inline Rule Selection** (`22C · Idle & Sleep` selecting a rule to load into the Rule Editor):

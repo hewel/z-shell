@@ -724,10 +724,6 @@ impl RawManifest {
             }
             (false, None) => (None, None),
         };
-        let capabilities = CapabilityBundle {
-            host: self.host_capabilities.0.validate()?,
-            bus: self.bus_permissions.0.validate()?,
-        };
         let settings = Settings::validate(Scope::Plugin(&id), self.setting)?;
         let groups = [
             (PluginEntryKind::Widget, "widget.id", self.widget),
@@ -766,6 +762,10 @@ impl RawManifest {
                 return Err(ManifestIssue::DuplicateEntry(entry.id.clone()));
             }
         }
+        let capabilities = CapabilityBundle {
+            host: self.host_capabilities.0.validate()?,
+            bus: self.bus_permissions.0.validate(&id, &entries)?,
+        };
         Ok(Manifest {
             id,
             name: self.name,
@@ -1139,10 +1139,17 @@ struct RawBusPermissions {
     topics_publish: BTreeSet<String>,
     commands_register: BTreeSet<String>,
     inhibitors: bool,
+    kdl_read: Vec<String>,
+    kdl_manage: Vec<String>,
+    launcher_providers: Vec<String>,
 }
 
 impl RawBusPermissions {
-    fn validate(self) -> Result<BusPermissions, ManifestIssue> {
+    fn validate(
+        self,
+        id: &PluginId,
+        entries: &[ManifestEntry],
+    ) -> Result<BusPermissions, ManifestIssue> {
         if self.topics_read.contains("") {
             return Err(ManifestIssue::Field {
                 field: "bus_permissions.topics_read",
@@ -1160,13 +1167,46 @@ impl RawBusPermissions {
                 });
             }
         }
+        let targets = |field, values: Vec<String>| {
+            if values.iter().all(|value| is_valid_slug(value)) {
+                Ok(values.into_iter().collect())
+            } else {
+                Err(ManifestIssue::Field {
+                    field,
+                    problem: "expected a lowercase target slug",
+                })
+            }
+        };
+        let launcher_providers = self.launcher_providers.into_iter().map(|value| {
+            PluginEntryId::try_new(value).ok().filter(|provider| {
+                provider.plugin() == id && entries.iter().any(|entry| {
+                    entry.kind == PluginEntryKind::LauncherProvider && entry.id == *provider
+                })
+            }).ok_or(ManifestIssue::Field {
+                field: "bus_permissions.launcher_providers",
+                problem: "expected an author/plugin:entry declared as a launcher provider in this manifest",
+            })
+        }).collect::<Result<_, _>>()?;
         Ok(BusPermissions {
             topics_read: self.topics_read,
             topics_publish: self.topics_publish,
             commands_register: self.commands_register,
             inhibitors: self.inhibitors,
+            kdl_read: targets("bus_permissions.kdl_read", self.kdl_read)?,
+            kdl_manage: targets("bus_permissions.kdl_manage", self.kdl_manage)?,
+            launcher_providers,
         })
     }
+}
+
+fn is_valid_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 64
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
 }
 
 #[derive(Deserialize)]

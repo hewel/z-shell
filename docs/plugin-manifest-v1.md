@@ -27,6 +27,9 @@ topics_read = ["settings"]
 topics_publish = ["plugin.z-shell.example.state"]
 commands_register = ["plugin.z-shell.example.ping"]
 inhibitors = false
+kdl_read = ["niri"]             # optional named KDL targets the plugin may inspect
+kdl_manage = ["niri"]           # optional named KDL targets the plugin may stage, commit, and roll back
+launcher_providers = ["z-shell/example:search"] # optional launcher provider entry IDs
 
 [[setting]]                     # optional plugin-level shared settings schema
 key = "refresh_seconds"
@@ -53,6 +56,10 @@ title = "Bar Indicator"
   key = "compact"
   type = "boolean"
   default = true
+
+[[launcher_provider]]
+id = "search"
+entry = "src/search.ts"
 ```
 
 ### Hard Validation Rules
@@ -60,7 +67,22 @@ title = "Bar Indicator"
 - All entry `id`s within one plugin must be unique valid slugs (`author/plugin:entry <= 128 bytes`).
 - Every `entry` file must exist, be a regular file, and its canonicalized path must remain strictly inside the canonicalized plugin root directory (rejecting `..`, absolute paths, and symlinks pointing outside the root).
 - Every `topics_publish` and `commands_register` entry in `[bus_permissions]` must start with `plugin.`.
+- `kdl_read` and `kdl_manage` accept lowercase target slugs, not filesystem paths. They grant independent permissions. The daemon currently ships the `niri` target.
+- `launcher_providers` must contain fully qualified entry IDs owned by this plugin and declared as `[[launcher_provider]]` in the same manifest.
+- The three optional sets default to empty. Non-empty sets appear in serialized Bus approvals and capability diffs as `kdlRead`, `kdlManage`, and `launcherProviders`; empty sets are omitted.
 - `plugin.toml` is parsed purely statically; plugin source code is NEVER executed during manifest parsing or auditing.
+
+### KDL Bus contract
+
+The four KDL commands require the Host control channel and a flat `plugin_id`, `content_digest`, `target` scope matching an enabled plugin's live registry approval. `kdl.read` returns relative paths, ordered per-document ASTs, and expanded `user_nodes` without managed drop-ins. Entry numbers use `{ "kind": "number", "raw": "<KDL lexeme>" }` to preserve precision; strings, booleans, and null use native JSON values. The public `kdl.niri.changed` Topic carries only `{ revision, valid }`.
+
+`kdl.read` also returns `user_revision`, which changes with user document bytes but not managed writes. Use it to distinguish a user edit from a reload caused by a managed commit.
+
+`kdl.dropin.stage` validates `fragment` and `content` standalone. `null` removes the fragment; absent `expected_revision` disables the baseline-revision guard. The daemon adds a `// Managed by z-shell` header when absent. `kdl.dropin.commit` consumes the returned `stage_id` after verifying the destination still matches its staged state. `kdl.dropin.rollback` accepts only the latest active `commit_id` for that fragment, restoring the previous bytes or absence if the committed state is still on disk. Tokens are bound to the daemon instance, Host control connection, plugin, content digest, and target. These commands never modify the user configuration root.
+
+Composed services with an approved KDL grant use `ctx.kdl`; the host supplies the verified plugin identity and digest. The methods return the daemon's response data and reject with the original `BusRpcError` (`code` and `data` included). A service is responsible for returning cleanup that releases its Bus leases before setup can run again with updated settings.
+
+`[[launcher_provider]]` entries are not mounted as UI. The service registers a declared entry with `ctx.registerLauncherProvider(entryName, handlers, prefix?)` and awaits the returned unregister function during cleanup. The daemon strips the matching prefix from queries before notifying the service.
 
 ## 2. Registry File (`$XDG_STATE_HOME/z-shell/plugins/registry.json`)
 

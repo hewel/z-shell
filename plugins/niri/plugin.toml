@@ -1,0 +1,227 @@
+id = "z-shell/niri"
+name = "Niri"
+version = "0.1.0"
+plugin_api = 1
+author = "z-shell"
+license = "MIT"
+description = "Niri overview, live display controls, hotkeys and managed configuration."
+
+[host_capabilities]
+shell_surfaces = true
+control_channel = true
+named_sockets = ["niri"]
+
+[bus_permissions]
+topics_read = ["theme", "settings", "wayland.outputs", "kdl.niri.changed"]
+topics_publish = ["plugin.z-shell.niri.state"]
+commands_register = [
+  "plugin.z-shell.niri.toggle-overview",
+  "plugin.z-shell.niri.refresh",
+  "plugin.z-shell.niri.action",
+  "plugin.z-shell.niri.stage-output",
+  "plugin.z-shell.niri.confirm-output",
+  "plugin.z-shell.niri.cancel-output",
+  "plugin.z-shell.niri.reset-override",
+  "plugin.z-shell.niri.reapply",
+]
+inhibitors = false
+kdl_read = ["niri"]
+kdl_manage = ["niri"]
+launcher_providers = ["z-shell/niri:launcher"]
+
+[[service]]
+id = "service"
+entry = "src/zgui-adapter.ts"
+title = "Niri Coordinator"
+
+[[settings_page]]
+id = "settings"
+entry = "src/settings-page.tsx"
+title = "Niri"
+
+[[launcher_provider]]
+id = "launcher"
+entry = "src/service.ts"
+title = "Niri Hotkeys & Actions"
+
+[[widget]]
+id = "widget"
+entry = "src/widget.tsx"
+title = "Niri Status"
+
+[[layer]]
+id = "overview"
+entry = "src/layer.tsx"
+title = "Niri Workspace Overview"
+
+[[setting]]
+key = "enable_theme"
+type = "boolean"
+default = true
+
+[[setting]]
+key = "enable_rules"
+type = "boolean"
+default = true
+
+[[setting]]
+key = "enable_chrome_blur"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "enable_motion_sync"
+type = "boolean"
+default = true
+
+[[setting]]
+key = "enable_input"
+type = "boolean"
+default = true
+
+[[setting]]
+key = "enable_outputs"
+type = "boolean"
+default = true
+
+[[setting]]
+key = "enable_binds"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "border_preset"
+type = "string"
+default = "glass_hairline"
+
+[[setting]]
+key = "overview_mode"
+type = "string"
+default = "native"
+
+[[setting]]
+key = "zoom_scale"
+type = "number"
+default = 0.5
+min = 0.25
+max = 1.0
+
+[[setting]]
+key = "max_queue_depth"
+type = "integer"
+default = 64
+min = 8
+max = 256
+
+[[setting]]
+key = "override_gaps"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "layout_gaps"
+type = "number"
+default = 16
+min = 0
+max = 65535
+
+[[setting]]
+key = "override_corner_radius"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "corner_radius"
+type = "number"
+default = 0
+min = 0
+max = 65535
+
+[[setting]]
+key = "override_touchpad_tap"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "touchpad_tap"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "override_touchpad_natural_scroll"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "touchpad_natural_scroll"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "override_touchpad_dwt"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "touchpad_dwt"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "override_keyboard_numlock"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "keyboard_numlock"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "override_repeat_delay"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "repeat_delay"
+type = "integer"
+default = 600
+min = 100
+max = 2000
+
+[[setting]]
+key = "override_repeat_rate"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "repeat_rate"
+type = "integer"
+default = 25
+min = 1
+max = 200
+
+[[setting]]
+key = "override_focus_follows_mouse"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "focus_follows_mouse"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "override_workspace_auto_back_and_forth"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "workspace_auto_back_and_forth"
+type = "boolean"
+default = false
+
+[[setting]]
+key = "confirmed_outputs_json"
+type = "string"
+default = "{}"

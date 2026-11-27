@@ -1,5 +1,6 @@
 //! Shell daemon (`z-shelld`) library entry point with serialized atomic state and trust tiers.
 
+mod kdl;
 mod plugins;
 
 use anyhow::{Context, Result};
@@ -88,6 +89,7 @@ pub struct DaemonOptions {
     polkit_bus: DaemonBus,
     session_bus: DaemonBus,
     xdg_data_dirs: Option<Vec<PathBuf>>,
+    kdl_targets: std::collections::BTreeMap<String, kdl::TargetOverride>,
 }
 
 impl DaemonOptions {
@@ -138,6 +140,24 @@ impl DaemonOptions {
         self.xdg_data_dirs = Some(dirs);
         self
     }
+
+    /// Overrides a shipped KDL target's root path and validator for this daemon instance.
+    #[must_use]
+    pub fn with_kdl_target(
+        mut self,
+        target: impl Into<String>,
+        root_config_path: impl Into<PathBuf>,
+        validator_program: impl Into<PathBuf>,
+    ) -> Self {
+        self.kdl_targets.insert(
+            target.into(),
+            kdl::TargetOverride {
+                root: root_config_path.into(),
+                validator: validator_program.into(),
+            },
+        );
+        self
+    }
 }
 
 /// Running daemon assembly owning the config store, bus hub, domain services, and dual Unix socket server.
@@ -154,6 +174,7 @@ pub struct DaemonApp {
     session_drivers: Option<SessionRuntimeDrivers>,
     _polkit: Arc<PolkitService>,
     plugins: Arc<plugins::PluginService>,
+    kdl: kdl::Watchers,
     bridge: Option<CrossDomainBridge>,
 }
 
@@ -190,6 +211,7 @@ impl DaemonApp {
             polkit_bus,
             session_bus,
             xdg_data_dirs,
+            kdl_targets,
         } = options;
         paths
             .ensure_dirs()
@@ -219,6 +241,7 @@ impl DaemonApp {
 
         publish_core_baselines(&hub, &settings, &runtime_state);
         let plugins_service = plugins::PluginService::install(&hub, paths.clone(), &settings);
+        let kdl = kdl::install(&hub, &plugins_service, &paths, kdl_targets);
 
         let config_home = paths
             .config_dir()
@@ -375,6 +398,7 @@ impl DaemonApp {
             session_drivers,
             _polkit: polkit,
             plugins: plugins_service,
+            kdl,
             bridge,
         })
     }
@@ -398,6 +422,7 @@ impl DaemonApp {
     /// Returns an error if the underlying listener encounters a fatal I/O failure.
     pub async fn run(mut self) -> Result<()> {
         self.wallpaper_theme.start();
+        self.kdl.start(&self.hub);
         let result = self.server.serve().await.context("serving z-shelld bus");
         self.plugins.shutdown();
         self.session.shutdown();

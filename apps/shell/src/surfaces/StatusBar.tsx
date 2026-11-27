@@ -1,8 +1,8 @@
 import {
-  Button, For, Image, LayerSurface, Show, createDelay, createEffect, createMemo, createSignal, cx, getWindowRect, onCleanup,
+  Button, For, Image, Show, createDelay, createEffect, createMemo, createSignal, cx, getWindowRect, onCleanup,
   type Accessor, type ButtonProps, type Monitor, type NativeNode, type NativeStyle, type NativeWheelEvent, type NativeWindowRect,
 } from "@hewel/zgui";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { activateTrayItemWithFallback } from "../activation.ts";
 import { MiniSparkline, SplitDualArcGauge } from "../charts/TelemetryCharts.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
@@ -1129,7 +1129,7 @@ export function StatusBar() {
           };
         };
         return (
-          <LayerSurface name={formatSurfaceName("bar", monitor().id)} output={monitor().id} layer="top" anchor={[...layout().anchor]}
+          <ShellLayerSurface namespace="z-shell-bar" name={formatSurfaceName("bar", monitor().id)} output={monitor().id} layer="top" anchor={[...layout().anchor]}
             width={layout().width} height={layout().height} margin={layout().margin} exclusiveZone={layout().exclusiveZone}
             inputRegion={layout().inputRegion ? [...layout().inputRegion!] : "full"}
             blurRegion={layout().style === "floating" && blurNodes().length > 0 ? blurNodes() : "none"} keyboard="none">
@@ -1146,7 +1146,7 @@ export function StatusBar() {
                 />
               )}
             </Show>
-          </LayerSurface>
+          </ShellLayerSurface>
         );
       }}
     </For>

@@ -738,3 +738,68 @@ bundle = "dist/entries/poller.mjs"
     .unwrap();
     assert!(Manifest::load(bad_http.path()).is_err());
 }
+
+#[test]
+fn bus_extensions_round_trip_and_require_independent_approval() {
+    let base = Manifest::load(fixture("").path()).unwrap().capabilities;
+    assert_eq!(
+        serde_json::to_value(&base.bus).unwrap(),
+        serde_json::json!({
+            "topicsRead": [], "topicsPublish": [], "commandsRegister": [], "inhibitors": false
+        })
+    );
+    let read = Manifest::load(fixture("[bus_permissions]\nkdl_read = [\"niri\"]").path())
+        .unwrap()
+        .capabilities;
+    let requested = Manifest::load(
+        fixture(
+            r#"
+[bus_permissions]
+kdl_read = ["niri"]
+kdl_manage = ["niri"]
+launcher_providers = ["z-shell/example:search"]
+[[launcher_provider]]
+id = "search"
+entry = "main.tsx"
+"#,
+        )
+        .path(),
+    )
+    .unwrap()
+    .capabilities;
+    let expected = serde_json::json!({
+        "topicsRead": [], "topicsPublish": [], "commandsRegister": [], "inhibitors": false,
+        "kdlRead": ["niri"], "kdlManage": ["niri"], "launcherProviders": ["z-shell/example:search"]
+    });
+    assert_eq!(serde_json::to_value(&requested.bus).unwrap(), expected);
+    assert_eq!(
+        serde_json::from_value::<z_shell_plugins::capabilities::BusPermissions>(expected).unwrap(),
+        requested.bus
+    );
+    assert!(!requested.is_covered_by(&read));
+    assert!(read.is_covered_by(&requested));
+    let diff = requested.diff(Some(&read));
+    assert!(diff.requires_approval());
+    assert_eq!(
+        serde_json::to_value(diff.added.bus).unwrap(),
+        serde_json::json!({
+            "topicsRead": [], "topicsPublish": [], "commandsRegister": [], "inhibitors": false,
+            "kdlManage": ["niri"], "launcherProviders": ["z-shell/example:search"]
+        })
+    );
+
+    for (field, value) in [
+        ("kdl_read", ""),
+        ("kdl_manage", "Niri"),
+        ("kdl_manage", "../niri"),
+        ("launcher_providers", "someone/else:search"),
+        ("launcher_providers", "z-shell/example:search"),
+        ("launcher_providers", "search"),
+    ] {
+        let root = fixture(&format!(
+            "[bus_permissions]\n{field} = [{value:?}]\n[[service]]\nid = \"search\"\nentry = \"main.tsx\""
+        ));
+        let error = Manifest::load(root.path()).unwrap_err();
+        assert!(error.to_string().contains(field), "{error}");
+    }
+}

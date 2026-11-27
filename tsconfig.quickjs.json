@@ -20,8 +20,11 @@
     "packages/sdk/src/fixture.ts",
     "packages/plugin-api/src/index.ts",
     "plugins/ai-usage/src/service.ts",
-    "plugins/niri-overview/src/service.ts",
-    "plugins/niri-overview/src/socket.ts",
+    "plugins/niri/src/config.ts",
+    "plugins/niri/src/launcher.ts",
+    "plugins/niri/src/model.ts",
+    "plugins/niri/src/service.ts",
+    "plugins/niri/src/socket.ts",
     "plugins/theme-bridges/src/service.ts"
   ]
 }

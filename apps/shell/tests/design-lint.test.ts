@@ -89,6 +89,24 @@ function parseDesignFrontmatter(): Record<string, Record<string, string>> {
 }
 
 describe("zshell oxlint design plugin", () => {
+  test("shell layers require explicit namespaces without restricting plugin layers", () => {
+    const shell = "apps/shell/src/surfaces/Example.tsx";
+    const rule = "zshell/shell-layer-namespace";
+    for (const code of [
+      'export const layer = <LayerSurface name="wallpaper" />;',
+      'export const layer = <ShellLayerSurface name="wallpaper" />;',
+      'import { LayerSurface as Surface } from "@hewel/zgui"; export const layer = <Surface name="wallpaper" />;',
+    ]) {
+      const result = lintSnippet(shell, code, rule);
+      expect(result.status).not.toBe(0);
+      expect(result.output).toMatch(/Use ShellLayerSurface|ShellLayerSurface requires an explicit namespace/);
+    }
+    const shellLayer = lintSnippet(shell, 'export const layer = <ShellLayerSurface name="wallpaper" namespace="z-shell-wallpaper" />;', rule);
+    expect(shellLayer.status, shellLayer.output).toBe(0);
+    const pluginLayer = lintSnippet("plugins/example/src/Example.tsx", 'export const layer = <LayerSurface name="example" />;', rule);
+    expect(pluginLayer.status, pluginLayer.output).toBe(0);
+  });
+
   test("zshell/no-raw-colors rejects hex/rgba in UI styles and allows semantic tokens, color-mix, and elevation shadows", () => {
     const badHex = lintSnippet("Bad.tsx", `export const a = { backgroundColor: "#254777" };`, "zshell/no-raw-colors");
     expect(badHex.status).not.toBe(0);
@@ -1783,7 +1801,7 @@ describe("DESIGN.md token and surface contract sync", () => {
     const polkitDialog = readFileSync(join(shellDir, "src/surfaces/PolkitDialog.tsx"), "utf8");
     const primitivesCss = readFileSync(join(repoRoot, "packages/sdk/src/zgui-primitives.module.css"), "utf8");
     const launcher = readComponentSources("apps/shell/src/surfaces/LauncherOverlay.tsx");
-    const overview = readComponentSources("plugins/niri-overview/src/layer.tsx");
+    const overview = readComponentSources("plugins/niri/src/layer.tsx");
     const builtinOverview = readComponentSources("apps/shell/src/surfaces/OverviewOverlay.tsx");
 
     expect(shellPanels).toMatch(/"quick-settings":\s*\{\s*width:\s*396\b/);
@@ -1798,7 +1816,7 @@ describe("DESIGN.md token and surface contract sync", () => {
     expect(polkitDialog).toContain("<M3DialogShell");
     expect(primitivesCss).toMatch(/\.dialogCard\s*\{[^}]*width:\s*360px;/s);
     expect(hasWidthPx(launcher, 652), "LauncherOverlay 652px width tier").toBe(true);
-    expect(hasWidthPx(overview, 684), "niri-overview 684px width tier").toBe(true);
+    expect(hasWidthPx(overview, 684), "Niri overview 684px width tier").toBe(true);
     expect(hasWidthPx(builtinOverview, 684), "OverviewOverlay 684px width tier").toBe(true);
   });
 

@@ -1,0 +1,44 @@
+.widgetButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-grow: 1;
+  flex-shrink: 0;
+  min-width: 24px;
+  min-height: 24px;
+  height: 100%;
+  border-radius: inherit;
+  padding: 0 8px;
+  background-color: transparent;
+  color: inherit;
+
+  &[data-vertical="true"] {
+    width: 100%;
+    height: auto;
+    padding: 0px;
+  }
+}
+
+.visual {
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.readout {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.urgent, .error {
+  height: 6px;
+  width: 6px;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+}
+
+.urgent { background-color: var(--color-primary); }
+.error { background-color: var(--color-error); }

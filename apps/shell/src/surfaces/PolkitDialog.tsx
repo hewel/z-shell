@@ -1,5 +1,6 @@
-import { Button, For, LayerSurface, Show, TextField, createEffect, createMemo, createSignal, cx, focus, onCleanup, registerDismissLayer, type Accessor, type NativeChild, type NativeKeyEvent, type NativeNode } from "@hewel/zgui";
+import { Button, For, Show, TextField, createEffect, createMemo, createSignal, cx, focus, onCleanup, registerDismissLayer, type Accessor, type NativeChild, type NativeKeyEvent, type NativeNode } from "@hewel/zgui";
 import { M3Button, M3DialogShell } from "@z-shell/sdk/primitives";
+import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import {
   SPRING_EPSILON,
@@ -282,11 +283,11 @@ export function PolkitDialog(): NativeChild {
         return (
           <Show when={presence.value()}>
             {entry => (
-              <LayerSurface name="polkit-dialog" output={output} layer="overlay"
+              <ShellLayerSurface namespace="z-shell-overlay" name="polkit-dialog" output={output} layer="overlay"
                 anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
                 exclusiveZone={-1} keyboard="exclusive">
                 <PolkitContent active={() => entry().prompt} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
-              </LayerSurface>
+              </ShellLayerSurface>
             )}
           </Show>
         );

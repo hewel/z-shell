@@ -3,8 +3,7 @@ import { mountOwned } from "@hewel/zgui/renderer";
 import { getResolvedCapabilities, onControlMessage, type JsonValue } from "@hewel/zgui-services";
 import type { PluginEntryKind } from "@z-shell/plugin-api";
 import { ZShellClient, type BusHelloResult, type BusTransport, type CommandInvokeResult } from "@z-shell/sdk";
-import { createZguiSocketTransport, setGlobalMotionScheme, useTopic, type TopicState } from "@z-shell/sdk/zgui";
-import { composedPlugins } from "./plugins/composed.ts";
+import { createZguiSocketTransport, getMountedShellLayerNamespaces, setGlobalMotionScheme, useTopic, type TopicState } from "@z-shell/sdk/zgui";
 import type { ThemeTopicSnapshot } from "./theme.ts";
 import { formatSurfaceName, isSessionLockActive, resolveActiveMonitor, resolveBarLayout, resolveBarPopupAnchor, resolvePinnedOutput } from "./topics.ts";
 import type {
@@ -196,6 +195,7 @@ export interface ShellStore extends ShellTopics {
   recordBarPointerDown(): void;
   dismissBarPopupFromCompositor(kind: BarOverlayKind): void;
   togglePanel(id: PanelId, target?: PanelAnchor): void;
+  registerOverviewHandler(handler: () => void | Promise<void>): () => void;
   readonly quickSettingsPage: Accessor<QuickSettingsPageId>;
   setQuickSettingsPage(page: QuickSettingsPageId): void;
   toggleQuickSettingsPage(page: QuickSettingsPageId, target?: PanelAnchor): void;
@@ -356,9 +356,15 @@ export function createShellStore(): ShellStore {
       monitorId: monitor.id,
     };
   }
-  const overviewPluginLayer = composedPlugins.entryInstances.find(
-    instance => instance.kind === "layer" && instance.id === "overview",
-  );
+  const overviewHandlers: { readonly run: () => void | Promise<void> }[] = [];
+  function registerOverviewHandler(handler: () => void | Promise<void>): () => void {
+    const registration = { run: handler };
+    overviewHandlers.push(registration);
+    return () => {
+      const index = overviewHandlers.indexOf(registration);
+      if (index !== -1) overviewHandlers.splice(index, 1);
+    };
+  }
   const recordBarPointerDown = () => {
     const now = Date.now();
     lastBarPointerDownAtMs = now;
@@ -435,10 +441,14 @@ export function createShellStore(): ShellStore {
     const currentOutputs = monitors();
     const explicitMonitorId = target?.monitorId ?? inferMonitorId(target?.parentSurface, currentOutputs);
     if (explicitMonitorId) recordActiveMonitor(explicitMonitorId);
-    if (id === "overview" && overviewPluginLayer) {
+    const overviewHandler = id === "overview" ? overviewHandlers.at(-1)?.run : undefined;
+    if (overviewHandler) {
       clearOverlayWithGrab();
-      const commandPrefix = `plugin.${overviewPluginLayer.pluginId.replace("/", ".")}`;
-      void invoke(publicClient(), `${commandPrefix}.toggle`, {});
+      try {
+        void overviewHandler()?.catch(reportError);
+      } catch (error) {
+        reportError(error);
+      }
       return;
     }
     if (id === "launcher" || id === "overview" || id === "clipboard") {
@@ -799,6 +809,8 @@ export function createShellStore(): ShellStore {
         };
       case "ping":
         return "pong";
+      case "layer-namespaces":
+        return getMountedShellLayerNamespaces();
       case "panel": {
         const panel = PANEL_IDS.find(id => id === args[1]);
         if (args[1] === "close" || panel !== undefined) {
@@ -864,6 +876,7 @@ export function createShellStore(): ShellStore {
     recordBarPointerDown,
     dismissBarPopupFromCompositor,
     togglePanel,
+    registerOverviewHandler,
     quickSettingsPage,
     setQuickSettingsPage,
     toggleQuickSettingsPage,

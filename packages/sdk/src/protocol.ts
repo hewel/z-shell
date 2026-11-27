@@ -24,6 +24,8 @@ export const METHODS = {
   COMMAND_UNREGISTER: "command.unregister",
   COMMAND_DISPATCH: "command.dispatch",
   COMMAND_REPLY: "command.reply",
+  LAUNCHER_PROVIDER_QUERY: "launcher.provider-query",
+  LAUNCHER_PROVIDER_ACTIVATE: "launcher.provider-activate",
   INHIBITOR_ACQUIRE: "inhibitor.acquire",
   INHIBITOR_RELEASE: "inhibitor.release",
 } as const;
@@ -163,6 +165,54 @@ export interface CommandDispatchNotification {
   readonly name: string;
   readonly args: readonly string[];
   readonly payload?: unknown;
+}
+
+export interface LauncherProviderAction {
+  readonly action_id: string;
+  readonly title: string;
+}
+
+export interface LauncherProviderReplyItem {
+  readonly item_id: string;
+  readonly title: string;
+  readonly subtitle?: string | null;
+  readonly actions?: readonly LauncherProviderAction[];
+  readonly score?: number;
+}
+
+export interface LauncherProviderQueryNotification {
+  readonly request_id: number;
+  readonly query_id: number;
+  readonly provider_id: string;
+  readonly query: string;
+  readonly limit: number;
+}
+
+export interface LauncherProviderActivateNotification {
+  readonly request_id: number;
+  readonly query_id: number;
+  readonly provider_id: string;
+  readonly item_id: string;
+  readonly action_id: string | null;
+  readonly activation_token?: string;
+}
+
+export interface LauncherProviderHandlers {
+  onQuery(input: {
+    readonly requestId: number;
+    readonly queryId: number;
+    readonly providerId: string;
+    readonly query: string;
+    readonly limit: number;
+  }): readonly LauncherProviderReplyItem[] | Promise<readonly LauncherProviderReplyItem[]>;
+  onActivate(input: {
+    readonly requestId: number;
+    readonly queryId: number;
+    readonly providerId: string;
+    readonly itemId: string;
+    readonly actionId: string | null;
+    readonly activationToken?: string;
+  }): boolean | Promise<boolean>;
 }
 
 export type InhibitorScope = "idle" | "sleep" | "lock";

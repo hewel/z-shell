@@ -471,7 +471,7 @@ title = "Weather Indicator"
    - **商店 UI 两阶段提交**：内置商店点击「更新」时先执行 `stage-upgrade`，在确认弹窗展示来源身份、版本变化与新旧 `content_digest`；随后 `commit-upgrade` 必须携带 `(expected_from_digest, expected_to_digest, expected_capabilities_hash)`。若 `source_identity` 一致且新声明能力被原 `approved_capabilities` 完全覆盖，用户确认动作即批准新不可变 **Plugin bundle** 并保持启用；若存在任何能力扩张或来源元数据异常，强制置为 `enabled = false`、`approval = null` 并要求能力 Diff 二次确认。
    - **CLI 交互确认与开发 `sync`**：`z-shell plugin upgrade <id>` / `--all` 先在本地暂存新版本并打印版本、`(expected_from_digest → expected_to_digest)` 与能力 Diff 后交互提示 `[y/N]` 确认（`--yes` 仅放行无扩权更新；若发生任何能力扩张必须显式传入 `--approve-capabilities` 或逐项交互确认）；本地 `--path` 开发 `sync <id>` 在能力未扩张时直接刷新不可变 **Plugin bundle** 并保持原启用态（绝不修改用户源码目录）。
 2. **第一方内置只读种子与跨源同名硬拒接管**：
-   - 随发行版安装至 `/usr/share/z-shell/bundled-plugins/` 的第一方插件（`nosleep`、`ai-usage`、`niri-overview`、`theme-bridges`）定位为 **`official` Catalog source 的内置只读本地种子/镜像**，与在线 `official` 目录共享同一 `catalog:official|...` `source_identity` 命名空间（严格校验 `content_digest`）。因此，用户离线启用内置种子版后，联网从 `official` 源升级可无缝原地更新而不触发跨源冲突；发行版软件包升级更新 `/usr/share/z-shell/bundled-plugins/` 时，**绝不静默覆盖用户已钉死的已安装 Plugin bundle**，而是表现为有新版本可供用户显式更新。
+   - 随发行版安装至 `/usr/share/z-shell/bundled-plugins/` 的第一方插件（`nosleep`、`ai-usage`、`niri`、`theme-bridges`）定位为 **`official` Catalog source 的内置只读本地种子/镜像**，与在线 `official` 目录共享同一 `catalog:official|...` `source_identity` 命名空间（严格核验 `content_digest`）。因此，用户离线启用内置种子版后，联网从 `official` 源升级可无缝原地更新而不触发跨源冲突；发行版软件包升级更新 `/usr/share/z-shell/bundled-plugins/` 时，**绝不静默覆盖用户已钉死的已安装 Plugin bundle**，而是表现为有新版本可供用户显式更新。
    - 当用户尝试安装与已存在插件相同 `PluginId` 但 `source_identity` 不同的包（例如已安装官方源插件，再从第三方源安装同名包）时，`z-shelld` 与 CLI **硬拒绝覆盖或接管**，返回 `SourceConflict`，引导用户先显式卸载旧源插件，再从新源安装。
    - 规范 `source_identity` 格式：
      - 目录源（含官方内置本地种子）：`catalog:<catalog_source_id>|<canonical_repo_or_index_origin>|<subdir>`
@@ -717,7 +717,7 @@ priority = 200
 1. **声明式布局配置（`settings.toml` 兼容简写与多实例对象）**：
    ```toml
    [bar.plugins]
-   left = ["z-shell/niri-overview:status"]
+   left = ["z-shell/niri:widget"]
    center = []
    right = [
      "z-shell/nosleep:bar-indicator",
@@ -746,7 +746,7 @@ priority = 200
 |---|---|---|
 | `z-shell/nosleep` | `service` + `widget` + `panel` + `settings_page` | 保持 `in_session`；补充预构建 `dist/`、`[store]` 元数据，验证 `bus_permissions.inhibitors = true` 的三阶段交接（换代期间抑制器租约零丢失、零竞态）、`widget` 三段编排以及从内置 `official` 本地种子向在线 `official` 源无缝升级 |
 | `z-shell/ai-usage` | `service` + `widget` + `panel` + `settings_page` | 保持 `in_session`；验证 `host_capabilities.commands = ["ai-usagebar"]` 与按来源 `network_origins` 能力对齐（打通 `fetchJson`）、净新增权限展示与升级能力 Diff |
-| `z-shell/niri-overview` | `service` + `layer` + `settings_page` | 保持 `in_session`；验证 `shell_surfaces = true`、`named_sockets = ["niri"]`、`layer` 动态挂载及移除 `apps/shell/src/store.ts:272` 对静态 `composedPlugins` 的耦合（遵守 `zshell/no-core-plugin-id-branching`） |
+| `z-shell/niri` | `service` + `settings_page` + `launcher_provider` + `widget` + `layer` | 保持 `in_session`；按 [ADR-0008](adr/0008-niri-deep-integration-and-managed-kdl-dropins.md) 声明 Niri socket、KDL 和 Launcher 权限；Shell 不按插件 ID 分支。 |
 | **`z-shell/theme-bridges`** | `service` + `settings_page` | **保持 `in_session` 并验证 Phase 0 文件/套接字能力闭环**：依托对齐后的 `zgui-js` `files`（写入 `zen_chrome_dir` 下的 `userChrome.css` 与恢复记录）与 `unix_sockets`（连接 `shojiwm`）补齐 `zgui-adapter.ts` 的 `readFile`/`writeFileAtomic`/`removeFile` 适配器，完整验证零 `external_process` 二进制前提下的壳内安全运行、配置热更新与彻底卸载 |
 
 ---
@@ -821,7 +821,7 @@ priority = 200
 |---|---|---|---|
 | **原生二进制** | `/usr/bin/z-shelld`、`/usr/bin/z-shell`、`/usr/bin/zgui-host` | `0755` root 只读 | 纯 Rust 原生可执行文件（零 Bun/Node 依赖） |
 | **只读壳体资产** | `/usr/share/z-shell/shell-dist/` | `0755` / `0644` 只读 | 预构建好的 `apps/shell` `zgui-js` 封印包（`manifest.json`、`.mjs`、`.css`、字体与静态资源） |
-| **内置官方插件种子** | `/usr/share/z-shell/bundled-plugins/` | `0755` / `0644` 只读 | 随发行版预构建的第一方插件（`nosleep`、`ai-usage`、`niri-overview`、`theme-bridges`），作为 `official` **Catalog source** 的只读本地种子/镜像 |
+| **内置官方插件种子** | `/usr/share/z-shell/bundled-plugins/` | `0755` / `0644` 只读 | 随发行版预构建的第一方插件（`nosleep`、`ai-usage`、`niri`、`theme-bridges`），作为 `official` **Catalog source** 的只读本地种子/镜像 |
 | **内置默认源配置** | `/usr/share/z-shell/default-sources.toml` | `0644` 只读 | 官方目录源默认配置（含 `local_seed_dir` 指向 `/usr/share/z-shell/bundled-plugins`，用户可在 `settings.toml` 覆写或禁用） |
 | **用户声明式配置** | `$XDG_CONFIG_HOME/z-shell/settings.toml` | `0600` 用户读写 | 含 `[[plugins.sources]]`、`[bar.plugins]`（简写或实例对象）、`[plugin_settings."<id>"]`、`[general].offline_mode` |
 | **跨显示共享期望态** | `$XDG_STATE_HOME/z-shell/plugins/{registry.json,plugins.lock,bundles/,git-cache/}` | 目录 `0700`、**Plugin bundle** 只读 `0500/0400`、`registry.json` `0600` | 共享 **Plugin registry** v2、跨显示 `flock` 锁、不可变内容寻址 **Plugin bundle** 与 Git 裸仓缓存 |

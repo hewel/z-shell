@@ -1,6 +1,6 @@
-import { Button, For, Image, LayerSurface, Show, createEffect, createMemo, createSignal, cx, onCleanup, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
+import { Button, For, Image, Show, createEffect, createMemo, createSignal, cx, onCleanup, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
 import { M3CardAction, M3Collapsible, M3InteractiveCard } from "@z-shell/sdk/primitives";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { invokeNotificationAction } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
 import { createEnterProgress, createOpacityEnter, createRetainedPresence, useMotionScheme, type M3Spring } from "../motion.ts";
@@ -333,7 +333,7 @@ function ToastSurface(props: {
   const scrollMaxHeight = createMemo(() => Math.max(240, surfaceHeight() - 12));
 
   return (
-    <LayerSurface name="notification-toasts" output={props.output} layer="overlay" anchor={["top", "right"]}
+    <ShellLayerSurface namespace="z-shell-notifications" name="notification-toasts" output={props.output} layer="overlay" anchor={["top", "right"]}
       margin={{ top: Math.max(0, topMargin() - 12), right: 0 }} width={396} height={surfaceHeight()} keyboard="none"
       inputRegion={trackedNodes()} blurRegion={blurNodes().length > 0 ? blurNodes() : "none"}>
       <column
@@ -404,7 +404,7 @@ function ToastSurface(props: {
           </column>
         </scroll>
       </column>
-    </LayerSurface>
+    </ShellLayerSurface>
   );
 }
 

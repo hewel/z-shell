@@ -204,6 +204,21 @@ impl PluginService {
         service
     }
 
+    /// Reads the live registry's Bus grants for an enabled plugin and exact digest.
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal RPC error if the approval registry is unavailable.
+    pub(crate) fn approved_bus_permissions(
+        &self,
+        id: &PluginId,
+        digest: &str,
+    ) -> Result<Option<z_shell_plugins::capabilities::BusPermissions>, RpcError> {
+        self.manager
+            .approved_bus_permissions(id, digest)
+            .map_err(|_| internal_rpc("plugin approval registry is unavailable"))
+    }
+
     pub(crate) fn apply_settings(&self, settings: &UserSettings) {
         let offline = settings.general.offline_mode;
         if offline {

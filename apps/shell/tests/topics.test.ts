@@ -22,6 +22,8 @@ import {
   buildMonthCalendarGrid,
   clampOverlayPosition,
   computeMemoryBreakdown,
+  describePluginBusPermissions,
+  describePluginHostCapabilities,
   filterWorkspacesForMonitor,
   findActiveWindowForMonitor,
   formatBarClock,
@@ -91,6 +93,31 @@ import {
   type WaylandWorkspace,
   type WaylandWorkspacesSnapshot,
 } from "../src/topics.ts";
+
+test("Bus capability copy distinguishes KDL reads, managed writes, and launcher entries", () => {
+  const base = { topicsRead: ["settings"], topicsPublish: [], commandsRegister: [], inhibitors: false };
+  expect(describePluginBusPermissions(base)).toEqual(["read:settings"]);
+  expect(describePluginBusPermissions({
+    ...base, kdlRead: ["niri"], kdlManage: ["niri"], launcherProviders: ["example/tools:search"],
+  })).toEqual([
+    "read:settings", "Read KDL: niri", "Manage KDL drop-ins: niri", "Launcher provider: example/tools:search",
+  ]);
+});
+
+test("Host capability copy exposes sensitive grants even without commands or sockets", () => {
+  const base = { commands: [], imagePrefixes: [], unixSockets: [], namedSockets: [], shellSurfaces: false, controlChannel: false };
+  expect(describePluginHostCapabilities({ ...base, clipboard: { readOutsideGesture: false } })).toEqual([]);
+  expect(describePluginHostCapabilities({
+    ...base,
+    clipboard: { readOutsideGesture: true },
+    files: { directories: ["/home/user/Documents"] },
+    sqlite: { databases: ["notes"] },
+    networkOrigins: [{ origin: "https://example.test" }, { origin: "http://localhost:8080", allowInsecureHttp: true, allowPrivateNetworks: true }],
+  })).toEqual([
+    "Read clipboard outside a gesture", "Files: /home/user/Documents", "SQLite: notes",
+    "Network: https://example.test", "Network: http://localhost:8080 (insecure HTTP, private networks)",
+  ]);
+});
 
 function makeBarSettings(
   position: BarPosition,

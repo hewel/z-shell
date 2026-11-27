@@ -2042,3 +2042,718 @@ async fn supervises_logind_restart_inhibitors_session_lock_and_power_suspend() {
         .unwrap()
         .unwrap();
 }
+
+struct KdlFixture {
+    dir: TempDir,
+    paths: ShellPaths,
+    manager: z_shell_plugins::registry::PluginManager,
+    id: z_shell_protocol::PluginId,
+    scope: serde_json::Value,
+}
+
+impl KdlFixture {
+    fn new(permissions: &str) -> Self {
+        use sha2::{Digest, Sha256};
+        use std::fs;
+        use z_shell_plugins::registry::PluginManager;
+        use z_shell_protocol::PluginId;
+
+        let dir = TempDir::new().unwrap();
+        let paths = ShellPaths::from_roots(
+            dir.path().join("config/z-shell"),
+            dir.path().join("state"),
+            dir.path().join("runtime"),
+            dir.path().join("runtime/bus.sock"),
+        );
+        paths.ensure_dirs().unwrap();
+        let bundle = dir.path().join("bundle");
+        fs::create_dir_all(bundle.join("dist")).unwrap();
+        let js = b"export default () => {};\n";
+        fs::write(bundle.join("dist/service.mjs"), js).unwrap();
+        fs::write(
+            bundle.join("dist/manifest.build.json"),
+            json!({
+                "schema_version": 1,
+                "shared_runtime_abi": "1.0",
+                "files": { "dist/service.mjs": format!("sha256:{:x}", Sha256::digest(js)) }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            bundle.join("plugin.toml"),
+            format!(
+                r#"
+id = "test/kdl"
+name = "KDL fixture"
+version = "0.1.0"
+plugin_api = 2
+[build]
+manifest = "dist/manifest.build.json"
+shared_runtime_abi = "1.0"
+[bus_permissions]
+{permissions}
+[[service]]
+id = "worker"
+bundle = "dist/service.mjs"
+"#
+            ),
+        )
+        .unwrap();
+        let manager = PluginManager::new(paths.clone());
+        let installed = manager.add_path(bundle).unwrap();
+        let id = PluginId::try_new("test/kdl").unwrap();
+        let scope = json!({
+            "plugin_id": id,
+            "content_digest": installed.content_digest,
+            "target": "niri",
+        });
+        Self {
+            dir,
+            paths,
+            manager,
+            id,
+            scope,
+        }
+    }
+}
+
+async fn kdl_invoke(
+    client: &BusClient,
+    name: &str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ClientError> {
+    client
+        .invoke_command(CommandInvokeParams {
+            name: CommandName::try_new(name).unwrap(),
+            args: Vec::new(),
+            payload: Some(payload),
+        })
+        .await
+        .map(|result| result.data.unwrap_or(serde_json::Value::Null))
+}
+
+fn kdl_error(result: Result<serde_json::Value, ClientError>) -> z_shell_protocol::RpcError {
+    match result.unwrap_err() {
+        ClientError::Rpc(error) => error,
+        other => panic!("expected Bus RPC error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn kdl_requires_host_and_live_digest_bound_approval() {
+    let fixture = KdlFixture::new(r#"kdl_read = ["niri"]"#);
+    let root = fixture.dir.path().join("config/niri/config.kdl");
+    let app = DaemonApp::bootstrap_with_options(
+        fixture.paths.clone(),
+        DaemonOptions::new().with_kdl_target("niri", root, "/bin/true"),
+    )
+    .unwrap();
+    let task = tokio::spawn(app.run());
+    let public = BusClient::connect(fixture.paths.socket_path())
+        .await
+        .unwrap();
+    let host = BusClient::connect(fixture.paths.host_socket_path())
+        .await
+        .unwrap();
+
+    for command in [
+        "kdl.read",
+        "kdl.dropin.stage",
+        "kdl.dropin.commit",
+        "kdl.dropin.rollback",
+    ] {
+        assert_eq!(
+            kdl_error(kdl_invoke(&public, command, json!("malformed")).await).code,
+            ErrorCode::PermissionDenied,
+            "{command} must deny the public role before parsing"
+        );
+    }
+    let read = || kdl_invoke(&host, "kdl.read", fixture.scope.clone());
+    assert_eq!(kdl_error(read().await).code, ErrorCode::PermissionDenied);
+    fixture.manager.approve(&fixture.id).unwrap();
+    assert_eq!(kdl_error(read().await).code, ErrorCode::PermissionDenied);
+    fixture.manager.enable(&fixture.id).unwrap();
+    assert_eq!(read().await.unwrap()["exists"], false);
+    for (field, value) in [
+        ("content_digest", json!("stale")),
+        ("plugin_id", json!("test/other")),
+        ("target", json!("other")),
+    ] {
+        let mut scope = fixture.scope.clone();
+        scope[field] = value;
+        assert_eq!(
+            kdl_error(kdl_invoke(&host, "kdl.read", scope).await).code,
+            ErrorCode::PermissionDenied,
+            "{field} must be covered by the live approval"
+        );
+    }
+    for command in [
+        "kdl.dropin.stage",
+        "kdl.dropin.commit",
+        "kdl.dropin.rollback",
+    ] {
+        assert_eq!(
+            kdl_error(kdl_invoke(&host, command, fixture.scope.clone()).await).code,
+            ErrorCode::PermissionDenied,
+            "read approval must not grant {command}"
+        );
+    }
+    fixture.manager.revoke(&fixture.id).unwrap();
+    assert_eq!(kdl_error(read().await).code, ErrorCode::PermissionDenied);
+    kdl_invoke(&host, "quit", json!(null)).await.unwrap();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn kdl_reads_ordered_user_graph_and_publishes_only_invalidations() {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    let fixture = KdlFixture::new(r#"kdl_read = ["niri"]"#);
+    fixture.manager.approve(&fixture.id).unwrap();
+    fixture.manager.enable(&fixture.id).unwrap();
+    let config = fixture.dir.path().join("niri");
+    let root = config.join("custom.kdl");
+    fs::create_dir_all(config.join("sub")).unwrap();
+    fs::create_dir(config.join("z-shell")).unwrap();
+    fs::write(
+        &root,
+        r#"
+(t)first (units)9_007_199_254_740_993 original="keep" /- ignored=true /- "discard" enabled=true nothing=null
+/- ignored "node"
+block /- { ignored; }
+include "sub/left.kdl"
+include "sub/right.kdl"
+include optional=true "sub/missing.kdl"
+include optional=true "z-shell.kdl"
+last
+"#,
+    )
+    .unwrap();
+    fs::write(config.join("sub/left.kdl"), "left\ninclude \"leaf.kdl\"\n").unwrap();
+    fs::write(
+        config.join("sub/right.kdl"),
+        "right #true\ninclude \"leaf.kdl\"\n",
+    )
+    .unwrap();
+    let leaf = config.join("sub/leaf.kdl");
+    fs::write(&leaf, "leaf 0.00000000000000000001\n").unwrap();
+    fs::write(
+        config.join("z-shell.kdl"),
+        "include optional=true \"z-shell/theme.kdl\"\n",
+    )
+    .unwrap();
+    fs::write(config.join("z-shell/theme.kdl"), "generated\n").unwrap();
+    let app = DaemonApp::bootstrap_with_options(
+        fixture.paths.clone(),
+        DaemonOptions::new().with_kdl_target("niri", &root, "/bin/true"),
+    )
+    .unwrap();
+    let shutdown = app.shutdown_handle();
+    let task = tokio::spawn(app.run());
+    let mut public = BusClient::connect(fixture.paths.socket_path())
+        .await
+        .unwrap();
+    let host = BusClient::connect(fixture.paths.host_socket_path())
+        .await
+        .unwrap();
+    let read = || kdl_invoke(&host, "kdl.read", fixture.scope.clone());
+
+    let baseline = read().await.unwrap();
+    assert_eq!(baseline["root"], "custom.kdl");
+    assert_eq!(baseline["exists"], true);
+    assert_eq!(baseline["valid"], true, "{baseline}");
+    let snapshot = public
+        .subscribe(TopicName::try_new("kdl.niri.changed").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        snapshot.data,
+        json!({"revision": baseline["revision"], "valid": true})
+    );
+    let nodes = baseline["user_nodes"].as_array().unwrap();
+    assert_eq!(
+        nodes
+            .iter()
+            .map(|n| n["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["first", "block", "left", "leaf", "right", "leaf", "last"]
+    );
+    assert_eq!(nodes[0]["ty"], "t");
+    assert_eq!(nodes[0]["source_path"], "custom.kdl");
+    assert_eq!(
+        nodes[0]["entries"],
+        json!([
+            {"name": null, "ty": "units", "value": {"kind": "number", "raw": "9_007_199_254_740_993"}},
+            {"name": "original", "ty": null, "value": "keep"},
+            {"name": "enabled", "ty": null, "value": true},
+            {"name": "nothing", "ty": null, "value": null}
+        ])
+    );
+    assert_eq!(nodes[1]["children"], json!(null));
+    assert_eq!(nodes[3]["source_path"], "sub/leaf.kdl");
+    assert_eq!(
+        nodes[3]["entries"][0]["value"]["raw"],
+        "0.00000000000000000001"
+    );
+    assert_eq!(nodes[4]["entries"][0]["value"], true);
+    assert_eq!(
+        baseline["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (&d["path"], &d["dialect"], &d["managed"]))
+            .collect::<Vec<_>>(),
+        [
+            (&json!("custom.kdl"), &json!("v1"), &json!(false)),
+            (&json!("sub/left.kdl"), &json!("v1"), &json!(false)),
+            (&json!("sub/leaf.kdl"), &json!("v1"), &json!(false)),
+            (&json!("sub/right.kdl"), &json!("v2"), &json!(false)),
+            (&json!("z-shell.kdl"), &json!("v1"), &json!(true)),
+            (&json!("z-shell/theme.kdl"), &json!("v1"), &json!(true))
+        ]
+    );
+    assert_eq!(
+        baseline["includes"][4],
+        json!({
+            "from": "custom.kdl", "target": "sub/missing.kdl", "optional": true, "status": "optional_missing", "managed": false
+        })
+    );
+    assert_eq!(baseline["includes"][5]["managed"], true);
+    assert_eq!(baseline["includes"][6]["managed"], true);
+
+    // Atomic editor saves in an included subdirectory must invalidate without exposing file data.
+    let temp = config.join("sub/.editor-temp");
+    fs::write(&temp, "replaced\n").unwrap();
+    fs::rename(&temp, &leaf).unwrap();
+    let update = timeout(Duration::from_secs(2), public.next_notification())
+        .await
+        .unwrap()
+        .unwrap();
+    let ServerMessage::Notification { method, params, .. } = update else {
+        panic!("expected topic update");
+    };
+    assert_eq!(method, methods::TOPIC_UPDATE);
+    let update: TopicUpdate = serde_json::from_value(params).unwrap();
+    assert!(!update.source_baseline);
+    let fresh = read().await.unwrap();
+    assert_eq!(fresh["user_nodes"][3]["name"], "replaced");
+    assert_eq!(fresh["user_nodes"][5]["name"], "replaced");
+    assert!(fresh["revision"].as_u64() > baseline["revision"].as_u64());
+    assert!(fresh["user_revision"].as_u64() > baseline["user_revision"].as_u64());
+    assert_eq!(
+        update.data,
+        json!({"revision": fresh["revision"], "valid": true})
+    );
+
+    fs::write(config.join("sub/missing.kdl"), "now_present\n").unwrap();
+    let update = timeout(Duration::from_secs(2), public.next_notification())
+        .await
+        .unwrap()
+        .unwrap();
+    let ServerMessage::Notification { params, .. } = update else {
+        panic!("expected topic update for previously missing optional include");
+    };
+    let update: TopicUpdate = serde_json::from_value(params).unwrap();
+    let fresh = read().await.unwrap();
+    assert_eq!(
+        update.data,
+        json!({"revision": fresh["revision"], "valid": true})
+    );
+    assert_eq!(fresh["includes"][4]["status"], "loaded");
+    assert_eq!(fresh["user_nodes"][6]["name"], "now_present");
+
+    fs::write(
+        config.join("sub/.z-shell-validation-artifact"),
+        "not configuration",
+    )
+    .unwrap();
+    assert!(
+        timeout(Duration::from_millis(300), public.next_notification())
+            .await
+            .is_err()
+    );
+    fs::write(
+        config.join("z-shell/theme.kdl"),
+        "// Managed-only update\nreplacement\n",
+    )
+    .unwrap();
+    let managed_update = read().await.unwrap();
+    assert!(managed_update["revision"].as_u64() > fresh["revision"].as_u64());
+    assert_eq!(managed_update["user_revision"], fresh["user_revision"]);
+
+    fs::write(&leaf, "broken {\n").unwrap();
+    let invalid = read().await.unwrap();
+    assert_eq!(invalid["valid"], false);
+    assert!(invalid["error"].as_str().is_some());
+    symlink(
+        fixture.dir.path().join("missing-outside"),
+        config.join("escape.kdl"),
+    )
+    .unwrap();
+    fs::create_dir(config.join("folder.kdl")).unwrap();
+    for (source, reason) in [
+        ("include \"sub/left.kdl\"\n", "include_cycle"),
+        ("include optional=true \"../outside.kdl\"\n", "path_escape"),
+        (
+            "include optional=true \"/not-a-config.kdl\"\n",
+            "path_escape",
+        ),
+        ("include optional=true \"escape.kdl\"\n", "path_escape"),
+        ("include optional=true \"folder.kdl\"\n", "invalid_include"),
+        ("include \"absent.kdl\"\n", "invalid_include"),
+    ] {
+        fs::write(&root, source).unwrap();
+        fs::write(&leaf, "include \"left.kdl\"\n").unwrap();
+        let error = kdl_error(read().await);
+        assert_eq!(error.code, ErrorCode::InvalidParams, "{source}: {error}");
+        assert_eq!(error.data.unwrap()["reason"], reason, "{source}");
+    }
+    fs::write(&leaf, "leaf #true\n").unwrap();
+    symlink(&leaf, config.join("inside.kdl")).unwrap();
+    symlink(
+        config.join("sub/not-present.kdl"),
+        config.join("missing-alias.kdl"),
+    )
+    .unwrap();
+    fs::write(
+        &root,
+        "include optional=#true \"inside.kdl\"\ninclude optional=#true \"missing-alias.kdl\"\n",
+    )
+    .unwrap();
+    let aliases = read().await.unwrap();
+    assert_eq!(aliases["documents"][0]["dialect"], "v2");
+    assert_eq!(aliases["user_nodes"][0]["name"], "leaf");
+    assert_eq!(aliases["includes"][1]["status"], "optional_missing");
+
+    fs::write(
+        &root,
+        format!("{}end;\n{}\n", "outer { ".repeat(49), "}; ".repeat(49)),
+    )
+    .unwrap();
+    let nested = read().await.unwrap();
+    assert_eq!(
+        nested["valid"], false,
+        "excessive parser nesting must fail closed"
+    );
+    assert!(nested["error"].as_str().unwrap().contains("nesting"));
+
+    let assert_limit = |result| {
+        let error = kdl_error(result);
+        assert_eq!(error.code, ErrorCode::InvalidParams);
+        assert_eq!(error.data.unwrap()["reason"], "include_limit");
+    };
+    fs::write(&root, "include \"0.kdl\"\n").unwrap();
+    for i in 0..16 {
+        fs::write(
+            config.join(format!("{i}.kdl")),
+            format!("include \"{}.kdl\"\n", i + 1),
+        )
+        .unwrap();
+    }
+    fs::write(config.join("16.kdl"), "leaf\n").unwrap();
+    assert_limit(read().await);
+    let mut includes = String::new();
+    for i in 0..64 {
+        use std::fmt::Write;
+        writeln!(includes, "include \"{i}.kdl\"").unwrap();
+        fs::write(config.join(format!("{i}.kdl")), "leaf\n").unwrap();
+    }
+    fs::write(&root, includes).unwrap();
+    assert_limit(read().await);
+    fs::write(&root, "x".repeat(256 * 1024 + 1)).unwrap();
+    assert_limit(read().await);
+    let comment = format!("//{}\n", "x".repeat(220 * 1024));
+    for i in 0..5 {
+        fs::write(config.join(format!("{i}.kdl")), &comment).unwrap();
+    }
+    fs::write(&root, "include \"0.kdl\"\ninclude \"1.kdl\"\ninclude \"2.kdl\"\ninclude \"3.kdl\"\ninclude \"4.kdl\"\n").unwrap();
+    assert_limit(read().await);
+    fs::remove_file(&root).unwrap();
+    let absent = read().await.unwrap();
+    assert_eq!(absent["exists"], false);
+    assert_eq!(absent["valid"], true);
+    for field in ["documents", "includes", "user_nodes"] {
+        assert_eq!(absent[field], json!([]));
+    }
+    drop((host, public));
+    shutdown.shutdown();
+    task.await.unwrap().unwrap();
+}
+
+fn kdl_payload(scope: &serde_json::Value, fields: serde_json::Value) -> serde_json::Value {
+    let mut payload = scope.as_object().unwrap().clone();
+    payload.extend(fields.as_object().unwrap().clone());
+    payload.into()
+}
+
+#[tokio::test]
+async fn kdl_validates_standalone_and_rolls_back_only_unchanged_owned_dropins() {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    let fixture = KdlFixture::new("kdl_read = [\"niri\"]\nkdl_manage = [\"niri\"]");
+    fixture.manager.approve(&fixture.id).unwrap();
+    fixture.manager.enable(&fixture.id).unwrap();
+    let config = fixture.dir.path().join("niri");
+    let root = config.join("config.kdl");
+    let managed = config.join("z-shell");
+    let theme = managed.join("theme.kdl");
+    let validator = fixture.dir.path().join("validator");
+    let log = fixture.dir.path().join("validator-path");
+    fs::create_dir_all(&managed).unwrap();
+    let original_root = "user_config\ninclude optional=true \"z-shell.kdl\"\n";
+    fs::write(&root, original_root).unwrap();
+    fs::write(
+        &validator,
+        r#"#!/bin/sh
+set -eu
+[ "$#" = 3 ] && [ "$1" = validate ] && [ "$2" = -c ]
+case "$3" in *.kdl) ;; *) exit 80 ;; esac
+[ "$(stat -c %a "$3")" = 600 ]
+printf '%s' "$3" > "${0%/*}/validator-path"
+! grep -q user_config "$3" || exit 81
+if grep -q reject "$3"; then
+    head -c 20000 /dev/zero | tr '\000' X >&2
+    exit 42
+fi
+if grep -q stall "$3"; then
+    sleep 30
+fi
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&validator, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let app = DaemonApp::bootstrap_with_options(
+        fixture.paths.clone(),
+        DaemonOptions::new().with_kdl_target("niri", &root, &validator),
+    )
+    .unwrap();
+    let shutdown = app.shutdown_handle();
+    let task = tokio::spawn(app.run());
+    let host = BusClient::connect(fixture.paths.host_socket_path())
+        .await
+        .unwrap();
+    let second = BusClient::connect(fixture.paths.host_socket_path())
+        .await
+        .unwrap();
+    let invoke = |command, fields| kdl_invoke(&host, command, kdl_payload(&fixture.scope, fields));
+    let stage = |fragment, content| {
+        invoke(
+            "kdl.dropin.stage",
+            json!({"fragment": fragment, "content": content}),
+        )
+    };
+    let commit = |id| invoke("kdl.dropin.commit", json!({"stage_id": id}));
+    let rollback = |id| invoke("kdl.dropin.rollback", json!({"commit_id": id}));
+    let reason = |result| kdl_error(result).data.unwrap()["reason"].clone();
+
+    assert_eq!(
+        kdl_error(invoke("kdl.dropin.stage", json!({"fragment": "theme"})).await).code,
+        ErrorCode::InvalidParams,
+        "a deletion requires explicit null content"
+    );
+
+    for (fragment, content, expected) in [
+        ("../theme", "candidate\n", "invalid_fragment"),
+        ("entrypoint", "not-an-include\n", "invalid_fragment"),
+        (
+            "entrypoint",
+            "include optional=true \"z-shell/unowned.kdl\"\n",
+            "invalid_fragment",
+        ),
+        (
+            "entrypoint",
+            "include \"z-shell/theme.kdl\"\n",
+            "invalid_fragment",
+        ),
+        (
+            "theme",
+            "include optional=true \"z-shell/theme.kdl\"\n",
+            "invalid_fragment",
+        ),
+        ("theme", "broken {\n", "validation_failed"),
+    ] {
+        assert_eq!(reason(stage(fragment, Some(content)).await), expected);
+    }
+    assert!(
+        !log.exists(),
+        "structurally invalid input must not invoke the validator"
+    );
+    let current = invoke("kdl.read", json!({})).await.unwrap();
+    assert_eq!(
+        reason(
+            invoke(
+                "kdl.dropin.stage",
+                json!({"fragment": "theme", "content": "ok\n", "expected_revision": 0})
+            )
+            .await
+        ),
+        "revision_conflict"
+    );
+
+    let previous = "// Managed by z-shell\nprevious\n";
+    fs::write(&theme, previous).unwrap();
+    let rejected = kdl_error(stage("theme", Some("reject\n")).await);
+    assert_eq!(rejected.code, ErrorCode::InvalidParams);
+    let details = rejected.data.unwrap();
+    assert_eq!(details["reason"], "validation_failed");
+    assert_eq!(details["status"], 42);
+    let diagnostics = details["diagnostics"].as_str().unwrap();
+    assert!(!diagnostics.is_empty() && diagnostics.len() <= 16 * 1024);
+    let staged_path = || fs::read_to_string(&log).unwrap();
+    assert!(!std::path::Path::new(&staged_path()).exists());
+    assert_eq!(fs::read_to_string(&theme).unwrap(), previous);
+    assert_eq!(
+        kdl_error(stage("theme", Some("stall\n")).await).code,
+        ErrorCode::Timeout
+    );
+    assert!(!std::path::Path::new(&staged_path()).exists());
+    assert_eq!(fs::read_to_string(&theme).unwrap(), previous);
+
+    let new = "// Managed by z-shell\nreplacement\n";
+    let staged = invoke(
+        "kdl.dropin.stage",
+        json!({
+            "fragment": "theme", "content": new, "expected_revision": current["revision"]
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(staged["changed"], true);
+    assert!(!std::path::Path::new(&staged_path()).exists());
+    assert_eq!(fs::read_to_string(&theme).unwrap(), previous);
+    let token = &staged["stage_id"];
+    assert_eq!(
+        kdl_error(
+            kdl_invoke(
+                &second,
+                "kdl.dropin.commit",
+                kdl_payload(&fixture.scope, json!({"stage_id": token}))
+            )
+            .await
+        )
+        .code,
+        ErrorCode::PermissionDenied
+    );
+    fixture.manager.disable(&fixture.id).unwrap();
+    assert_eq!(
+        kdl_error(commit(token).await).code,
+        ErrorCode::PermissionDenied
+    );
+    fixture.manager.enable(&fixture.id).unwrap();
+    fs::write(&theme, "// Managed by z-shell\nexternal edit\n").unwrap();
+    assert_eq!(reason(commit(token).await), "disk_conflict");
+    fs::write(&theme, previous).unwrap();
+    let lock = fs::File::create(managed.join(".lock")).unwrap();
+    rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive).unwrap();
+    assert_eq!(
+        kdl_error(commit(token).await).code,
+        ErrorCode::ResourceExhausted
+    );
+    assert_eq!(fs::read_to_string(&theme).unwrap(), previous);
+    drop(lock);
+
+    let committed = commit(token).await.unwrap();
+    assert_eq!(committed["fragment"], "theme");
+    assert_eq!(committed["changed"], true);
+    assert_eq!(fs::read_to_string(&theme).unwrap(), new);
+    assert_eq!(
+        fs::metadata(&theme).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(kdl_error(commit(token).await).code, ErrorCode::NotFound);
+    let receipt = &committed["commit_id"];
+    fs::write(&theme, "user edit after commit\n").unwrap();
+    assert_eq!(reason(rollback(receipt).await), "disk_conflict");
+    assert_eq!(
+        fs::read_to_string(&theme).unwrap(),
+        "user edit after commit\n"
+    );
+    fs::write(&theme, new).unwrap();
+    assert_eq!(
+        rollback(receipt).await.unwrap(),
+        json!({"fragment": "theme", "restored": "previous"})
+    );
+    assert_eq!(fs::read_to_string(&theme).unwrap(), previous);
+
+    let first = stage(
+        "entrypoint",
+        Some("include optional=true \"z-shell/theme.kdl\"\n"),
+    )
+    .await
+    .unwrap();
+    let receipt = commit(&first["stage_id"]).await.unwrap();
+    let entrypoint = config.join("z-shell.kdl");
+    assert!(
+        fs::read_to_string(&entrypoint)
+            .unwrap()
+            .contains("z-shell/theme.kdl")
+    );
+    assert_eq!(
+        rollback(&receipt["commit_id"]).await.unwrap()["restored"],
+        "absent"
+    );
+    assert!(!entrypoint.exists());
+
+    let remove = stage("theme", None).await.unwrap();
+    assert_eq!(remove["changed"], true);
+    let removed = commit(&remove["stage_id"]).await.unwrap();
+    assert!(!theme.exists());
+    assert_eq!(
+        rollback(&removed["commit_id"]).await.unwrap()["restored"],
+        "previous"
+    );
+    assert_eq!(fs::read_to_string(&theme).unwrap(), previous);
+
+    let replace = stage("theme", Some(new)).await.unwrap();
+    let old_receipt = commit(&replace["stage_id"]).await.unwrap();
+    let noop = stage("theme", Some(new)).await.unwrap();
+    assert_eq!(noop["changed"], false);
+    let latest = commit(&noop["stage_id"]).await.unwrap();
+    assert_eq!(latest["changed"], false);
+    assert_eq!(
+        kdl_error(rollback(&old_receipt["commit_id"]).await).code,
+        ErrorCode::NotFound
+    );
+
+    let rules = managed.join("rules.kdl");
+    fs::write(&rules, "handwritten\n").unwrap();
+    let staged = stage("rules", Some("candidate\n")).await.unwrap();
+    assert_eq!(
+        reason(commit(&staged["stage_id"]).await),
+        "unowned_target_conflict"
+    );
+    assert_eq!(fs::read_to_string(&rules).unwrap(), "handwritten\n");
+    symlink(&root, managed.join("input.kdl")).unwrap();
+    assert_eq!(
+        reason(stage("input", Some("candidate\n")).await),
+        "path_escape"
+    );
+    let pending = stage("outputs", Some("candidate\n")).await.unwrap();
+    let moved = config.join("old-managed");
+    fs::rename(&managed, &moved).unwrap();
+    symlink(fixture.dir.path(), &managed).unwrap();
+    assert_eq!(reason(commit(&pending["stage_id"]).await), "path_escape");
+    assert!(!fixture.dir.path().join("outputs.kdl").exists());
+    fs::remove_file(&managed).unwrap();
+    fs::rename(moved, &managed).unwrap();
+    fixture.manager.revoke(&fixture.id).unwrap();
+    assert_eq!(
+        kdl_error(rollback(&latest["commit_id"]).await).code,
+        ErrorCode::PermissionDenied
+    );
+    assert_eq!(fs::read_to_string(&root).unwrap(), original_root);
+    assert!(!fs::read_dir(&managed).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".z-shell-")
+    }));
+    drop((host, second));
+    shutdown.shutdown();
+    task.await.unwrap().unwrap();
+}

@@ -113,7 +113,7 @@ function inspectEnabledPlugins(registryPath: string, settingsPath?: string): {
     const manifest = parsePluginManifest(root);
     const slug = manifest.id.replace(/[^a-zA-Z0-9_-]+/g, "-");
     for (const entry of manifest.entries) {
-      if (entry.kind === "service") continue;
+      if (entry.kind === "service" || entry.kind === "launcher_provider") continue;
       const matchingSlots = entry.kind === "widget"
         ? explicitSlots.filter(slot => slot.entry === entry.entryId)
         : [];

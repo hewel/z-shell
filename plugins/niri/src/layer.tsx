@@ -1,11 +1,17 @@
 import {
-  Button, For, LayerSurface, Show, createMemo, createSignal, focus, useMonitors,
+  Button, For, Show, createMemo, createSignal, focus, useMonitors,
   type Accessor, type Monitor, type NativeChild,
 } from "@hewel/zgui";
 import type { ZShellClient } from "@z-shell/sdk";
-import { createPresence, useGlobalMotionScheme, useTopic, type M3Spring } from "@z-shell/sdk/zgui";
+import { M3Button, M3CardAction, M3InteractiveCard } from "@z-shell/sdk/primitives";
+import { createPresence, ShellLayerSurface, useGlobalMotionScheme, useTopic, type M3Spring } from "@z-shell/sdk/zgui";
 import styles from "./layer.module.css";
-import type { NiriOverviewSnapshot, WorkspaceViewportLayout } from "./service.ts";
+import { commandPrefix, stateTopic, type NiriSnapshot, type WorkspaceViewportLayout } from "./service.ts";
+
+type OverviewAction =
+  | { kind: "focus-workspace" | "focus-window" | "close-window"; id: number }
+  | { kind: "move-window-to-workspace"; windowId: number; workspaceIndex: number }
+  | { kind: "move-column-to-workspace"; workspaceIndex: number };
 
 function formatNiriWindowName(appId: string | undefined, title: string | undefined): string {
   const raw = appId?.trim();
@@ -18,7 +24,8 @@ function formatNiriWindowName(appId: string | undefined, title: string | undefin
 
 function WorkspaceCard(props: {
   readonly workspace: WorkspaceViewportLayout;
-  readonly close: () => void;
+  readonly workspaces: readonly WorkspaceViewportLayout[];
+  readonly action: (action: OverviewAction) => void;
 }): NativeChild {
   const ws = () => props.workspace;
   const windows = createMemo(() => ws().windows.filter(win => win.width > 0 && win.height > 0));
@@ -26,11 +33,11 @@ function WorkspaceCard(props: {
   const active = () => ws().focused || ws().active;
 
   return (
-    <Button
-      testId={`niri-ws-${ws().workspaceId}`}
+    <M3InteractiveCard
+      actionTestId={`niri-ws-${ws().workspaceId}`}
+      ariaLabel={`Focus ${ws().name ?? `workspace ${ws().index}`}`}
       selected={active()}
-      data-active={active() ? "true" : null}
-      onClick={props.close}
+      onClick={() => props.action({ kind: "focus-workspace", id: ws().workspaceId })}
       class={styles.workspaceCard}
     >
       <row class={styles.wsHeader}>
@@ -41,7 +48,7 @@ function WorkspaceCard(props: {
             </text>
           </box>
           <text class={styles.wsName} data-active={active() ? "true" : null}>
-            {`Workspace ${ws().index}`}
+            {ws().name ?? `Workspace ${ws().index}`}
           </text>
         </row>
         <text
@@ -62,41 +69,52 @@ function WorkspaceCard(props: {
           </column>
         }>
           <For each={windows()} keyed={win => win.id}>
-            {win => (
-              <box
-                testId={`niri-win-${win().id}`}
-                class={styles.wsWindow}
-                data-focused={win().focused ? "true" : null}
-                style={{
-                  // The service publishes output-canvas coordinates; rebase to this workspace's viewport.
+            {win => {
+              const name = () => win().title || formatNiriWindowName(win().appId, win().title);
+              const move = (direction: -1 | 1) => {
+                const siblings = props.workspaces.filter(workspace => workspace.output === ws().output);
+                return siblings[siblings.findIndex(workspace => workspace.workspaceId === ws().workspaceId) + direction];
+              };
+              return (
+                <M3CardAction class={styles.wsWindowSlot} style={{
+                  position: "absolute",
                   left: percent((win().x - ws().x) / ws().width),
                   top: percent((win().y - ws().y) / ws().height),
                   width: percent(win().width / ws().width),
                   height: percent(win().height / ws().height),
-                }}
-              >
-                <row class={styles.wsWindowHeader}>
-                  <text class={styles.wsWindowTitle} data-focused={win().focused ? "true" : null}>
-                    {formatNiriWindowName(win().appId, win().title)}
-                  </text>
-                  <Show when={win().focused}>
-                    <box ariaHidden class={styles.wsWindowDot} />
-                  </Show>
-                </row>
-                <box ariaHidden class={styles.wsWindowBarLong} data-focused={win().focused ? "true" : null} />
-                <box ariaHidden class={styles.wsWindowBarShort} />
-              </box>
-            )}
+                }}>
+                  <M3InteractiveCard actionTestId={`niri-win-${win().id}`} class={styles.wsWindow}
+                    selected={win().focused} ariaLabel={`Focus ${name()}`} onClick={() => props.action({ kind: "focus-window", id: win().id })}>
+                    <row class={styles.wsWindowHeader}>
+                      <text class={styles.wsWindowTitle} data-focused={win().focused ? "true" : null}>{name()}</text>
+                      <Show when={win().focused || win().urgent}><box ariaHidden class={styles.wsWindowDot} /></Show>
+                    </row>
+                    <M3CardAction layout="row" class={styles.wsWindowActions}>
+                      <For each={[-1, 1] as const} keyed={direction => direction}>
+                        {direction => <Show when={move(direction())}>
+                          {target => <Button class={styles.wsWindowAction} ariaLabel={`Move ${name()} to workspace ${target().index}`}
+                            onClick={() => props.action({ kind: "move-window-to-workspace", windowId: win().id, workspaceIndex: target().index })}>
+                            <text>{direction() === -1 ? "Prev" : "Next"}</text>
+                          </Button>}
+                        </Show>}
+                      </For>
+                      <Button class={styles.wsWindowAction} testId={`niri-win-close-${win().id}`} ariaLabel={`Close ${name()}`}
+                        onClick={() => props.action({ kind: "close-window", id: win().id })}><text>Close</text></Button>
+                    </M3CardAction>
+                  </M3InteractiveCard>
+                </M3CardAction>
+              );
+            }}
           </For>
         </Show>
       </box>
-    </Button>
+    </M3InteractiveCard>
   );
 }
 
 function OverviewCard(props: {
   readonly monitor: Monitor;
-  readonly snapshot: Accessor<NiriOverviewSnapshot | undefined>;
+  readonly snapshot: Accessor<NiriSnapshot | undefined>;
   readonly client: Accessor<ZShellClient | undefined>;
   readonly open: Accessor<boolean>;
   readonly progress: M3Spring;
@@ -121,21 +139,29 @@ function OverviewCard(props: {
     }
     return pairs;
   });
+  const columnTargets = createMemo(() => {
+    const layouts = workspaces();
+    const focused = layouts.find(ws => ws.output === props.monitor.name && ws.focused && ws.windows.some(win => win.focused && !win.floating));
+    if (!focused) return [];
+    const local = layouts.filter(ws => ws.output === focused.output);
+    const index = local.indexOf(focused);
+    return [local[index - 1], local[index + 1]].filter(target => target !== undefined);
+  });
   const [commandError, setCommandError] = createSignal<string>();
 
-  async function invoke(action: "refresh" | "toggle", payload?: { open: false }): Promise<void> {
+  async function invoke(action: "refresh" | "toggle-overview" | "action", payload?: { open: false; mode: "custom" } | OverviewAction): Promise<void> {
     const client = props.client();
     if (!client) return;
     setCommandError(undefined);
     try {
-      await client.invokeCommand(`plugin.z-shell.niri-overview.${action}`, [], payload);
+      await client.invokeCommand(commandPrefix + action, [], payload);
     } catch (error) {
       setCommandError(error instanceof Error ? error.message : String(error));
     }
   }
 
   // Closing must not reopen the overview when two outputs dismiss before receiving the update.
-  const close = () => void invoke("toggle", { open: false });
+  const close = () => void invoke("toggle-overview", { open: false, mode: "custom" });
   const scheme = useGlobalMotionScheme();
   const reduced = () => scheme() === "reduced";
   const cardScale = () => (props.open()
@@ -144,7 +170,7 @@ function OverviewCard(props: {
 
   return (
     <box
-      testId="niri-overview-backdrop"
+      testId="niri-workspace-backdrop"
       onClick={close}
       class={styles.backdrop}
       style={{
@@ -152,7 +178,7 @@ function OverviewCard(props: {
       }}
     >
       <column
-        testId="niri-overview-card"
+        testId="niri-workspace-card"
         role="dialog"
         ariaLabel="Workspace overview"
         ariaModal
@@ -187,8 +213,15 @@ function OverviewCard(props: {
             </text>
           </column>
           <row class={styles.headerActions}>
+            <For each={columnTargets()} keyed={target => target.workspaceId}>
+              {target => <M3Button size="sm" variant="neutral-tonal" testId={`niri-column-to-${target().index}`}
+                ariaLabel={`Move column to workspace ${target().index}`}
+                onClick={() => void invoke("action", { kind: "move-column-to-workspace", workspaceIndex: target().index })}>
+                <text data-tabular="true">{`Column to ${target().index}`}</text>
+              </M3Button>}
+            </For>
             <Button
-              testId="niri-overview-refresh"
+              testId="niri-workspace-refresh"
               ariaLabel="Refresh overview"
               onClick={() => void invoke("refresh")}
               class={styles.circleBtn}
@@ -201,7 +234,7 @@ function OverviewCard(props: {
               />
             </Button>
             <Button
-              testId="niri-overview-close"
+              testId="niri-workspace-close"
               ariaLabel="Close overview"
               ref={node => focus(node)}
               onClick={close}
@@ -230,7 +263,7 @@ function OverviewCard(props: {
                 {row => (
                   <row class={styles.wsGridRow}>
                     <For each={row().items} keyed={ws => ws.workspaceId}>
-                      {ws => <WorkspaceCard workspace={ws()} close={close} />}
+                      {ws => <WorkspaceCard workspace={ws()} workspaces={workspaces()} action={action => void invoke("action", action)} />}
                     </For>
                     <Show when={row().items.length === 1}>
                       <box ariaHidden class={styles.wsSpacer} />
@@ -248,11 +281,11 @@ function OverviewCard(props: {
 
 function formatOverviewSurfaceName(id: string): string {
   const normalized = id.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  return `niri-overview-${normalized || "default"}`.slice(0, 128);
+  return `niri-workspaces-${normalized || "default"}`.slice(0, 128);
 }
 
 export default function NiriOverviewLayer(props: { readonly client: Accessor<ZShellClient | undefined> }): NativeChild {
-  const { data: snapshot } = useTopic<NiriOverviewSnapshot>(() => props.client(), "plugin.z-shell.niri-overview.state");
+  const { data: snapshot } = useTopic<NiriSnapshot>(() => props.client(), stateTopic);
   const monitors = useMonitors();
   const scheme = useGlobalMotionScheme();
   const open = () => snapshot()?.open === true;
@@ -270,8 +303,8 @@ export default function NiriOverviewLayer(props: { readonly client: Accessor<ZSh
           const size = createMemo(() => {
             const current = monitor();
             const logical = snapshot()?.outputs.find(output => output.name === current.name || output.name === current.id);
-            if (logical && logical.width > 0 && logical.height > 0) {
-              return { width: logical.width, height: logical.height };
+            if (logical?.logical && logical.logical.width > 0 && logical.logical.height > 0) {
+              return { width: logical.logical.width, height: logical.logical.height };
             }
             if (current.logicalWidth > 0 && current.logicalHeight > 0) {
               return { width: current.logicalWidth, height: current.logicalHeight };
@@ -279,12 +312,12 @@ export default function NiriOverviewLayer(props: { readonly client: Accessor<ZSh
             return { width: current.width, height: current.height };
           });
           return (
-            <LayerSurface name={formatOverviewSurfaceName(monitor().id)} output={monitor().id} layer="overlay"
+            <ShellLayerSurface namespace="z-shell-overlay" name={formatOverviewSurfaceName(monitor().id)} output={monitor().id} layer="overlay"
               anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
               exclusiveZone={-1} keyboard="exclusive">
               <OverviewCard monitor={monitor()} snapshot={snapshot} client={props.client}
                 open={open} progress={presence.progress} opacity={presence.opacity} />
-            </LayerSurface>
+            </ShellLayerSurface>
           );
         }}
       </For>

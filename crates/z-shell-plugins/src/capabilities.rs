@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
+use z_shell_protocol::PluginEntryId;
 
 /// Host clipboard authority requested by a plugin.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -181,6 +182,15 @@ pub struct BusPermissions {
     pub commands_register: BTreeSet<String>,
     /// Permission to acquire inhibitors.
     pub inhibitors: bool,
+    /// Named configuration targets whose KDL the plugin may inspect.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub kdl_read: BTreeSet<String>,
+    /// Named configuration targets whose managed drop-ins the plugin may change.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub kdl_manage: BTreeSet<String>,
+    /// Declared launcher provider entries the plugin may register.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub launcher_providers: BTreeSet<PluginEntryId>,
 }
 
 /// Host and bus authority recorded together as one approval.
@@ -207,17 +217,7 @@ impl CapabilityBundle {
     /// Checks that the approval covers every requested capability by exact membership.
     #[must_use]
     pub fn is_covered_by(&self, approved: &Self) -> bool {
-        self.host.is_covered_by(&approved.host)
-            && self.bus.topics_read.is_subset(&approved.bus.topics_read)
-            && self
-                .bus
-                .topics_publish
-                .is_subset(&approved.bus.topics_publish)
-            && self
-                .bus
-                .commands_register
-                .is_subset(&approved.bus.commands_register)
-            && (!self.bus.inhibitors || approved.bus.inhibitors)
+        self.host.is_covered_by(&approved.host) && self.bus.is_covered_by(&approved.bus)
     }
 
     /// Compares requested authority against an explicit approval, or against an empty bundle.
@@ -234,15 +234,49 @@ impl CapabilityBundle {
     fn difference(&self, other: &Self) -> Self {
         Self {
             host: self.host.difference_from(&other.host),
-            bus: BusPermissions {
-                topics_read: difference(&self.bus.topics_read, &other.bus.topics_read),
-                topics_publish: difference(&self.bus.topics_publish, &other.bus.topics_publish),
-                commands_register: difference(
-                    &self.bus.commands_register,
-                    &other.bus.commands_register,
-                ),
-                inhibitors: self.bus.inhibitors && !other.bus.inhibitors,
-            },
+            bus: self.bus.difference_from(&other.bus),
+        }
+    }
+}
+
+impl BusPermissions {
+    /// Checks coverage by exact membership; reading and managing KDL are independent grants.
+    #[must_use]
+    pub fn is_covered_by(&self, approved: &Self) -> bool {
+        self.topics_read.is_subset(&approved.topics_read)
+            && self.topics_publish.is_subset(&approved.topics_publish)
+            && self
+                .commands_register
+                .is_subset(&approved.commands_register)
+            && (!self.inhibitors || approved.inhibitors)
+            && self.kdl_read.is_subset(&approved.kdl_read)
+            && self.kdl_manage.is_subset(&approved.kdl_manage)
+            && self
+                .launcher_providers
+                .is_subset(&approved.launcher_providers)
+    }
+
+    /// Returns whether the plugin requests no Bus authority.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.topics_read.is_empty()
+            && self.topics_publish.is_empty()
+            && self.commands_register.is_empty()
+            && !self.inhibitors
+            && self.kdl_read.is_empty()
+            && self.kdl_manage.is_empty()
+            && self.launcher_providers.is_empty()
+    }
+
+    fn difference_from(&self, other: &Self) -> Self {
+        Self {
+            topics_read: difference(&self.topics_read, &other.topics_read),
+            topics_publish: difference(&self.topics_publish, &other.topics_publish),
+            commands_register: difference(&self.commands_register, &other.commands_register),
+            inhibitors: self.inhibitors && !other.inhibitors,
+            kdl_read: difference(&self.kdl_read, &other.kdl_read),
+            kdl_manage: difference(&self.kdl_manage, &other.kdl_manage),
+            launcher_providers: difference(&self.launcher_providers, &other.launcher_providers),
         }
     }
 }
@@ -251,7 +285,7 @@ impl CapabilityDiff {
     /// Returns whether this diff introduces any new authority.
     #[must_use]
     pub fn requires_approval(&self) -> bool {
-        self.added != CapabilityBundle::default()
+        self.added.host != HostCapabilities::default() || !self.added.bus.is_empty()
     }
 }
 
@@ -313,6 +347,6 @@ pub fn net_added_host_capabilities(
     requested.difference_from(baseline)
 }
 
-fn difference(left: &BTreeSet<String>, right: &BTreeSet<String>) -> BTreeSet<String> {
+fn difference<T: Ord + Clone>(left: &BTreeSet<T>, right: &BTreeSet<T>) -> BTreeSet<T> {
     left.difference(right).cloned().collect()
 }

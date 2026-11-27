@@ -2,6 +2,7 @@ import { Button, For, Show, TextField, createEffect, createSignal, type NativeCh
 import { M3Button, M3DialogShell, M3SegmentedControl, M3Switch } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
+import { describePluginBusPermissions, describePluginHostCapabilities } from "../../topics.ts";
 import type {
   CapabilityBundle,
   CatalogSourceListItem,
@@ -20,28 +21,11 @@ export type ApprovalReviewRequest =
 
 function CapabilitySummaryBox(props: {
   readonly capabilities: CapabilityBundle;
-  readonly netAddedHost?: readonly string[];
+  readonly netAddedHost?: CapabilityBundle["host"];
 }): NativeChild {
-  const hostItems = (): readonly string[] => {
-    const h = props.capabilities.host;
-    const list: string[] = [];
-    for (const cmd of h.commands) list.push(`exec:${cmd}`);
-    for (const pfx of h.image_prefixes) list.push(`images:${pfx}`);
-    for (const sock of h.unix_sockets) list.push(`unix:${sock}`);
-    for (const named of h.named_sockets) list.push(`named-socket:${named}`);
-    if (h.shell_surfaces) list.push("shell-surfaces");
-    if (h.control_channel) list.push("control-channel");
-    return list;
-  };
-  const busItems = (): readonly string[] => {
-    const b = props.capabilities.bus;
-    const list: string[] = [];
-    for (const t of b.topics_read) list.push(`read:${t}`);
-    for (const t of b.topics_publish) list.push(`publish:${t}`);
-    for (const c of b.commands_register) list.push(`cmd:${c}`);
-    if (b.inhibitors) list.push("inhibitors");
-    return list;
-  };
+  const hostItems = () => describePluginHostCapabilities(props.capabilities.host);
+  const busItems = () => describePluginBusPermissions(props.capabilities.bus);
+  const netAddedHost = () => props.netAddedHost ? describePluginHostCapabilities(props.netAddedHost).join(", ") : "";
   return (
     <column class={styles.capabilityBox}>
       <text class={styles.capabilityTitle}>Requested capabilities</text>
@@ -51,9 +35,9 @@ function CapabilitySummaryBox(props: {
       <text class={styles.monoMuted}>
         {`Bus (${busItems().length}): ${busItems().join(", ") || "none"}`}
       </text>
-      <Show when={(props.netAddedHost?.length ?? 0) > 0}>
+      <Show when={netAddedHost()}>
         <text class={styles.monoError}>
-          {`Net new host permissions: ${props.netAddedHost!.join(", ")}`}
+          {`Net new host permissions: ${netAddedHost()}`}
         </text>
       </Show>
     </column>

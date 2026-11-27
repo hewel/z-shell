@@ -45,7 +45,7 @@ A modular Linux Wayland desktop shell built around a single **Rust Shell daemon*
 | **Session, PAM, Idle & Polkit** | Isolated `z-shell-pam-helper`, fail-closed cross-process lock & `PrepareForSleep` coordinator (host-verified `ext_session_lock_v1.locked` ACK, single-use scoped unlock approvals, sleep hold, optional `fallback_locker`), declarative `[[idle.rules]]`, built-in sleep-only Keep awake (`idle.caffeine` timed `30m`/`1h`/`2h`/`∞` presets), `org.freedesktop.ScreenSaver`, `ext-idle-notify-v1`, DPMS screen-off, and session Polkit agent (`session.polkit` + host-only `host.polkit-*` commands). |
 | **Theme Engine** | Pure-Rust Material 3 HCT palette generator (31 roles, 6 variants, Dark/Light/Auto), bounded wallpaper seed extraction, optional `matugen` CLI backend with stale-sequence rejection, and reversible GTK 3/4 linking with conflict detection. |
 | **Wallpaper** | Paginated PNG/JPEG/WebP catalog, confined media tokens, durable global and per-output assignments, lock/sleep-aware slideshow, and optional theme linkage. |
-| **Plugin Ecosystem** | Offline-capable `z-shell plugin` CLI + Settings `22I`/`22K` Plugin Store (`https_json`, `git_json`, `local_file` sources with atomic staging & review), capability diff audit/approval/revocation, `@z-shell/composer`, QuickJS-safe `@z-shell/sdk` & `@z-shell/plugin-api`, and 3 first-party reference plugins (`ai-usage`, `theme-bridges`, `niri-overview`). |
+| **Plugin Ecosystem** | Offline-capable `z-shell plugin` CLI + Settings `22I`/`22K` Plugin Store (`https_json`, `git_json`, `local_file` sources with atomic staging & review), capability diff audit/approval/revocation, `@z-shell/composer`, QuickJS-safe `@z-shell/sdk` & `@z-shell/plugin-api`, and 3 first-party reference plugins (`ai-usage`, `theme-bridges`, `niri`). |
 
 ## Repository Layout
 
@@ -73,7 +73,7 @@ packages/
 plugins/
   ai-usage/            z-shell/ai-usage (ai-usagebar + optional Codex Resets feed)
   theme-bridges/       z-shell/theme-bridges (ShojiWM UDS + reversible Zen Browser CSS)
-  niri-overview/       z-shell/niri-overview (Niri IPC snapshot backfill & viewport layout)
+  niri/                z-shell/niri (Niri controls, overview, hotkeys and managed KDL)
 
 docs/
   adr/                 Architecture Decision Records (0001–0006)
@@ -187,6 +187,12 @@ z-shell-session msg power lock
 > **Note (`[bar.tray]` rollback safety)**: When tray collapse rules are at defaults (`default_action = "show"`, `rules = {}`), `settings.toml` omits `[bar.tray]` completely so older daemons can continue reading the config without unknown-field errors.
 
 ## Configuration
+
+### Niri integration
+
+Enable `z-shell/niri` in the Plugin Store (or approve and enable it with `z-shell plugin`), then open **Settings → Niri**. To activate the managed drop-ins, add `include optional=true "z-shell.kdl"` in your Niri `config.kdl` (Niri 26.04 or newer). Niri applies the first matching `output` block, so put the include before user `output` blocks when managing displays; for merged theme and input settings, later definitions take precedence. The plugin never edits user KDL. Place `z-shell/niri:widget` in `[bar.plugins]` for Niri status and reload alerts. Launcher queries beginning with `?` look up hotkeys; `>` searches live Niri windows, workspaces, and actions.
+
+Display changes are transient until confirmed; **Revert**, **Escape**, or the 15-second timeout restores the previous live settings. Upstream Niri does not support disabling an inherited `focus-follows-mouse` rule from a later include; remove it in your own KDL instead.
 
 User settings live in `$XDG_CONFIG_HOME/z-shell/settings.toml` (hot-reloaded via `z-shell msg settings.reload`); shell-owned durable state lives separately in `$XDG_STATE_HOME/z-shell/state.toml`.
 

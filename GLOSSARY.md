@@ -80,6 +80,10 @@ _Avoid_: Durable state, state file
 A user-configured automation rule binding a committed shell event to a registered control command or allowlisted executable argv.
 _Avoid_: Plugin lifecycle callback
 
+**Managed drop-in**:
+A dedicated external configuration fragment owned by an enabled plugin and explicitly included by a target compositor or application, keeping shell-linked configuration isolated from user-authored dotfiles.
+_Avoid_: Dotfile override, in-place config patch
+
 ### Plugins
 
 **Plugin**:

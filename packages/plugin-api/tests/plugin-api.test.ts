@@ -133,4 +133,40 @@ describe("@z-shell/plugin-api", () => {
 
     client.close();
   });
+
+  test("qualifies launcher entry IDs and defaults the provider prefix to empty", async () => {
+    const transport = new FixtureTransport(() => ({ result: { data: { provider_id: "provider-1" } } }));
+    const client = new ZShellClient(transport);
+    const ctx = createPluginContext("test/plugin", client, {});
+    const unregister = await ctx.registerLauncherProvider("search", {
+      onQuery: () => [],
+      onActivate: () => false,
+    });
+    await unregister();
+    expect(transport.sentFrames.map(frame => frame.params)).toEqual([
+      { name: "launcher.register-provider", args: [], payload: { entry: "test/plugin:search", prefix: "" } },
+      { name: "launcher.unregister-provider", args: [], payload: { provider_id: "provider-1" } },
+    ]);
+    client.close();
+  });
+
+  test("enforces approved launcher entries before sending a registration", async () => {
+    const transport = new FixtureTransport(() => ({ result: { data: { provider_id: "provider-1" } } }));
+    const client = new ZShellClient(transport);
+    try {
+      const ctx = createPluginContext("test/plugin", client, {}, undefined, undefined, {
+        approvedBusPermissions: { launcherProviders: ["test/plugin:search", "test/other:extra"] },
+      });
+      const handlers = { onQuery: () => [], onActivate: () => false };
+      await expect(ctx.registerLauncherProvider("extra", handlers)).rejects.toThrow("test/plugin:extra");
+      const unapproved = createPluginContext("test/plugin", client, {}, undefined, undefined, { approvedBusPermissions: {} });
+      await expect(unapproved.registerLauncherProvider("search", handlers)).rejects.toThrow("test/plugin:search");
+      expect(transport.sentFrames).toEqual([]);
+      const unregister = await ctx.registerLauncherProvider("search", handlers);
+      expect(transport.sentFrames[0]?.params).toMatchObject({ payload: { entry: "test/plugin:search" } });
+      await unregister();
+    } finally {
+      client.close();
+    }
+  });
 });

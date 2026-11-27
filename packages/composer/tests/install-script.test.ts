@@ -53,7 +53,7 @@ function createFakeRepo(root: string): {
     join(root, "tools", "systemd", "z-shell-ui.service.in"),
   );
 
-  for (const plugin of ["ai-usage", "niri-overview", "theme-bridges"]) {
+  for (const plugin of ["ai-usage", "niri", "theme-bridges"]) {
     const pluginDest = join(root, "plugins", plugin);
     mkdirSync(pluginDest, { recursive: true });
     cpSync(join(REPO_ROOT, "plugins", plugin, "plugin.toml"), join(pluginDest, "plugin.toml"));

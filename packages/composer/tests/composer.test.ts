@@ -123,6 +123,16 @@ afterEach(() => {
 });
 
 describe("capabilities", () => {
+  test("KDL read approval does not cover KDL management or launcher registration", () => {
+    const approved = { host: {}, bus: { kdlRead: ["niri"] } };
+    const requested = { host: {}, bus: { kdlManage: ["niri"], launcherProviders: ["acme/tools:search"] } };
+    expect(diffCapabilities(approved, requested)).toEqual({
+      added: requested,
+      removed: approved,
+      requiresApproval: true,
+    });
+  });
+
   test("normalizes, sorts, deduplicates, and unions only non-default authority", () => {
     expect(normalizeHostCapabilities({
       commands: ["zsh", "notify-send", "zsh"],
@@ -284,6 +294,27 @@ describe("computeContentDigest", () => {
 });
 
 describe("parsePluginManifest", () => {
+  test("validates KDL target slugs and limits launcher grants to local launcher entries", () => {
+    const root = temporaryDirectory();
+    const manifest = (permissions: string) => validManifest.replace("[bus_permissions]", `[bus_permissions]\n${permissions}`)
+      + '\n[[launcher_provider]]\nid = "search"\nentry = "src/worker.ts"\n';
+    writePlugin(root, manifest('kdl_read = ["_a1-b_"]\nkdl_manage = ["niri"]\nlauncher_providers = ["z-shell/example:search"]'));
+    expect(parsePluginManifest(root).busPermissions).toMatchObject({
+      kdlRead: ["_a1-b_"], kdlManage: ["niri"], launcherProviders: ["z-shell/example:search"],
+    });
+    for (const permission of [
+      'kdl_read = ["../niri"]',
+      'kdl_manage = ["-niri"]',
+      'kdl_manage = ["Niri"]',
+      'launcher_providers = ["other/example:search"]',
+      'launcher_providers = ["z-shell/example:worker"]',
+      'launcher_providers = ["z-shell/example:undeclared"]',
+    ]) {
+      writePlugin(root, manifest(permission));
+      expect(() => parsePluginManifest(root)).toThrow(`bus_permissions.${permission.split(" ")[0]}`);
+    }
+  });
+
   test("parses the seven-entry manifest schema and redacts secret defaults", () => {
     const root = temporaryDirectory();
     writePlugin(root, validManifest);

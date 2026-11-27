@@ -7,7 +7,7 @@
 - **Core daemon & bus (`z-shelld` + `z-shell`)**:
   - Separate **Public bus channel** and **Host control channel** (same-UID `SO_PEERCRED`, `0600` sockets, `flock` single-instance ownership, mandatory `bus.hello` version negotiation).
   - Strictly ordered **Topics** carrying `daemon_instance_id`, `topic_instance_id`, `revision`, distinct **Source baseline** vs **Subscription snapshot**, `topic.removed`, and slow-consumer `topic.reset`.
-  - Bidirectional plugin extension points in reserved `plugin.` namespaces (**Topics**, **Control commands**, auto-cleaned inhibitors, theme sinks, launcher providers) plus user automation **Hooks** (`event → command`).
+  - Bidirectional plugin extension points in reserved `plugin.` namespaces (**Topics**, **Control commands**, auto-cleaned inhibitors, theme sinks, launcher providers), path-scoped KDL AST inspection and **Managed drop-in** staging, plus user automation **Hooks** (`event → command`).
   - Deterministic `FixtureTransport` supporting async scheduling, disconnect, queue saturation, and session retirement.
 - **Configuration & state**: Strictly separated TOML **User settings** (`settings.toml`, hot-reloadable), **Durable state** (`state.toml`, serialized atomic writes with cross-display locking), and in-memory **Live state**; enforced `offline_mode`.
 - **Plugin ecosystem**:
@@ -24,14 +24,14 @@
   - Session **Polkit agent** (`[polkit].enabled`, default `true`), with a non-secret `session.polkit` topic and host-only identity selection, response, and cancellation. Prompts are hidden while the shell is locking or locked. An unavailable PolicyKit Authority or an existing agent does not prevent daemon startup.
   - Pure-Rust Material 3 HCT dynamic palette engine (optional `matugen` CLI backend), reversible GTK 3/4 linking, and allowlisted template application consuming committed palettes.
   - Dedicated **Wallpaper** service (`crates/z-shell-wallpaper`) managing directory scanning, bounded thumbnail & active-image staging under `$XDG_RUNTIME_DIR/z-shell/media/`, global and per-output durable persistence in `state.toml`, optional lock/sleep-aware slideshow, and automatic theme seed linkage.
-- **First-party reference TS plugins**: `z-shell/ai-usage`, `z-shell/theme-bridges`, and `z-shell/niri-overview` (sleep inhibition is built into core `session.idle` / `idle.caffeine` Keep awake).
+- **First-party reference TS plugins**: `z-shell/ai-usage`, `z-shell/theme-bridges`, and `z-shell/niri` (unified Niri IPC, overview, hotkey search, and KDL **Managed drop-in** integration; sleep inhibition is built into core `session.idle` / `idle.caffeine` Keep awake).
 
 ## Out of scope
 
 - **UI rendering or Wayland pixel/input surfaces in `z-shelld`**: Owned exclusively by `zgui-js` (see `zgui-js` ADR-0002).
 - **Per-entry sandboxing of mutually untrusted plugins inside one QuickJS Session**: Same-session TSX plugins are trusted composed code sealed as one package capability union; isolating untrusted plugins would require OS-level process boundaries.
 - **Compositor-specific IPC inside `z-shelld` core**: Niri, Hyprland, Sway, or ShojiWM private IPC sockets belong in TSX plugins glued over `zgui-js` capabilities and bus extension points.
-- **Window management or managing compositor dotfiles**: Tiling, window rules, output arrangement, and compositor configs stay in the compositor.
+- **Window management or rewriting user-authored compositor dotfiles**: Tiling policy remains in the compositor, and `z-shell` never mutates user-authored compositor config files in place (compositor plugins emit isolated, explicitly included **Managed drop-ins** instead).
 - **C-header build dependencies for core audio/PAM/GTK**: Core builds must not require `libpipewire-dev`, `libpulse-dev`, or `libpam-dev` headers at compile time.
 - **Unrestricted runtime `eval` of arbitrary TSX**: Plugins are statically composed with explicit user-approved capability declarations.
 - **Plaintext clipboard persistence**: If the Secret Service keyring is locked or unavailable, clipboard history degrades to memory-only.

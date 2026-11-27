@@ -1,4 +1,5 @@
 import type { LayerAnchor, Monitor } from "@hewel/zgui";
+import type { BusPermissions, HostCapabilities } from "@z-shell/plugin-api";
 import type { MediaRef } from "@z-shell/sdk";
 
 export type WallpaperFit = "cover" | "contain" | "fill" | "center";
@@ -1242,38 +1243,59 @@ export interface PluginsTopicSnapshot {
   };
 }
 
+type PluginHostCapabilities = HostCapabilities & Required<Pick<HostCapabilities,
+  "commands" | "imagePrefixes" | "unixSockets" | "namedSockets" | "shellSurfaces" | "controlChannel"
+>> & {
+  readonly clipboard?: { readonly readOutsideGesture: boolean };
+  readonly files?: { readonly directories: readonly string[] };
+  readonly sqlite?: { readonly databases: readonly string[] };
+  readonly networkOrigins?: readonly {
+    readonly origin: string;
+    readonly allowInsecureHttp?: boolean;
+    readonly allowPrivateNetworks?: boolean;
+  }[];
+};
+
 export interface CapabilityBundle {
-  readonly host: {
-    readonly commands: readonly string[];
-    readonly image_prefixes: readonly string[];
-    readonly unix_sockets: readonly string[];
-    readonly named_sockets: readonly string[];
-    readonly shell_surfaces: boolean;
-    readonly control_channel: boolean;
-  };
-  readonly bus: {
-    readonly topics_read: readonly string[];
-    readonly topics_publish: readonly string[];
-    readonly commands_register: readonly string[];
-    readonly inhibitors: boolean;
-  };
+  readonly host: PluginHostCapabilities;
+  readonly bus: BusPermissions & Required<Pick<BusPermissions,
+    "topicsRead" | "topicsPublish" | "commandsRegister" | "inhibitors"
+  >>;
 }
 
 export interface CapabilityDiff {
-  readonly host: {
-    readonly commands: readonly string[];
-    readonly image_prefixes: readonly string[];
-    readonly unix_sockets: readonly string[];
-    readonly named_sockets: readonly string[];
-    readonly shell_surfaces: boolean;
-    readonly control_channel: boolean;
-  };
-  readonly bus: {
-    readonly topics_read: readonly string[];
-    readonly topics_publish: readonly string[];
-    readonly commands_register: readonly string[];
-    readonly inhibitors: boolean;
-  };
+  readonly added: CapabilityBundle;
+  readonly removed: CapabilityBundle;
+}
+
+export function describePluginHostCapabilities(host: PluginHostCapabilities): string[] {
+  const list: string[] = [];
+  for (const cmd of host.commands) list.push(`exec:${cmd}`);
+  for (const prefix of host.imagePrefixes) list.push(`images:${prefix}`);
+  for (const socket of host.unixSockets) list.push(`unix:${socket}`);
+  for (const socket of host.namedSockets) list.push(`named-socket:${socket}`);
+  if (host.shellSurfaces) list.push("shell-surfaces");
+  if (host.controlChannel) list.push("control-channel");
+  if (host.clipboard?.readOutsideGesture) list.push("Read clipboard outside a gesture");
+  for (const directory of host.files?.directories ?? []) list.push(`Files: ${directory}`);
+  for (const database of host.sqlite?.databases ?? []) list.push(`SQLite: ${database}`);
+  for (const { origin, allowInsecureHttp, allowPrivateNetworks } of host.networkOrigins ?? []) {
+    const policy = [allowInsecureHttp && "insecure HTTP", allowPrivateNetworks && "private networks"].filter(Boolean);
+    list.push(`Network: ${origin}${policy.length ? ` (${policy.join(", ")})` : ""}`);
+  }
+  return list;
+}
+
+export function describePluginBusPermissions(bus: CapabilityBundle["bus"]): string[] {
+  const list: string[] = [];
+  for (const topic of bus.topicsRead) list.push(`read:${topic}`);
+  for (const topic of bus.topicsPublish) list.push(`publish:${topic}`);
+  for (const command of bus.commandsRegister) list.push(`cmd:${command}`);
+  if (bus.inhibitors) list.push("inhibitors");
+  for (const target of bus.kdlRead ?? []) list.push(`Read KDL: ${target}`);
+  for (const target of bus.kdlManage ?? []) list.push(`Manage KDL drop-ins: ${target}`);
+  for (const entry of bus.launcherProviders ?? []) list.push(`Launcher provider: ${entry}`);
+  return list;
 }
 
 export interface CatalogListItem {
@@ -1346,7 +1368,7 @@ export interface CatalogDetailResponse {
 export interface PluginAuditResponse {
   readonly plugin: PluginSummaryPublic;
   readonly diff: CapabilityDiff;
-  readonly net_added_host_capabilities: readonly string[];
+  readonly net_added_host_capabilities: PluginHostCapabilities;
   readonly current_content_digest: string;
   readonly digest_matches: boolean;
   readonly requested_capabilities: CapabilityBundle;
@@ -1363,7 +1385,7 @@ export interface StagedInstallResponse {
     readonly content_digest: string;
     readonly source_identity: string;
     readonly requested_capabilities: CapabilityBundle;
-    readonly net_added_host_capabilities: readonly string[];
+    readonly net_added_host_capabilities: PluginHostCapabilities;
     readonly resolved_from: string;
   };
 }
@@ -1379,7 +1401,7 @@ export interface StagedUpgradeResponse {
     readonly to_digest: string;
     readonly source_identity: string;
     readonly diff: CapabilityDiff;
-    readonly net_added_host_capabilities: readonly string[];
+    readonly net_added_host_capabilities: PluginHostCapabilities;
     readonly requires_reapproval: boolean;
     readonly resolved_from: string;
     readonly was_revoked: boolean;

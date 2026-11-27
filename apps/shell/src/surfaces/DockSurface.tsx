@@ -1,8 +1,8 @@
 import {
-  Button, For, Image, LayerSurface, Show, createDelay, createEffect, createMemo, createSignal, cx,
+  Button, For, Image, Show, createDelay, createEffect, createMemo, createSignal, cx,
   type Accessor, type Monitor, type NativeChild, type NativeNode, type NativeWindowRect,
 } from "@hewel/zgui";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { mintActivationToken, withActivationToken } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
 import { SPRING_EPSILON, createM3Spring, useMotionScheme, type M3Spring } from "../motion.ts";
@@ -238,7 +238,7 @@ function MonitorDock(props: {
   const [capsuleNode, setCapsuleNode] = createSignal<NativeNode | null>(null);
 
   return (
-    <LayerSurface name={formatSurfaceName("dock", props.monitor().id)} output={props.monitor().id} layer="top"
+    <ShellLayerSurface namespace="z-shell-dock" name={formatSurfaceName("dock", props.monitor().id)} output={props.monitor().id} layer="top"
       anchor={["bottom", "left", "right"]} margin={{ bottom: 0 }} width={layerWidth()} height={dockLayerHeight}
       exclusiveZone={0} keyboard="none" inputRegion={inputRegion()} blurRegion={capsuleNode() ? [capsuleNode()!] : "none"}>
       <box
@@ -256,7 +256,7 @@ function MonitorDock(props: {
           runningOnly={props.runningOnly()}
         />
       </box>
-    </LayerSurface>
+    </ShellLayerSurface>
   );
 }
 

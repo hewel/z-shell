@@ -19,7 +19,7 @@ use crate::bundle::{
     BundleError, bundle_dir_for, materialize_bundle, remove_bundle_tree, verify_bundle,
 };
 use crate::capabilities::{
-    CapabilityBundle, CapabilityDiff, CapabilityMergeError, HostCapabilities,
+    BusPermissions, CapabilityBundle, CapabilityDiff, CapabilityMergeError, HostCapabilities,
     merge_host_capabilities, net_added_host_capabilities,
 };
 use crate::catalog::{CatalogArtifact, CatalogError, ResolvedCatalogRelease};
@@ -419,6 +419,32 @@ impl PluginManager {
     #[must_use]
     pub fn new(paths: ShellPaths) -> Self {
         Self { paths }
+    }
+
+    /// Returns Bus authority for an enabled plugin and its exact installed content digest.
+    ///
+    /// Reads the authoritative registry, not a display overlay or watched topic snapshot.
+    /// Missing, disabled, revoked, and insufficiently approved plugins return `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PluginError`] if the registry cannot be loaded or migrated.
+    pub fn approved_bus_permissions(
+        &self,
+        id: &PluginId,
+        expected_content_digest: &str,
+    ) -> Result<Option<BusPermissions>, PluginError> {
+        let mut registry = self.load_with_migration()?;
+        Ok(registry
+            .plugins
+            .remove(id)
+            .filter(|record| {
+                record.enabled
+                    && record.content_digest == expected_content_digest
+                    && record.is_approved()
+            })
+            .and_then(|record| record.approval)
+            .map(|approval| approval.capabilities.bus))
     }
 
     /// Lists all installed plugins without reading secret plugin settings.

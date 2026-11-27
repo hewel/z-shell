@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { definePlugin, PLUGIN_API_LEVEL } from "@z-shell/plugin-api";
-import type { ZShellClient } from "@z-shell/sdk";
+import { definePlugin, PLUGIN_API_LEVEL, type PluginContext } from "@z-shell/plugin-api";
+import { BusRpcError, FixtureTransport, ZShellClient } from "@z-shell/sdk";
 import type { ComposedServiceDescriptor } from "../src/plugins/composed.ts";
 import { createComposedServiceController, startComposedPluginServices } from "../src/plugins/services.ts";
 
 function makeServiceDescriptor(pluginId: string, importKey: string, settings: Record<string, unknown> = {}): ComposedServiceDescriptor {
   return {
     pluginId,
+    contentDigest: `sha256:${"a".repeat(64)}`,
+    approvedBusPermissions: {},
     id: "service",
     entryId: `${pluginId}:service`,
     kind: "service",
@@ -270,5 +272,118 @@ describe("startComposedPluginServices", () => {
       { entryId: "z-shell/async-cleanup-fail:service", message: "async cleanup failed 1" },
       { entryId: "z-shell/async-cleanup-fail:service", message: "async cleanup failed 2" },
     ]);
+  });
+
+  test("does not overlap leases while setup or cleanup is pending; only the latest restart runs", async () => {
+    const service = makeServiceDescriptor("test/plugin", "worker");
+    const events: string[] = [];
+    const firstSetup = Promise.withResolvers<() => Promise<void>>();
+    let releaseCleanup!: () => void;
+    const cleanup = () => {
+      events.push("unregister:start");
+      const gate = Promise.withResolvers<void>();
+      releaseCleanup = () => {
+        events.push("unregister:done");
+        gate.resolve();
+      };
+      return gate.promise;
+    };
+    const client = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
+    const controller = createComposedServiceController({
+      services: [service],
+      entryImports: { worker: { default: {
+        setup(ctx: PluginContext) {
+          events.push(`register:${ctx.config.generation ?? 0}`);
+          if (ctx.config.generation === undefined) return firstSetup.promise;
+          return cleanup;
+        },
+      } } },
+    }, client);
+
+    controller.restartPlugin(service.pluginId, { generation: 1 });
+    expect(events).toEqual(["register:0"]);
+    firstSetup.resolve(cleanup);
+    await Promise.resolve();
+    expect(events).toEqual(["register:0", "unregister:start"]);
+    controller.restartPlugin(service.pluginId, { generation: 2 });
+    releaseCleanup();
+    await Promise.resolve();
+    expect(events.slice(-2)).toEqual(["unregister:done", "register:2"]);
+
+    controller.restartPlugin(service.pluginId, { generation: 3 });
+    controller.dispose();
+    releaseCleanup();
+    await Promise.resolve();
+    expect(events).toEqual([
+      "register:0", "unregister:start", "unregister:done", "register:2", "unregister:start", "unregister:done",
+    ]);
+    client.close();
+  });
+
+  test("scopes host KDL and settings calls to the verified service identity and preserves Bus errors", async () => {
+    const service = { ...makeServiceDescriptor("test/plugin", "worker"), approvedBusPermissions: { kdlRead: ["niri"], kdlManage: ["niri"] } };
+    const publicTransport = new FixtureTransport(() => ({ result: {} }));
+    const hostTransport = new FixtureTransport(({ params }) => {
+      const { name } = params as { name: string };
+      switch (name) {
+        case "kdl.read":
+          return { result: { data: { root: "config.kdl", exists: false, revision: 4, valid: true, error: null, documents: [], user_nodes: [], includes: [] } } };
+        case "kdl.dropin.stage":
+          return { result: { data: { stage_id: "stage-1", changed: true } } };
+        case "kdl.dropin.commit":
+          return { result: { data: { commit_id: "commit-1", fragment: "rules", changed: true } } };
+        case "kdl.dropin.rollback":
+          return { error: { code: "invalid_params", message: "managed KDL file changed on disk", data: { reason: "disk_conflict" } } };
+        default:
+          return { result: {} };
+      }
+    });
+    const hostClient = new ZShellClient(hostTransport);
+    const client = new ZShellClient(publicTransport);
+    let ctx!: PluginContext;
+    let toggleOverview: (() => void | Promise<void>) | undefined;
+    const uiEvents: string[] = [];
+    const controller = createComposedServiceController({
+      services: [service],
+      entryImports: { worker: { default: { setup(context: PluginContext) { ctx = context; } } } },
+    }, client, undefined, {
+      hostClient: () => hostClient,
+      dismissShellOverlay: () => { uiEvents.push("dismissed"); },
+      registerOverviewHandler(handler) {
+        toggleOverview = handler;
+        return () => { toggleOverview = undefined; };
+      },
+    });
+    try {
+      const kdl = ctx.kdl!;
+      const { revision } = await kdl.read("niri");
+      const { stage_id } = await kdl.stage({ target: "niri", fragment: "rules", content: null, expectedRevision: revision });
+      const { commit_id } = await kdl.commit({ target: "niri", stageId: stage_id });
+      const failure = await kdl.rollback({ target: "niri", commitId: commit_id }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(BusRpcError);
+      expect(failure).toMatchObject({
+        code: "invalid_params", data: { reason: "disk_conflict" },
+      });
+      expect(await ctx.patchPluginSettings?.({ sync: false })).toBe(true);
+      const unregister = ctx.registerOverviewHandler!(() => { ctx.dismissShellOverlay!(); });
+      await toggleOverview?.();
+      unregister();
+      expect(toggleOverview).toBeUndefined();
+      expect(uiEvents).toEqual(["dismissed"]);
+
+      const scope = { target: "niri", plugin_id: service.pluginId, content_digest: service.contentDigest };
+      expect(publicTransport.sentFrames).toEqual([]);
+      expect(hostTransport.sentFrames.map(frame => frame.params)).toEqual([
+        { name: "kdl.read", args: [], payload: scope },
+        { name: "kdl.dropin.stage", args: [], payload: { ...scope, fragment: "rules", content: null, expected_revision: 4 } },
+        { name: "kdl.dropin.commit", args: [], payload: { ...scope, stage_id: "stage-1" } },
+        { name: "kdl.dropin.rollback", args: [], payload: { ...scope, commit_id: "commit-1" } },
+        { name: "settings.patch-plugin", args: [], payload: { plugin_id: service.pluginId, settings: { sync: false } } },
+      ]);
+    } finally {
+      controller.dispose();
+      client.close();
+      hostClient.close();
+    }
   });
 });

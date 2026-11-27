@@ -1,6 +1,6 @@
-import { createEffect, createMemo, createSignal, For, Image, LayerSurface, Show, type Accessor, type Monitor, type NativeChild } from "@hewel/zgui";
+import { createEffect, createMemo, createSignal, For, Image, Show, type Accessor, type Monitor, type NativeChild } from "@hewel/zgui";
 import type { MediaRef } from "@z-shell/sdk";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
@@ -91,7 +91,7 @@ function MonitorWallpaper(props: { readonly monitor: Accessor<Monitor> }): Nativ
   const size = createMemo(() => resolveMonitorLogicalSize(props.monitor(), outputs.data()));
   return (
     <Show when={active()}>
-      <LayerSurface
+      <ShellLayerSurface namespace="z-shell-wallpaper"
         name={formatSurfaceName("wallpaper", props.monitor().id)}
         output={props.monitor().id}
         layer="background"
@@ -103,7 +103,7 @@ function MonitorWallpaper(props: { readonly monitor: Accessor<Monitor> }): Nativ
         inputRegion="empty"
       >
         <WallpaperContent monitor={props.monitor} active={active} />
-      </LayerSurface>
+      </ShellLayerSurface>
     </Show>
   );
 }

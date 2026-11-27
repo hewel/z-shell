@@ -5259,8 +5259,8 @@ describe("apps/shell design geometry & pixel lint", () => {
                 latest_version: "1.3.0",
                 installed: pendingWeatherPlugin,
                 installed_capabilities: {
-                  host: { commands: [], image_prefixes: [], unix_sockets: [], named_sockets: [], shell_surfaces: false, control_channel: false },
-                  bus: { topics_read: ["desktop.notifications"], topics_publish: [], commands_register: ["weather.refresh"], inhibitors: false },
+                  host: { commands: [], imagePrefixes: [], unixSockets: [], namedSockets: [], shellSurfaces: false, controlChannel: false },
+                  bus: { topicsRead: ["desktop.notifications"], topicsPublish: [], commandsRegister: ["weather.refresh"], inhibitors: false },
                 },
                 offerings: [{
                   source_id: "official",
@@ -5299,15 +5299,21 @@ describe("apps/shell design geometry & pixel lint", () => {
               data: {
                 plugin: pendingWeatherPlugin,
                 diff: {
-                  host: { commands: [], image_prefixes: [], unix_sockets: [], named_sockets: [], shell_surfaces: false, control_channel: false },
-                  bus: { topics_read: ["desktop.notifications"], topics_publish: [], commands_register: ["weather.refresh"], inhibitors: false },
+                  added: {
+                    host: { commands: [], imagePrefixes: [], unixSockets: [], namedSockets: [], shellSurfaces: false, controlChannel: false },
+                    bus: { topicsRead: ["desktop.notifications"], topicsPublish: [], commandsRegister: ["weather.refresh"], inhibitors: false },
+                  },
+                  removed: {
+                    host: { commands: [], imagePrefixes: [], unixSockets: [], namedSockets: [], shellSurfaces: false, controlChannel: false },
+                    bus: { topicsRead: [], topicsPublish: [], commandsRegister: [], inhibitors: false },
+                  },
                 },
-                net_added_host_capabilities: [],
+                net_added_host_capabilities: { commands: [], imagePrefixes: [], unixSockets: [], namedSockets: [], shellSurfaces: false, controlChannel: false },
                 current_content_digest: "sha256:aaa111bbb222",
                 digest_matches: true,
                 requested_capabilities: {
-                  host: { commands: [], image_prefixes: [], unix_sockets: [], named_sockets: [], shell_surfaces: false, control_channel: false },
-                  bus: { topics_read: ["desktop.notifications"], topics_publish: [], commands_register: ["weather.refresh"], inhibitors: false },
+                  host: { commands: [], imagePrefixes: [], unixSockets: [], namedSockets: [], shellSurfaces: false, controlChannel: false },
+                  bus: { topicsRead: ["desktop.notifications"], topicsPublish: [], commandsRegister: ["weather.refresh"], inhibitors: false },
                 },
               },
             },

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { buildShellApplication } from "@z-shell/composer";
 import type { PublishedApplication } from "@hewel/zgui-build";
-import { buildShellPreviewFixture, makeSamplePluginsTopicSnapshot, makeTinyPngBytes } from "./fixture-builder.ts";
+import { buildShellPreviewFixture, makeSamplePluginsTopicSnapshot, makeTinyPngBytes, type FixtureCommandExpectation } from "./fixture-builder.ts";
 import {
   buildPublishedShell,
   createPreviewWorkspace,
@@ -855,6 +855,16 @@ describe("apps/shell preview", () => {
           { id: "idle-warning-and-reveal", op: "clock.advance", byMs: 100 },
           { id: "capture-idle-fade", op: "capture", surface: "idle-fade-dp-1", captureId: "idle-fade-dp-1" },
           { id: "capture-kimpanel", op: "capture", surface: "kimpanel-popup", captureId: "kimpanel-popup" },
+          { id: "ime-and-idle-namespaces", op: "service.emit", channel: "control.message", value: {
+            args: ["layer-namespaces"], reply: { text: JSON.stringify([
+              { name: "bar-backdrop-dp-1", output: "dp-1", namespace: "z-shell-backdrop" },
+              { name: "bar-dp-1", output: "dp-1", namespace: "z-shell-bar" },
+              { name: "idle-fade-dp-1", output: "dp-1", namespace: "z-shell-backdrop" },
+              { name: "kimpanel-popup", output: "dp-1", namespace: "z-shell-kimpanel" },
+              { name: "notification-toasts", output: "dp-1", namespace: "z-shell-notifications" },
+              { name: "osd-overlay", output: "dp-1", namespace: "z-shell-osd" },
+            ]) },
+          } },
           {
             id: "select-second-candidate",
             op: "pointer.click",
@@ -1007,6 +1017,13 @@ describe("apps/shell preview", () => {
           { id: "daemon-events", op: "clock.advance", byMs: 30 },
           { id: "ready", op: "settle" },
           { id: "capture-dock", op: "capture", surface: "dock-dp-1", captureId: "dock-dp-1" },
+          { id: "dock-namespace", op: "service.emit", channel: "control.message", value: {
+            args: ["layer-namespaces"], reply: { text: JSON.stringify([
+              { name: "bar-backdrop-dp-1", output: "dp-1", namespace: "z-shell-backdrop" },
+              { name: "bar-dp-1", output: "dp-1", namespace: "z-shell-bar" },
+              { name: "dock-dp-1", output: "dp-1", namespace: "z-shell-dock" },
+            ]) },
+          } },
           {
             id: "launch-cold-boot-pinned-app",
             op: "pointer.click",
@@ -1076,6 +1093,47 @@ describe("apps/shell preview", () => {
     } finally {
       cleanup();
     }
+  });
+
+  previewTest("Launcher renders and activates the Niri provider's prefixed results", () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-niri-launcher-");
+    const fixture = join(workspace, "fixture.json");
+    const scenario = join(workspace, "scenario.json");
+    try {
+      const provider_id = "provider-1";
+      const timeline = createVirtualTimeline();
+      const commands: FixtureCommandExpectation[] = [];
+      timeline.step({ id: "output", op: "monitors.set", monitors: [{ id: "dp-1", name: "DP-1", x: 0, y: 0,
+        width: 1440, height: 900, scale: 1, refreshRateMilliHz: 60000 }] });
+      timeline.advance("daemon-ready", 30);
+      timeline.step({ id: "open-launcher", op: "pointer.click", button: "primary", target: { surface: "bar-dp-1", testId: "bar-launcher" } });
+      const query = (query_id: number, text: string, item?: { title: string; item_id: string }) => {
+        commands.push({ id: 25 + query_id, name: "launcher.query", payload: { query: text, query_id, limit: 18 },
+          atMs: timeline.after(5), result: { data: { query_id, items: item ? [{ ...item, provider_id }] : [] } } });
+        timeline.advance(`query-${query_id}-reply`, 10);
+        if (item) timeline.step({ id: `show-query-${query_id}`, op: "assert", target: {
+          surface: "launcher-overlay", testId: `launcher-item-${provider_id}-${item.item_id}`,
+        }, check: { property: "exists", equals: true } });
+      };
+      query(1, "");
+      timeline.step({ id: "query-hotkeys", op: "text.commit", surface: "launcher-overlay", text: "? overview" });
+      query(2, "? overview", { item_id: "bind:overview", title: "Toggle overview hotkey" });
+      timeline.step({ id: "close-hotkeys", op: "key.press", surface: "launcher-overlay", key: "Escape" });
+      timeline.advance("hotkeys-exit", 250);
+      timeline.step({ id: "reopen-launcher", op: "pointer.click", button: "primary", target: { surface: "bar-dp-1", testId: "bar-launcher" } });
+      query(3, "");
+      timeline.step({ id: "query-actions", op: "text.commit", surface: "launcher-overlay", text: "> terminal" });
+      query(4, "> terminal", { item_id: "window:42", title: "Terminal" });
+      timeline.advance("action-tile-enter", 180);
+      timeline.step({ id: "activate-window", op: "pointer.click", button: "primary",
+        target: { surface: "launcher-overlay", testId: `launcher-item-${provider_id}-window:42` } });
+      commands.push({ id: 30, name: "launcher.activate", payload: { query_id: 4, provider_id, item_id: "window:42" }, atMs: timeline.after(5) });
+      timeline.advance("launcher-exit", 250);
+      writeFileSync(fixture, JSON.stringify(buildShellPreviewFixture({ id: "niri-launcher", commands })));
+      writeFileSync(scenario, JSON.stringify({ schemaVersion: 1, id: "niri-launcher",
+        requiredCapabilities: ["surface.multiple", "virtual-time"], steps: timeline.steps }));
+      expectCleanPreview(runPreview(fixture, scenario, out), 0, 2);
+    } finally { cleanup(); }
   });
 
   previewTest("ADR-0004 Session Lock: multi-output opaque SessionLockSurface, PAM failure -> retry -> scoped unlock, plus compositor refusal", () => {
@@ -1813,9 +1871,31 @@ describe("apps/shell preview", () => {
             target: { surface: "osd-overlay", testId: "osd-value" },
             check: { property: "text", equals: "80%" },
           },
+          {
+            id: "layer-namespaces-before-hotplug", op: "service.emit", channel: "control.message",
+            value: { args: ["layer-namespaces"], reply: { text: JSON.stringify([
+              { name: "bar-backdrop-dp-1", output: "dp-1", namespace: "z-shell-backdrop" },
+              { name: "bar-backdrop-hdmi-1", output: "hdmi-1", namespace: "z-shell-backdrop" },
+              { name: "bar-dp-1", output: "dp-1", namespace: "z-shell-bar" },
+              { name: "bar-hdmi-1", output: "hdmi-1", namespace: "z-shell-bar" },
+              { name: "launcher-overlay", output: "dp-1", namespace: "z-shell-overlay" },
+              { name: "notification-toasts", output: "dp-1", namespace: "z-shell-notifications" },
+              { name: "osd-overlay", output: "dp-1", namespace: "z-shell-osd" },
+            ]) } },
+          },
           { id: "remove-primary-output", op: "monitors.set", monitors: [hdmi1] },
           { id: "retargeted-launcher-reply", op: "clock.advance", byMs: 550 },
           { id: "hotplug-settled", op: "settle" },
+          {
+            id: "layer-namespaces-after-hotplug", op: "service.emit", channel: "control.message",
+            value: { args: ["layer-namespaces"], reply: { text: JSON.stringify([
+              { name: "bar-backdrop-hdmi-1", output: "hdmi-1", namespace: "z-shell-backdrop" },
+              { name: "bar-hdmi-1", output: "hdmi-1", namespace: "z-shell-bar" },
+              { name: "launcher-overlay", output: "hdmi-1", namespace: "z-shell-overlay" },
+              { name: "notification-toasts", output: "hdmi-1", namespace: "z-shell-notifications" },
+              { name: "osd-overlay", output: "hdmi-1", namespace: "z-shell-osd" },
+            ]) } },
+          },
           {
             id: "toast-after-hotplug",
             op: "assert",
@@ -2195,6 +2275,7 @@ describe("apps/shell preview", () => {
         join(stagedShellDir, "src", "plugins", "synthetic-plugins.tsx"),
         `import { Button, type NativeChild } from "@hewel/zgui";
 import { definePlugin, PLUGIN_API_LEVEL } from "@z-shell/plugin-api";
+import type { PluginWidgetProps } from "@z-shell/sdk/zgui";
 
 export const brokenService = definePlugin({
   manifest: {
@@ -2218,11 +2299,16 @@ export function BrokenWidget(): NativeChild {
   throw new Error("broken widget boom");
 }
 
-export function HealthyWidget(props: { readonly onOpenPanel: (entryId?: string) => void }): NativeChild {
+export function HealthyWidget(props: PluginWidgetProps): NativeChild {
   return (
-    <Button testId="healthy-plugin-btn" onClick={() => props.onOpenPanel("bad-panel")}>
-      <text>Healthy 99%</text>
-    </Button>
+    <row>
+      <Button testId="healthy-plugin-btn" onClick={() => props.onOpenPanel("bad-panel")}>
+        <text>Healthy 99%</text>
+      </Button>
+      <Button testId="healthy-widget-settings" onClick={() => props.onOpenSettings?.()}>
+        <text>Settings</text>
+      </Button>
+    </row>
   );
 }
 
@@ -2241,7 +2327,7 @@ export function HealthySettings(): NativeChild {
       );
       writeFileSync(
         join(stagedShellDir, "src", "plugins", "composed.ts"),
-        `import type { PluginEntryKind } from "@z-shell/plugin-api";
+        `import type { BusPermissions, PluginEntryKind } from "@z-shell/plugin-api";
 import {
   BrokenLayer,
   BrokenPanel,
@@ -2254,6 +2340,8 @@ export type { ComposedPluginBundle } from "./PluginHost.tsx";
 
 export interface ComposedServiceDescriptor {
   readonly pluginId: string;
+  readonly contentDigest: string;
+  readonly approvedBusPermissions: BusPermissions;
   readonly id: string;
   readonly entryId: string;
   readonly kind: Extract<PluginEntryKind, "service">;
@@ -2270,7 +2358,7 @@ export interface ComposedEntryInstanceDescriptor {
   readonly pluginId: string;
   readonly id: string;
   readonly entryId: string;
-  readonly kind: Exclude<PluginEntryKind, "service">;
+  readonly kind: Exclude<PluginEntryKind, "service" | "launcher_provider">;
   readonly entry: string;
   readonly title?: string;
   readonly description?: string;
@@ -2296,6 +2384,8 @@ export const entryImports: Readonly<Record<string, Record<string, unknown>>> = {
 export const services: readonly ComposedServiceDescriptor[] = [
   {
     pluginId: "acme/broken",
+    contentDigest: "sha256:${"a".repeat(64)}",
+    approvedBusPermissions: {},
     id: "service",
     entryId: "acme/broken:service",
     kind: "service",
@@ -2436,9 +2526,9 @@ export default composedPlugins;
       timeline.step({ id: "capture-broken-settings", op: "capture", surface: "settings-window", captureId: "broken-settings" });
 
       timeline.step({
-        id: "nav-healthy-settings",
+        id: "widget-opens-its-settings",
         op: "pointer.click",
-        target: { surface: "settings-window", testId: "settings-nav-plugin-healthy-settings" },
+        target: { surface: "bar-dp-1", testId: "healthy-widget-settings" },
         button: "primary",
       });
       timeline.advance("healthy-settings-settle", 200);

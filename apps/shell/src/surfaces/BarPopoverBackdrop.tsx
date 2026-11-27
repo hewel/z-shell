@@ -1,4 +1,5 @@
-import { For, LayerSurface, createEffect, createMemo, cx, focus, type NativeChild, type NativeNode } from "@hewel/zgui";
+import { For, createEffect, createMemo, cx, focus, type NativeChild, type NativeNode } from "@hewel/zgui";
+import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { useShellStore } from "../store.ts";
 import { formatSurfaceName, resolveMonitorLogicalSize } from "../topics.ts";
 import styles from "./BarPopoverBackdrop.module.css";
@@ -17,7 +18,7 @@ export function BarPopoverBackdrop(): NativeChild {
           if (ownsKeyboard && backdropNode) focus(backdropNode);
         });
         return (
-          <LayerSurface
+          <ShellLayerSurface namespace="z-shell-backdrop"
             name={formatSurfaceName("bar-backdrop", monitor().id)}
             output={monitor().id}
             layer="top"
@@ -51,7 +52,7 @@ export function BarPopoverBackdrop(): NativeChild {
               }}
               class={cx(styles.backdrop)}
             />
-          </LayerSurface>
+          </ShellLayerSurface>
         );
       }}
     </For>

@@ -9,6 +9,7 @@ import {
   type CommandHandler,
   type CommandInvokeResult,
   type InhibitorScope,
+  type LauncherProviderHandlers,
   type SubscribeOptions,
   type TopicListener,
   type TopicSnapshot,
@@ -62,6 +63,9 @@ export interface BusPermissions {
   readonly topicsPublish?: readonly string[];
   readonly commandsRegister?: readonly string[];
   readonly inhibitors?: boolean;
+  readonly kdlRead?: readonly string[];
+  readonly kdlManage?: readonly string[];
+  readonly launcherProviders?: readonly string[];
 }
 
 /**
@@ -89,11 +93,90 @@ export interface EntryInstanceScope {
   readonly outputId?: string;
 }
 
+/** Numbers retain their original KDL spelling, including values outside JS's exact range. */
+export type KdlValueAst = string | boolean | null | { readonly kind: "number"; readonly raw: string };
+
+export interface KdlEntryAst {
+  readonly name: string | null;
+  readonly ty: string | null;
+  readonly value: KdlValueAst;
+}
+
+export interface KdlNodeAst {
+  readonly name: string;
+  readonly ty: string | null;
+  readonly entries: readonly KdlEntryAst[];
+  readonly children: readonly KdlNodeAst[] | null;
+  readonly source_path: string;
+}
+
+export interface KdlDocumentAst {
+  readonly path: string;
+  readonly managed: boolean;
+  readonly dialect: "v1" | "v2";
+  readonly nodes: readonly KdlNodeAst[];
+}
+
+export interface KdlIncludeEdge {
+  readonly from: string;
+  readonly target: string;
+  readonly optional: boolean;
+  readonly status: "loaded" | "optional_missing";
+  readonly managed: boolean;
+}
+
+export interface KdlReadData {
+  readonly root: string;
+  readonly exists: boolean;
+  readonly revision: number;
+  /** User document bytes only; does not advance for managed drop-in writes. */
+  readonly user_revision?: number;
+  readonly valid: boolean;
+  readonly error: string | null;
+  readonly documents: readonly KdlDocumentAst[];
+  readonly user_nodes: readonly KdlNodeAst[];
+  readonly includes: readonly KdlIncludeEdge[];
+}
+
+export interface KdlStageData {
+  readonly stage_id: string;
+  readonly changed: boolean;
+}
+
+export interface KdlCommitData {
+  readonly commit_id: string;
+  readonly fragment: string;
+  readonly changed: boolean;
+}
+
+export interface KdlRollbackData {
+  readonly fragment: string;
+  readonly restored: "previous" | "absent";
+}
+
+export interface PluginKdlClient {
+  read(target: string): Promise<KdlReadData>;
+  stage(input: { target: string; fragment: string; content: string | null; expectedRevision?: number }): Promise<KdlStageData>;
+  commit(input: { target: string; stageId: string }): Promise<KdlCommitData>;
+  rollback(input: { target: string; commitId: string }): Promise<KdlRollbackData>;
+}
+
+export interface PluginRuntimeHooks {
+  /** When supplied by the host, authorizes only the listed launcher entry IDs. */
+  readonly approvedBusPermissions?: BusPermissions;
+  readonly kdl?: PluginKdlClient;
+  patchPluginSettings?(patch: Readonly<Record<string, unknown>>): Promise<boolean>;
+  dismissShellOverlay?(): void;
+  registerOverviewHandler?(handler: () => void | Promise<void>): () => void;
+}
+
+export type { LauncherProviderHandlers } from "@z-shell/sdk";
+
 /**
  * Scoped plugin runtime handle: intentionally omits raw `ZShellClient` so plugins interact only
  * through namespace-prefixed, revocable operations.
  */
-export interface PluginContext<TConfig extends Record<string, unknown> = Record<string, unknown>> {
+export interface PluginContext<TConfig extends Record<string, unknown> = Record<string, unknown>> extends Omit<PluginRuntimeHooks, "approvedBusPermissions"> {
   readonly pluginId: string;
   readonly config: Readonly<TConfig>;
   readonly instance?: EntryInstanceScope;
@@ -112,6 +195,7 @@ export interface PluginContext<TConfig extends Record<string, unknown> = Record<
     description: string,
     handler: CommandHandler,
   ): Promise<() => Promise<void>>;
+  registerLauncherProvider(entryName: string, handlers: LauncherProviderHandlers, prefix?: string): Promise<() => Promise<void>>;
   invokeCommand(
     name: string,
     args?: readonly string[],
@@ -233,15 +317,19 @@ export function createPluginContext<TConfig extends Record<string, unknown>>(
   defaults: TConfig,
   overrides?: Partial<TConfig>,
   instance?: EntryInstanceScope,
+  hooks?: PluginRuntimeHooks,
 ): PluginContext<TConfig> {
   if (!isValidPluginId(pluginId)) {
     throw new Error(`invalid plugin id: ${JSON.stringify(pluginId)}`);
   }
   const config = Object.freeze({ ...defaults, ...overrides }) as Readonly<TConfig>;
+  const { approvedBusPermissions, ...runtimeHooks } = hooks ?? {};
+  const launcherEntries = approvedBusPermissions && new Set(approvedBusPermissions.launcherProviders);
   const ctxBase: PluginContext<TConfig> = {
     pluginId,
     config,
     ...(instance !== undefined ? { instance: Object.freeze({ ...instance }) } : {}),
+    ...runtimeHooks,
     subscribe(topic, listenerOrOptions) {
       return client.subscribe(topic, listenerOrOptions);
     },
@@ -261,6 +349,13 @@ export function createPluginContext<TConfig extends Record<string, unknown>>(
         handler,
         pluginId,
       );
+    },
+    registerLauncherProvider(entryName, handlers, prefix = "") {
+      const entryId = formatPluginEntryId(pluginId, entryName);
+      if (launcherEntries && !launcherEntries.has(entryId)) {
+        return Promise.reject(new Error(`Launcher provider is not approved: ${entryId}`));
+      }
+      return client.registerLauncherProvider(entryId, prefix, handlers);
     },
     invokeCommand(name, args, payload) {
       return client.invokeCommand(name, args, payload);

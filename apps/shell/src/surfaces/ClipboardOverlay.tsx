@@ -1,4 +1,5 @@
-import { LayerSurface, Show, type NativeChild } from "@hewel/zgui";
+import { Show, type NativeChild } from "@hewel/zgui";
+import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { createRetainedPresence, dialogMotionStyle, scrimBackdrop, useMotionScheme, type M3Spring } from "../motion.ts";
 import { ClipboardPanel } from "../panels/ClipboardPanel.tsx";
 import { useShellStore } from "../store.ts";
@@ -67,11 +68,11 @@ export function ClipboardOverlay(): NativeChild {
           return current ? resolveMonitorLogicalSize(current, outputs.data()) : { width: 1280, height: 720 };
         };
         return (
-          <LayerSurface name="clipboard-overlay" output={output} layer="overlay"
+          <ShellLayerSurface namespace="z-shell-overlay" name="clipboard-overlay" output={output} layer="overlay"
             anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
             exclusiveZone={-1} keyboard="exclusive">
             <ClipboardOverlayContent inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
-          </LayerSurface>
+          </ShellLayerSurface>
         );
       }}
     </Show>

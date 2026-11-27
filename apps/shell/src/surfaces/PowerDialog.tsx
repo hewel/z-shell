@@ -1,5 +1,6 @@
-import { LayerSurface, Show, createEffect, createMemo, createSignal, focus, registerDismissLayer, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
+import { Show, createEffect, createMemo, createSignal, focus, registerDismissLayer, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
 import { M3Button, M3DialogShell } from "@z-shell/sdk/primitives";
+import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import { createRetainedPresence, dialogMotionStyle, scrimBackdrop, useMotionScheme, type M3Spring } from "../motion.ts";
 import { useShellStore } from "../store.ts";
@@ -109,11 +110,11 @@ export function PowerDialog(): NativeChild {
         return (
           <Show when={presence.value()}>
             {entry => (
-              <LayerSurface name="power-dialog" output={output} layer="overlay"
+              <ShellLayerSurface namespace="z-shell-overlay" name="power-dialog" output={output} layer="overlay"
                 anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
                 exclusiveZone={-1} keyboard="exclusive">
                 <PowerDialogContent action={() => entry().action} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
-              </LayerSurface>
+              </ShellLayerSurface>
             )}
           </Show>
         );

@@ -1,9 +1,11 @@
 // Standalone composition. A composed build can replace this file with composed-plugins.ts.
-import type { PluginEntryKind } from "@z-shell/plugin-api";
+import type { BusPermissions, PluginEntryKind } from "@z-shell/plugin-api";
 export type { ComposedPluginBundle } from "./PluginHost.tsx";
 
 export interface ComposedServiceDescriptor {
   readonly pluginId: string;
+  readonly contentDigest: string;
+  readonly approvedBusPermissions: BusPermissions;
   readonly id: string;
   readonly entryId: string;
   readonly kind: Extract<PluginEntryKind, "service">;
@@ -20,7 +22,7 @@ export interface ComposedEntryInstanceDescriptor {
   readonly pluginId: string;
   readonly id: string;
   readonly entryId: string;
-  readonly kind: Exclude<PluginEntryKind, "service">;
+  readonly kind: Exclude<PluginEntryKind, "service" | "launcher_provider">;
   readonly entry: string;
   readonly title?: string;
   readonly description?: string;

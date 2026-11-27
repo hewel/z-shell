@@ -15,7 +15,7 @@ import {
   type TopicResetNotification,
   type TopicUpdate,
 } from "../src/index.ts";
-import { createLinearProgress, createM3Spring, createPresence, createZguiSocketTransport, encodeFileUrlPath, useDaemonMedia, useTopic } from "@z-shell/sdk/zgui";
+import { ShellLayerSurface, createLinearProgress, createM3Spring, createPresence, createZguiSocketTransport, encodeFileUrlPath, getMountedShellLayerNamespaces, useDaemonMedia, useTopic, type ShellLayerNamespace } from "@z-shell/sdk/zgui";
 
 const solidPath = import.meta.resolve("solid-js", import.meta.resolve("@hewel/zgui"));
 if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
@@ -38,6 +38,7 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
   const { createRoot }: { createRoot: typeof SolidCreateRoot } = await import(solidPath);
   const roots = new Set<() => void>();
   const originalServices = Object.getOwnPropertyDescriptor(globalThis, "__zguiServices");
+  const originalShell = Object.getOwnPropertyDescriptor(globalThis, "__zguiShell");
 
   function mount<T>(setup: () => T) {
     return createRoot((dispose) => {
@@ -53,6 +54,8 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
     for (const stop of roots) stop();
     if (originalServices) Object.defineProperty(globalThis, "__zguiServices", originalServices);
     else Reflect.deleteProperty(globalThis, "__zguiServices");
+    if (originalShell) Object.defineProperty(globalThis, "__zguiShell", originalShell);
+    else Reflect.deleteProperty(globalThis, "__zguiShell");
   });
 
   async function settle(): Promise<void> {
@@ -60,6 +63,44 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
     await setImmediate();
     flush();
   }
+
+  test("layer metadata and native placement follow live props and disappear on owner disposal", () => {
+    const open: unknown[] = [];
+    const update: unknown[] = [];
+    const close: unknown[] = [];
+    Object.defineProperty(globalThis, "__zguiShell", { configurable: true, value: {
+      openLayer(name: string, placement: unknown) {
+        return open.push({ name, placement });
+      },
+      updateLayer(id: number, placement: unknown) { update.push({ id, placement }); },
+      closeLayer(id: number) { close.push(id); },
+    } });
+    const [name, setName] = createSignal("wallpaper");
+    const [output, setOutput] = createSignal<string>();
+    const [namespace, setNamespace] = createSignal<ShellLayerNamespace>("z-shell-wallpaper");
+    const [height, setHeight] = createSignal(5);
+    const layer = mount(() => ShellLayerSurface({
+      get name() { return name(); },
+      get output() { return output(); },
+      get namespace() { return namespace(); },
+      get height() { return height(); },
+    }));
+    flush();
+    expect(getMountedShellLayerNamespaces()).toEqual([
+      { name: "wallpaper", output: null, namespace: "z-shell-wallpaper" },
+    ]);
+
+    flush(() => { setName("dock"); setOutput("DP-2"); setNamespace("z-shell-dock"); });
+    expect(getMountedShellLayerNamespaces()).toEqual([
+      { name: "dock", output: "DP-2", namespace: "z-shell-dock" },
+    ]);
+    expect(open[1]).toMatchObject({ name: "dock", placement: { output: "DP-2", height: 5 } });
+    flush(() => { setHeight(50); });
+    expect(update[0]).toMatchObject({ id: 2, placement: { output: "DP-2", height: 50 } });
+    layer.dispose();
+    expect(getMountedShellLayerNamespaces()).toEqual([]);
+    expect(close).toEqual([1, 2]);
+  });
 
   async function connectFixture(respond: FixtureResponder, options?: FixtureOptions) {
     const fixture = new FixtureTransport((request) => {

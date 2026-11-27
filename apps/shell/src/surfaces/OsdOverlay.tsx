@@ -1,5 +1,6 @@
-import { For, LayerSurface, Show, createDelay, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, type Monitor, type NativeChild, type NativeNode } from "@hewel/zgui";
+import { For, Show, createDelay, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, type Monitor, type NativeChild, type NativeNode } from "@hewel/zgui";
 import { M3Slider } from "@z-shell/sdk/primitives";
+import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import {
   createLinearProgress,
@@ -104,11 +105,11 @@ function IdleWarning(props: { warning: Accessor<WarningFade>; monitors: Accessor
       {monitor => {
         const size = createMemo(() => resolveMonitorLogicalSize(monitor(), outputs.data()));
         return (
-          <LayerSurface name={formatSurfaceName("idle-fade", monitor().id)} output={monitor().id} layer="overlay"
+          <ShellLayerSurface namespace="z-shell-backdrop" name={formatSurfaceName("idle-fade", monitor().id)} output={monitor().id} layer="overlay"
             anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
             exclusiveZone={-1} keyboard="none" inputRegion="empty">
             <IdleScrim monitorId={monitor().id} warning={props.warning} seconds={seconds} />
-          </LayerSurface>
+          </ShellLayerSurface>
         );
       }}
     </For>
@@ -141,14 +142,14 @@ export function OsdOverlay(): NativeChild {
             if (!disposed) setPillNode(node);
           };
           return (
-            <LayerSurface name="osd-overlay" output={output} layer="overlay" anchor={["bottom"]}
+            <ShellLayerSurface namespace="z-shell-osd" name="osd-overlay" output={output} layer="overlay" anchor={["bottom"]}
               margin={{ bottom: 52 }} width={344} height={108} keyboard="none" inputRegion="empty" blurRegion={pillNode() ? [pillNode()!] : "none"}>
               <box class={styles.osdContainer}>
                 <Show when={osdPresence.value()}>
                   {entry => <OsdPill osd={() => entry().payload} spatial={osdPresence.progress} opacity={osdPresence.opacity} pillRef={bindPillRef} />}
                 </Show>
               </box>
-            </LayerSurface>
+            </ShellLayerSurface>
           );
         }}
       </Show>

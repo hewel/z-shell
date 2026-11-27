@@ -581,7 +581,7 @@ ZGUI_HOST_BIN="$(resolve_host_binary)"
 Z_SHELL_BIN="$REPO_ROOT/target/release/z-shell"
 
 if (( ENABLE_FIRST_PARTY == 1 )); then
-  for plugin_name in ai-usage niri-overview theme-bridges; do
+  for plugin_name in ai-usage niri theme-bridges; do
     plugin_id="z-shell/$plugin_name"
     if "$Z_SHELL_BIN" --json plugin audit "$plugin_id" >/dev/null 2>&1; then
       "$Z_SHELL_BIN" plugin sync "$plugin_id" >/dev/null
@@ -592,7 +592,7 @@ if (( ENABLE_FIRST_PARTY == 1 )); then
     "$Z_SHELL_BIN" plugin enable "$plugin_id" >/dev/null
   done
 elif (( BUILD_STANDALONE == 0 )) && [[ -x "$Z_SHELL_BIN" ]]; then
-  for plugin_name in ai-usage niri-overview theme-bridges; do
+  for plugin_name in ai-usage niri theme-bridges; do
     plugin_id="z-shell/$plugin_name"
     plugin_audit="$("$Z_SHELL_BIN" --json plugin audit "$plugin_id" 2>/dev/null || true)"
     if [[ -n "$plugin_audit" && "$plugin_audit" == *"\"source_identity\": \"path:$REPO_ROOT/plugins/$plugin_name\""* ]]; then
@@ -674,7 +674,7 @@ STAGE_PLUGINS="$DATADIR/.bundled-plugins-stage.$$"
 OLD_PLUGINS="$DATADIR/.bundled-plugins-old.$$"
 rm -rf "$STAGE_PLUGINS" "$OLD_PLUGINS"
 mkdir -p "$STAGE_PLUGINS"
-for plugin_name in ai-usage niri-overview theme-bridges; do
+for plugin_name in ai-usage niri theme-bridges; do
   mkdir -p "$STAGE_PLUGINS/$plugin_name"
   cp "$REPO_ROOT/plugins/$plugin_name/plugin.toml" "$STAGE_PLUGINS/$plugin_name/"
   cp -r "$REPO_ROOT/plugins/$plugin_name/src" "$STAGE_PLUGINS/$plugin_name/"

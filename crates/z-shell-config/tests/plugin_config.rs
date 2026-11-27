@@ -80,7 +80,7 @@ enabled = false
 priority = 250
 
 [bar.plugins]
-left = ["z-shell/niri-overview:status"]
+left = ["z-shell/niri:widget"]
 center = []
 right = [
   "z-shell/sample-keep:bar-indicator",
@@ -108,7 +108,7 @@ hidden = ["acme/weather:bar-temp"]
     assert_eq!(parsed.bar.plugins.left.len(), 1);
     assert!(matches!(
         &parsed.bar.plugins.left[0],
-        BarPluginSlot::Entry(entry) if entry.to_string() == "z-shell/niri-overview:status"
+        BarPluginSlot::Entry(entry) if entry.to_string() == "z-shell/niri:widget"
     ));
     assert_eq!(parsed.bar.plugins.right.len(), 3);
     assert!(matches!(

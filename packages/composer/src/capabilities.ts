@@ -27,6 +27,9 @@ const BUS_KEYS: Record<string, true> = {
   topicsPublish: true,
   commandsRegister: true,
   inhibitors: true,
+  kdlRead: true,
+  kdlManage: true,
+  launcherProviders: true,
 };
 
 function assertKnownKeys(value: Record<string, unknown>, allowed: Record<string, true>, context: string): void {
@@ -110,16 +113,25 @@ export function normalizeBusPermissions(value?: BusPermissions | null): BusPermi
     "plugin.",
   );
   const inhibitors = booleanValue(input.inhibitors, "bus.inhibitors");
+  const kdlRead = normalizedStrings(input.kdlRead, "bus.kdlRead");
+  const kdlManage = normalizedStrings(input.kdlManage, "bus.kdlManage");
+  const launcherProviders = normalizedStrings(input.launcherProviders, "bus.launcherProviders");
   const result: {
     topicsRead?: string[];
     topicsPublish?: string[];
     commandsRegister?: string[];
     inhibitors?: boolean;
+    kdlRead?: string[];
+    kdlManage?: string[];
+    launcherProviders?: string[];
   } = {};
   if (topicsRead.length > 0) result.topicsRead = topicsRead;
   if (topicsPublish.length > 0) result.topicsPublish = topicsPublish;
   if (commandsRegister.length > 0) result.commandsRegister = commandsRegister;
   if (inhibitors) result.inhibitors = true;
+  if (kdlRead.length > 0) result.kdlRead = kdlRead;
+  if (kdlManage.length > 0) result.kdlManage = kdlManage;
+  if (launcherProviders.length > 0) result.launcherProviders = launcherProviders;
   return result;
 }
 
@@ -177,14 +189,23 @@ function diffBus(approved: BusPermissions, requested: BusPermissions): BusPermis
     topicsPublish?: string[];
     commandsRegister?: string[];
     inhibitors?: boolean;
+    kdlRead?: string[];
+    kdlManage?: string[];
+    launcherProviders?: string[];
   } = {};
   const topicsRead = listDifference(approved.topicsRead, requested.topicsRead);
   const topicsPublish = listDifference(approved.topicsPublish, requested.topicsPublish);
   const commandsRegister = listDifference(approved.commandsRegister, requested.commandsRegister);
+  const kdlRead = listDifference(approved.kdlRead, requested.kdlRead);
+  const kdlManage = listDifference(approved.kdlManage, requested.kdlManage);
+  const launcherProviders = listDifference(approved.launcherProviders, requested.launcherProviders);
   if (topicsRead.length > 0) result.topicsRead = topicsRead;
   if (topicsPublish.length > 0) result.topicsPublish = topicsPublish;
   if (commandsRegister.length > 0) result.commandsRegister = commandsRegister;
   if (approved.inhibitors === true && requested.inhibitors !== true) result.inhibitors = true;
+  if (kdlRead.length > 0) result.kdlRead = kdlRead;
+  if (kdlManage.length > 0) result.kdlManage = kdlManage;
+  if (launcherProviders.length > 0) result.launcherProviders = launcherProviders;
   return result;
 }
 
@@ -197,6 +218,9 @@ function hasCapabilities(value: PluginCapabilities): boolean {
     value.bus.topicsRead,
     value.bus.topicsPublish,
     value.bus.commandsRegister,
+    value.bus.kdlRead,
+    value.bus.kdlManage,
+    value.bus.launcherProviders,
   ].some((items) => (items?.length ?? 0) > 0) ||
     value.host.shellSurfaces === true ||
     value.host.controlChannel === true ||

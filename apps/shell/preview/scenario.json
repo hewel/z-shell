@@ -54,6 +54,15 @@
     { "id": "capture-wallpaper-dp", "op": "capture", "surface": "wallpaper-dp-1", "captureId": "wallpaper-dp-1" },
     { "id": "capture-wallpaper-hdmi", "op": "capture", "surface": "wallpaper-hdmi-1", "captureId": "wallpaper-hdmi-1" },
     {
+      "id": "layer-namespaces",
+      "op": "service.emit",
+      "channel": "control.message",
+      "value": {
+        "args": ["layer-namespaces"],
+        "reply": { "text": "[{\"name\":\"bar-backdrop-dp-1\",\"output\":\"dp-1\",\"namespace\":\"z-shell-backdrop\"},{\"name\":\"bar-backdrop-hdmi-1\",\"output\":\"hdmi-1\",\"namespace\":\"z-shell-backdrop\"},{\"name\":\"bar-dp-1\",\"output\":\"dp-1\",\"namespace\":\"z-shell-bar\"},{\"name\":\"bar-hdmi-1\",\"output\":\"hdmi-1\",\"namespace\":\"z-shell-bar\"},{\"name\":\"dock-dp-1\",\"output\":\"dp-1\",\"namespace\":\"z-shell-dock\"},{\"name\":\"dock-hdmi-1\",\"output\":\"hdmi-1\",\"namespace\":\"z-shell-dock\"},{\"name\":\"wallpaper-dp-1\",\"output\":\"dp-1\",\"namespace\":\"z-shell-wallpaper\"},{\"name\":\"wallpaper-hdmi-1\",\"output\":\"hdmi-1\",\"namespace\":\"z-shell-wallpaper\"}]" }
+      }
+    },
+    {
       "id": "activate-workspace",
       "op": "pointer.click",
       "target": { "surface": "bar-dp-1", "testId": "ws-3" },

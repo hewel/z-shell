@@ -3,7 +3,7 @@ import {
   type Component, type NativeChild, type NativeNode, type NativeWindowRect,
 } from "@hewel/zgui";
 import { M3Button } from "@z-shell/sdk/primitives";
-import { type PluginSettingsProps } from "@z-shell/sdk/zgui";
+import type { PluginSettingsProps, PluginWidgetProps } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import {
   createRetainedPresence,
@@ -28,8 +28,7 @@ export type ComposedPluginBundle = {
 };
 
 type ClientProps = { readonly client: ShellStore["publicClient"] };
-type OpenPanel = (entryId?: string, anchor?: NativeNode) => void;
-type WidgetProps = ClientProps & { readonly vertical: boolean; readonly onOpenPanel: OpenPanel };
+type OpenPanel = PluginWidgetProps["onOpenPanel"];
 type PanelProps = ClientProps & { readonly onClose: () => void; readonly onOpenSettings?: () => void };
 export type PluginSettingsPageProps = PluginSettingsProps;
 type ActivePluginPanel = {
@@ -165,10 +164,11 @@ function formatPluginTitle(pluginId: string, entryId: string): string {
 
 function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): NativeChild {
   const {
-    publicClient, invokeHostResult, registerPluginBarWidget, registerPluginSettingsPage, pluginSettingsPages, openSettingsWindow,
+    publicClient, hostClient, hostStatus, invokeHostResult, registerPluginBarWidget, registerPluginSettingsPage, pluginSettingsPages, openSettingsWindow,
     reportPluginRuntimeError, clearPluginRuntimeErrors,
     monitors, outputs, settings, theme, sessionLock,
     activePluginPanelId, overlayKind, barPopupGrab, togglePluginPanel, closePluginPanel, dismissBarPopupFromCompositor, recordActiveMonitor,
+    closePanels, registerOverviewHandler,
   } = useShellStore();
   const [pluginPanelData, setPluginPanelData] = createSignal<ActivePluginPanel | null>(null);
   let serviceController: ComposedServiceController | undefined;
@@ -212,7 +212,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
   };
 
   createEffect(
-    () => (props.bundle.services.length > 0 ? publicClient() : undefined),
+    () => props.bundle.services.length > 0 && hostStatus() !== "connecting" ? publicClient() : undefined,
     client => {
       if (!client) {
         serviceController = undefined;
@@ -225,7 +225,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
           kind: "service",
           message: formatErrorMessage(error),
         });
-      });
+      }, { hostClient, dismissShellOverlay: closePanels, registerOverviewHandler });
       serviceController = controller;
       return () => {
         if (serviceController === controller) serviceController = undefined;
@@ -342,6 +342,13 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
             return null;
           }
           if (instance.kind !== "widget") return null;
+          const hasSettings = props.bundle.entryInstances.some(
+            candidate => candidate.kind === "settings_page" && candidate.pluginId === instance.pluginId,
+          );
+          const onOpenSettings = () => {
+            const page = pluginSettingsPages().find(candidate => candidate.pluginId === instance.pluginId);
+            if (page) openSettingsWindow(page.id);
+          };
           const register = (outputId: string) => {
             let slotNode: NativeNode | undefined;
             const onOpenPanel: OpenPanel = (entryId, anchor) => openPanel(instance, outputId, entryId, anchor ?? slotNode);
@@ -365,8 +372,9 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
                       vertical={slotProps.vertical}
                       onError={reportEntryError}
                       render={() => {
-                        const WidgetComponent = entryComponent<WidgetProps>(props.bundle, instance);
-                        return <WidgetComponent client={publicClient} vertical={slotProps.vertical} onOpenPanel={onOpenPanel} />;
+                        const WidgetComponent = entryComponent<PluginWidgetProps>(props.bundle, instance);
+                        return <WidgetComponent client={publicClient} vertical={slotProps.vertical} onOpenPanel={onOpenPanel}
+                          {...(hasSettings ? { onOpenSettings } : {})} />;
                       }}
                     />
                   </box>

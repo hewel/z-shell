@@ -69,6 +69,13 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
           'topics_publish = ["plugin.z-shell.ai-usage.quotas"]',
           'commands_register = ["plugin.z-shell.ai-usage.refresh"]',
           "inhibitors = false",
+          'kdl_read = ["niri"]',
+          'kdl_manage = ["niri"]',
+          'launcher_providers = ["z-shell/ai-usage:search"]',
+          "",
+          "[[launcher_provider]]",
+          'id = "search"',
+          'entry = "src/search.ts"',
           "",
           "[[setting]]",
           'key = "refresh_seconds"',
@@ -96,6 +103,7 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
       );
       writeFileSync(join(pluginDir, "src", "collector.ts"), "export default function collector() {}\n");
       writeFileSync(join(pluginDir, "src", "bar-ring.tsx"), "export default function barRing() { return null; }\n");
+      writeFileSync(join(pluginDir, "src", "search.ts"), 'throw new Error("Bus entry must not be imported");\n');
 
       const runCli = (args: string[]) =>
         Bun.spawnSync(
@@ -129,6 +137,11 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
         outDir,
         candidateId: "interop-cand-1",
         entryInstances: [
+          {
+            pluginId: "z-shell/ai-usage",
+            entryId: "z-shell/ai-usage:search",
+            instanceId: "not-a-surface",
+          },
           {
             pluginId: "z-shell/ai-usage",
             entryId: "z-shell/ai-usage:bar-ring",
@@ -170,6 +183,17 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
       expect(composedSource).toContain("dp1-ring");
       expect(composedSource).toContain("hdmi-ring");
       expect(composedSource).toContain("collector");
+      const { services, entryImports } = require(join(outDir, "composed-plugins.ts"));
+      expect(services[0]).toMatchObject({
+        contentDigest: report.pluginDigests["z-shell/ai-usage"],
+        approvedBusPermissions: {
+          kdlRead: ["niri"],
+          kdlManage: ["niri"],
+          launcherProviders: ["z-shell/ai-usage:search"],
+        },
+      });
+      expect(Object.keys(entryImports)).not.toContain("z-shell/ai-usage:search");
+      expect(report.entryInstances.map(instance => instance.instanceId)).not.toContain("not-a-surface");
     } finally {
       removeTempTree(tempDir);
     }

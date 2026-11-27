@@ -1,6 +1,6 @@
-import { Button, For, Image, LayerSurface, Show, TextField, createEffect, createMemo, createSignal, cx, flush, focus, onCleanup, scrollIntoView, type Accessor, type NativeChild, type NativeKeyEvent, type NativeNode } from "@hewel/zgui";
+import { Button, For, Image, Show, TextField, createEffect, createMemo, createSignal, cx, flush, focus, onCleanup, scrollIntoView, type Accessor, type NativeChild, type NativeKeyEvent, type NativeNode } from "@hewel/zgui";
 import { createVirtualFocus } from "@hewel/zgui/primitives";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { launcherActivationAppId, mintActivationToken, withActivationToken } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
 import { SPRING_EPSILON, createM3Spring, createRetainedPresence, dialogMotionStyle, scrimBackdrop, useMotionScheme, type M3Spring } from "../motion.ts";
@@ -265,11 +265,11 @@ export function LauncherOverlay(): NativeChild {
           return current ? resolveMonitorLogicalSize(current, outputs.data()) : { width: 1280, height: 720 };
         };
         return (
-          <LayerSurface name="launcher-overlay" output={output} layer="overlay"
+          <ShellLayerSurface namespace="z-shell-overlay" name="launcher-overlay" output={output} layer="overlay"
             anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
             exclusiveZone={-1} keyboard="exclusive">
             <LauncherContent allocateQueryId={allocateQueryId} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
-          </LayerSurface>
+          </ShellLayerSurface>
         );
       }}
     </Show>

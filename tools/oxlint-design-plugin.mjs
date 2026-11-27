@@ -2048,6 +2048,36 @@ const rules = {
     },
   },
 
+  "shell-layer-namespace": {
+    meta: {
+      type: "problem",
+      docs: { description: "Require explicit role namespaces on core shell layer surfaces" },
+      schema: [],
+    },
+    create(context) {
+      if (!/(?:^|\/)apps\/shell\/src\//.test((context.filename ?? "").replace(/\\/g, "/"))) return {};
+      return {
+        ImportDeclaration(node) {
+          if (node.source.value !== "@hewel/zgui") return;
+          for (const specifier of node.specifiers) {
+            if (specifier.type === "ImportSpecifier" && specifier.imported.name === "LayerSurface" &&
+                specifier.local.name !== "LayerSurface") {
+              context.report({ node: specifier, message: "Use ShellLayerSurface from @z-shell/sdk/zgui in the shell." });
+            }
+          }
+        },
+        JSXOpeningElement(node) {
+          const name = node.name.type === "JSXMemberExpression" ? node.name.property.name : node.name.name;
+          if (name === "LayerSurface") {
+            context.report({ node, message: "Use ShellLayerSurface with an explicit namespace in the shell." });
+          } else if (name === "ShellLayerSurface" && !getAttr(node, "namespace")?.value) {
+            context.report({ node, message: "ShellLayerSurface requires an explicit namespace prop." });
+          }
+        },
+      };
+    },
+  },
+
   "no-flush-surface-shadow": {
     meta: {
       type: "problem",
@@ -2119,7 +2149,7 @@ const rules = {
       const filename = (context.filename ?? "").replace(/\\/g, "/");
       const inPluginPackage = /(?:^|\/)plugins\/[^/]+\/src\//.test(filename);
       if (inPluginPackage) return {};
-      const PLUGIN_ID_RE = /^(?:z-shell\/)?(?:ai-usage|theme-bridges|niri-overview)$/;
+      const PLUGIN_ID_RE = /^(?:z-shell\/)?(?:ai-usage|theme-bridges|niri)$/;
       return {
         Literal(node) {
           if (typeof node.value !== "string") return;

@@ -1,5 +1,5 @@
-import { Button, For, Image, LayerSurface, Show, createMemo, focus, type Accessor, type Monitor, type NativeChild, type NativeKeyEvent } from "@hewel/zgui";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { Button, For, Image, Show, createMemo, focus, type Accessor, type Monitor, type NativeChild, type NativeKeyEvent } from "@hewel/zgui";
+import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import { createRetainedPresence, dialogMotionStyle, scrimBackdrop, useMotionScheme, type M3Spring } from "../motion.ts";
 import { useShellStore } from "../store.ts";
@@ -347,11 +347,11 @@ export function OverviewOverlay(): NativeChild {
           return current ? resolveMonitorLogicalSize(current, outputs.data()) : { width: 1280, height: 720 };
         };
         return (
-          <LayerSurface name="overview-overlay" output={output} layer="overlay"
+          <ShellLayerSurface namespace="z-shell-overlay" name="overview-overlay" output={output} layer="overlay"
             anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
             exclusiveZone={-1} keyboard="exclusive">
             <OverviewContent monitor={monitor} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
-          </LayerSurface>
+          </ShellLayerSurface>
         );
       }}
     </Show>

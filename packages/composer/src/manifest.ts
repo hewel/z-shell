@@ -5,6 +5,7 @@ import {
   PLUGIN_API_LEVEL,
   formatPluginEntryId,
   isValidPluginId,
+  isValidSlug,
   type BusPermissions,
   type HostCapabilities,
   type PluginEntryKind,
@@ -49,6 +50,9 @@ const BUS_PERMISSION_KEYS: Record<string, true> = {
   topics_publish: true,
   commands_register: true,
   inhibitors: true,
+  kdl_read: true,
+  kdl_manage: true,
+  launcher_providers: true,
 };
 const ENTRY_KEYS: Record<string, true> = {
   id: true,
@@ -203,7 +207,7 @@ function parseHostCapabilities(value: unknown): HostCapabilities {
   return result;
 }
 
-function parseBusPermissions(value: unknown): BusPermissions {
+function parseBusPermissions(value: unknown, entries: readonly ParsedPluginEntry[]): BusPermissions {
   const record = requireRecord(value ?? {}, "bus_permissions");
   assertKnownKeys(record, BUS_PERMISSION_KEYS, "bus_permissions");
   const topicsRead = stringArray(record.topics_read, "bus_permissions.topics_read");
@@ -219,18 +223,38 @@ function parseBusPermissions(value: unknown): BusPermissions {
       }
     }
   }
+  const kdlTargets = (key: "kdl_read" | "kdl_manage") => {
+    const context = `bus_permissions.${key}`;
+    const targets = stringArray(record[key], context);
+    if (!targets.every(isValidSlug)) throw new Error(`${context} expects lowercase target slugs`);
+    return targets;
+  };
+  const kdlRead = kdlTargets("kdl_read");
+  const kdlManage = kdlTargets("kdl_manage");
+  const launcherProviders = stringArray(record.launcher_providers, "bus_permissions.launcher_providers");
+  for (const provider of launcherProviders) {
+    if (!entries.some(entry => entry.kind === "launcher_provider" && entry.entryId === provider)) {
+      throw new Error("bus_permissions.launcher_providers expects an author/plugin:entry declared as a launcher provider in this manifest");
+    }
+  }
 
   const result: {
     topicsRead?: string[];
     topicsPublish?: string[];
     commandsRegister?: string[];
     inhibitors?: boolean;
+    kdlRead?: string[];
+    kdlManage?: string[];
+    launcherProviders?: string[];
   } = {};
   if (record.topics_read !== undefined) result.topicsRead = topicsRead;
   if (record.topics_publish !== undefined) result.topicsPublish = topicsPublish;
   if (record.commands_register !== undefined) result.commandsRegister = commandsRegister;
   const inhibitors = optionalBoolean(record, "inhibitors", "bus_permissions");
   if (inhibitors !== undefined) result.inhibitors = inhibitors;
+  if (kdlRead.length > 0) result.kdlRead = kdlRead;
+  if (kdlManage.length > 0) result.kdlManage = kdlManage;
+  if (launcherProviders.length > 0) result.launcherProviders = launcherProviders;
   return result;
 }
 
@@ -417,6 +441,7 @@ export function parsePluginManifest(pluginRoot: string): ParsedPluginManifest {
   ) {
     throw new Error(`plugin_api must be a positive integer <= ${PLUGIN_API_LEVEL}`);
   }
+  const entries = parseEntries(record, id, pluginRoot, canonicalRoot);
   const result: {
     id: string;
     name: string;
@@ -438,9 +463,9 @@ export function parsePluginManifest(pluginRoot: string): ParsedPluginManifest {
     license: optionalString(record, "license", "plugin.toml") ?? "MIT",
     dependencies: stringArray(record.dependencies, "dependencies"),
     hostCapabilities: parseHostCapabilities(record.host_capabilities),
-    busPermissions: parseBusPermissions(record.bus_permissions),
+    busPermissions: parseBusPermissions(record.bus_permissions, entries),
     settings: parseSettings(record.setting, "setting"),
-    entries: parseEntries(record, id, pluginRoot, canonicalRoot),
+    entries,
   };
   const author = optionalString(record, "author", "plugin.toml");
   const description = optionalString(record, "description", "plugin.toml");
