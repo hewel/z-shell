@@ -69,11 +69,11 @@ Human-editable declarative configuration stored in `settings.toml` under `$XDG_C
 _Avoid_: Preferences, config state
 
 **Durable state**:
-Recoverable shell-owned state persisted separately in `state.toml` under `$XDG_STATE_HOME/z-shell/` (such as pinned apps, last wallpaper, or owner-scoped UI tables).
+Recoverable shell-owned state preserved across daemon restarts—such as pinned apps, wallpaper assignments, Do Not Disturb, Keep awake presets and boot-scoped timed leases, plugin registrations, and encrypted clipboard or notification histories.
 _Avoid_: Settings, config, live state
 
 **Live state**:
-Process-local ephemeral observations and connection-scoped leases (such as connected clients, active inhibitors, sleep hold, or pending unlock approvals) that never persist across daemon restarts.
+Process-local ephemeral observations and connection-scoped leases—such as connected clients, external or indefinite inhibitors, open notification lifetimes, sleep hold, and pending unlock approvals—that never survive a daemon restart.
 _Avoid_: Durable state, state file
 
 **Hook**:
@@ -139,6 +139,14 @@ _Avoid_: Auth thread
 **Clipboard payload**:
 The original bytes of a Wayland clipboard selection paired with its advertised MIME type and encoding, preserved verbatim without lossy transcoding.
 _Avoid_: Clip, snippet
+
+**Archived notification**:
+A closed desktop notification retained for read-only review in notification history without live popup, action invocation, or replacement semantics, hidden from public observers while the session is locked.
+_Avoid_: History message, unread toast
+
+**Keep awake**:
+A manual sleep-only inhibition lease paired with a remembered duration preset, allowing screen-off and lock rules to proceed; timed leases survive daemon restarts within the same OS boot, whereas indefinite leases end when the daemon stops.
+_Avoid_: Caffeine mode, full idle inhibit
 
 **Input method**:
 The active text-input engine state—selected layout or engine label, icon, properties, and switchable group entries—exposed on a low-frequency desktop topic for bar indicators and menus.

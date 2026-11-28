@@ -18,13 +18,15 @@ use toml_edit::{
 };
 use z_shell_protocol::PluginId;
 
-const ALLOWED_PATCH_SECTIONS: [&str; 8] = [
+const ALLOWED_PATCH_SECTIONS: [&str; 10] = [
     "general",
     "bar",
     "theme",
     "ime",
     "polkit",
     "wallpaper",
+    "clipboard",
+    "notifications",
     "idle",
     "plugins",
 ];
@@ -810,12 +812,13 @@ pre_action_fade_seconds = 1
 
         let loaded = store.load_settings().unwrap();
         assert_eq!(loaded.idle.pre_action_fade_seconds, 5);
-        assert_eq!(loaded.idle.rules.len(), 3);
-        assert_eq!(loaded.idle.rules[0].name, "lock");
-        assert!(loaded.idle.rules[0].enabled);
-        assert_eq!(loaded.idle.rules[1].locked_timeout_seconds, Some(60));
+        let rules = loaded.idle.rules.as_ref().unwrap();
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[0].name, "lock");
+        assert!(rules[0].enabled);
+        assert_eq!(rules[1].locked_timeout_seconds, Some(60));
         assert_eq!(
-            loaded.idle.rules[2].action,
+            rules[2].action,
             crate::settings::IdleRuleAction::CustomCommand(vec![
                 "notify-send".to_owned(),
                 "idle".to_owned()
@@ -824,7 +827,8 @@ pre_action_fade_seconds = 1
 
         // Duplicate names must fail validation.
         let mut invalid = loaded.clone();
-        invalid.idle.rules.push(invalid.idle.rules[0].clone());
+        let dup = invalid.idle.rules.as_ref().unwrap()[0].clone();
+        invalid.idle.rules.as_mut().unwrap().push(dup);
         assert!(matches!(
             store.save_settings(&invalid),
             Err(ConfigError::Validation(_))
@@ -832,7 +836,7 @@ pre_action_fade_seconds = 1
 
         // Enabled rule with zero timeout must fail validation.
         let mut zero_timeout = loaded;
-        zero_timeout.idle.rules[0].timeout_seconds = 0;
+        zero_timeout.idle.rules.as_mut().unwrap()[0].timeout_seconds = 0;
         assert!(matches!(
             store.save_settings(&zero_timeout),
             Err(ConfigError::Validation(_))
@@ -922,8 +926,9 @@ seed_color = "#A6C8FF"
             crate::settings::MotionScheme::Expressive
         );
         assert_eq!(committed.theme.seed_color, None);
-        assert_eq!(committed.idle.rules.len(), 1);
-        assert_eq!(committed.idle.rules[0].name, "lock");
+        let committed_rules = committed.idle.rules.as_ref().unwrap();
+        assert_eq!(committed_rules.len(), 1);
+        assert_eq!(committed_rules[0].name, "lock");
 
         let on_disk = fs::read_to_string(&path).unwrap();
         assert!(on_disk.contains("# User top-level comment"), "{on_disk}");

@@ -1,0 +1,21 @@
+# Encrypted Domain Histories and Boot-Scoped Durable Leases
+
+**Status:** accepted
+
+Refining [ADR-0005](0005-toml-config-state-split-and-plugin-manifest.md)'s boundary between **User settings**, **Durable state**, and **Live state**, `z-shelld` persists sensitive user histories and manual session toggles across daemon restarts and local reinstalls without writing plaintext secrets to disk or allowing forgotten inhibition toggles to survive a reboot:
+
+1. **Symmetric encrypted domain histories (`clipboard` & `desktop.notifications`)**: Both **Clipboard payloads** (`$XDG_STATE_HOME/z-shell/clipboard/history.enc`) and **Archived notifications** (`$XDG_STATE_HOME/z-shell/notifications/history.enc`) persist via domain-separated Secret Service keys (`application = "z-shell"`, distinct `purpose` attributes and AEAD headers) using atomic ChaCha20-Poly1305 snapshots. When the Secret Service keyring is locked or unavailable, persistence degrades cleanly to memory-only rather than falling back to `0600` plaintext files. Both `[clipboard]` and `[notifications]` in `settings.toml` expose `persist_history` (default `true`) and `max_entries` (default `100`, `1..=500`); setting `persist_history = false` immediately unlinks the on-disk `.enc` snapshot and switches the live service to memory-only.
+2. **Read-only notification archival and lock-screen redaction**: Persisted notifications restore strictly as **Archived notifications** (`popup = false`, `actions = []`, closed lifetime), retaining text metadata and app/theme icon identities while dropping ephemeral inline bitmap `image-data` blobs across restarts. Session D-Bus disconnects archive open notifications in place instead of clearing history. While **Session lock** is engaged (or **Sleep hold** is active), `desktop.notifications` redacts `history` on the **Public bus channel**, matching `clipboard`.
+3. **Boot-scoped timed Keep awake leases vs Live state**: `state.toml` stores the user's selected **Keep awake** duration preset (`30m` / `1h` / `2h` / `Forever`), Do Not Disturb (`dnd_enabled`), and—only for timed Keep awake activations—a `(boot_id, expires_at_ms)` lease. Restarting `z-shelld` (such as during `./install.sh`) within the same OS `boot_id` before `expires_at_ms` seamlessly resumes the remaining timer, whereas an OS reboot, an elapsed deadline, or an indefinite (`Forever`) activation starts `Off` so a forgotten manual toggle cannot permanently block system sleep across boots. External D-Bus `ScreenSaver` cookies, MPRIS playback, and bus plugin inhibitors remain strictly **Live state**.
+4. **Single source of truth for Idle rules**: `[idle].rules` in `settings.toml` distinguishes omitted `None` (initial disabled presets) from explicit `Some([])` (`rules = []` retained across restarts), removing the unpersisted `idle.configure` bus command so `settings.patch` and `settings.toml` never diverge.
+
+## Considered Options
+
+- **Persisting archived notifications as `0600` plaintext JSON/TOML under `$XDG_STATE_HOME`:** Rejected because desktop notifications routinely carry 2FA codes, direct messages, and email previews with the same sensitivity profile as clipboard text, and `z-shelld` already ships Secret Service + ChaCha20-Poly1305 storage.
+- **Storing notification history in `$XDG_RUNTIME_DIR` only:** Rejected because tmpfs loses unread notifications across reboots/re-logins while leaving plaintext message bodies readable on tmpfs during the session.
+- **Persisting indefinite (`Forever`) Keep awake or evaluating `expires_at_ms` across OS reboots:** Rejected because surviving a full reboot violates user expectations that a fresh boot starts with normal power management, whereas binding timed leases to `/proc/sys/kernel/random/boot_id` preserves active timers across `z-shelld` restarts and `./install.sh` upgrades.
+
+## Consequences
+
+- `z-shelld` performs asynchronous Secret Service key acquisition during startup/reload for enabled histories without blocking socket binding or failing startup when no keyring daemon is running.
+- `SettingsWindow` adds a dedicated `Privacy & history` navigation pane surfacing `[clipboard]` and `[notifications]` persistence toggles, retention limits, live encryption/keyring diagnostics, and unpinned/full clear actions (`clipboard.clear` defaults `include_pinned` to `false`).

@@ -14,7 +14,11 @@ use z_shell_bus::{
     BusHub, BusLimits, BusServer, CommandCall, CommandHandler, ShutdownHandle, UpdateKind,
 };
 use z_shell_clipboard::{ClipboardService, History as ClipboardHistory, LockedState};
-use z_shell_config::{ConfigStore, RuntimeState, ShellPaths, UserSettings};
+use z_shell_config::{
+    ConfigStore, RuntimeState, ShellPaths, ThemeBackend, UserSettings,
+    encrypted::{KeyProvider, SecretServiceKeyProvider},
+    read_kernel_boot_id,
+};
 use z_shell_desktop::{
     DesktopHandle, DesktopOptions, DesktopServices, ImeLockState, OfflinePolicy, SessionBusAddress,
 };
@@ -64,6 +68,9 @@ type DesktopSlot = Mutex<Option<DesktopHandle>>;
 #[derive(Clone)]
 struct SettingsTargets {
     store: Arc<ConfigStore>,
+    paths: ShellPaths,
+    clipboard: Weak<ClipboardService>,
+    clipboard_key_provider: Arc<dyn KeyProvider>,
     desktop: Option<Weak<DesktopSlot>>,
     session: Weak<SessionService>,
     polkit: Weak<PolkitService>,
@@ -86,7 +93,7 @@ pub enum DaemonBus {
 }
 
 /// Runtime configuration overrides for [`DaemonApp::bootstrap_with_options`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 #[non_exhaustive]
 pub struct DaemonOptions {
     limits: BusLimits,
@@ -97,6 +104,34 @@ pub struct DaemonOptions {
     disable_wayland_outputs: bool,
     xdg_data_dirs: Option<Vec<PathBuf>>,
     kdl_targets: std::collections::BTreeMap<String, kdl::TargetOverride>,
+    clipboard_key_provider: Option<Arc<dyn KeyProvider>>,
+    notification_key_provider: Option<Arc<dyn KeyProvider>>,
+    boot_id: Option<Option<String>>,
+}
+
+impl std::fmt::Debug for DaemonOptions {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DaemonOptions")
+            .field("limits", &self.limits)
+            .field("pam_helper_path", &self.pam_helper_path)
+            .field("logind_bus", &self.logind_bus)
+            .field("polkit_bus", &self.polkit_bus)
+            .field("session_bus", &self.session_bus)
+            .field("disable_wayland_outputs", &self.disable_wayland_outputs)
+            .field("xdg_data_dirs", &self.xdg_data_dirs)
+            .field("kdl_targets", &self.kdl_targets)
+            .field(
+                "has_clipboard_key_provider",
+                &self.clipboard_key_provider.is_some(),
+            )
+            .field(
+                "has_notification_key_provider",
+                &self.notification_key_provider.is_some(),
+            )
+            .field("boot_id", &self.boot_id)
+            .finish()
+    }
 }
 
 impl DaemonOptions {
@@ -172,6 +207,27 @@ impl DaemonOptions {
         );
         self
     }
+
+    /// Overrides the Secret Service key provider used for encrypted clipboard snapshots.
+    #[must_use]
+    pub fn with_clipboard_key_provider(mut self, provider: Arc<dyn KeyProvider>) -> Self {
+        self.clipboard_key_provider = Some(provider);
+        self
+    }
+
+    /// Overrides the Secret Service key provider used for encrypted notification snapshots.
+    #[must_use]
+    pub fn with_notification_key_provider(mut self, provider: Arc<dyn KeyProvider>) -> Self {
+        self.notification_key_provider = Some(provider);
+        self
+    }
+
+    /// Overrides the kernel `boot_id` used to scope timed Keep awake leases across restarts.
+    #[must_use]
+    pub fn with_boot_id(mut self, boot_id: Option<String>) -> Self {
+        self.boot_id = Some(boot_id);
+        self
+    }
 }
 
 /// Running daemon assembly owning the config store, bus hub, domain services, and dual Unix socket server.
@@ -228,7 +284,15 @@ impl DaemonApp {
             disable_wayland_outputs,
             xdg_data_dirs,
             kdl_targets,
+            clipboard_key_provider,
+            notification_key_provider,
+            boot_id,
         } = options;
+        let clipboard_key_provider: Arc<dyn KeyProvider> = clipboard_key_provider
+            .unwrap_or_else(|| Arc::new(SecretServiceKeyProvider::clipboard()));
+        let notification_key_provider: Arc<dyn KeyProvider> = notification_key_provider
+            .unwrap_or_else(|| Arc::new(SecretServiceKeyProvider::notifications()));
+        let resolved_boot_id = boot_id.unwrap_or_else(read_kernel_boot_id);
         paths
             .ensure_dirs()
             .context("initializing verified z-shell XDG directories")?;
@@ -236,9 +300,29 @@ impl DaemonApp {
         let settings = store
             .load_settings()
             .context("loading settings.toml at startup")?;
-        let runtime_state = store
+        let mut runtime_state = store
             .load_state()
             .context("loading state.toml at startup")?;
+        let startup_now_ms = z_shell_session::idle::current_epoch_ms();
+        let lease_is_stale = runtime_state
+            .keep_awake_lease
+            .as_ref()
+            .is_some_and(|lease| {
+                resolved_boot_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .is_none_or(|boot_id| {
+                        lease.boot_id != boot_id || lease.expires_at_ms <= startup_now_ms
+                    })
+            });
+        if lease_is_stale {
+            runtime_state = store
+                .update_state(|st| {
+                    st.keep_awake_lease = None;
+                    Ok(())
+                })
+                .context("clearing expired or rebooted keep_awake_lease in state.toml")?;
+        }
 
         let hub = BusHub::with_limits(env!("CARGO_PKG_VERSION"), paths.media_dir(), limits);
         let server = BusServer::bind(
@@ -269,8 +353,31 @@ impl DaemonApp {
             .parent()
             .unwrap_or_else(|| paths.state_dir())
             .to_path_buf();
-        let theme = ThemeEngine::with_gtk(GtkLinker::new(config_home, state_home));
+        let theme = ThemeEngine::with_initial_settings(
+            GtkLinker::new(config_home, state_home),
+            &settings.theme,
+        );
         theme.install_on_bus(&hub);
+        if settings.theme.backend == ThemeBackend::Matugen
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let init_theme = theme.clone();
+            let init_theme_settings = settings.theme.clone();
+            let init_wallpaper =
+                if settings.theme.seed_color.is_none() && settings.wallpaper.sync_theme {
+                    runtime_state.last_wallpaper.clone()
+                } else {
+                    None
+                };
+            runtime.spawn(async move {
+                if let Err(error) = init_theme
+                    .apply_settings(&init_theme_settings, init_wallpaper)
+                    .await
+                {
+                    tracing::warn!(%error, "initial Matugen theme generation failed");
+                }
+            });
+        }
 
         let (wallpaper_changes, updates) = watch::channel(None);
         let wallpaper = Arc::new(
@@ -333,6 +440,11 @@ impl DaemonApp {
                 session_bus,
                 offline_policy,
                 ime: settings.ime.clone(),
+                initial_dnd: runtime_state.dnd_enabled,
+                notification_persistence: settings.notifications.clone(),
+                notification_key_provider: Some(notification_key_provider),
+                defer_notification_persistence_init: true,
+                shared_state: Some(Arc::clone(&shared_state)),
                 ..DesktopOptions::default()
             };
             if let Some(dirs) = xdg_data_dirs {
@@ -341,6 +453,37 @@ impl DaemonApp {
             let handle = DesktopServices::install_with_options(&hub, &paths, desktop_options);
             Arc::new(Mutex::new(Some(handle)))
         });
+
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let init_settings = Arc::clone(&shared_settings);
+            let init_clipboard = Arc::clone(&clipboard);
+            let clip_path = paths.clipboard_history_file();
+            let clip_provider = Arc::clone(&clipboard_key_provider);
+            let init_desktop = desktop.clone();
+            runtime.spawn(async move {
+                let guard = init_settings.lock().await;
+                init_clipboard
+                    .apply_persistence_settings(
+                        &clip_path,
+                        &guard.clipboard,
+                        clip_provider.as_ref(),
+                    )
+                    .await;
+                if let Some(slot) = init_desktop {
+                    let notif_settings = guard.notifications.clone();
+                    let fut = slot
+                        .lock()
+                        .expect("desktop slot mutex poisoned")
+                        .as_ref()
+                        .map(|handle| {
+                            handle.apply_notification_persistence_settings(notif_settings)
+                        });
+                    if let Some(fut) = fut {
+                        fut.await;
+                    }
+                }
+            });
+        }
 
         let polkit = Arc::new(PolkitService::new(&settings.polkit));
         polkit.install_on_bus(&hub);
@@ -353,6 +496,11 @@ impl DaemonApp {
                 authenticator,
                 Arc::clone(&sleep_inhibitor) as Arc<dyn SleepInhibitor>,
                 &settings.idle,
+            )
+            .with_keep_awake_persistence(
+                store.as_ref().clone(),
+                Some(Arc::clone(&shared_state)),
+                resolved_boot_id,
             )
             .with_lock_guard(CrossDomainBridge::lock_guard(
                 Arc::downgrade(&clipboard),
@@ -372,6 +520,7 @@ impl DaemonApp {
                 }
             }),
         );
+        session.restore_keep_awake(&runtime_state, z_shell_session::idle::current_epoch_ms());
         session.install_on_bus(&hub);
         let display_power =
             DisplayPower::install(&hub, wayland.as_ref(), &plugins_service, &session);
@@ -393,6 +542,9 @@ impl DaemonApp {
             shared_state,
             SettingsTargets {
                 store,
+                paths: paths.clone(),
+                clipboard: Arc::downgrade(&clipboard),
+                clipboard_key_provider,
                 desktop: desktop.as_ref().map(Arc::downgrade),
                 session: Arc::downgrade(&session),
                 polkit: Arc::downgrade(&polkit),
@@ -528,6 +680,8 @@ async fn apply_and_publish_settings(
     let ime_changed = guard.ime != fresh.ime;
     let polkit_changed = guard.polkit != fresh.polkit;
     let wallpaper_changed = guard.wallpaper != fresh.wallpaper;
+    let clipboard_changed = guard.clipboard != fresh.clipboard;
+    let notifications_changed = guard.notifications != fresh.notifications;
     let palette_changed = guard.theme.mode != fresh.theme.mode
         || guard.theme.variant != fresh.theme.variant
         || guard.theme.seed_color != fresh.theme.seed_color
@@ -541,19 +695,51 @@ async fn apply_and_publish_settings(
     if plugins_changed && let Some(plugins) = targets.plugins.upgrade() {
         plugins.apply_settings(&fresh);
     }
-    if (old_offline != fresh.general.offline_mode || ime_changed)
-        && let Some(slot) = targets.desktop.as_ref().and_then(Weak::upgrade)
-        && let Some(desktop) = slot.lock().expect("desktop slot mutex poisoned").as_ref()
-    {
-        if old_offline != fresh.general.offline_mode {
-            desktop.set_offline_policy(if fresh.general.offline_mode {
-                OfflinePolicy::Offline
-            } else {
-                OfflinePolicy::Online
-            });
-        }
-        if ime_changed {
-            desktop.set_ime_settings(fresh.ime.clone());
+    if clipboard_changed && let Some(clipboard) = targets.clipboard.upgrade() {
+        clipboard
+            .apply_persistence_settings(
+                &targets.paths.clipboard_history_file(),
+                &fresh.clipboard,
+                targets.clipboard_key_provider.as_ref(),
+            )
+            .await;
+    }
+    let desktop_handle =
+        if old_offline != fresh.general.offline_mode || ime_changed || notifications_changed {
+            targets
+                .desktop
+                .as_ref()
+                .and_then(Weak::upgrade)
+                .and_then(|slot| {
+                    let guard = slot.lock().expect("desktop slot mutex poisoned");
+                    if let Some(desktop) = guard.as_ref() {
+                        if old_offline != fresh.general.offline_mode {
+                            desktop.set_offline_policy(if fresh.general.offline_mode {
+                                OfflinePolicy::Offline
+                            } else {
+                                OfflinePolicy::Online
+                            });
+                        }
+                        if ime_changed {
+                            desktop.set_ime_settings(fresh.ime.clone());
+                        }
+                    }
+                    drop(guard);
+                    notifications_changed.then_some(slot)
+                })
+        } else {
+            None
+        };
+    if let Some(slot) = desktop_handle {
+        // Clone Notifications call future without holding std::sync::Mutex across .await.
+        let notif_settings = fresh.notifications.clone();
+        let fut = slot
+            .lock()
+            .expect("desktop slot mutex poisoned")
+            .as_ref()
+            .map(|desktop| desktop.apply_notification_persistence_settings(notif_settings));
+        if let Some(fut) = fut {
+            fut.await;
         }
     }
     if polkit_changed && let Some(polkit) = targets.polkit.upgrade() {
@@ -1703,18 +1889,20 @@ mod tests {
         let settings = IdleSettings {
             pre_action_fade_seconds: 0,
             fallback_locker: None,
-            rules: actions
-                .into_iter()
-                .map(|(name, action)| IdleRuleSettings {
-                    name: name.to_owned(),
-                    timeout_seconds: 60,
-                    locked_timeout_seconds: None,
-                    action,
-                    resume_command: resume_command.clone(),
-                    pre_action_fade_seconds: Some(0),
-                    enabled: true,
-                })
-                .collect(),
+            rules: Some(
+                actions
+                    .into_iter()
+                    .map(|(name, action)| IdleRuleSettings {
+                        name: name.to_owned(),
+                        timeout_seconds: 60,
+                        locked_timeout_seconds: None,
+                        action,
+                        resume_command: resume_command.clone(),
+                        pre_action_fade_seconds: Some(0),
+                        enabled: true,
+                    })
+                    .collect(),
+            ),
         };
         Arc::new(SessionService::new(
             "test-daemon",

@@ -162,15 +162,41 @@ impl ThemeEngine {
     /// Creates an engine with an isolated or preconfigured GTK linker.
     #[must_use]
     pub fn with_gtk(gtk: GtkLinker) -> Self {
-        let seed = Rgb::new(0x67, 0x50, 0xa4);
-        let last_request = GenerationRequest::default();
+        Self::with_initial_settings(gtk, &ThemeSettings::default())
+    }
+
+    /// Creates an engine seeded synchronously from startup [`ThemeSettings`].
+    #[must_use]
+    pub fn with_initial_settings(gtk: GtkLinker, settings: &ThemeSettings) -> Self {
+        let mut last_request = GenerationRequest {
+            mode: settings.mode,
+            variant: settings.variant,
+            backend: settings.backend,
+            gtk_linking: settings.gtk_linking,
+            ..GenerationRequest::default()
+        };
+        if let Some(seed) = &settings.seed_color {
+            last_request.source = ThemeSource::Seed(seed.clone());
+        }
+        let default_seed = Rgb::new(0x67, 0x50, 0xa4);
+        let resolved_seed = match &last_request.source {
+            ThemeSource::Seed(hex) => parse_seed(hex).unwrap_or(default_seed),
+            _ => default_seed,
+        };
+        let dark = is_dark_at(last_request.mode, last_request.local_hour);
+        let scheme = ColorScheme::generate(resolved_seed, settings.variant, dark);
+        let gtk_status = if settings.gtk_linking {
+            gtk.link(&scheme, dark)
+        } else {
+            GtkLinkStatus::Disabled
+        };
         let snapshot = ThemeSnapshot {
-            scheme: ColorScheme::generate(seed, ThemeVariant::Tonal, true),
-            dark: true,
+            scheme,
+            dark,
             source: last_request.source.clone(),
-            variant: ThemeVariant::Tonal,
+            variant: settings.variant,
             backend: ThemeBackend::Builtin,
-            gtk_status: GtkLinkStatus::Disabled,
+            gtk_status,
             last_error: None,
         };
         Self {

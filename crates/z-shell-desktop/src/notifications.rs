@@ -7,16 +7,24 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tokio::{
-    sync::{Notify, Semaphore},
+    sync::{Mutex as AsyncMutex, Notify, Semaphore},
     time::{self, Instant},
 };
 use z_shell_bus::{BusHub, CommandCall, UpdateKind};
+use z_shell_config::{
+    ConfigStore, HistoryPersistenceSettings, MAX_HISTORY_ENTRIES_LIMIT, RuntimeState, ShellPaths,
+    encrypted::{
+        EncryptedSnapshotStore, KeyProvider, NOTIFICATION_SNAPSHOT_HEADER, PersistenceMode,
+        SnapshotSpec, disable_encrypted_persistence,
+    },
+};
 use z_shell_protocol::{CommandInvokeResult, ErrorCode, MAX_SAFE_JS_INT, MediaRef, RpcError};
 use zbus::{
     Connection,
     fdo::{self, RequestNameFlags, RequestNameReply},
     zvariant::{OwnedValue, Structure, Value},
 };
+use zeroize::Zeroizing;
 
 use crate::{
     ImeLockState, apps,
@@ -33,6 +41,11 @@ const TOPIC: &str = "desktop.notifications";
 pub(crate) const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 const HISTORY_LIMIT: usize = 100;
+const SNAPSHOT_VERSION: u8 = 1;
+const NOTIFICATION_SNAPSHOT_SPEC: SnapshotSpec = SnapshotSpec {
+    header: NOTIFICATION_SNAPSHOT_HEADER,
+    max_plaintext_bytes: 2 * 1024 * 1024,
+};
 const MAX_DISMISS_POPUPS_BATCH: usize = 100;
 const MAX_BODY_BYTES: usize = 2048;
 const MAX_BODY_SCAN_BYTES: usize = 16 * 1024;
@@ -45,6 +58,11 @@ const UNDEFINED: u32 = 4;
 
 pub(crate) struct Notifications {
     hub: BusHub,
+    store: ConfigStore,
+    history_path: PathBuf,
+    key_provider: Option<Arc<dyn KeyProvider>>,
+    shared_state: Option<Arc<AsyncMutex<RuntimeState>>>,
+    persistence_sync: AsyncMutex<()>,
     state: Mutex<State>,
     timer_changed: Notify,
     media_dir: PathBuf,
@@ -54,7 +72,6 @@ pub(crate) struct Notifications {
     image_work: Arc<Semaphore>,
 }
 
-#[derive(Default)]
 struct State {
     epoch: u64,
     lock: ImeLockState,
@@ -63,16 +80,66 @@ struct State {
     next_revision: u64,
     dnd: bool,
     paused: bool,
+    max_entries: usize,
+    persistence: PersistenceMode,
+    encrypted_store: Option<EncryptedSnapshotStore>,
     history: VecDeque<Entry>,
     blobs: Blobs,
 }
 
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            epoch: 0,
+            lock: ImeLockState::Unlocked,
+            connection: None,
+            next_id: 0,
+            next_revision: 0,
+            dnd: false,
+            paused: false,
+            max_entries: HISTORY_LIMIT,
+            persistence: PersistenceMode::MemoryOnly {
+                reason: "encrypted persistence is not configured".to_owned(),
+            },
+            encrypted_store: None,
+            history: VecDeque::new(),
+            blobs: Blobs::default(),
+        }
+    }
+}
+
 struct Entry {
     notification: Notification,
+    app_icon: String,
     popup: bool,
     transient: bool,
     resident: bool,
     lifetime: Lifetime,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedNotification {
+    id: u32,
+    app_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    app_icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    desktop_entry: Option<String>,
+    summary: String,
+    body: String,
+    urgency: u8,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedNotificationSnapshot {
+    version: u8,
+    next_id: u32,
+    entries: Vec<PersistedNotification>,
+}
+
+struct RestoredNotificationSnapshot {
+    next_id: u32,
+    entries: Vec<(PersistedNotification, Option<NotificationMedia>)>,
 }
 
 impl Entry {
@@ -162,18 +229,43 @@ impl From<NotificationError> for RpcError {
 }
 
 impl Notifications {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal constructor bundling XDG paths, launcher, and persistence policy"
+    )]
     pub(crate) fn install(
         hub: &BusHub,
-        media_dir: PathBuf,
+        paths: &ShellPaths,
         xdg_data_dirs: Vec<PathBuf>,
         icon_theme: String,
         launcher: Arc<Launcher>,
+        initial_dnd: bool,
+        initial_persistence: HistoryPersistenceSettings,
+        key_provider: Option<Arc<dyn KeyProvider>>,
+        shared_state: Option<Arc<AsyncMutex<RuntimeState>>>,
     ) -> Arc<Self> {
+        let mut initial_state = State {
+            dnd: initial_dnd,
+            max_entries: initial_persistence
+                .max_entries
+                .clamp(1, MAX_HISTORY_ENTRIES_LIMIT),
+            ..State::default()
+        };
+        if !initial_persistence.persist_history {
+            initial_state.persistence = PersistenceMode::MemoryOnly {
+                reason: "history persistence is disabled in settings.toml".to_owned(),
+            };
+        }
         let service = Arc::new(Self {
             hub: hub.clone(),
-            state: Mutex::new(State::default()),
+            store: ConfigStore::new(paths.clone()),
+            history_path: paths.notifications_history_file(),
+            key_provider,
+            shared_state,
+            persistence_sync: AsyncMutex::new(()),
+            state: Mutex::new(initial_state),
             timer_changed: Notify::new(),
-            media_dir,
+            media_dir: paths.media_dir(),
             xdg_data_dirs,
             icon_theme,
             launcher,
@@ -288,8 +380,22 @@ impl Notifications {
         let mut state = self.state();
         if state.connection.take().is_some() {
             state.paused = false;
-            state.history.clear();
-            state.blobs = Blobs::default();
+            let mut blobs = std::mem::take(&mut state.blobs);
+            let mut persisted_changed = false;
+            state.history.retain_mut(|entry| {
+                if entry.transient {
+                    blobs.revoke(entry.notification.attachment.as_ref().map(|a| &a.media));
+                    return false;
+                }
+                let was_open = entry.lifetime.is_open();
+                entry.archive();
+                persisted_changed |= was_open;
+                true
+            });
+            state.blobs = blobs;
+            if persisted_changed {
+                state.persist();
+            }
             self.publish(&state, UpdateKind::Live);
         }
     }
@@ -299,11 +405,145 @@ impl Notifications {
         if state.lock != lock {
             state.lock = lock;
             if lock == ImeLockState::Locked {
-                let mut had_popups = false;
                 for entry in &mut state.history {
-                    had_popups |= std::mem::replace(&mut entry.popup, false);
+                    entry.popup = false;
                 }
-                if had_popups {
+            }
+            self.publish(&state, UpdateKind::Live);
+        }
+    }
+
+    pub(crate) async fn apply_persistence_settings(
+        self: &Arc<Self>,
+        settings: HistoryPersistenceSettings,
+    ) {
+        let _sync = self.persistence_sync.lock().await;
+        let max_entries = settings.max_entries.clamp(1, MAX_HISTORY_ENTRIES_LIMIT);
+        if !settings.persist_history {
+            let (evicted, connection) = {
+                let mut state = self.state();
+                let (evicted, trimmed) = state.set_max_entries(max_entries);
+                let mode_changed = state.disable_persistence(&self.history_path);
+                if trimmed || mode_changed {
+                    self.publish(&state, UpdateKind::Live);
+                }
+                (evicted, state.connection.clone())
+            };
+            if let Some(connection) = connection {
+                for id in evicted {
+                    emit_closed(&connection, id, UNDEFINED).await;
+                }
+            }
+            return;
+        }
+
+        let Some(provider) = self.key_provider.clone() else {
+            let (evicted, connection) = {
+                let mut state = self.state();
+                let (evicted, trimmed) = state.set_max_entries(max_entries);
+                if trimmed {
+                    self.publish(&state, UpdateKind::Live);
+                }
+                (evicted, state.connection.clone())
+            };
+            if let Some(connection) = connection {
+                for id in evicted {
+                    emit_closed(&connection, id, UNDEFINED).await;
+                }
+            }
+            return;
+        };
+
+        let (already_encrypted, evicted, conn) = {
+            let mut state = self.state();
+            let (evicted, trimmed) = state.set_max_entries(max_entries);
+            let open = state.is_encrypted_at(&self.history_path);
+            let conn = state.connection.clone();
+            if open && trimmed {
+                self.publish(&state, UpdateKind::Live);
+            }
+            (open, evicted, conn)
+        };
+        if let Some(connection) = conn {
+            for id in evicted {
+                emit_closed(&connection, id, UNDEFINED).await;
+            }
+        }
+        if already_encrypted {
+            return;
+        }
+
+        match EncryptedSnapshotStore::open(
+            &self.history_path,
+            NOTIFICATION_SNAPSHOT_SPEC,
+            provider.as_ref(),
+        )
+        .await
+        {
+            Ok((store, snapshot)) => {
+                let decoded = match snapshot {
+                    Some(bytes) => match decode_persisted_snapshot(&bytes) {
+                        Ok(parsed) => Some(parsed),
+                        Err(reason) => {
+                            let mut state = self.state();
+                            if state.set_persistence_unavailable(reason) {
+                                self.publish(&state, UpdateKind::Live);
+                            }
+                            return;
+                        }
+                    },
+                    None => None,
+                };
+
+                let resolved_restored = if let Some(parsed) = decoded {
+                    let media_dir = self.media_dir.clone();
+                    let xdg_data_dirs = self.xdg_data_dirs.clone();
+                    let icon_theme = self.icon_theme.clone();
+                    let launcher = Arc::clone(&self.launcher);
+                    tokio::task::spawn_blocking(move || {
+                        let mut entries = Vec::with_capacity(parsed.entries.len());
+                        for item in parsed.entries {
+                            let icon_path = local_path(&item.app_icon);
+                            let icon = resolve_notification_icon(
+                                &media_dir,
+                                &xdg_data_dirs,
+                                &icon_theme,
+                                &launcher,
+                                icon_path.as_deref(),
+                                &item.app_icon,
+                                item.desktop_entry.as_deref(),
+                                &item.app_name,
+                            );
+                            entries.push((item, icon));
+                        }
+                        RestoredNotificationSnapshot {
+                            next_id: parsed.next_id,
+                            entries,
+                        }
+                    })
+                    .await
+                    .ok()
+                } else {
+                    None
+                };
+
+                let (evicted, connection) = {
+                    let mut state = self.state();
+                    state.max_entries = max_entries;
+                    state.attach_encrypted_store(store, resolved_restored);
+                    let (evicted, _) = state.set_max_entries(max_entries);
+                    self.publish(&state, UpdateKind::Live);
+                    (evicted, state.connection.clone())
+                };
+                if let Some(connection) = connection {
+                    for id in evicted {
+                        emit_closed(&connection, id, UNDEFINED).await;
+                    }
+                }
+            }
+            Err(err) => {
+                let mut state = self.state();
+                if state.set_persistence_unavailable(err.to_string()) {
                     self.publish(&state, UpdateKind::Live);
                 }
             }
@@ -319,27 +559,47 @@ impl Notifications {
         struct Snapshot<'a> {
             available: bool,
             dnd: bool,
+            locked: &'static str,
+            persistence: &'a PersistenceMode,
+            history_count: usize,
             popups: Vec<&'a Notification>,
             history: Vec<&'a Notification>,
         }
+        let history_count = state
+            .history
+            .iter()
+            .filter(|entry| !entry.transient)
+            .count();
+        let locked_label = match state.lock {
+            ImeLockState::Unlocked => "unlocked",
+            ImeLockState::Locked => "locked",
+        };
+        let history = if state.lock == ImeLockState::Locked {
+            Vec::new()
+        } else {
+            state
+                .history
+                .iter()
+                .filter(|entry| !entry.transient)
+                .map(|entry| &entry.notification)
+                .collect()
+        };
         publish(
             &self.hub,
             TOPIC,
             &Snapshot {
                 available: state.connection.is_some(),
                 dnd: state.dnd,
+                locked: locked_label,
+                persistence: &state.persistence,
+                history_count,
                 popups: state
                     .history
                     .iter()
                     .filter(|entry| entry.popup)
                     .map(|entry| &entry.notification)
                     .collect(),
-                history: state
-                    .history
-                    .iter()
-                    .filter(|entry| !entry.transient)
-                    .map(|entry| &entry.notification)
-                    .collect(),
+                history,
             },
             kind,
         );
@@ -354,16 +614,21 @@ impl Notifications {
         if state.epoch != epoch || state.connection.is_none() {
             return Err(NotificationError::Unavailable);
         }
+        let mut removed_persisted = false;
         let id = if incoming.replaces > 0
             && let Some(index) = state.history.iter().position(|entry| {
                 entry.notification.id == incoming.replaces && entry.lifetime.is_open()
             }) {
-            state.remove(index).notification.id
+            let replaced = state.remove(index);
+            removed_persisted |= !replaced.transient;
+            replaced.notification.id
         } else {
             state.allocate_id()
         };
-        let evicted = if state.history.len() == HISTORY_LIMIT {
-            let oldest = state.remove(HISTORY_LIMIT - 1);
+        let evicted = if state.history.len() >= state.max_entries {
+            let last = state.history.len() - 1;
+            let oldest = state.remove(last);
+            removed_persisted |= !oldest.transient;
             oldest.lifetime.is_open().then_some(oldest.notification.id)
         } else {
             None
@@ -395,7 +660,9 @@ impl Notifications {
         let popup = !state.dnd && state.lock == ImeLockState::Unlocked;
         let paused = state.paused;
         let app_key = compute_app_key(incoming.desktop_entry.as_deref(), &incoming.app_name, id);
+        let persisted = !incoming.transient;
         state.history.push_front(Entry {
+            app_icon: incoming.app_icon,
             popup,
             transient: incoming.transient,
             resident: incoming.resident,
@@ -426,6 +693,9 @@ impl Notifications {
                 urgency: incoming.urgency,
             },
         });
+        if persisted || removed_persisted {
+            state.persist();
+        }
         self.publish(&state, UpdateKind::Live);
         self.timer_changed.notify_one();
         Ok((id, evicted))
@@ -463,26 +733,6 @@ impl Notifications {
         closed
     }
 
-    fn remove(&self, id: u32) -> Result<Option<Connection>, NotificationError> {
-        let mut state = self.state();
-        if state.connection.is_none() {
-            return Err(NotificationError::Unavailable);
-        }
-        let index = state
-            .history
-            .iter()
-            .position(|entry| entry.notification.id == id)
-            .ok_or(NotificationError::Unknown)?;
-        let removed = state.remove(index);
-        self.publish(&state, UpdateKind::Live);
-        self.timer_changed.notify_one();
-        Ok(state
-            .connection
-            .as_ref()
-            .filter(|_| removed.lifetime.is_open())
-            .cloned())
-    }
-
     fn close_open(&self, id: u32, epoch: u64) -> fdo::Result<Connection> {
         if id == 0 {
             return Err(fdo::Error::InvalidArgs(
@@ -505,7 +755,10 @@ impl Notifications {
                 "notification {id} is not open"
             )));
         };
-        state.remove(index);
+        let removed = state.remove(index);
+        if !removed.transient {
+            state.persist();
+        }
         self.publish(&state, UpdateKind::Live);
         self.timer_changed.notify_one();
         Ok(connection)
@@ -517,7 +770,26 @@ impl Notifications {
             id: u32,
         }
         let Dismiss { id } = payload(&call)?;
-        if let Some(connection) = self.remove(id)? {
+        let connection = {
+            let mut state = self.state();
+            let index = state
+                .history
+                .iter()
+                .position(|entry| entry.notification.id == id)
+                .ok_or(NotificationError::Unknown)?;
+            let removed = state.remove(index);
+            if !removed.transient {
+                state.persist();
+            }
+            self.publish(&state, UpdateKind::Live);
+            self.timer_changed.notify_one();
+            state
+                .connection
+                .as_ref()
+                .filter(|_| removed.lifetime.is_open())
+                .cloned()
+        };
+        if let Some(connection) = connection {
             emit_closed(&connection, id, DISMISSED).await;
         }
         Ok(ok())
@@ -588,13 +860,19 @@ impl Notifications {
             if state.history.is_empty() {
                 return Ok(ok());
             }
+            let mut had_non_transient = false;
             let closed = state
                 .history
                 .drain(..)
-                .filter(|entry| entry.lifetime.is_open())
-                .map(|entry| entry.notification.id)
+                .filter_map(|entry| {
+                    had_non_transient |= !entry.transient;
+                    entry.lifetime.is_open().then_some(entry.notification.id)
+                })
                 .collect::<Vec<_>>();
             state.blobs = Blobs::default();
+            if had_non_transient {
+                state.persist();
+            }
             self.publish(&state, UpdateKind::Live);
             self.timer_changed.notify_one();
             (closed, state.connection.clone())
@@ -686,6 +964,35 @@ impl Notifications {
             dnd: bool,
         }
         let SetDnd { dnd } = payload(&call)?;
+        let shared_guard = match &self.shared_state {
+            Some(cell) => Some(cell.lock().await),
+            None => None,
+        };
+        let store = self.store.clone();
+        let committed = tokio::task::spawn_blocking(move || {
+            store.update_state(|disk_state| {
+                disk_state.dnd_enabled = dnd;
+                Ok(())
+            })
+        })
+        .await
+        .map_err(|_| failed("dnd write task failed"))?
+        .map_err(|err| {
+            tracing::warn!(error = %err, "failed to persist notification DND state");
+            failed("cannot persist Do Not Disturb state")
+        })?;
+        if let Some(mut guard) = shared_guard {
+            let summary_changed = guard.public_summary() != committed.public_summary();
+            *guard = committed;
+            if summary_changed {
+                publish(
+                    &call.hub,
+                    "state",
+                    &guard.public_summary(),
+                    UpdateKind::Live,
+                );
+            }
+        }
         let mut state = self.state();
         if state.dnd != dnd {
             state.dnd = dnd;
@@ -771,11 +1078,172 @@ impl State {
             self.history[index].archive()
         }
     }
+
+    fn is_encrypted_at(&self, path: &Path) -> bool {
+        matches!(self.persistence, PersistenceMode::Encrypted)
+            && self
+                .encrypted_store
+                .as_ref()
+                .is_some_and(|store| store.path() == path)
+    }
+
+    fn disable_persistence(&mut self, path: &Path) -> bool {
+        let next = disable_encrypted_persistence(path);
+        let changed = self.encrypted_store.take().is_some() || self.persistence != next;
+        self.persistence = next;
+        changed
+    }
+
+    fn set_persistence_unavailable(&mut self, reason: String) -> bool {
+        let next = PersistenceMode::MemoryOnly { reason };
+        let changed = self.encrypted_store.take().is_some() || self.persistence != next;
+        self.persistence = next;
+        changed
+    }
+
+    fn set_max_entries(&mut self, max_entries: usize) -> (Vec<u32>, bool) {
+        let changed_limit = self.max_entries != max_entries;
+        self.max_entries = max_entries;
+        let mut evicted_open = Vec::new();
+        let mut removed_persisted = false;
+        while self.history.len() > self.max_entries {
+            let removed = self.remove(self.history.len() - 1);
+            removed_persisted |= !removed.transient;
+            if removed.lifetime.is_open() {
+                evicted_open.push(removed.notification.id);
+            }
+        }
+        if removed_persisted {
+            self.persist();
+        }
+        (evicted_open, changed_limit || removed_persisted)
+    }
+
+    fn attach_encrypted_store(
+        &mut self,
+        store: EncryptedSnapshotStore,
+        restored: Option<RestoredNotificationSnapshot>,
+    ) {
+        let had_live_entries = self.history.iter().any(|entry| !entry.transient);
+        if let Some(RestoredNotificationSnapshot {
+            next_id: restored_next_id,
+            entries,
+        }) = restored
+        {
+            self.next_id = self.next_id.max(restored_next_id);
+            for (item, icon) in entries {
+                if self.history.len() >= self.max_entries {
+                    break;
+                }
+                let mut id = item.id.max(1);
+                if self
+                    .history
+                    .iter()
+                    .any(|existing| existing.notification.id == id)
+                {
+                    id = self.allocate_id();
+                } else {
+                    self.next_id = self.next_id.max(id);
+                }
+                self.next_revision = (self.next_revision % MAX_SAFE_JS_INT) + 1;
+                let revision = self.next_revision;
+                let app_key = compute_app_key(item.desktop_entry.as_deref(), &item.app_name, id);
+                self.history.push_back(Entry {
+                    app_icon: item.app_icon,
+                    popup: false,
+                    transient: false,
+                    resident: false,
+                    lifetime: Lifetime::Closed,
+                    notification: Notification {
+                        id,
+                        revision,
+                        app_name: item.app_name,
+                        app_key,
+                        desktop_entry: item.desktop_entry,
+                        summary: item.summary,
+                        body: item.body,
+                        icon,
+                        attachment: None,
+                        actions: Vec::new(),
+                        urgency: item.urgency.min(2),
+                    },
+                });
+            }
+        }
+        self.persistence = PersistenceMode::Encrypted;
+        self.encrypted_store = Some(store);
+        if had_live_entries {
+            self.persist();
+        }
+    }
+
+    fn persist(&mut self) {
+        let Some(store) = &self.encrypted_store else {
+            return;
+        };
+        let entries = self
+            .history
+            .iter()
+            .filter(|entry| !entry.transient)
+            .map(|entry| PersistedNotification {
+                id: entry.notification.id,
+                app_name: entry.notification.app_name.clone(),
+                app_icon: entry.app_icon.clone(),
+                desktop_entry: entry.notification.desktop_entry.clone(),
+                summary: entry.notification.summary.clone(),
+                body: entry.notification.body.clone(),
+                urgency: entry.notification.urgency,
+            })
+            .collect::<Vec<_>>();
+        let payload = PersistedNotificationSnapshot {
+            version: SNAPSHOT_VERSION,
+            next_id: self.next_id,
+            entries,
+        };
+        let encoded = Zeroizing::new(
+            serde_json::to_vec(&payload).expect("PersistedNotificationSnapshot serializes"),
+        );
+        if let Err(err) = store.save(&encoded) {
+            tracing::warn!(%err, "notification history is memory-only after persistence failure");
+            self.persistence = PersistenceMode::MemoryOnly {
+                reason: err.to_string(),
+            };
+            self.encrypted_store = None;
+        }
+    }
+}
+
+fn decode_persisted_snapshot(bytes: &[u8]) -> Result<PersistedNotificationSnapshot, String> {
+    let mut parsed: PersistedNotificationSnapshot = serde_json::from_slice(bytes)
+        .map_err(|err| format!("invalid persisted notification history: {err}"))?;
+    if parsed.version != SNAPSHOT_VERSION {
+        return Err(format!(
+            "unsupported notification history version {}",
+            parsed.version
+        ));
+    }
+    if parsed.entries.len() > MAX_HISTORY_ENTRIES_LIMIT {
+        return Err("persisted notification history exceeds entry limit".to_owned());
+    }
+    for entry in &mut parsed.entries {
+        entry.app_name = clip_text(&entry.app_name, 128);
+        entry.app_icon = clip_text(&entry.app_icon, 256);
+        entry.desktop_entry = entry
+            .desktop_entry
+            .as_deref()
+            .map(|value| clip_text(value.trim(), 256))
+            .filter(|value| !value.is_empty());
+        entry.summary = clip_text(&entry.summary, 256);
+        entry.body = clip_text(&entry.body, MAX_BODY_BYTES);
+        entry.urgency = entry.urgency.min(2);
+    }
+    Ok(parsed)
 }
 
 struct Incoming {
     replaces: u32,
     app_name: String,
+    app_icon: String,
     desktop_entry: Option<String>,
     summary: String,
     body: String,
@@ -866,6 +1334,7 @@ impl Interface {
             let xdg_data_dirs = service.xdg_data_dirs.clone();
             let icon_theme = service.icon_theme.clone();
             let launcher = Arc::clone(&service.launcher);
+            let app_icon_for_lookup = app_icon.clone();
             let app_name_for_icon = app_name.clone();
             let desktop_entry_for_icon = desktop_entry.clone();
             tokio::task::spawn_blocking(move || {
@@ -876,7 +1345,7 @@ impl Interface {
                     &icon_theme,
                     &launcher,
                     icon_path.as_deref(),
-                    &app_icon,
+                    &app_icon_for_lookup,
                     desktop_entry_for_icon.as_deref(),
                     &app_name_for_icon,
                 );
@@ -897,6 +1366,7 @@ impl Interface {
                 Incoming {
                     replaces: replaces_id,
                     app_name,
+                    app_icon,
                     desktop_entry,
                     summary: clip_text(&summary, 256),
                     body: sanitize_notification_body(&body, MAX_BODY_BYTES),

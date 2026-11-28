@@ -204,7 +204,7 @@ async fn wayland_idle_driver_arms_settings_rules_and_delivers_idled_to_session_s
     let settings = IdleSettings {
         pre_action_fade_seconds: 0,
         fallback_locker: None,
-        rules: vec![IdleRuleSettings {
+        rules: Some(vec![IdleRuleSettings {
             name: "screen-off".to_owned(),
             enabled: true,
             timeout_seconds: 15,
@@ -212,7 +212,7 @@ async fn wayland_idle_driver_arms_settings_rules_and_delivers_idled_to_session_s
             action: IdleRuleAction::ScreenOff,
             resume_command: None,
             pre_action_fade_seconds: Some(0),
-        }],
+        }]),
     };
     let service = Arc::new(SessionService::new(
         "daemon-idle-driver",

@@ -102,19 +102,19 @@ impl Default for IdleConfig {
 impl IdleConfig {
     /// Builds an [`IdleConfig`] from declarative `settings.toml` [`IdleSettings`].
     ///
-    /// When `settings.rules` is empty, the built-in disabled presets are used with
-    /// `settings.pre_action_fade_seconds` applied as their warning fade duration.
+    /// When `settings.rules` is `None` (unconfigured), the built-in disabled presets are used with
+    /// `settings.pre_action_fade_seconds` applied as their warning fade duration. When
+    /// `settings.rules` is `Some([])`, an explicitly empty rule list is preserved.
     #[must_use]
     pub fn from_settings(settings: &IdleSettings) -> Self {
-        if settings.rules.is_empty() {
+        let Some(configured_rules) = &settings.rules else {
             let mut config = Self::default();
             for rule in &mut config.rules {
                 rule.pre_action_fade_seconds = settings.pre_action_fade_seconds;
             }
             return config;
-        }
-        let rules = settings
-            .rules
+        };
+        let rules = configured_rules
             .iter()
             .map(|rule| IdleRule {
                 name: rule.name.clone(),
@@ -640,6 +640,36 @@ impl IdlePolicy {
         {
             self.fade = None;
             effects.insert(0, IdleEffect::WarningCancelled { token });
+        }
+        effects
+    }
+
+    /// Restores a durable Keep awake preset and optional boot-scoped active lease (`ADR-0009`).
+    pub fn restore_keep_awake_lease(
+        &mut self,
+        duration_seconds: Option<u32>,
+        active_expires_at_ms: Option<u64>,
+    ) -> Vec<IdleEffect> {
+        self.caffeine_duration_seconds = duration_seconds;
+        let target = if active_expires_at_ms.is_some() {
+            Caffeine::Enabled
+        } else {
+            Caffeine::Disabled
+        };
+        self.caffeine_expires_at_ms = active_expires_at_ms;
+        if self.caffeine == target {
+            return Vec::new();
+        }
+        let prev_inhibited: Vec<bool> = (0..self.states.len())
+            .map(|i| self.rule_inhibited(i))
+            .collect();
+        self.caffeine = target;
+        let mut effects = Vec::new();
+        for (index, was_inhibited) in prev_inhibited.into_iter().enumerate() {
+            if self.rule_inhibited(index) != was_inhibited {
+                self.reset_rule(index, &mut effects);
+                self.rearm(index, &mut effects);
+            }
         }
         effects
     }

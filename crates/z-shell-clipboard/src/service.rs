@@ -1,12 +1,16 @@
 //! Clipboard topic snapshots and authenticated core control commands.
 
+use crate::crypto::{KeyProvider, open_store};
 use crate::transport::{Event, Transport};
 use crate::{Blob, History, ImageDimensions, Payload, PayloadKind, PersistenceMode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
+use tokio::sync::Mutex as AsyncMutex;
 use z_shell_bus::{BusHub, CommandCall, CommandHandler, UpdateKind};
+use z_shell_config::HistoryPersistenceSettings;
 use z_shell_protocol::{
     ClientRole, CommandInvokeResult, CommandName, ErrorCode, MediaRef, RpcError, TopicName,
 };
@@ -92,6 +96,7 @@ struct State {
 /// Thread-safe clipboard state owner and bus command provider.
 pub struct ClipboardService {
     state: Mutex<State>,
+    persistence_sync: AsyncMutex<()>,
     hub: Mutex<Option<BusHub>>,
 }
 
@@ -124,6 +129,7 @@ impl ClipboardService {
                 wayland: None,
                 next_request: 1,
             }),
+            persistence_sync: AsyncMutex::new(()),
             hub: Mutex::new(None),
         }
     }
@@ -199,6 +205,66 @@ impl ClipboardService {
         })?;
         self.attach_transport(transport);
         Ok(())
+    }
+
+    /// Updates `[clipboard]` encrypted persistence and retention limits at startup or reload.
+    pub async fn apply_persistence_settings(
+        &self,
+        history_path: &Path,
+        settings: &HistoryPersistenceSettings,
+        provider: &dyn KeyProvider,
+    ) {
+        let _sync = self.persistence_sync.lock().await;
+        if !settings.persist_history {
+            let changed = {
+                let mut state = self.state.lock().expect("clipboard state lock poisoned");
+                let limit_changed = state.history.set_max_entries(settings.max_entries);
+                let mode_changed = state.history.disable_persistence(history_path);
+                limit_changed || mode_changed
+            };
+            if changed {
+                self.publish();
+            }
+            return;
+        }
+
+        let already_open = {
+            let mut state = self.state.lock().expect("clipboard state lock poisoned");
+            let limit_changed = state.history.set_max_entries(settings.max_entries);
+            let open = state.history.is_encrypted_at(history_path);
+            if open && limit_changed {
+                drop(state);
+                self.publish();
+            }
+            open
+        };
+        if already_open {
+            return;
+        }
+
+        match open_store(history_path, provider).await {
+            Ok((store, snapshot)) => {
+                {
+                    let mut state = self.state.lock().expect("clipboard state lock poisoned");
+                    state.history.set_max_entries(settings.max_entries);
+                    state
+                        .history
+                        .attach_encrypted_store(store, snapshot.as_ref().map(|v| v.as_slice()));
+                }
+                self.publish();
+            }
+            Err(err) => {
+                let changed = self
+                    .state
+                    .lock()
+                    .expect("clipboard state lock poisoned")
+                    .history
+                    .set_persistence_unavailable(err.to_string());
+                if changed {
+                    self.publish();
+                }
+            }
+        }
     }
 
     /// Captures a newly received selection and publishes its metadata.
@@ -473,15 +539,20 @@ fn forget(service: &Arc<ClipboardService>, call: CommandCall) -> Result<Value, R
 }
 
 fn clear(service: &Arc<ClipboardService>, call: CommandCall) -> Result<Value, RpcError> {
-    parse_params::<EmptyParams>(call.params.payload)?;
-    service
-        .state
-        .lock()
-        .expect("clipboard state lock poisoned")
-        .history
-        .clear();
+    let params: ClearParams = parse_params(call.params.payload)?;
+    {
+        let mut state = service.state.lock().expect("clipboard state lock poisoned");
+        if params.include_pinned {
+            state.history.clear();
+        } else {
+            state.history.clear_unpinned();
+        }
+    }
     service.publish();
-    Ok(json!({"cleared": true}))
+    Ok(json!({
+        "cleared": true,
+        "include_pinned": params.include_pinned,
+    }))
 }
 
 fn fetch_blob(service: &Arc<ClipboardService>, call: CommandCall) -> Result<Value, RpcError> {
@@ -555,7 +626,9 @@ fn not_found(id: u64) -> RpcError {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct EmptyParams {}
+struct ClearParams {
+    include_pinned: bool,
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

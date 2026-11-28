@@ -134,7 +134,9 @@ export function CalendarPanel() {
     year: today().getFullYear(), month: today().getMonth() + 1, day: today().getDate(),
   }));
   const dnd = () => notifications.data()?.dnd ?? false;
-  const history = () => notifications.data()?.history ?? [];
+  const notifLocked = () => notifications.data()?.locked === "locked";
+  const history = () => notifLocked() ? [] : (notifications.data()?.history ?? []);
+  const historyCount = () => notifications.data()?.history_count ?? history().length;
 
   const clockDelay = createDelay();
   const tick = () => {
@@ -226,7 +228,7 @@ export function CalendarPanel() {
         <row class={styles.notifHeaderRow}>
           <text class={styles.notifHeading}>Notifications</text>
           <text testId="cal-notif-count" data-tabular="true" class={styles.notifCount}>
-            {history().length}
+            {historyCount()}
           </text>
           <M3Button
             testId="cal-clear-all"
@@ -243,9 +245,9 @@ export function CalendarPanel() {
         <column class={styles.notifList}>
           <Show when={history().length > 0} fallback={
             <column testId="cal-notif-empty" class={styles.notifEmpty}>
-              <ShellIcon name="bell" size={22} color={muted} />
-              <text class={styles.notifEmptyTitle}>All caught up</text>
-              <text class={styles.notifEmptySubtitle}>No unread notifications</text>
+              <ShellIcon name={notifLocked() ? "lock" : "bell"} size={22} color={muted} />
+              <text class={styles.notifEmptyTitle}>{notifLocked() ? "Notifications hidden" : "All caught up"}</text>
+              <text class={styles.notifEmptySubtitle}>{notifLocked() ? "Unlock session to view history" : "No unread notifications"}</text>
             </column>
           }>
             <For each={history()} keyed={item => item.id}>{item => <NotificationRow item={item} />}</For>

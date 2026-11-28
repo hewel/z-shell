@@ -10,7 +10,7 @@ use tokio::sync::{Mutex as AsyncMutex, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use z_shell_bus::{BusHub, CommandCall, UpdateKind};
-use z_shell_config::{ConfigStore, ShellPaths};
+use z_shell_config::{ConfigStore, RuntimeState, ShellPaths};
 use z_shell_protocol::{
     ClientMessage, ClientRole, CommandInvokeResult, ErrorCode, MAX_SAFE_JS_INT, MediaRef,
     PluginEntryId, RequestId, RpcError, ServerMessage,
@@ -44,6 +44,7 @@ pub(crate) struct Launcher {
     state: Mutex<State>,
     pin_write: Mutex<()>,
     store: ConfigStore,
+    shared_state: Option<Arc<AsyncMutex<RuntimeState>>>,
     session_bus: SessionBusAddress,
     dbus_conn: AsyncMutex<Option<Connection>>,
     children: Arc<Mutex<Vec<Child>>>,
@@ -375,12 +376,14 @@ impl Launcher {
         session_bus: SessionBusAddress,
         data_dirs: Vec<PathBuf>,
         icon_theme: String,
+        shared_state: Option<Arc<AsyncMutex<RuntimeState>>>,
         stop: watch::Receiver<()>,
     ) -> (Arc<Self>, Option<JoinHandle<()>>) {
         let launcher = Arc::new(Self {
             state: Mutex::new(State::default()),
             pin_write: Mutex::new(()),
             store: ConfigStore::new(paths.clone()),
+            shared_state,
             session_bus,
             dbus_conn: AsyncMutex::new(None),
             children: Arc::default(),
@@ -547,13 +550,19 @@ impl Launcher {
             ));
         }
         let pin: PinApp = payload(&call)?;
-        tokio::task::spawn_blocking(move || {
-            let _write = self
+        let shared_guard = match &self.shared_state {
+            Some(cell) => Some(cell.lock().await),
+            None => None,
+        };
+        let hub = call.hub.clone();
+        let launcher = Arc::clone(&self);
+        let committed = tokio::task::spawn_blocking(move || {
+            let _write = launcher
                 .pin_write
                 .lock()
                 .expect("launcher pin write lock poisoned");
             {
-                let state = self.state.lock().expect("launcher state lock poisoned");
+                let state = launcher.state.lock().expect("launcher state lock poisoned");
                 state.ensure_connected()?;
                 let apps = state
                     .apps
@@ -564,7 +573,7 @@ impl Launcher {
                     return Err(not_found("only installed desktop IDs can be pinned"));
                 }
             }
-            let committed = self
+            let committed = launcher
                 .store
                 .update_state(|state| {
                     if pin.pinned {
@@ -580,15 +589,28 @@ impl Launcher {
                     tracing::warn!(error = %err, "cannot persist pinned apps");
                     failed("cannot persist pinned apps")
                 })?;
-            let mut state = self.state.lock().expect("launcher state lock poisoned");
+            let mut state = launcher.state.lock().expect("launcher state lock poisoned");
             if !state.disconnected && state.pinned_apps != committed.pinned_apps {
-                state.pinned_apps = committed.pinned_apps;
-                publish(&call.hub, APPS_TOPIC, &state.status(), UpdateKind::Live);
+                state.pinned_apps = committed.pinned_apps.clone();
+                publish(&hub, APPS_TOPIC, &state.status(), UpdateKind::Live);
             }
-            Ok(ok())
+            Ok(committed)
         })
         .await
-        .map_err(|_| failed("pin write task failed"))?
+        .map_err(|_| failed("pin write task failed"))??;
+        if let Some(mut guard) = shared_guard {
+            let summary_changed = guard.public_summary() != committed.public_summary();
+            *guard = committed;
+            if summary_changed {
+                publish(
+                    &call.hub,
+                    "state",
+                    &guard.public_summary(),
+                    UpdateKind::Live,
+                );
+            }
+        }
+        Ok(ok())
     }
 
     async fn launch(&self, call: &CommandCall) -> Result<CommandInvokeResult, RpcError> {

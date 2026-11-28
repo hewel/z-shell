@@ -3704,4 +3704,262 @@ export function installTestActivationShim(): void {
       cleanup();
     }
   });
+
+  previewTest("ADR-0009 Privacy & history settings pane (keyring status, retention, clear unpinned/all, DND) and Idle immediate rule sync + restore defaults", () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-privacy-idle-");
+    const monitor = {
+      id: "dp-1", name: "DP-1", x: 0, y: 0, width: 1440, height: 900,
+      scale: 1, refreshRateMilliHz: 60000,
+    };
+    try {
+      const fixture = join(workspace, "fixture.json");
+      const scenario = join(workspace, "scenario.json");
+      const timeline = createVirtualTimeline();
+      const commands: FixtureCommandExpectation[] = [];
+      const topicUpdates: FixtureTopicUpdate[] = [];
+
+      timeline.step({ id: "outputs", op: "monitors.set", monitors: [monitor] });
+      timeline.advance("daemon-events", 30);
+      timeline.step({ id: "ready", op: "settle" });
+
+      timeline.step({
+        id: "open-settings-privacy",
+        op: "service.emit",
+        channel: "control.message",
+        value: {
+          args: ["settings", "privacy"],
+          reply: { text: "{\"settingsWindowOpen\":true,\"settingsWindowTab\":\"privacy\"}" },
+        },
+      });
+      timeline.advance("privacy-open-settle", 250);
+      timeline.step({ id: "capture-privacy", op: "capture", surface: "settings-window", captureId: "settings-privacy" });
+
+      // 1. Toggle clipboard encrypted persistence off -> host settings.patch
+      timeline.step({
+        id: "toggle-clip-persist",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-privacy-clipboard-persist" },
+        button: "primary",
+      });
+      commands.push({
+        socket: "host",
+        name: "settings.patch",
+        payload: { clipboard: { persist_history: false } },
+        atMs: timeline.after(10),
+      });
+      timeline.advance("clip-persist-reply", 20);
+
+      // 2. Select clipboard max_entries preset 50 -> host settings.patch
+      timeline.step({
+        id: "set-clip-max-50",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-privacy-clipboard-max-50" },
+        button: "primary",
+      });
+      commands.push({
+        socket: "host",
+        name: "settings.patch",
+        payload: { clipboard: { max_entries: 50 } },
+        atMs: timeline.after(10),
+      });
+      timeline.advance("clip-max-reply", 20);
+
+      // 3. Clear unpinned vs Clear all -> public clipboard.clear { include_pinned: false / true }
+      timeline.step({
+        id: "clear-clip-unpinned",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-privacy-clipboard-clear-unpinned" },
+        button: "primary",
+      });
+      commands.push({
+        id: 26,
+        name: "clipboard.clear",
+        payload: { include_pinned: false },
+        atMs: timeline.after(10),
+      });
+      timeline.advance("clip-clear-unpinned-reply", 20);
+
+      timeline.step({
+        id: "clear-clip-all",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-privacy-clipboard-clear-all" },
+        button: "primary",
+      });
+      commands.push({
+        id: 27,
+        name: "clipboard.clear",
+        payload: { include_pinned: true },
+        atMs: timeline.after(10),
+      });
+      timeline.advance("clip-clear-all-reply", 20);
+
+      // 4. Toggle DND & clear notifications -> public notifications.set-dnd & notifications.clear
+      timeline.step({
+        id: "toggle-privacy-dnd",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-privacy-dnd" },
+        button: "primary",
+      });
+      commands.push({
+        id: 28,
+        name: "notifications.set-dnd",
+        payload: { dnd: true },
+        atMs: timeline.after(10),
+      });
+      timeline.advance("privacy-dnd-reply", 20);
+
+      timeline.step({
+        id: "clear-notifications-history",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-privacy-notifications-clear" },
+        button: "primary",
+      });
+      commands.push({
+        id: 29,
+        name: "notifications.clear",
+        payload: {},
+        atMs: timeline.after(10),
+      });
+      timeline.advance("notif-clear-reply", 20);
+
+      // 5. Switch to Idle & sleep tab: rule switch commits immediately without clicking Apply,
+      //    and "Restore defaults" sends { idle: { rules: null } }.
+      timeline.step({
+        id: "nav-idle-from-privacy",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-nav-idle" },
+        button: "primary",
+      });
+      timeline.advance("idle-tab-settle", 300);
+
+      timeline.step({
+        id: "toggle-idle-lock-switch",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-idle-switch-lock" },
+        button: "primary",
+      });
+      commands.push({
+        socket: "host",
+        name: "settings.patch",
+        payload: {
+          idle: {
+            rules: [{
+              name: "lock",
+              enabled: true,
+              timeout_seconds: 300,
+              locked_timeout_seconds: null,
+              action: "lock",
+              resume_command: null,
+              pre_action_fade_seconds: 2,
+            }],
+          },
+        },
+        atMs: timeline.after(10),
+      });
+      timeline.advance("idle-toggle-reply", 25);
+
+      timeline.step({
+        id: "restore-default-idle-rules",
+        op: "pointer.click",
+        target: { surface: "settings-window", testId: "settings-idle-restore-defaults" },
+        button: "primary",
+      });
+      commands.push({
+        socket: "host",
+        name: "settings.patch",
+        payload: { idle: { rules: null } },
+        atMs: timeline.after(10),
+      });
+      topicUpdates.push({
+        topic: "session.idle",
+        atMs: timeline.after(15),
+        revision: 2,
+        data: {
+          caffeine: false,
+          caffeine_scope: "sleep",
+          caffeine_duration_seconds: 7200,
+          caffeine_expires_at_ms: null,
+          sleep_block_status: { status: "inactive" },
+          media_playing: false,
+          active_inhibitors: [],
+          warning: null,
+          rules: [
+            { name: "lock", enabled: false, timeout_seconds: 300, locked_timeout_seconds: null, action: "lock", resume_command: null, pre_action_fade_seconds: 2 },
+            { name: "screen_off", enabled: false, timeout_seconds: 330, locked_timeout_seconds: 30, action: "screen_off", resume_command: null, pre_action_fade_seconds: 2 },
+            { name: "suspend", enabled: false, timeout_seconds: 900, locked_timeout_seconds: null, action: "suspend", resume_command: null, pre_action_fade_seconds: 2 },
+          ],
+          service_status: { status: "running" },
+        },
+      });
+      timeline.advance("idle-restore-settle", 120);
+      timeline.step({ id: "capture-idle-restored", op: "capture", surface: "settings-window", captureId: "settings-idle-restored" });
+
+      writeFileSync(fixture, JSON.stringify(buildShellPreviewFixture({
+        id: "z-shell-privacy-and-idle-persistence",
+        initialTopics: {
+          clipboard: {
+            persistence: { mode: "encrypted" },
+            transport: { status: "ready" },
+            locked: "unlocked",
+            entry_count: 3,
+            entries: [],
+          },
+          "desktop.notifications": {
+            available: true,
+            dnd: false,
+            locked: "unlocked",
+            persistence: { mode: "memory_only", reason: "Secret Service collection is locked" },
+            history_count: 2,
+            popups: [],
+            history: [],
+          },
+          "session.idle": {
+            caffeine: false,
+            caffeine_scope: "sleep",
+            caffeine_duration_seconds: 7200,
+            caffeine_expires_at_ms: null,
+            sleep_block_status: { status: "inactive" },
+            media_playing: false,
+            active_inhibitors: [],
+            warning: null,
+            rules: [{
+              name: "lock",
+              enabled: false,
+              timeout_seconds: 300,
+              locked_timeout_seconds: null,
+              action: "lock",
+              resume_command: null,
+              pre_action_fade_seconds: 2,
+            }],
+            service_status: { status: "running" },
+          },
+        },
+        topicUpdates,
+        commands,
+      }), null, 2));
+      writeFileSync(scenario, JSON.stringify({
+        schemaVersion: 1,
+        id: "z-shell-privacy-and-idle-persistence",
+        requiredCapabilities: ["pixels", "capture.transparent", "surface.multiple", "virtual-time"],
+        steps: timeline.steps,
+      }, null, 2));
+
+      const result = runPreview(fixture, scenario, out);
+      expectCleanPreview(result, 2, 0);
+
+      const privacy = readCapture(out, "settings-window", "settings-privacy");
+      expect(privacy.tree.nodes.some(node => node.text === "Encrypted · Keyring")).toBe(true);
+      expect(privacy.tree.nodes.some(node => node.text === "Memory only · Keyring locked")).toBe(true);
+      expect(treeNode(privacy.tree, "settings-privacy-clipboard-count").text).toBe("3 / 100 kept");
+      expect(treeNode(privacy.tree, "settings-privacy-notifications-count").text).toBe("2 / 100 kept");
+
+      const idleRestored = readCapture(out, "settings-window", "settings-idle-restored");
+      expect(treeNode(idleRestored.tree, "settings-idle-rule-card-lock").boundsLogical).toBeDefined();
+      expect(treeNode(idleRestored.tree, "settings-idle-rule-card-screen_off").boundsLogical).toBeDefined();
+      expect(treeNode(idleRestored.tree, "settings-idle-rule-card-suspend").boundsLogical).toBeDefined();
+      expect(treeNode(idleRestored.tree, "settings-keep-awake-2h").boundsLogical).toBeDefined();
+    } finally {
+      cleanup();
+    }
+  });
 });

@@ -1977,11 +1977,9 @@ dependencies = [
 name = "z-shell-clipboard"
 version = "0.1.0"
 dependencies = [
- "chacha20poly1305",
  "getrandom 0.3.4",
  "image",
  "rustix",
- "secret-service",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2003,14 +2001,19 @@ dependencies = [
 name = "z-shell-config"
 version = "0.1.0"
 dependencies = [
+ "chacha20poly1305",
+ "getrandom 0.3.4",
  "rustix",
+ "secret-service",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "toml",
  "toml_edit 0.22.27",
  "z-shell-protocol",
+ "zeroize",
 ]
 
 [[package]]
@@ -2032,6 +2035,7 @@ dependencies = [
  "z-shell-config",
  "z-shell-protocol",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]

@@ -194,3 +194,107 @@ async fn pin_forget_and_clear_commands_update_topic_state() {
         .expect("clear");
     assert_eq!(service.snapshot().entry_count, 0);
 }
+
+#[tokio::test]
+async fn clear_preserves_pinned_by_default_and_persistence_settings_toggle_encrypted_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let history_path = dir.path().join("clipboard").join("history.enc");
+    let provider = z_shell_clipboard::MockKeyProvider::new([0x11; 32]);
+
+    let service = Arc::new(ClipboardService::new(History::memory()));
+    let hub = hub();
+    service.install_on_bus(&hub);
+
+    // Enable encrypted persistence with max_entries = 2 and ingest 3 entries (1 pinned, 2 unpinned).
+    service
+        .apply_persistence_settings(
+            &history_path,
+            &z_shell_config::HistoryPersistenceSettings {
+                persist_history: true,
+                max_entries: 2,
+            },
+            &provider,
+        )
+        .await;
+    assert_eq!(
+        service.snapshot().persistence,
+        z_shell_clipboard::PersistenceMode::Encrypted
+    );
+
+    service.ingest(Payload::new("UTF8_STRING", b"pinned-keep".as_slice()).expect("text"));
+    let pinned_id = service.snapshot().entries[0].id;
+    invoke(
+        &hub,
+        ClientRole::Public,
+        "clipboard.pin",
+        json!({ "id": pinned_id }),
+    )
+    .await
+    .expect("pin");
+    service.ingest(Payload::new("UTF8_STRING", b"unpinned-1".as_slice()).expect("text"));
+    service.ingest(Payload::new("UTF8_STRING", b"unpinned-2".as_slice()).expect("text"));
+
+    // max_entries = 2 keeps pinned-keep + most recent unpinned-2.
+    assert_eq!(service.snapshot().entry_count, 2);
+    assert!(
+        history_path.exists(),
+        "encrypted snapshot must exist on disk"
+    );
+
+    // Default `clipboard.clear {}` clears only unpinned entries, keeping pinned-keep!
+    let clear_unpinned = invoke(&hub, ClientRole::Public, "clipboard.clear", json!({}))
+        .await
+        .expect("clear unpinned");
+    assert_eq!(clear_unpinned["include_pinned"], json!(false));
+    assert_eq!(service.snapshot().entry_count, 1);
+    assert_eq!(service.snapshot().entries[0].id, pinned_id);
+
+    // Reloading a fresh service from the encrypted file restores pinned-keep.
+    let restored_service = Arc::new(ClipboardService::new(History::memory()));
+    restored_service
+        .apply_persistence_settings(
+            &history_path,
+            &z_shell_config::HistoryPersistenceSettings {
+                persist_history: true,
+                max_entries: 2,
+            },
+            &provider,
+        )
+        .await;
+    assert_eq!(restored_service.snapshot().entry_count, 1);
+    assert_eq!(
+        restored_service.snapshot().entries[0].preview,
+        "pinned-keep"
+    );
+
+    // Disabling persist_history immediately removes history.enc and switches to MemoryOnly.
+    restored_service
+        .apply_persistence_settings(
+            &history_path,
+            &z_shell_config::HistoryPersistenceSettings {
+                persist_history: false,
+                max_entries: 2,
+            },
+            &provider,
+        )
+        .await;
+    assert!(
+        !history_path.exists(),
+        "disabling persistence must unlink history.enc"
+    );
+    assert!(matches!(
+        restored_service.snapshot().persistence,
+        z_shell_clipboard::PersistenceMode::MemoryOnly { .. }
+    ));
+
+    // Explicit include_pinned = true clears pinned entries too.
+    invoke(
+        &hub,
+        ClientRole::Public,
+        "clipboard.clear",
+        json!({ "include_pinned": true }),
+    )
+    .await
+    .expect("clear all");
+    assert_eq!(service.snapshot().entry_count, 0);
+}

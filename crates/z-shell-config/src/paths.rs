@@ -218,6 +218,18 @@ impl ShellPaths {
         self.state_dir.join(STATE_LOCK_FILE_NAME)
     }
 
+    /// Returns the encrypted clipboard history file path (`clipboard/history.enc`).
+    #[must_use]
+    pub fn clipboard_history_file(&self) -> PathBuf {
+        self.state_dir.join("clipboard").join("history.enc")
+    }
+
+    /// Returns the encrypted archived notification history file path (`notifications/history.enc`).
+    #[must_use]
+    pub fn notifications_history_file(&self) -> PathBuf {
+        self.state_dir.join("notifications").join("history.enc")
+    }
+
     /// Returns the durable plugin directory.
     #[must_use]
     pub fn plugins_dir(&self) -> PathBuf {

@@ -1627,6 +1627,7 @@ describe("apps/shell design geometry & pixel lint", () => {
 
       // Segmented control mid-flight spring check: switch lock/screen_off -> suspend.
       timeline.step({ id: "capture-idle-seg-t0", op: "capture", surface: "settings-window", captureId: "idle-seg-t0" });
+      const idleSuspendPatchAtMs = timeline.after(15);
       timeline.step({ id: "click-idle-action-suspend", op: "pointer.click", target: { surface: "settings-window", testId: "settings-idle-action-suspend" }, button: "primary" });
       timeline.advance("idle-seg-mid", 55);
       timeline.step({ id: "capture-idle-seg-t55", op: "capture", surface: "settings-window", captureId: "idle-seg-t55" });
@@ -1823,6 +1824,20 @@ describe("apps/shell design geometry & pixel lint", () => {
           {
             socket: "host",
             id: 3,
+            name: "settings.patch",
+            payload: {
+              idle: {
+                rules: [
+                  { name: "lock", enabled: true, timeout_seconds: 300, locked_timeout_seconds: null, action: "lock", resume_command: null, pre_action_fade_seconds: 2 },
+                  { name: "dpms", enabled: true, timeout_seconds: 600, locked_timeout_seconds: 30, action: "suspend", resume_command: null, pre_action_fade_seconds: 0 },
+                ],
+              },
+            },
+            atMs: idleSuspendPatchAtMs,
+          },
+          {
+            socket: "host",
+            id: 4,
             name: "notifications.fetch-blob",
             payload: { token: "toast-screenshot-16x9" },
             atMs: toastBlobAtMs,

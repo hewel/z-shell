@@ -5,9 +5,9 @@ use crate::coordinator::{
     SleepInhibitorError, SleepSignal,
 };
 use crate::idle::{
-    ActionCompletion, Caffeine, IdleConfig, IdleEffect, IdleInhibitor, IdlePolicy,
-    IdleServiceStatus, IdleSnapshot, LockState, MediaPlayback, ScreenOffBackend, ScreenOffState,
-    SleepBlockStatus, SleepState, current_epoch_ms,
+    ActionCompletion, Caffeine, DEFAULT_CAFFEINE_DURATION_SECONDS, IdleConfig, IdleEffect,
+    IdleInhibitor, IdlePolicy, IdleServiceStatus, IdleSnapshot, LockState, MediaPlayback,
+    ScreenOffBackend, ScreenOffState, SleepBlockStatus, SleepState, current_epoch_ms,
 };
 use crate::pam::{Authenticator, Credentials};
 use serde::{Deserialize, Deserializer};
@@ -17,8 +17,9 @@ use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use tokio::sync::Mutex as AsyncMutex;
 use z_shell_bus::{BusHub, CommandCall, CommandHandler, UpdateKind};
-use z_shell_config::IdleSettings;
+use z_shell_config::{ConfigStore, IdleSettings, KeepAwakeLease, KeepAwakePreset, RuntimeState};
 use z_shell_protocol::{
     ClientMessage, ClientRole, CommandInvokeResult, CommandName, ErrorCode, InhibitorEntry,
     PROTOCOL_VERSION, RequestId, RpcError, ServerMessage, TopicName, TopicSubscribeParams,
@@ -31,14 +32,13 @@ pub const LOCK_TOPIC: &str = "session.lock";
 /// Idle rules, inhibitors, Caffeine, and warning state topic.
 pub const IDLE_TOPIC: &str = "session.idle";
 
-const COMMANDS: [(&str, &str); 11] = [
+const COMMANDS: [(&str, &str); 10] = [
     ("lock.request", "Request a host-verified session lock"),
     (
         "idle.caffeine",
         "Set the temporary sleep-only Keep awake toggle and optional duration preset",
     ),
     ("idle.status", "Return current idle policy and inhibitors"),
-    ("idle.configure", "Atomically replace named idle rules"),
     (
         "host.session-register",
         "Register the active privileged host generation",
@@ -100,6 +100,12 @@ type LockGuard = Box<dyn Fn(LockPhaseName) + Send + Sync>;
 type SleepGuard = Box<dyn Fn(SleepState) + Send + Sync>;
 type AccountResolver = Box<dyn Fn() -> Result<String, String> + Send + Sync>;
 
+struct KeepAwakePersistence {
+    store: ConfigStore,
+    shared_state: Option<Arc<AsyncMutex<RuntimeState>>>,
+    boot_id: Option<String>,
+}
+
 /// Owns session state and all public/privileged bus command handlers.
 pub struct SessionService {
     coordinator: tokio::sync::Mutex<Coordinator>,
@@ -110,6 +116,7 @@ pub struct SessionService {
     host_client_id: Mutex<Option<u64>>,
     idle: Mutex<IdlePolicy>,
     caffeine_timer: Mutex<CaffeineTimer>,
+    keep_awake_persistence: Option<KeepAwakePersistence>,
     sleep_block_sync: tokio::sync::Mutex<()>,
     shutting_down: AtomicBool,
     explicit_suspend_in_flight: AtomicUsize,
@@ -167,6 +174,7 @@ impl SessionService {
             host_client_id: Mutex::new(None),
             idle: Mutex::new(idle),
             caffeine_timer: Mutex::new(CaffeineTimer::default()),
+            keep_awake_persistence: None,
             sleep_block_sync: tokio::sync::Mutex::new(()),
             shutting_down: AtomicBool::new(false),
             explicit_suspend_in_flight: AtomicUsize::new(0),
@@ -212,6 +220,74 @@ impl SessionService {
     pub fn with_sleep_guard(mut self, guard: impl Fn(SleepState) + Send + Sync + 'static) -> Self {
         self.sleep_guard = Some(Box::new(guard));
         self
+    }
+
+    /// Attaches durable `state.toml` persistence for Keep awake presets and boot-scoped timed leases.
+    #[must_use]
+    pub fn with_keep_awake_persistence(
+        mut self,
+        store: ConfigStore,
+        shared_state: Option<Arc<AsyncMutex<RuntimeState>>>,
+        boot_id: Option<String>,
+    ) -> Self {
+        self.keep_awake_persistence = Some(KeepAwakePersistence {
+            store,
+            shared_state,
+            boot_id,
+        });
+        self
+    }
+
+    /// Restores the Keep awake duration preset and any unexpired same-boot timed lease from `state.toml`.
+    pub fn restore_keep_awake(self: &Arc<Self>, state: &RuntimeState, now_ms: u64) {
+        let generation = self.cancel_caffeine_timer();
+        let duration_seconds = state.keep_awake_preset.map_or(
+            Some(DEFAULT_CAFFEINE_DURATION_SECONDS),
+            KeepAwakePreset::duration_seconds,
+        );
+        let current_boot = self
+            .keep_awake_persistence
+            .as_ref()
+            .and_then(|persistence| persistence.boot_id.as_deref())
+            .filter(|id| !id.is_empty());
+        let active_expires_at_ms = match (&state.keep_awake_lease, current_boot) {
+            (Some(lease), Some(boot_id))
+                if lease.boot_id == boot_id && lease.expires_at_ms > now_ms =>
+            {
+                Some(lease.expires_at_ms)
+            }
+            _ => None,
+        };
+        let stale_lease = state.keep_awake_lease.is_some() && active_expires_at_ms.is_none();
+        let effects = self
+            .idle
+            .lock()
+            .expect("idle policy lock poisoned")
+            .restore_keep_awake_lease(duration_seconds, active_expires_at_ms);
+        self.publish_idle();
+
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            if !effects.is_empty() || active_expires_at_ms.is_some() || stale_lease {
+                let svc = Arc::clone(self);
+                runtime.spawn(async move {
+                    if stale_lease {
+                        let _ = svc.persist_keep_awake_state(duration_seconds, None).await;
+                    }
+                    if !effects.is_empty() {
+                        svc.apply_idle_effects(effects).await;
+                    }
+                    svc.sync_sleep_block_inhibitor().await;
+                });
+            }
+            if let Some(expires_at_ms) = active_expires_at_ms {
+                let remaining_ms = expires_at_ms.saturating_sub(now_ms);
+                self.spawn_caffeine_expiry(
+                    &runtime,
+                    generation,
+                    std::time::Duration::from_millis(remaining_ms),
+                );
+            }
+        }
     }
 
     /// Publishes topic baselines, registers all commands, and follows hub inhibitor changes.
@@ -440,31 +516,53 @@ impl SessionService {
         self.apply_idle_effects(effects).await;
     }
 
-    /// Applies temporary Keep awake state using remembered preset without persisting it.
+    /// Applies temporary Keep awake state using remembered preset.
     pub async fn set_caffeine(self: &Arc<Self>, caffeine: Caffeine) {
-        self.set_caffeine_schedule(Some(caffeine == Caffeine::Enabled), None)
+        let _ = self
+            .set_caffeine_schedule(Some(caffeine == Caffeine::Enabled), None)
             .await;
     }
 
     /// Updates Keep awake state and/or remembered duration preset (`Some(None)` = indefinite,
-    /// `None` = preserve remembered preset), scheduling or cancelling the expiry timer.
+    /// `None` = preserve remembered preset), persisting to `state.toml` when configured and
+    /// scheduling or cancelling the expiry timer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`RpcError`] if durable `state.toml` persistence is configured and fails.
     pub async fn set_caffeine_schedule(
         self: &Arc<Self>,
         enabled: Option<bool>,
         duration_seconds: Option<Option<u32>>,
-    ) {
+    ) -> Result<(), RpcError> {
+        let now_ms = current_epoch_ms();
+        let (target_enabled, target_duration) = {
+            let policy = self.idle.lock().expect("idle policy lock poisoned");
+            let snap = policy.snapshot();
+            (
+                enabled.unwrap_or(snap.caffeine),
+                duration_seconds.unwrap_or(snap.caffeine_duration_seconds),
+            )
+        };
+        let target_expires_at_ms = if target_enabled {
+            target_duration.map(|secs| now_ms.saturating_add(u64::from(secs) * 1_000))
+        } else {
+            None
+        };
+
+        self.persist_keep_awake_state(target_duration, target_expires_at_ms)
+            .await?;
+
         let generation = self.cancel_caffeine_timer();
         let (effects, is_enabled, active_duration) = {
             let mut policy = self.idle.lock().expect("idle policy lock poisoned");
-            let current_enabled = policy.snapshot().caffeine;
-            let target_enabled = enabled.unwrap_or(current_enabled);
             let caffeine = if target_enabled {
                 Caffeine::Enabled
             } else {
                 Caffeine::Disabled
             };
             let effects =
-                policy.set_caffeine_with_schedule(caffeine, duration_seconds, current_epoch_ms());
+                policy.set_caffeine_with_schedule(caffeine, Some(target_duration), now_ms);
             let active_duration = policy.snapshot().caffeine_duration_seconds;
             (effects, target_enabled, active_duration)
         };
@@ -477,42 +575,105 @@ impl SessionService {
             && let Some(secs) = active_duration
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            let weak = Arc::downgrade(self);
-            let handle = runtime.spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_secs(u64::from(secs))).await;
-                let Some(service) = weak.upgrade() else {
+            self.spawn_caffeine_expiry(
+                &runtime,
+                generation,
+                std::time::Duration::from_secs(u64::from(secs)),
+            );
+        }
+        Ok(())
+    }
+
+    fn spawn_caffeine_expiry(
+        self: &Arc<Self>,
+        runtime: &tokio::runtime::Handle,
+        generation: u64,
+        delay: std::time::Duration,
+    ) {
+        let weak = Arc::downgrade(self);
+        let handle = runtime.spawn(async move {
+            tokio::time::sleep(delay).await;
+            let Some(service) = weak.upgrade() else {
+                return;
+            };
+            let (effects, duration) = {
+                let mut timer = service
+                    .caffeine_timer
+                    .lock()
+                    .expect("caffeine timer lock poisoned");
+                if timer.generation != generation {
                     return;
-                };
-                let effects = {
-                    let mut timer = service
-                        .caffeine_timer
-                        .lock()
-                        .expect("caffeine timer lock poisoned");
-                    if timer.generation != generation {
-                        return;
-                    }
-                    timer.task = None;
-                    drop(timer);
-                    service
-                        .idle
-                        .lock()
-                        .expect("idle policy lock poisoned")
-                        .set_caffeine_with_schedule(Caffeine::Disabled, None, current_epoch_ms())
-                };
-                service.publish_idle();
-                service.apply_idle_effects(effects).await;
-                service.sync_sleep_block_inhibitor().await;
-            });
-            let mut timer = self
-                .caffeine_timer
-                .lock()
-                .expect("caffeine timer lock poisoned");
-            if timer.generation == generation {
-                timer.task = Some(handle);
-            } else {
-                handle.abort();
+                }
+                timer.task = None;
+                drop(timer);
+                let mut policy = service.idle.lock().expect("idle policy lock poisoned");
+                let effects =
+                    policy.set_caffeine_with_schedule(Caffeine::Disabled, None, current_epoch_ms());
+                let duration = policy.snapshot().caffeine_duration_seconds;
+                (effects, duration)
+            };
+            let _ = service.persist_keep_awake_state(duration, None).await;
+            service.publish_idle();
+            service.apply_idle_effects(effects).await;
+            service.sync_sleep_block_inhibitor().await;
+        });
+        let mut timer = self
+            .caffeine_timer
+            .lock()
+            .expect("caffeine timer lock poisoned");
+        if timer.generation == generation {
+            timer.task = Some(handle);
+        } else {
+            handle.abort();
+        }
+    }
+
+    async fn persist_keep_awake_state(
+        &self,
+        duration_seconds: Option<u32>,
+        expires_at_ms: Option<u64>,
+    ) -> Result<(), RpcError> {
+        let Some(persistence) = &self.keep_awake_persistence else {
+            return Ok(());
+        };
+        let next_preset = Some(KeepAwakePreset::from_duration_seconds(duration_seconds));
+        let next_lease = match (expires_at_ms, persistence.boot_id.as_deref()) {
+            (Some(expires_at_ms), Some(boot_id)) if !boot_id.is_empty() => Some(KeepAwakeLease {
+                boot_id: boot_id.to_owned(),
+                expires_at_ms,
+            }),
+            _ => None,
+        };
+        let shared_guard = match &persistence.shared_state {
+            Some(cell) => Some(cell.lock().await),
+            None => None,
+        };
+        let store = persistence.store.clone();
+        let committed = tokio::task::spawn_blocking(move || {
+            store.update_state(|disk_state| {
+                disk_state.keep_awake_preset = next_preset;
+                disk_state.keep_awake_lease = next_lease;
+                Ok(())
+            })
+        })
+        .await
+        .map_err(|_| internal("keep-awake state write task failed"))?
+        .map_err(|err| internal(format!("failed to persist Keep awake state: {err}")))?;
+        if let Some(mut guard) = shared_guard {
+            let summary_changed = guard.public_summary() != committed.public_summary();
+            *guard = committed;
+            if summary_changed
+                && let Some(hub) = self.hub.lock().expect("session hub lock poisoned").as_ref()
+            {
+                hub.publish_core_topic(
+                    TopicName::try_new("state").expect("state is a valid topic"),
+                    serde_json::to_value(guard.public_summary())
+                        .expect("PublicStateSummary serializes"),
+                    UpdateKind::Live,
+                );
             }
         }
+        Ok(())
     }
 
     fn cancel_caffeine_timer(&self) -> u64 {
@@ -1094,24 +1255,11 @@ async fn dispatch(
             }
             service
                 .set_caffeine_schedule(params.enabled, params.duration_seconds)
-                .await;
+                .await?;
             Ok(serde_json::to_value(service.idle_snapshot()).expect("idle snapshot serializes"))
         }
         "idle.status" => {
             parse_params::<EmptyParams>(call.params.payload)?;
-            Ok(serde_json::to_value(service.idle_snapshot()).expect("idle snapshot serializes"))
-        }
-        "idle.configure" => {
-            require_host(call.caller.role)?;
-            let config: IdleConfig = parse_params(call.params.payload)?;
-            let effects = service
-                .idle
-                .lock()
-                .expect("idle policy lock poisoned")
-                .configure(config)
-                .map_err(|error| RpcError::new(ErrorCode::InvalidParams, error.to_string()))?;
-            service.publish_idle();
-            service.apply_idle_effects(effects).await;
             Ok(serde_json::to_value(service.idle_snapshot()).expect("idle snapshot serializes"))
         }
         "host.session-register" => {

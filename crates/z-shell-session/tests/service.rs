@@ -14,9 +14,7 @@ use z_shell_protocol::{
 use z_shell_session::coordinator::{
     CoordinatorAction, LockPhaseName, SleepInhibitor, SleepInhibitorError, SleepSignal,
 };
-use z_shell_session::idle::{
-    Caffeine, IdleAction, IdleConfig, IdleRule, IdleSnapshot, MediaPlayback, SleepBlockStatus,
-};
+use z_shell_session::idle::{Caffeine, IdleSnapshot, MediaPlayback, SleepBlockStatus};
 use z_shell_session::pam::{
     AuthFuture, AuthOutcome, Authenticator, Credentials, MockAuthenticator,
 };
@@ -837,25 +835,21 @@ async fn idle_lock_and_suspend_cancelled_if_caffeine_enabled_while_lock_ack_pend
     .await
     .expect("register");
 
-    let config = IdleConfig {
-        rules: vec![IdleRule {
-            name: "sleep".into(),
-            enabled: true,
-            timeout_seconds: 60,
-            locked_timeout_seconds: None,
-            action: IdleAction::LockAndSuspend,
-            resume_command: None,
+    service
+        .apply_settings(&IdleSettings {
             pre_action_fade_seconds: 0,
-        }],
-    };
-    invoke(
-        &hub,
-        ClientRole::PrivilegedHost,
-        "idle.configure",
-        serde_json::to_value(config).expect("config JSON"),
-    )
-    .await
-    .expect("configure");
+            fallback_locker: None,
+            rules: Some(vec![z_shell_config::IdleRuleSettings {
+                name: "sleep".into(),
+                enabled: true,
+                timeout_seconds: 60,
+                locked_timeout_seconds: None,
+                action: z_shell_config::IdleRuleAction::LockAndSuspend,
+                resume_command: None,
+                pre_action_fade_seconds: Some(0),
+            }]),
+        })
+        .await;
 
     let (rule_index, token, _) = service
         .active_idle_watches()
@@ -1280,25 +1274,21 @@ async fn power_suspend_and_idle_suspend_route_through_lock_coordinator_and_lock_
     )
     .await
     .expect("register");
-    let config = IdleConfig {
-        rules: vec![IdleRule {
-            name: "plain-suspend".into(),
-            enabled: true,
-            timeout_seconds: 30,
-            locked_timeout_seconds: None,
-            action: IdleAction::Suspend,
-            resume_command: None,
+    idle_service
+        .apply_settings(&IdleSettings {
             pre_action_fade_seconds: 0,
-        }],
-    };
-    invoke(
-        &idle_bus,
-        ClientRole::PrivilegedHost,
-        "idle.configure",
-        serde_json::to_value(config).expect("config JSON"),
-    )
-    .await
-    .expect("configure");
+            fallback_locker: None,
+            rules: Some(vec![z_shell_config::IdleRuleSettings {
+                name: "plain-suspend".into(),
+                enabled: true,
+                timeout_seconds: 30,
+                locked_timeout_seconds: None,
+                action: z_shell_config::IdleRuleAction::Suspend,
+                resume_command: None,
+                pre_action_fade_seconds: Some(0),
+            }]),
+        })
+        .await;
     let (rule_index, token, _) = idle_service
         .active_idle_watches()
         .into_iter()
@@ -1339,25 +1329,21 @@ async fn power_suspend_and_idle_suspend_route_through_lock_coordinator_and_lock_
     )
     .await
     .expect("register");
-    let cancel_config = IdleConfig {
-        rules: vec![IdleRule {
-            name: "plain-suspend-cancelled".into(),
-            enabled: true,
-            timeout_seconds: 30,
-            locked_timeout_seconds: None,
-            action: IdleAction::Suspend,
-            resume_command: None,
+    cancel_service
+        .apply_settings(&IdleSettings {
             pre_action_fade_seconds: 0,
-        }],
-    };
-    invoke(
-        &cancel_bus,
-        ClientRole::PrivilegedHost,
-        "idle.configure",
-        serde_json::to_value(cancel_config).expect("config JSON"),
-    )
-    .await
-    .expect("configure");
+            fallback_locker: None,
+            rules: Some(vec![z_shell_config::IdleRuleSettings {
+                name: "plain-suspend-cancelled".into(),
+                enabled: true,
+                timeout_seconds: 30,
+                locked_timeout_seconds: None,
+                action: z_shell_config::IdleRuleAction::Suspend,
+                resume_command: None,
+                pre_action_fade_seconds: Some(0),
+            }]),
+        })
+        .await;
     let (c_rule, c_token, _) = cancel_service
         .active_idle_watches()
         .into_iter()

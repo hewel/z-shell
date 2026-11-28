@@ -83,6 +83,16 @@ export interface BarSettings {
   readonly tray?: BarTraySettings;
 }
 
+export interface HistoryPersistenceSettings {
+  readonly persist_history: boolean;
+  readonly max_entries: number;
+}
+
+export const DEFAULT_HISTORY_PERSISTENCE_SETTINGS: HistoryPersistenceSettings = {
+  persist_history: true,
+  max_entries: 100,
+};
+
 export interface PublicSettingsSummary {
   readonly general: {
     readonly offline_mode: boolean;
@@ -111,6 +121,8 @@ export interface PublicSettingsSummary {
     readonly sync_theme: boolean;
     readonly slideshow_seconds: number;
   };
+  readonly clipboard?: HistoryPersistenceSettings;
+  readonly notifications?: HistoryPersistenceSettings;
   readonly pre_action_fade_seconds: number;
   readonly configured_plugins: readonly string[];
 }
@@ -625,6 +637,9 @@ export function formatNotificationBody(body: string): string {
 export interface DesktopNotificationsSnapshot {
   readonly available: boolean;
   readonly dnd: boolean;
+  readonly locked?: "unlocked" | "locked";
+  readonly persistence?: PersistenceMode;
+  readonly history_count?: number;
   readonly popups: readonly NotificationItem[];
   readonly history: readonly NotificationItem[];
 }
@@ -931,6 +946,91 @@ export interface WallpaperListResponse {
 export type PersistenceMode =
   | { readonly mode: "encrypted" }
   | { readonly mode: "memory_only"; readonly reason: string };
+
+export interface PersistenceBadgeCopy {
+  readonly encrypted: boolean;
+  readonly label: string;
+  readonly detail: string;
+}
+
+export function formatPersistenceBadge(
+  persistence: PersistenceMode | undefined,
+  encryptedDetail: string,
+): PersistenceBadgeCopy {
+  if (!persistence) {
+    return {
+      encrypted: false,
+      label: "Memory only",
+      detail: "Waiting for daemon persistence status",
+    };
+  }
+  if (persistence.mode === "encrypted") {
+    return {
+      encrypted: true,
+      label: "Encrypted · Keyring",
+      detail: encryptedDetail,
+    };
+  }
+  const { reason } = persistence;
+  const lower = reason.toLowerCase();
+  if (
+    reason === "history persistence is disabled in settings.toml"
+    || reason.startsWith("history persistence disabled")
+  ) {
+    return {
+      encrypted: false,
+      label: "Memory only · Disabled",
+      detail: "Disk persistence is disabled in settings.toml; history lives only in RAM",
+    };
+  }
+  if (reason === "encrypted persistence is not configured") {
+    return {
+      encrypted: false,
+      label: "Connecting keyring…",
+      detail: "Acquiring Secret Service encryption key in the background",
+    };
+  }
+  if (lower.includes("locked")) {
+    return {
+      encrypted: false,
+      label: "Memory only · Keyring locked",
+      detail: "Unlock your Secret Service keyring to enable ChaCha20-Poly1305 disk snapshots",
+    };
+  }
+  if (lower.includes("key is missing")) {
+    return {
+      encrypted: false,
+      label: "Memory only · Key missing",
+      detail: "Existing history.enc key was not found in Secret Service; file left untouched",
+    };
+  }
+  if (
+    lower.includes("authentication failed")
+    || lower.includes("invalid encrypted history")
+    || lower.includes("invalid persisted notification history")
+    || lower.includes("unsafe encrypted history")
+    || lower.includes("snapshot is malformed")
+    || lower.includes("unsupported ")
+  ) {
+    return {
+      encrypted: false,
+      label: "Memory only · Auth failed",
+      detail: "Existing history.enc failed AEAD verification and was left untouched",
+    };
+  }
+  if (lower.includes("secret service") || lower.includes("timed out")) {
+    return {
+      encrypted: false,
+      label: "Memory only · No keyring",
+      detail: "org.freedesktop.secrets is unavailable; plaintext fallback is never written",
+    };
+  }
+  return {
+    encrypted: false,
+    label: "Memory only",
+    detail: `Session RAM only (${reason})`,
+  };
+}
 
 export type TransportStatus =
   | { readonly status: "ready" }

@@ -1,4 +1,4 @@
-import { Button, For, Show, TextField, createDelay, createEffect, createMemo, createSignal, cx, type Accessor, type NativeChild } from "@hewel/zgui";
+import { Button, For, Show, TextField, createDelay, createEffect, createMemo, createSignal, cx, flush, type Accessor, type NativeChild } from "@hewel/zgui";
 import { M3Button, M3CardAction, M3InteractiveCard, M3SegmentedControl, M3Switch } from "@z-shell/sdk/primitives";
 import { createOpacityEnter, useMotionScheme } from "../../motion.ts";
 import { useShellStore } from "../../store.ts";
@@ -56,6 +56,15 @@ function customCommandOf(action: IdleAction): readonly string[] | null {
   return typeof action === "object" ? action.custom_command : null;
 }
 
+function sameIdleAction(a: IdleAction, b: IdleAction): boolean {
+  if (typeof a === "string" && typeof b === "string") return a === b;
+  if (typeof a === "object" && typeof b === "object") {
+    return a.custom_command.length === b.custom_command.length
+      && a.custom_command.every((arg, idx) => arg === b.custom_command[idx]);
+  }
+  return false;
+}
+
 function formatRuleTitle(action: IdleAction, name: string): string {
   const label = typeof action === "string" ? IDLE_ACTIONS[action] : "Custom command";
   const normalizedName = name.trim().toLowerCase().replaceAll("-", "_");
@@ -74,7 +83,9 @@ function RuleEditorCard(props: {
   rule: Accessor<EditableIdleRule>;
   dirty: Accessor<boolean>;
   animate: boolean;
-  onUpdate: (name: string, updater: (rule: EditableIdleRule) => EditableIdleRule) => void;
+  onSelectAction: (name: string, nextAction: IdleAction) => void;
+  onDraftUpdate: (name: string, updater: (rule: EditableIdleRule) => EditableIdleRule) => void;
+  onCommitField: () => void;
   onRemove: () => void;
   onApply: () => void;
 }): NativeChild {
@@ -101,7 +112,7 @@ function RuleEditorCard(props: {
           const nextAction: IdleAction = kind === "custom_command"
             ? (typeof props.rule().action === "object" ? props.rule().action : { custom_command: [] })
             : kind;
-          props.onUpdate(props.rule().name, r => ({ ...r, action: nextAction }));
+          props.onSelectAction(props.rule().name, nextAction);
         }}
       />
 
@@ -117,8 +128,9 @@ function RuleEditorCard(props: {
             value={(customCommandOf(props.rule().action) ?? []).join(" ")}
             onInput={ev => {
               const parts = ev.value.trim().split(/\s+/).filter(Boolean);
-              props.onUpdate(props.rule().name, r => ({ ...r, action: { custom_command: parts } }));
+              props.onDraftUpdate(props.rule().name, r => ({ ...r, action: { custom_command: parts } }));
             }}
+            onBlur={props.onCommitField}
             class={cx(styles.commandInput)}
             data-missing={(customCommandOf(props.rule().action)?.length ?? 0) === 0 ? "true" : null}
           />
@@ -132,9 +144,11 @@ function RuleEditorCard(props: {
             onInput={ev => {
               const n = Number.parseInt(ev.value, 10);
               if (Number.isFinite(n) && n >= 0 && n <= 86400) {
-                props.onUpdate(props.rule().name, r => ({ ...r, timeout_seconds: n }));
+                props.onDraftUpdate(props.rule().name, r => ({ ...r, timeout_seconds: n }));
               }
-            }} class={cx(styles.inputField)} />
+            }}
+            onBlur={props.onCommitField}
+            class={cx(styles.inputField)} />
         </column>
         <column class={cx(styles.fieldCol)}>
           <text class={cx(styles.fieldLabel)}>When locked (s)</text>
@@ -143,14 +157,16 @@ function RuleEditorCard(props: {
             onInput={ev => {
               const trimmed = ev.value.trim();
               if (!trimmed) {
-                props.onUpdate(props.rule().name, r => ({ ...r, locked_timeout_seconds: null }));
+                props.onDraftUpdate(props.rule().name, r => ({ ...r, locked_timeout_seconds: null }));
                 return;
               }
               const n = Number.parseInt(trimmed, 10);
               if (Number.isFinite(n) && n >= 1 && n <= 86400) {
-                props.onUpdate(props.rule().name, r => ({ ...r, locked_timeout_seconds: n }));
+                props.onDraftUpdate(props.rule().name, r => ({ ...r, locked_timeout_seconds: n }));
               }
-            }} class={cx(styles.inputField)} />
+            }}
+            onBlur={props.onCommitField}
+            class={cx(styles.inputField)} />
         </column>
         <column class={cx(styles.fieldCol)}>
           <text class={cx(styles.fieldLabel)}>Warning (0–60s)</text>
@@ -158,9 +174,11 @@ function RuleEditorCard(props: {
             onInput={ev => {
               const n = Number.parseInt(ev.value, 10);
               if (Number.isFinite(n) && n >= 0 && n <= 60) {
-                props.onUpdate(props.rule().name, r => ({ ...r, pre_action_fade_seconds: n }));
+                props.onDraftUpdate(props.rule().name, r => ({ ...r, pre_action_fade_seconds: n }));
               }
-            }} class={cx(styles.inputField)} />
+            }}
+            onBlur={props.onCommitField}
+            class={cx(styles.inputField)} />
         </column>
       </row>
 
@@ -170,8 +188,10 @@ function RuleEditorCard(props: {
           value={props.rule().resume_command ? props.rule().resume_command!.join(" ") : ""}
           onInput={ev => {
             const parts = ev.value.trim().split(/\s+/).filter(Boolean);
-            props.onUpdate(props.rule().name, r => ({ ...r, resume_command: parts.length > 0 ? parts : null }));
-          }} class={cx(styles.inputField)} />
+            props.onDraftUpdate(props.rule().name, r => ({ ...r, resume_command: parts.length > 0 ? parts : null }));
+          }}
+          onBlur={props.onCommitField}
+          class={cx(styles.inputField)} />
       </column>
 
       <Show when={props.dirty()}>
@@ -187,7 +207,7 @@ function RuleEditorCard(props: {
                 <text class={cx(styles.dirtyLabel)}>
                   {missingCommand()
                     ? "Enter an action command before applying"
-                    : "Unsaved changes · Apply to commit to host idle daemon"}
+                    : "Unsaved field edits · Blur or Apply to save to settings.toml"}
                 </text>
               </row>
               <Button
@@ -258,53 +278,27 @@ export function IdlePane(): NativeChild {
     if (!rules || dirty()) return;
     const cloned = rules.map(r => ({ ...r }));
     setDraftRules(cloned);
-    if (cloned.length > 0 && (!selectedName() || !cloned.some(r => r.name === selectedName()))) {
+    if (cloned.length === 0) {
+      setSelectedName(null);
+    } else if (!selectedName() || !cloned.some(r => r.name === selectedName())) {
       setSelectedName(cloned[0]!.name);
     }
   });
 
   const selectedRule = createMemo(() => draftRules().find(r => r.name === selectedName()) ?? null);
 
-  function selectRule(name: string): void {
-    if (name !== selectedName()) setEditorAnimated(true);
-    setSelectedName(name);
+  function isRuleValidForCommit(rule: EditableIdleRule): boolean {
+    const cmd = customCommandOf(rule.action);
+    return cmd === null || cmd.length > 0;
   }
 
-  function updateRule(name: string, updater: (rule: EditableIdleRule) => EditableIdleRule): void {
-    setDraftRules(prev => prev.map(rule => (rule.name === name ? updater(rule) : rule)));
-    setDirty(true);
-  }
-
-  function addRule(): void {
-    const existing = new Set(draftRules().map(r => r.name));
-    let n = draftRules().length + 1;
-    let name = `rule-${n}`;
-    while (existing.has(name)) name = `rule-${++n}`;
-    const next: EditableIdleRule = {
-      name,
-      enabled: false,
-      timeout_seconds: 300,
-      locked_timeout_seconds: null,
-      action: "lock",
-      resume_command: null,
-      pre_action_fade_seconds: 2,
-    };
-    setDraftRules(prev => [...prev, next]);
-    selectRule(name);
-    setDirty(true);
-  }
-
-  function removeSelected(): void {
-    const current = selectedName();
-    if (!current) return;
-    const next = draftRules().filter(r => r.name !== current);
-    setDraftRules(next);
-    setSelectedName(next[0]?.name ?? null);
-    setDirty(true);
-  }
-
-  async function applyRules(): Promise<void> {
-    const serialized = draftRules().map(rule => ({
+  async function persistRules(nextRules: readonly EditableIdleRule[]): Promise<void> {
+    if (!nextRules.every(isRuleValidForCommit)) {
+      setDirty(true);
+      return;
+    }
+    setDirty(false);
+    const serialized = nextRules.map(rule => ({
       name: rule.name,
       enabled: rule.enabled,
       timeout_seconds: rule.timeout_seconds,
@@ -314,7 +308,83 @@ export function IdlePane(): NativeChild {
       pre_action_fade_seconds: rule.pre_action_fade_seconds,
     }));
     const res = await invokeHost("settings.patch", { idle: { rules: serialized } });
-    if (res) setDirty(false);
+    if (!res) setDirty(true);
+  }
+
+  function selectRule(name: string): void {
+    if (name !== selectedName()) setEditorAnimated(true);
+    setSelectedName(name);
+  }
+
+  function updateDraftRule(name: string, updater: (rule: EditableIdleRule) => EditableIdleRule): void {
+    setDraftRules(prev => prev.map(rule => (rule.name === name ? updater(rule) : rule)));
+    setDirty(true);
+  }
+
+  function toggleRuleEnabled(name: string): void {
+    const next = draftRules().map(rule => (rule.name === name ? { ...rule, enabled: !rule.enabled } : rule));
+    setDraftRules(next);
+    void persistRules(next);
+  }
+
+  function selectRuleAction(name: string, nextAction: IdleAction): void {
+    const current = draftRules().find(rule => rule.name === name);
+    if (!current || sameIdleAction(current.action, nextAction)) return;
+    const next = draftRules().map(rule => (rule.name === name ? { ...rule, action: nextAction } : rule));
+    flush(() => setDraftRules(next));
+    void persistRules(next);
+  }
+
+  function addRule(): void {
+    const existing = new Set(draftRules().map(r => r.name));
+    let n = draftRules().length + 1;
+    let name = `rule-${n}`;
+    while (existing.has(name)) name = `rule-${++n}`;
+    const created: EditableIdleRule = {
+      name,
+      enabled: false,
+      timeout_seconds: 300,
+      locked_timeout_seconds: null,
+      action: "lock",
+      resume_command: null,
+      pre_action_fade_seconds: 2,
+    };
+    const next = [...draftRules(), created];
+    setDraftRules(next);
+    selectRule(name);
+    void persistRules(next);
+  }
+
+  function removeSelected(): void {
+    const current = selectedName();
+    if (!current) return;
+    const next = draftRules().filter(r => r.name !== current);
+    setDraftRules(next);
+    setSelectedName(next[0]?.name ?? null);
+    void persistRules(next);
+  }
+
+  async function restoreDefaultRules(): Promise<void> {
+    setDirty(false);
+    const res = await invokeHost("settings.patch", { idle: { rules: null } });
+    if (res) {
+      const rules = idle.data()?.rules;
+      if (rules) {
+        const cloned = rules.map(r => ({ ...r }));
+        setDraftRules(cloned);
+        setSelectedName(cloned[0]?.name ?? null);
+      }
+    }
+  }
+
+  async function applyRules(): Promise<void> {
+    await persistRules(draftRules());
+  }
+
+  function commitFieldOnBlur(): void {
+    if (dirty() && draftRules().every(isRuleValidForCommit)) {
+      void persistRules(draftRules());
+    }
   }
 
   return (
@@ -386,9 +456,18 @@ export function IdlePane(): NativeChild {
       <column class={cx(styles.rulesCard)}>
         <row class={cx(styles.rulesHeader)}>
           <text class={cx(styles.sectionTitle)}>Idle rules</text>
-          <Button testId="settings-idle-add" onClick={addRule} class={cx(styles.addRuleButton)}>
-            <text>+ Add rule</text>
-          </Button>
+          <row class={cx(styles.rulesHeaderActions)}>
+            <Button
+              testId="settings-idle-restore-defaults"
+              onClick={() => void restoreDefaultRules()}
+              class={cx(styles.restoreButton)}
+            >
+              <text>Restore defaults</text>
+            </Button>
+            <Button testId="settings-idle-add" onClick={addRule} class={cx(styles.addRuleButton)}>
+              <text>+ Add rule</text>
+            </Button>
+          </row>
         </row>
         <Show when={screenOffUnavailable()}>
           <row testId="settings-idle-screen-off-unavailable" class={cx(styles.warningBanner)}>
@@ -420,7 +499,7 @@ export function IdlePane(): NativeChild {
                     testId={`settings-idle-switch-${rule().name}`}
                     ariaLabel={`Enable ${rule().name}`}
                     checked={rule().enabled}
-                    onToggle={() => updateRule(rule().name, r => ({ ...r, enabled: !r.enabled }))}
+                    onToggle={() => toggleRuleEnabled(rule().name)}
                   />
                 </M3CardAction>
               </M3InteractiveCard>
@@ -437,7 +516,9 @@ export function IdlePane(): NativeChild {
                 rule={rule}
                 dirty={dirty}
                 animate={editorAnimated()}
-                onUpdate={updateRule}
+                onSelectAction={selectRuleAction}
+                onDraftUpdate={updateDraftRule}
+                onCommitField={commitFieldOnBlur}
                 onRemove={removeSelected}
                 onApply={() => void applyRules()}
               />

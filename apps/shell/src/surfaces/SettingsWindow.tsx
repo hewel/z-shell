@@ -17,13 +17,14 @@ import { IdlePane } from "./settings/IdlePane.tsx";
 import { PluginWidgetsView } from "./settings/PluginWidgetsView.tsx";
 import { PluginsPane } from "./settings/PluginsPane.tsx";
 import { PowerPane } from "./settings/PowerPane.tsx";
+import { PrivacyPane } from "./settings/PrivacyPane.tsx";
 import { TrayRulesView } from "./settings/TrayRulesView.tsx";
 import { WallpaperLibraryView } from "./settings/WallpaperLibraryView.tsx";
 import styles from "./SettingsWindow.module.css";
 import { FadeThroughPane, SingleInstanceWindowSurface, SlidingNavPill } from "./window-chrome.tsx";
 
 type ShellNavTab = {
-  readonly id: "appearance" | "bar" | "idle" | "power" | "plugins";
+  readonly id: "appearance" | "bar" | "idle" | "power" | "privacy" | "plugins";
   readonly label: string;
   readonly subtitle: string;
   readonly icon: ShellIconName;
@@ -34,6 +35,7 @@ const SHELL_NAV_TABS: readonly ShellNavTab[] = [
   { id: "bar", label: "Bar & layout", subtitle: "Wayland layer-shell edge strut, spacing rhythm, and visible modules", icon: "overview" },
   { id: "idle", label: "Idle & sleep", subtitle: "Automatic actions pause while media is playing · Declarative rules", icon: "sleep" },
   { id: "power", label: "Power & battery", subtitle: "UPower telemetry, power-profiles-daemon switching, and system load", icon: "batteryCharging" },
+  { id: "privacy", label: "Privacy & history", subtitle: "Encrypted clipboard & notification retention synced to settings.toml", icon: "shield" },
   { id: "plugins", label: "Plugins", subtitle: "Installed plugins, catalog sources, capability review, and build state", icon: "extension" },
 ];
 
@@ -274,6 +276,7 @@ function SettingsWindowContent(): NativeChild {
               </Match>
               <Match when={activeTab() === "idle"}><FadeThroughPane animate={animatePane()}><IdlePane /></FadeThroughPane></Match>
               <Match when={activeTab() === "power"}><FadeThroughPane animate={animatePane()}><PowerPane /></FadeThroughPane></Match>
+              <Match when={activeTab() === "privacy"}><FadeThroughPane animate={animatePane()}><PrivacyPane /></FadeThroughPane></Match>
               <Match when={activeTab() === "plugins"}>
                 <FadeThroughPane animate={animatePane()}>
                   <PluginsPane selectedPluginId={selectedPluginId} onSelectPlugin={setSelectedPluginId} />

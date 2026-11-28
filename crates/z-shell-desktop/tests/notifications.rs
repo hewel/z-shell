@@ -1085,11 +1085,13 @@ async fn locking_hides_popups_suppresses_live_toasts_and_denies_invoke_action() 
     let live1 = next_update(&stream).await;
     assert_eq!(live1["popups"][0]["id"], id1);
 
-    // Transitioning to Locked must immediately hide active popups while retaining history.
+    // Transitioning to Locked must immediately hide active popups AND redact history on the public bus.
     desktop.set_locked(ImeLockState::Locked);
     let locked_snap = next_update(&stream).await;
     assert_eq!(locked_snap["popups"], json!([]));
-    assert_eq!(locked_snap["history"][0]["id"], id1);
+    assert_eq!(locked_snap["history"], json!([]));
+    assert_eq!(locked_snap["history_count"], 1);
+    assert_eq!(locked_snap["locked"], "locked");
 
     // Invoking actions while locked must fail with PermissionDenied without emitting ActionInvoked.
     for payload in [json!({"id": id1, "action_key": "open"}), json!({})] {
@@ -1107,7 +1109,7 @@ async fn locking_hides_popups_suppresses_live_toasts_and_denies_invoke_action() 
         );
     }
 
-    // Incoming notifications while locked are recorded in history without live popup delivery.
+    // Incoming notifications while locked are recorded internally without live popup or public history leak.
     let id2 = notify(&proxy, 0, "during-lock", blob_hint()).await;
     let during_lock = next_update(&stream).await;
     assert_eq!(
@@ -1115,11 +1117,15 @@ async fn locking_hides_popups_suppresses_live_toasts_and_denies_invoke_action() 
         json!([]),
         "live popups must stay suppressed while locked"
     );
-    assert_eq!(during_lock["history"][0]["id"], id2);
-    assert_eq!(during_lock["history"][1]["id"], id1);
+    assert_eq!(during_lock["history"], json!([]));
+    assert_eq!(during_lock["history_count"], 2);
 
-    // Unlocking restores action invocation on open notifications and resumes popup delivery for new arrivals.
+    // Unlocking republishes retained history and restores action invocation on open notifications.
     desktop.set_locked(ImeLockState::Unlocked);
+    let unlocked_snap = next_update(&stream).await;
+    assert_eq!(unlocked_snap["locked"], "unlocked");
+    assert_eq!(unlocked_snap["history"][0]["id"], id2);
+    assert_eq!(unlocked_snap["history"][1]["id"], id1);
     invoke(
         &hub,
         ClientRole::Public,
@@ -1621,4 +1627,171 @@ async fn invoke_action_validates_and_emits_activation_token_strictly_before_acti
     }
 
     desktop.shutdown().await;
+}
+
+#[tokio::test]
+async fn encrypted_notification_history_persists_across_restarts_archives_on_disconnect_and_syncs_dnd()
+ {
+    let bus = TestBus::new();
+    let client = bus.connection().await;
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let store = z_shell_config::ConfigStore::new(paths.clone());
+    let key_provider: std::sync::Arc<dyn z_shell_config::encrypted::KeyProvider> =
+        std::sync::Arc::new(z_shell_config::encrypted::MockKeyProvider::new([0x33; 32]));
+
+    let app_icon_file = root.path().join("app-icon.png");
+    RgbaImage::from_pixel(2, 2, Rgba([10, 200, 90, 255]))
+        .save(&app_icon_file)
+        .expect("fixture icon PNG");
+
+    let hub1 = BusHub::new("boot-1", paths.media_dir());
+    let desktop1 = DesktopServices::install_with_options(
+        &hub1,
+        &paths,
+        DesktopOptions {
+            session_bus: SessionBusAddress::Address(bus.address().to_owned()),
+            tray: false,
+            xdg_data_dirs: Vec::new(),
+            notification_persistence: z_shell_config::HistoryPersistenceSettings {
+                persist_history: true,
+                max_entries: 2,
+            },
+            notification_key_provider: Some(key_provider.clone()),
+            ..DesktopOptions::default()
+        },
+    );
+
+    let (initial1, stream1) = subscribe(&hub1, TOPIC).await;
+    let mut snap1 = initial1;
+    while snap1["available"] != true || snap1["persistence"]["mode"] != "encrypted" {
+        snap1 = next_update(&stream1).await;
+    }
+
+    // Set DND and verify durable state.toml is updated atomically.
+    invoke(
+        &hub1,
+        ClientRole::Public,
+        "notifications.set-dnd",
+        json!({ "dnd": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(next_update(&stream1).await["dnd"], true);
+    assert!(store.load_state().unwrap().dnd_enabled);
+
+    let proxy = dbus_proxy(&client).await;
+
+    // 1. Transient notification must never be persisted.
+    let _: u32 = proxy
+        .call(
+            "Notify",
+            &(
+                "ephemeral-app",
+                0_u32,
+                "",
+                "Transient OTP",
+                "do-not-save",
+                Vec::<String>::new(),
+                HashMap::from([(
+                    "transient",
+                    OwnedValue::try_from(DbusValue::from(true)).unwrap(),
+                )]),
+                0_i32,
+            ),
+        )
+        .await
+        .unwrap();
+    let _ = next_update(&stream1).await;
+
+    // 2. Two persistent notifications with actions, inline attachment, and local app_icon.
+    for summary in ["Secret 2FA 849201", "Direct message from Alice"] {
+        let _: u32 = proxy
+            .call(
+                "Notify",
+                &(
+                    "chat-app",
+                    0_u32,
+                    app_icon_file.to_str().unwrap(),
+                    summary,
+                    "confidential body text",
+                    vec!["reply", "Reply"],
+                    HashMap::from([blob_hint()]),
+                    0_i32,
+                ),
+            )
+            .await
+            .unwrap();
+        let _ = next_update(&stream1).await;
+    }
+
+    let enc_path = paths.notifications_history_file();
+    let raw_cipher = std::fs::read(&enc_path).expect("encrypted notification snapshot written");
+    assert!(
+        !raw_cipher
+            .windows(b"Secret 2FA".len())
+            .any(|w| w == b"Secret 2FA"),
+        "notification snapshot must never contain plaintext"
+    );
+    assert!(
+        !raw_cipher
+            .windows(b"confidential body".len())
+            .any(|w| w == b"confidential body"),
+        "notification body must never appear in plaintext"
+    );
+
+    desktop1.shutdown().await;
+
+    // Restart DesktopServices over the same state_dir and verify DND + read-only archived history!
+    let hub2 = BusHub::new("boot-2", paths.media_dir());
+    let desktop2 = DesktopServices::install_with_options(
+        &hub2,
+        &paths,
+        DesktopOptions {
+            session_bus: SessionBusAddress::Address(bus.address().to_owned()),
+            tray: false,
+            xdg_data_dirs: Vec::new(),
+            initial_dnd: store.load_state().unwrap().dnd_enabled,
+            notification_persistence: z_shell_config::HistoryPersistenceSettings {
+                persist_history: true,
+                max_entries: 2,
+            },
+            notification_key_provider: Some(key_provider),
+            ..DesktopOptions::default()
+        },
+    );
+
+    let (initial2, stream2) = subscribe(&hub2, TOPIC).await;
+    let mut snap2 = initial2;
+    while snap2["available"] != true
+        || snap2["persistence"]["mode"] != "encrypted"
+        || snap2["history"].as_array().is_none_or(Vec::is_empty)
+    {
+        snap2 = next_update(&stream2).await;
+    }
+
+    assert_eq!(snap2["dnd"], true);
+    assert_eq!(snap2["popups"], json!([]));
+    let restored_history = snap2["history"].as_array().unwrap();
+    assert_eq!(restored_history.len(), 2);
+    assert_eq!(restored_history[0]["summary"], "Direct message from Alice");
+    assert_eq!(restored_history[1]["summary"], "Secret 2FA 849201");
+    for item in restored_history {
+        assert_eq!(item["actions"], json!([]));
+        assert_eq!(item["attachment"], Value::Null);
+        assert_eq!(item["icon"]["kind"], "runtime_path");
+    }
+
+    // Disabling persist_history unlinks notifications/history.enc and switches to memory_only.
+    desktop2
+        .apply_notification_persistence_settings(z_shell_config::HistoryPersistenceSettings {
+            persist_history: false,
+            max_entries: 2,
+        })
+        .await;
+    let disabled_snap = next_update(&stream2).await;
+    assert_eq!(disabled_snap["persistence"]["mode"], "memory_only");
+    assert!(!enc_path.exists());
+
+    desktop2.shutdown().await;
 }

@@ -307,7 +307,7 @@ export function ClipboardPanel() {
               testId="clipboard-clear"
               variant="destructive"
               size="sm"
-              onClick={() => { void invokePublic("clipboard.clear", {}); }}
+              onClick={() => { void invokePublic("clipboard.clear", { include_pinned: false }); }}
             >
               <text>Clear unpinned</text>
             </M3Button>

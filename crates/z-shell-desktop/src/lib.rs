@@ -110,12 +110,14 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::{
-    sync::{Notify, watch},
+    sync::{Mutex as AsyncMutex, Notify, watch},
     task::JoinHandle,
     time,
 };
 use z_shell_bus::{BusHub, CommandCall, UpdateKind};
-use z_shell_config::{ImeSettings, ShellPaths};
+use z_shell_config::{
+    HistoryPersistenceSettings, ImeSettings, RuntimeState, ShellPaths, encrypted::KeyProvider,
+};
 use z_shell_protocol::{CommandInvokeResult, CommandName, ErrorCode, RpcError, TopicName};
 use zbus::{Connection, connection::Builder};
 
@@ -160,7 +162,7 @@ impl ServiceToggle {
 }
 
 /// Overrides desktop sources and runtime policy for a daemon invocation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct DesktopOptions {
     /// Session D-Bus address for all D-Bus integrations.
     pub session_bus: SessionBusAddress,
@@ -176,6 +178,43 @@ pub struct DesktopOptions {
     pub xdg_data_dirs: Vec<PathBuf>,
     /// Preferred icon theme, with XDG fallbacks.
     pub icon_theme: String,
+    /// Initial Do Not Disturb state restored from `state.toml`.
+    pub initial_dnd: bool,
+    /// Encrypted notification history persistence and retention settings (`[notifications]`).
+    pub notification_persistence: HistoryPersistenceSettings,
+    /// Optional key provider enabling encrypted notification persistence (`None` keeps unit tests memory-only).
+    pub notification_key_provider: Option<Arc<dyn KeyProvider>>,
+    /// When `true`, skips spawning startup key acquisition inside `install_with_options` so the
+    /// caller (`z-shelld`) can coordinate startup with `shared_settings`.
+    pub defer_notification_persistence_init: bool,
+    /// Optional shared `state.toml` cell synchronized with `z-shelld`.
+    pub shared_state: Option<Arc<AsyncMutex<RuntimeState>>>,
+}
+
+impl std::fmt::Debug for DesktopOptions {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DesktopOptions")
+            .field("session_bus", &self.session_bus)
+            .field("notifications", &self.notifications)
+            .field("tray", &self.tray)
+            .field("ime", &self.ime)
+            .field("offline_policy", &self.offline_policy)
+            .field("xdg_data_dirs", &self.xdg_data_dirs)
+            .field("icon_theme", &self.icon_theme)
+            .field("initial_dnd", &self.initial_dnd)
+            .field("notification_persistence", &self.notification_persistence)
+            .field(
+                "has_notification_key_provider",
+                &self.notification_key_provider.is_some(),
+            )
+            .field(
+                "defer_notification_persistence_init",
+                &self.defer_notification_persistence_init,
+            )
+            .field("has_shared_state", &self.shared_state.is_some())
+            .finish()
+    }
 }
 
 impl Default for DesktopOptions {
@@ -188,6 +227,11 @@ impl Default for DesktopOptions {
             offline_policy: OfflinePolicy::Online,
             xdg_data_dirs: apps::xdg_data_dirs(),
             icon_theme: apps::icon_theme(),
+            initial_dnd: false,
+            notification_persistence: HistoryPersistenceSettings::default(),
+            notification_key_provider: None,
+            defer_notification_persistence_init: false,
+            shared_state: None,
         }
     }
 }
@@ -237,15 +281,30 @@ impl DesktopServices {
             options.session_bus.clone(),
             options.xdg_data_dirs.clone(),
             options.icon_theme.clone(),
+            options.shared_state.clone(),
             running.clone(),
         );
+        let initial_persistence = options.notification_persistence.clone();
+        let has_key_provider = options.notification_key_provider.is_some();
         let notifications = notifications::Notifications::install(
             hub,
-            paths.media_dir(),
+            paths,
             options.xdg_data_dirs.clone(),
             options.icon_theme.clone(),
             Arc::clone(&launcher),
+            options.initial_dnd,
+            initial_persistence.clone(),
+            options.notification_key_provider,
+            options.shared_state,
         );
+        if has_key_provider && !options.defer_notification_persistence_init {
+            let init_notifications = Arc::clone(&notifications);
+            tokio::spawn(async move {
+                init_notifications
+                    .apply_persistence_settings(initial_persistence)
+                    .await;
+            });
+        }
         let ime_refresh = Arc::new(Notify::new());
         let tray = tray::Tray::install(
             hub,
@@ -350,6 +409,17 @@ impl DesktopHandle {
     /// Applies Fcitx5 preferences and switches backend ownership asynchronously.
     pub fn set_ime_settings(&self, settings: ImeSettings) {
         self.ime.set_settings(settings);
+    }
+
+    /// Applies updated `[notifications]` encrypted persistence and retention limits.
+    pub fn apply_notification_persistence_settings(
+        &self,
+        settings: HistoryPersistenceSettings,
+    ) -> impl Future<Output = ()> + Send + 'static {
+        let notifications = Arc::clone(&self.notifications);
+        async move {
+            notifications.apply_persistence_settings(settings).await;
+        }
     }
 
     /// Applies the session lock policy synchronously across IME, app launching, and notifications.

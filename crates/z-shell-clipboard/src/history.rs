@@ -1,6 +1,6 @@
 //! Bounded clipboard history with pinning, deduplication, and revocable image blobs.
 
-use crate::crypto::{CryptoStore, KeyProvider, SecretServiceKeyProvider};
+use crate::crypto::{KeyProvider, SecretServiceKeyProvider, open_store};
 use crate::{MAX_IMAGE_BYTES, MAX_TEXT_BYTES, Payload};
 use getrandom::fill;
 use sha2::{Digest, Sha256};
@@ -8,27 +8,16 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
-use z_shell_config::ShellPaths;
+pub use z_shell_config::encrypted::PersistenceMode;
+use z_shell_config::encrypted::{EncryptedSnapshotStore, disable_encrypted_persistence};
+use z_shell_config::{MAX_HISTORY_ENTRIES_LIMIT, ShellPaths};
 use z_shell_protocol::MediaRef;
 use zeroize::Zeroizing;
 
-/// Maximum number of retained entries, including pinned entries.
+/// Default maximum number of retained entries, including pinned entries.
 pub const MAX_HISTORY_ENTRIES: usize = 100;
 /// Maximum combined original payload bytes, including pinned entries.
 pub const MAX_HISTORY_BYTES: usize = 256 * 1024 * 1024;
-
-/// Current durable-history behavior; there is deliberately no plaintext mode.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-pub enum PersistenceMode {
-    /// Authenticated encrypted snapshots are being written.
-    Encrypted,
-    /// History remains in memory because encrypted persistence is unavailable.
-    MemoryOnly {
-        /// Visible diagnostic suitable for the clipboard topic.
-        reason: String,
-    },
-}
 
 /// One immutable history entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,8 +78,9 @@ pub enum HistoryError {
 pub struct History {
     entries: Vec<Entry>,
     next_id: u64,
+    max_entries: usize,
     persistence: PersistenceMode,
-    store: Option<CryptoStore>,
+    store: Option<EncryptedSnapshotStore>,
     blobs: HashMap<String, Blob>,
     tokens: HashMap<u64, String>,
 }
@@ -108,6 +98,7 @@ impl History {
         Self {
             entries: Vec::new(),
             next_id: 1,
+            max_entries: MAX_HISTORY_ENTRIES,
             persistence: PersistenceMode::MemoryOnly {
                 reason: "encrypted persistence is not configured".to_owned(),
             },
@@ -124,7 +115,7 @@ impl History {
         match ShellPaths::from_env() {
             Ok(paths) => {
                 Self::open_with_key_provider(
-                    paths.state_dir().join("clipboard").join("history.enc"),
+                    paths.clipboard_history_file(),
                     &SecretServiceKeyProvider,
                 )
                 .await
@@ -148,33 +139,15 @@ impl History {
         provider: &dyn KeyProvider,
     ) -> Self {
         let mut history = Self::memory();
-        match CryptoStore::open(path.as_ref(), provider).await {
+        match open_store(path.as_ref(), provider).await {
             Ok((store, snapshot)) => {
-                let restored = match snapshot {
-                    Some(snapshot) => decode_snapshot(&snapshot).map(Some),
-                    None => Ok(None),
-                };
-                match restored {
-                    Ok(Some((entries, next_id))) => {
-                        history.entries = entries;
-                        history.next_id = next_id;
-                        history.persistence = PersistenceMode::Encrypted;
-                        history.store = Some(store);
-                        if let Err(error) = history.restore_blobs() {
-                            history = Self::memory();
-                            history.persistence = PersistenceMode::MemoryOnly { reason: error };
-                        }
-                    }
-                    Ok(None) => {
-                        history.persistence = PersistenceMode::Encrypted;
-                        history.store = Some(store);
-                    }
-                    Err(reason) => {
-                        history.persistence = PersistenceMode::MemoryOnly { reason };
-                    }
-                }
+                history.attach_encrypted_store(store, snapshot.as_ref().map(|v| v.as_slice()));
             }
-            Err(reason) => history.persistence = PersistenceMode::MemoryOnly { reason },
+            Err(err) => {
+                history.persistence = PersistenceMode::MemoryOnly {
+                    reason: err.to_string(),
+                };
+            }
         }
         history
     }
@@ -195,6 +168,125 @@ impl History {
     #[must_use]
     pub fn persistence(&self) -> &PersistenceMode {
         &self.persistence
+    }
+
+    /// Returns the active maximum retained entry limit.
+    #[must_use]
+    pub const fn max_entries(&self) -> usize {
+        self.max_entries
+    }
+
+    /// Updates the maximum retained entry limit (`1..=500`), evicting excess unpinned entries.
+    pub fn set_max_entries(&mut self, max_entries: usize) -> bool {
+        let clamped = max_entries.clamp(1, MAX_HISTORY_ENTRIES_LIMIT);
+        let changed_limit = self.max_entries != clamped;
+        self.max_entries = clamped;
+        let evicted = self.trim_to_limits();
+        if evicted {
+            self.persist();
+        }
+        changed_limit || evicted
+    }
+
+    pub(crate) fn is_encrypted_at(&self, path: &Path) -> bool {
+        matches!(self.persistence, PersistenceMode::Encrypted)
+            && self
+                .store
+                .as_ref()
+                .is_some_and(|store| store.path() == path)
+    }
+
+    pub(crate) fn disable_persistence(&mut self, path: &Path) -> bool {
+        let next = disable_encrypted_persistence(path);
+        let changed = self.store.take().is_some() || self.persistence != next;
+        self.persistence = next;
+        changed
+    }
+
+    pub(crate) fn set_persistence_unavailable(&mut self, reason: String) -> bool {
+        let next = PersistenceMode::MemoryOnly { reason };
+        let changed = self.store.take().is_some() || self.persistence != next;
+        self.persistence = next;
+        changed
+    }
+
+    pub(crate) fn attach_encrypted_store(
+        &mut self,
+        store: EncryptedSnapshotStore,
+        snapshot: Option<&[u8]>,
+    ) {
+        let decoded = match snapshot {
+            Some(bytes) => match decode_snapshot(bytes) {
+                Ok(parsed) => Some(parsed),
+                Err(reason) => {
+                    self.store = None;
+                    self.persistence = PersistenceMode::MemoryOnly { reason };
+                    return;
+                }
+            },
+            None => None,
+        };
+
+        if let Some((restored_entries, restored_next_id)) = decoded {
+            if self.entries.is_empty() {
+                self.entries = restored_entries;
+                self.next_id = restored_next_id;
+                self.persistence = PersistenceMode::Encrypted;
+                self.store = Some(store);
+                let trimmed = self.trim_to_limits();
+                if let Err(error) = self.restore_blobs() {
+                    *self = Self::memory();
+                    self.persistence = PersistenceMode::MemoryOnly { reason: error };
+                    return;
+                }
+                if trimmed {
+                    self.persist();
+                }
+                return;
+            }
+
+            // Live selections arrived before async key acquisition finished: preserve live entries
+            // ahead of non-duplicate restored entries with collision-free IDs.
+            let mut next_id = self.next_id.max(restored_next_id);
+            for mut candidate in restored_entries {
+                if self
+                    .entries
+                    .iter()
+                    .any(|existing| existing.payload.same_content(&candidate.payload))
+                {
+                    continue;
+                }
+                if self
+                    .entries
+                    .iter()
+                    .any(|existing| existing.id == candidate.id)
+                {
+                    candidate.id = next_id;
+                    next_id = next_id.saturating_add(1);
+                }
+                if candidate.payload.dimensions().is_some() {
+                    if let Ok(token) = self.create_blob(candidate.id, &candidate.payload) {
+                        self.tokens.insert(candidate.id, token);
+                    } else {
+                        continue;
+                    }
+                }
+                if candidate.pinned {
+                    let insert_at = self.entries.partition_point(|entry| entry.pinned);
+                    self.entries.insert(insert_at, candidate);
+                } else {
+                    self.entries.push(candidate);
+                }
+            }
+            self.next_id = next_id;
+            self.trim_to_limits();
+        }
+
+        self.persistence = PersistenceMode::Encrypted;
+        self.store = Some(store);
+        if !self.entries.is_empty() {
+            self.persist();
+        }
     }
 
     /// Captures or deduplicates a validated payload and returns its entry identifier.
@@ -229,7 +321,7 @@ impl History {
             .iter()
             .map(|entry| entry.payload.bytes.len())
             .sum::<usize>();
-        if pinned_count >= MAX_HISTORY_ENTRIES
+        if pinned_count >= self.max_entries
             || pinned_bytes.saturating_add(payload.bytes.len()) > MAX_HISTORY_BYTES
         {
             return Err(HistoryError::PinnedCapacity);
@@ -247,7 +339,7 @@ impl History {
             .iter()
             .map(|entry| entry.payload.bytes.len())
             .sum::<usize>();
-        while self.entries.len() >= MAX_HISTORY_ENTRIES
+        while self.entries.len() >= self.max_entries
             || total_bytes.saturating_add(payload.bytes.len()) > MAX_HISTORY_BYTES
         {
             let removed = self
@@ -297,8 +389,26 @@ impl History {
         true
     }
 
+    /// Clears all unpinned entries while retaining pinned entries, returning the removed count.
+    pub fn clear_unpinned(&mut self) -> usize {
+        let pinned_count = self.entries.partition_point(|entry| entry.pinned);
+        let removed_count = self.entries.len().saturating_sub(pinned_count);
+        if removed_count == 0 {
+            return 0;
+        }
+        let drained: Vec<Entry> = self.entries.drain(pinned_count..).collect();
+        for entry in drained {
+            self.revoke_blob(entry.id);
+        }
+        self.persist();
+        removed_count
+    }
+
     /// Clears all entries, including pinned entries, and revokes every blob token.
     pub fn clear(&mut self) {
+        if self.entries.is_empty() && self.tokens.is_empty() && self.blobs.is_empty() {
+            return;
+        }
         self.entries.clear();
         self.tokens.clear();
         self.blobs.clear();
@@ -323,6 +433,26 @@ impl History {
         self.blobs.get(token)
     }
 
+    fn trim_to_limits(&mut self) -> bool {
+        let pinned_count = self.entries.partition_point(|entry| entry.pinned);
+        let mut total_bytes: usize = self
+            .entries
+            .iter()
+            .map(|entry| entry.payload.bytes.len())
+            .sum();
+        let mut evicted = false;
+        while self.entries.len() > pinned_count
+            && (self.entries.len() > self.max_entries || total_bytes > MAX_HISTORY_BYTES)
+        {
+            if let Some(removed) = self.entries.pop() {
+                total_bytes = total_bytes.saturating_sub(removed.payload.bytes.len());
+                self.revoke_blob(removed.id);
+                evicted = true;
+            }
+        }
+        evicted
+    }
+
     fn set_pinned(&mut self, id: u64, pinned: bool) -> bool {
         let Some(position) = self.entries.iter().position(|entry| entry.id == id) else {
             return false;
@@ -344,9 +474,11 @@ impl History {
             return;
         };
         let snapshot = encode_snapshot(&self.entries, self.next_id);
-        if let Err(reason) = store.save(&snapshot) {
-            tracing::warn!(%reason, "clipboard history is memory-only after persistence failure");
-            self.persistence = PersistenceMode::MemoryOnly { reason };
+        if let Err(err) = store.save(&snapshot) {
+            tracing::warn!(%err, "clipboard history is memory-only after persistence failure");
+            self.persistence = PersistenceMode::MemoryOnly {
+                reason: err.to_string(),
+            };
             self.store = None;
         }
     }
@@ -418,7 +550,7 @@ fn decode_snapshot(bytes: &[u8]) -> Result<(Vec<Entry>, u64), String> {
     let mut reader = SnapshotReader { bytes, offset: 0 };
     let next_id = reader.u64()?;
     let count = reader.u32()? as usize;
-    if next_id == 0 || count > MAX_HISTORY_ENTRIES {
+    if next_id == 0 || count > MAX_HISTORY_ENTRIES_LIMIT {
         return Err("invalid clipboard history limits".to_owned());
     }
     let mut entries = Vec::with_capacity(count);

@@ -29,6 +29,12 @@ pub const MAX_PRE_ACTION_FADE_SECONDS: u32 = 60;
 /// Maximum number of per-application system tray rules allowed in `[bar.tray]`.
 pub const MAX_BAR_TRAY_RULES: usize = 256;
 
+/// Default maximum retained entries for `[clipboard]` and `[notifications]`.
+pub const DEFAULT_HISTORY_MAX_ENTRIES: usize = 100;
+
+/// Maximum configurable `max_entries` for `[clipboard]` and `[notifications]`.
+pub const MAX_HISTORY_ENTRIES_LIMIT: usize = 500;
+
 /// Log verbosity for the shell daemon.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -427,8 +433,12 @@ pub struct IdleSettings {
     pub pre_action_fade_seconds: u32,
     /// Optional fallback locker argv used only when no `zgui-js` UI host is connected.
     pub fallback_locker: Option<Vec<String>>,
-    /// Optional declarative named idle rules (`[[idle.rules]]`). When empty, built-in disabled presets apply.
-    pub rules: Vec<IdleRuleSettings>,
+    /// Optional declarative named idle rules (`[[idle.rules]]`).
+    ///
+    /// `None` (key omitted) uses built-in disabled presets; `Some(vec![])` (`rules = []`) keeps an
+    /// explicitly empty rule list across restarts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<Vec<IdleRuleSettings>>,
 }
 
 impl Default for IdleSettings {
@@ -436,7 +446,34 @@ impl Default for IdleSettings {
         Self {
             pre_action_fade_seconds: DEFAULT_PRE_ACTION_FADE_SECONDS,
             fallback_locker: None,
-            rules: Vec::new(),
+            rules: None,
+        }
+    }
+}
+
+/// Encrypted history persistence and retention settings shared by `[clipboard]` and `[notifications]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryPersistenceSettings {
+    /// Enables Secret Service + ChaCha20-Poly1305 encrypted history persistence on disk.
+    pub persist_history: bool,
+    /// Maximum number of retained entries (`1..=500`).
+    pub max_entries: usize,
+}
+
+impl HistoryPersistenceSettings {
+    /// Returns true when both fields match the default configuration.
+    #[must_use]
+    pub const fn is_default(&self) -> bool {
+        self.persist_history && self.max_entries == DEFAULT_HISTORY_MAX_ENTRIES
+    }
+}
+
+impl Default for HistoryPersistenceSettings {
+    fn default() -> Self {
+        Self {
+            persist_history: true,
+            max_entries: DEFAULT_HISTORY_MAX_ENTRIES,
         }
     }
 }
@@ -630,6 +667,10 @@ pub struct PublicSettingsSummary {
     pub polkit: PolkitSettings,
     /// Wallpaper catalog and slideshow preferences.
     pub wallpaper: WallpaperSettings,
+    /// Encrypted clipboard history persistence and retention preferences.
+    pub clipboard: HistoryPersistenceSettings,
+    /// Encrypted notification history persistence and retention preferences.
+    pub notifications: HistoryPersistenceSettings,
     /// Idle warning duration (omits host-only fallback argv).
     pub pre_action_fade_seconds: u32,
     /// Sorted list of plugin IDs that have configuration overrides in `settings.toml`.
@@ -652,6 +693,18 @@ pub struct UserSettings {
     pub polkit: PolkitSettings,
     /// Desktop wallpaper preferences.
     pub wallpaper: WallpaperSettings,
+    /// Clipboard history persistence preferences (`[clipboard]`).
+    #[serde(
+        default,
+        skip_serializing_if = "HistoryPersistenceSettings::is_default"
+    )]
+    pub clipboard: HistoryPersistenceSettings,
+    /// Notification history persistence preferences (`[notifications]`).
+    #[serde(
+        default,
+        skip_serializing_if = "HistoryPersistenceSettings::is_default"
+    )]
+    pub notifications: HistoryPersistenceSettings,
     /// Idle and lock preferences.
     pub idle: IdleSettings,
     /// Plugin store catalog sources (`[[plugins.sources]]`).
@@ -671,6 +724,8 @@ impl UserSettings {
             ime: self.ime.clone(),
             polkit: self.polkit.clone(),
             wallpaper: self.wallpaper.clone(),
+            clipboard: self.clipboard.clone(),
+            notifications: self.notifications.clone(),
             pre_action_fade_seconds: self.idle.pre_action_fade_seconds,
             configured_plugins: self.plugin_settings.keys().cloned().collect(),
         }
@@ -747,68 +802,81 @@ impl UserSettings {
                     .to_owned(),
             );
         }
-        if self.idle.rules.len() > MAX_IDLE_RULES {
-            return Err(format!(
-                "idle.rules supports at most {MAX_IDLE_RULES} rules, got {}",
-                self.idle.rules.len()
-            ));
+        for (section, cfg) in [
+            ("clipboard", &self.clipboard),
+            ("notifications", &self.notifications),
+        ] {
+            if !(1..=MAX_HISTORY_ENTRIES_LIMIT).contains(&cfg.max_entries) {
+                return Err(format!(
+                    "{section}.max_entries must be within 1..={MAX_HISTORY_ENTRIES_LIMIT}, got {}",
+                    cfg.max_entries
+                ));
+            }
         }
-        let mut seen_rule_names = BTreeSet::new();
-        for rule in &self.idle.rules {
-            let trimmed = rule.name.trim();
-            if trimmed.is_empty()
-                || rule.name.len() > 128
-                || rule.name.chars().any(char::is_control)
-                || trimmed != rule.name
-            {
+        if let Some(rules) = &self.idle.rules {
+            if rules.len() > MAX_IDLE_RULES {
                 return Err(format!(
-                    "idle.rules entry has invalid name {:?} (1..=128 bytes, no controls or outer whitespace)",
-                    rule.name
+                    "idle.rules supports at most {MAX_IDLE_RULES} rules, got {}",
+                    rules.len()
                 ));
             }
-            if !seen_rule_names.insert(rule.name.as_str()) {
-                return Err(format!("duplicate idle rule name {:?}", rule.name));
-            }
-            if rule.timeout_seconds > MAX_IDLE_TIMEOUT_SECONDS
-                || rule
-                    .locked_timeout_seconds
-                    .is_some_and(|t| t == 0 || t > MAX_IDLE_TIMEOUT_SECONDS)
-            {
-                return Err(format!(
-                    "idle rule {:?} timeouts must be within 1..={MAX_IDLE_TIMEOUT_SECONDS} seconds",
-                    rule.name
-                ));
-            }
-            if rule.enabled && rule.timeout_seconds == 0 {
-                return Err(format!(
-                    "enabled idle rule {:?} requires a non-zero timeout_seconds",
-                    rule.name
-                ));
-            }
-            if rule
-                .pre_action_fade_seconds
-                .is_some_and(|fade| fade > MAX_PRE_ACTION_FADE_SECONDS)
-            {
-                return Err(format!(
-                    "idle rule {:?} pre_action_fade_seconds must be <= {MAX_PRE_ACTION_FADE_SECONDS}",
-                    rule.name
-                ));
-            }
-            if let IdleRuleAction::CustomCommand(argv) = &rule.action
-                && argv.first().is_none_or(|arg| arg.trim().is_empty())
-            {
-                return Err(format!(
-                    "idle rule {:?} custom_command must be a non-empty argv",
-                    rule.name
-                ));
-            }
-            if let Some(argv) = &rule.resume_command
-                && argv.first().is_none_or(|arg| arg.trim().is_empty())
-            {
-                return Err(format!(
-                    "idle rule {:?} resume_command must be a non-empty argv",
-                    rule.name
-                ));
+            let mut seen_rule_names = BTreeSet::new();
+            for rule in rules {
+                let trimmed = rule.name.trim();
+                if trimmed.is_empty()
+                    || rule.name.len() > 128
+                    || rule.name.chars().any(char::is_control)
+                    || trimmed != rule.name
+                {
+                    return Err(format!(
+                        "idle.rules entry has invalid name {:?} (1..=128 bytes, no controls or outer whitespace)",
+                        rule.name
+                    ));
+                }
+                if !seen_rule_names.insert(rule.name.as_str()) {
+                    return Err(format!("duplicate idle rule name {:?}", rule.name));
+                }
+                if rule.timeout_seconds > MAX_IDLE_TIMEOUT_SECONDS
+                    || rule
+                        .locked_timeout_seconds
+                        .is_some_and(|t| t == 0 || t > MAX_IDLE_TIMEOUT_SECONDS)
+                {
+                    return Err(format!(
+                        "idle rule {:?} timeouts must be within 1..={MAX_IDLE_TIMEOUT_SECONDS} seconds",
+                        rule.name
+                    ));
+                }
+                if rule.enabled && rule.timeout_seconds == 0 {
+                    return Err(format!(
+                        "enabled idle rule {:?} requires a non-zero timeout_seconds",
+                        rule.name
+                    ));
+                }
+                if rule
+                    .pre_action_fade_seconds
+                    .is_some_and(|fade| fade > MAX_PRE_ACTION_FADE_SECONDS)
+                {
+                    return Err(format!(
+                        "idle rule {:?} pre_action_fade_seconds must be <= {MAX_PRE_ACTION_FADE_SECONDS}",
+                        rule.name
+                    ));
+                }
+                if let IdleRuleAction::CustomCommand(argv) = &rule.action
+                    && argv.first().is_none_or(|arg| arg.trim().is_empty())
+                {
+                    return Err(format!(
+                        "idle rule {:?} custom_command must be a non-empty argv",
+                        rule.name
+                    ));
+                }
+                if let Some(argv) = &rule.resume_command
+                    && argv.first().is_none_or(|arg| arg.trim().is_empty())
+                {
+                    return Err(format!(
+                        "idle rule {:?} resume_command must be a non-empty argv",
+                        rule.name
+                    ));
+                }
             }
         }
         validate_bar_plugins(&self.bar.plugins)?;

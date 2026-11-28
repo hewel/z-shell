@@ -345,13 +345,12 @@ enabled = false
         .await
         .unwrap();
 
-    // The public socket cannot call host controls or configure executable idle actions.
+    // The public socket cannot call host controls.
     for (name, payload) in [
         (
             "host.lock-ack",
             json!({ "lock_id": 1, "ui_session_generation": 1 }),
         ),
-        ("idle.configure", json!({ "rules": [] })),
         (
             "host.polkit-respond",
             json!({"request_id": 1, "response": "not-a-credential"}),
@@ -368,6 +367,22 @@ enabled = false
         assert!(
             matches!(denied, ClientError::Rpc(ref rpc) if rpc.code == ErrorCode::PermissionDenied),
             "expected PermissionDenied for public {name}, got {denied:?}"
+        );
+    }
+
+    // `idle.configure` is retired so `settings.toml` remains the single source of truth.
+    for client in [&public_client, &host_client] {
+        let removed = client
+            .invoke_command(CommandInvokeParams {
+                name: CommandName::try_new("idle.configure").unwrap(),
+                args: Vec::new(),
+                payload: Some(json!({ "rules": [] })),
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(removed, ClientError::Rpc(ref rpc) if rpc.code == ErrorCode::NotFound),
+            "expected NotFound for retired idle.configure, got {removed:?}"
         );
     }
 
@@ -1585,20 +1600,17 @@ esac
         .unwrap();
     let lock_id = lock_data[0]["data"]["lock_id"].as_u64().unwrap();
 
-    // Immediately during `engaging`, notification popups must be cleared and both `apps.launch`
+    // Immediately during `engaging`, notification popups must be cleared, public history must
+    // be redacted behind `locked: "locked"` (preserving `history_count`), and both `apps.launch`
     // and `notifications.invoke-action` must be denied with PermissionDenied!
     let notif_while_engaging = public
         .subscribe(TopicName::try_new("desktop.notifications").unwrap())
         .await
         .unwrap();
     assert_eq!(notif_while_engaging.data["popups"], json!([]));
-    assert_eq!(
-        notif_while_engaging.data["history"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(notif_while_engaging.data["locked"], json!("locked"));
+    assert_eq!(notif_while_engaging.data["history"], json!([]));
+    assert_eq!(notif_while_engaging.data["history_count"], json!(1));
 
     for (cmd_name, payload) in [
         ("apps.launch", json!({ "id": "probe.desktop" })),
@@ -1674,7 +1686,16 @@ esac
     .await
     .unwrap();
 
-    // After unlock, `apps.launch` is permitted again.
+    // After unlock, public notification history is unredacted and `apps.launch` is permitted again.
+    let notif_after_unlock = public
+        .subscribe(TopicName::try_new("desktop.notifications").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(notif_after_unlock.data["locked"], json!("unlocked"));
+    assert_eq!(
+        notif_after_unlock.data["history"].as_array().unwrap().len(),
+        1
+    );
     std::fs::remove_file(&launch_marker).unwrap();
     public
         .invoke_command(CommandInvokeParams {
@@ -3004,4 +3025,235 @@ fi
     drop((host, second));
     shutdown.shutdown();
     task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn persists_histories_theme_dnd_empty_idle_and_boot_scoped_keep_awake() {
+    let dir = TempDir::new().unwrap();
+    let paths = ShellPaths::from_roots(
+        dir.path().join("config"),
+        dir.path().join("state"),
+        dir.path().join("runtime"),
+        dir.path().join("runtime/bus.sock"),
+    );
+    paths.ensure_dirs().unwrap();
+
+    // Seed settings.toml with custom light expressive #00897B theme and explicit empty idle.rules.
+    std::fs::write(
+        paths.settings_file(),
+        r##"
+[theme]
+mode = "light"
+variant = "expressive"
+seed_color = "#00897B"
+
+[idle]
+rules = []
+"##,
+    )
+    .unwrap();
+
+    let clip_key: std::sync::Arc<dyn z_shell_config::encrypted::KeyProvider> =
+        std::sync::Arc::new(z_shell_config::encrypted::MockKeyProvider::new([0x51; 32]));
+    let notif_key: std::sync::Arc<dyn z_shell_config::encrypted::KeyProvider> =
+        std::sync::Arc::new(z_shell_config::encrypted::MockKeyProvider::new([0x52; 32]));
+
+    let make_options = |boot_id: &str| {
+        DaemonOptions::new()
+            .without_wayland_outputs()
+            .with_logind_bus(DaemonBus::Disabled)
+            .with_polkit_bus(DaemonBus::Disabled)
+            .with_session_bus(DaemonBus::Disabled)
+            .with_clipboard_key_provider(clip_key.clone())
+            .with_notification_key_provider(notif_key.clone())
+            .with_boot_id(Some(boot_id.to_owned()))
+    };
+
+    // --- Boot 1 (same OS boot: "boot-1") ---
+    let app1 = DaemonApp::bootstrap_with_options(paths.clone(), make_options("boot-1")).unwrap();
+    let task1 = tokio::spawn(app1.run());
+
+    let mut pub1 = BusClient::connect(paths.socket_path()).await.unwrap();
+    let host1 = BusClient::connect(paths.host_socket_path()).await.unwrap();
+
+    // 1. Theme baseline at startup immediately reflects settings.toml [theme] without wallpaper!
+    let theme_snap1 = pub1
+        .subscribe(TopicName::try_new("theme").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(theme_snap1.data["dark"], json!(false));
+    assert_eq!(theme_snap1.data["variant"], json!("expressive"));
+    assert_eq!(
+        theme_snap1.data["source"],
+        json!({ "kind": "seed", "value": "#00897B" })
+    );
+
+    // 2. Explicit `idle.rules = []` stays empty rather than resurrecting the 3 presets.
+    let idle_snap1 = pub1
+        .subscribe(TopicName::try_new("session.idle").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(idle_snap1.data["rules"], json!([]));
+
+    // 3. Enable Keep awake with 2h (7200s) preset on boot-1, plus set DND = true.
+    let caff_res = pub1
+        .invoke_command(CommandInvokeParams {
+            name: CommandName::try_new("idle.caffeine").unwrap(),
+            args: Vec::new(),
+            payload: Some(json!({ "enabled": true, "duration_seconds": 7200 })),
+        })
+        .await
+        .unwrap()
+        .data
+        .unwrap();
+    assert_eq!(caff_res["caffeine"], json!(true));
+    assert_eq!(caff_res["caffeine_duration_seconds"], json!(7200));
+    let expires_at_ms = caff_res["caffeine_expires_at_ms"].as_u64().unwrap();
+
+    pub1.invoke_command(CommandInvokeParams {
+        name: CommandName::try_new("notifications.set-dnd").unwrap(),
+        args: Vec::new(),
+        payload: Some(json!({ "dnd": true })),
+    })
+    .await
+    .unwrap();
+
+    // Wait for clipboard encrypted store initialization, then verify mode == "encrypted".
+    let clip_topic = TopicName::try_new("clipboard").unwrap();
+    let mut clip_data = pub1.subscribe(clip_topic.clone()).await.unwrap().data;
+    if clip_data["persistence"]["mode"] != "encrypted" {
+        clip_data = timeout(Duration::from_secs(2), async {
+            loop {
+                if let Some(ServerMessage::Notification { method, params }) =
+                    pub1.next_notification().await
+                    && method == methods::TOPIC_UPDATE
+                {
+                    let update: TopicUpdate = serde_json::from_value(params).unwrap();
+                    if update.topic == clip_topic
+                        && update.data["persistence"]["mode"] == "encrypted"
+                    {
+                        break update.data;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("clipboard must initialize encrypted store");
+    }
+    assert_eq!(clip_data["persistence"]["mode"], json!("encrypted"));
+
+    host1
+        .invoke_command(CommandInvokeParams {
+            name: CommandName::try_new("quit").unwrap(),
+            args: Vec::new(),
+            payload: None,
+        })
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(3), task1)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    // --- Restart within same OS boot ("boot-1", simulating ./install.sh restart) ---
+    let app2 = DaemonApp::bootstrap_with_options(paths.clone(), make_options("boot-1")).unwrap();
+    let task2 = tokio::spawn(app2.run());
+
+    let pub2 = BusClient::connect(paths.socket_path()).await.unwrap();
+    let host2 = BusClient::connect(paths.host_socket_path()).await.unwrap();
+
+    let idle_snap2 = pub2
+        .subscribe(TopicName::try_new("session.idle").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(idle_snap2.data["rules"], json!([]));
+    assert_eq!(idle_snap2.data["caffeine"], json!(true));
+    assert_eq!(idle_snap2.data["caffeine_duration_seconds"], json!(7200));
+    assert_eq!(
+        idle_snap2.data["caffeine_expires_at_ms"],
+        json!(expires_at_ms)
+    );
+
+    let notif_snap2 = pub2
+        .subscribe(TopicName::try_new("desktop.notifications").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(notif_snap2.data["dnd"], json!(true));
+
+    // Patch settings to restore default idle presets (`rules: null`) and disable clipboard persistence.
+    host2
+        .invoke_command(CommandInvokeParams {
+            name: CommandName::try_new("settings.patch").unwrap(),
+            args: Vec::new(),
+            payload: Some(json!({
+                "idle": { "rules": null },
+                "clipboard": { "persist_history": false, "max_entries": 50 }
+            })),
+        })
+        .await
+        .unwrap();
+    let idle_restored = pub2
+        .invoke_command(CommandInvokeParams {
+            name: CommandName::try_new("idle.status").unwrap(),
+            args: Vec::new(),
+            payload: None,
+        })
+        .await
+        .unwrap()
+        .data
+        .unwrap();
+    assert_eq!(idle_restored["rules"].as_array().unwrap().len(), 3);
+
+    host2
+        .invoke_command(CommandInvokeParams {
+            name: CommandName::try_new("quit").unwrap(),
+            args: Vec::new(),
+            payload: None,
+        })
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(3), task2)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    // --- Full OS reboot ("boot-2"): timed Keep awake resets to Off while retaining 7200s preset! ---
+    let app3 = DaemonApp::bootstrap_with_options(paths.clone(), make_options("boot-2")).unwrap();
+    let task3 = tokio::spawn(app3.run());
+    let pub3 = BusClient::connect(paths.socket_path()).await.unwrap();
+    let host3 = BusClient::connect(paths.host_socket_path()).await.unwrap();
+
+    let idle_snap3 = pub3
+        .subscribe(TopicName::try_new("session.idle").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(idle_snap3.data["caffeine"], json!(false));
+    assert_eq!(idle_snap3.data["caffeine_duration_seconds"], json!(7200));
+    assert_eq!(idle_snap3.data["caffeine_expires_at_ms"], json!(null));
+
+    let state_snap3 = pub3
+        .subscribe(TopicName::try_new("state").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(state_snap3.data["keep_awake_lease"], json!(null));
+    assert_eq!(
+        state_snap3.data["keep_awake_preset"],
+        json!({ "mode": "timed", "seconds": 7200 })
+    );
+
+    host3
+        .invoke_command(CommandInvokeParams {
+            name: CommandName::try_new("quit").unwrap(),
+            args: Vec::new(),
+            payload: None,
+        })
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(3), task3)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
 }
