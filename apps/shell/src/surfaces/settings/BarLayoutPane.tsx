@@ -1,9 +1,11 @@
 import { Button, For, createEffect, createMemo, createSignal, cx, type NativeChild } from "@hewel/zgui";
-import { M3CardAction, M3InteractiveCard, M3SegmentedControl, M3Slider } from "@z-shell/sdk/primitives";
-import { ShellIcon } from "../../icons.tsx";
+import { M3InteractiveCard, M3SegmentedControl, M3Slider } from "@z-shell/sdk/primitives";
+import { ShellIcon, type ShellIconName } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import {
+  BAR_PLUGIN_ZONES,
   DEFAULT_BAR_TRAY_SETTINGS,
+  buildPluginBarWidgetRows,
   formatBarClock,
   isImeTrayItem,
   partitionTrayItems,
@@ -26,8 +28,36 @@ const BAR_POSITIONS: readonly { readonly id: BarPosition; readonly label: string
 
 const GAP_PRESETS = [0, 8, 12, 14, 16, 24] as const;
 
-export function BarLayoutPane(props?: { readonly onOpenTrayRules?: () => void }): NativeChild {
-  const { settings, outputs, monitors, tray, ime, invokeHost } = useShellStore();
+function BarRulesCard(props: {
+  readonly id: "tray" | "plugins";
+  readonly title: string;
+  readonly description: string;
+  readonly icon: ShellIconName;
+  readonly onClick: () => void;
+}): NativeChild {
+  return (
+    <M3InteractiveCard
+      testId={`settings-bar-${props.id}-card`}
+      actionTestId={`settings-bar-${props.id}-configure`}
+      ariaLabel={`Configure ${props.title.toLowerCase()}`}
+      onClick={props.onClick}
+      class={styles.rulesCard}
+    >
+      <row class={styles.rulesCardHeader}>
+        <ShellIcon name={props.icon} size={16} color={primary} />
+        <text class={styles.rulesTitle}>{props.title}</text>
+        <ShellIcon name="chevronRight" size={14} color={muted} />
+      </row>
+      <text data-tabular="true" class={styles.rulesCounts}>{props.description}</text>
+    </M3InteractiveCard>
+  );
+}
+
+export function BarLayoutPane(props: {
+  readonly onOpenTrayRules: () => void;
+  readonly onOpenPluginWidgets: () => void;
+}): NativeChild {
+  const { settings, outputs, monitors, tray, ime, pluginBarWidgets, invokeHost } = useShellStore();
   const bar = () => settings.data()?.bar;
   const imeSettings = () => settings.data()?.ime;
   const [lastEnabledImeMode, setLastEnabledImeMode] = createSignal<"indicator_only" | "kimpanel">("indicator_only");
@@ -49,8 +79,15 @@ export function BarLayoutPane(props?: { readonly onOpenTrayRules?: () => void })
       visible: partitioned.visible.length,
       collapsed: partitioned.collapsed.length,
       hidden: Math.max(partitioned.hidden.length, savedHidden),
-      ruleCount: Object.keys(traySettings().rules).length,
     };
+  });
+  const pluginDescription = createMemo(() => {
+    const snapshot = bar();
+    if (snapshot === undefined) return "Loading…";
+    const rows = buildPluginBarWidgetRows(pluginBarWidgets(), snapshot.plugins, monitors());
+    const visible = BAR_PLUGIN_ZONES.reduce((count, zone) =>
+      zone === "hidden" ? count : count + rows[zone].filter(row => row.mounted).length, 0);
+    return `${visible} visible · ${rows.hidden.length} hidden`;
   });
   const style = (): BarStyle => bar()?.style ?? "floating";
   const position = (): BarPosition => bar()?.position ?? "top";
@@ -171,28 +208,22 @@ export function BarLayoutPane(props?: { readonly onOpenTrayRules?: () => void })
         </row>
       </column>
 
-      <M3InteractiveCard
-        layout="row"
-        testId="settings-bar-tray-card"
-        actionTestId="settings-bar-tray-configure"
-        ariaLabel="Configure system tray rules"
-        onClick={() => props?.onOpenTrayRules?.()}
-        class={cx(styles.trayCard)}
-      >
-        <row class={cx(styles.trayCardLead)}>
-          <ShellIcon name="menu" size={16} color={primary} />
-          <text class={cx(styles.trayTitle)}>System tray</text>
-          <text data-tabular="true" class={cx(styles.trayCounts)}>
-            {`${trayCounts().visible} pinned · ${trayCounts().collapsed} collapsed · ${trayCounts().hidden} hidden`}
-          </text>
-        </row>
-        <M3CardAction class={cx(styles.cardAction)}>
-          <row class={cx(styles.configurePill)}>
-            <text class={cx(styles.configureLabel)}>Configure</text>
-            <ShellIcon name="chevronRight" size={14} color={muted} />
-          </row>
-        </M3CardAction>
-      </M3InteractiveCard>
+      <row class={styles.splitRow}>
+        <BarRulesCard
+          id="tray"
+          title="System tray"
+          icon="menu"
+          description={`${trayCounts().visible} pinned · ${trayCounts().collapsed} collapsed · ${trayCounts().hidden} hidden`}
+          onClick={props.onOpenTrayRules}
+        />
+        <BarRulesCard
+          id="plugins"
+          title="Plugin widgets"
+          icon="extension"
+          description={pluginDescription()}
+          onClick={props.onOpenPluginWidgets}
+        />
+      </row>
 
       <row class={cx(styles.monitorCard)}>
         <row class={cx(styles.monitorLead)}>

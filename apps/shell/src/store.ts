@@ -18,6 +18,7 @@ import type {
   LockSnapshot,
   OsdPayload,
   PinnedOutputState,
+  PluginBarWidgetRegistration,
   PolkitSnapshot,
   PowerConfirmAction,
   PublicSettingsSummary,
@@ -88,7 +89,7 @@ export type TrayOverflowTarget = {
   readonly monitorId?: string;
 };
 
-export type SettingsSubpage = "wallpaper-library" | "tray-rules" | "plugin-detail";
+export type SettingsSubpage = "wallpaper-library" | "tray-rules" | "bar-plugins" | "plugin-detail";
 
 export type ImeMenuTarget = {
   readonly parentSurface: string;
@@ -96,12 +97,8 @@ export type ImeMenuTarget = {
   readonly monitorId?: string;
 };
 
-export type PluginBarWidgetSlot = {
-  readonly id: string;
-  readonly pluginId?: string;
-  readonly entryId?: string;
-  readonly instanceSlug?: string;
-  readonly outputId?: string;
+export type PluginBarWidgetSlot = PluginBarWidgetRegistration & {
+  readonly pluginId: string;
   readonly render: (props: { readonly vertical: boolean }) => NativeChild;
 };
 

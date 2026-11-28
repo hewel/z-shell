@@ -28,7 +28,8 @@ export type BarStyle = "floating" | "docked";
 export type MotionScheme = "standard" | "expressive" | "reduced";
 export type TrayDefaultAction = "show" | "collapse";
 export type TrayItemRule = "show" | "collapse" | "hide";
-export type BarPluginZone = "left" | "center" | "right";
+export const BAR_PLUGIN_ZONES = ["left", "center", "right", "hidden"] as const;
+export type BarPluginZone = typeof BAR_PLUGIN_ZONES[number];
 
 export interface BarPluginInstanceConfig {
   readonly entry: string;
@@ -38,11 +39,17 @@ export interface BarPluginInstanceConfig {
 
 export type BarPluginSlotConfig = string | BarPluginInstanceConfig;
 
-export interface BarPluginsSettings {
-  readonly left: readonly BarPluginSlotConfig[];
-  readonly center: readonly BarPluginSlotConfig[];
-  readonly right: readonly BarPluginSlotConfig[];
-  readonly hidden: readonly BarPluginSlotConfig[];
+export type BarPluginsSettings = Readonly<Record<BarPluginZone, readonly BarPluginSlotConfig[]>>;
+
+export interface PluginBarWidgetRegistration {
+  readonly id: string;
+  readonly entryId: string;
+  readonly instanceSlug?: string;
+  /** Monitor hosting this registration, even for widgets that are not output-scoped. */
+  readonly outputId: string;
+  /** Authored output selector, shared by all registrations of the same logical instance. */
+  readonly scopedOutputId?: string;
+  readonly title?: string;
 }
 
 export interface BarTraySettings {
@@ -2492,66 +2499,187 @@ export function resolveWorkspaceLabel(
   return trimmedName && !/^\d+$/.test(trimmedName) ? trimmedName : "";
 }
 
-function barPluginOutputMatches(
+type BarPluginMonitor = { readonly id: string; readonly name?: string };
+
+const PLUGIN_PLACEMENT_PRIORITY = ["hidden", "left", "center", "right"] as const;
+
+export function barPluginOutputMatches(
   selector: string | null | undefined,
-  monitor: { readonly id: string; readonly name?: string },
+  monitor: BarPluginMonitor,
 ): boolean {
   if (selector == null) return true;
   return selector === monitor.id || (monitor.name !== undefined && selector === monitor.name);
 }
 
-function barPluginSlotMatchesRule(
-  slot: { readonly id: string; readonly entryId?: string; readonly instanceSlug?: string; readonly outputId?: string },
-  rule: BarPluginSlotConfig,
-  monitor: { readonly id: string; readonly name?: string },
-): boolean {
-  if (typeof rule === "string") {
-    return slot.entryId === rule && (slot.instanceSlug == null || slot.instanceSlug === "default");
+function pluginBarWidgetKey(entry: string, instance: string, output?: string | null): string {
+  return `${entry}/${instance}/${output ?? ""}`;
+}
+
+type NormalizedBarPluginRule = BarPluginInstanceConfig & { readonly explicitInstance: boolean };
+
+function normalizeBarPluginRule(rule: BarPluginSlotConfig): NormalizedBarPluginRule {
+  return typeof rule === "string"
+    ? { entry: rule, instance: "default", explicitInstance: false }
+    : { ...rule, explicitInstance: true };
+}
+
+function pluginBarRegistrationKey(slot: PluginBarWidgetRegistration): string {
+  return pluginBarWidgetKey(slot.entryId, slot.instanceSlug ?? slot.id, slot.scopedOutputId);
+}
+
+function takePluginBarWidget<T extends PluginBarWidgetRegistration>(
+  remaining: Map<string, T>,
+  { entry, instance, output }: NormalizedBarPluginRule,
+  monitors?: readonly BarPluginMonitor[],
+): T | undefined {
+  const take = (key: string) => {
+    const slot = remaining.get(key);
+    if (slot) remaining.delete(key);
+    return slot;
+  };
+  const exact = take(pluginBarWidgetKey(entry, instance, output));
+  if (exact || output == null) return exact;
+  const monitor = monitors?.find(candidate => barPluginOutputMatches(output, candidate));
+  const alias = monitor?.id === output ? monitor.name : monitor?.id;
+  return alias === undefined ? undefined : take(pluginBarWidgetKey(entry, instance, alias));
+}
+
+export interface PluginBarWidgetRow extends NormalizedBarPluginRule {
+  readonly key: string;
+  readonly output?: string;
+  readonly title?: string;
+  readonly zone: BarPluginZone;
+  readonly mounted: boolean;
+  readonly saved: boolean;
+}
+
+export type PluginBarWidgetRows = Readonly<Record<BarPluginZone, readonly PluginBarWidgetRow[]>>;
+
+/** Saved placements are ordered first; new logical instances follow in bar registration order. */
+export function buildPluginBarWidgetRows(
+  slots: readonly PluginBarWidgetRegistration[],
+  config: BarPluginsSettings | undefined,
+  monitors?: readonly BarPluginMonitor[],
+): PluginBarWidgetRows {
+  const remaining = new Map<string, PluginBarWidgetRegistration>();
+  for (const slot of slots) {
+    const key = pluginBarRegistrationKey(slot);
+    if (!remaining.has(key)) remaining.set(key, slot);
   }
-  if (slot.entryId !== rule.entry) return false;
-  if (!barPluginOutputMatches(rule.output, monitor)) return false;
-  return slot.instanceSlug === rule.instance
-    || (rule.instance === "default" && (slot.instanceSlug == null || slot.instanceSlug === "default"))
-    || slot.id === rule.instance;
+
+  const rows: Record<BarPluginZone, PluginBarWidgetRow[]> = { left: [], center: [], right: [], hidden: [] };
+  // As on the live bar, hiding wins if two authored selectors alias the same registration.
+  for (const zone of PLUGIN_PLACEMENT_PRIORITY) {
+    for (const rule of config?.[zone] ?? []) {
+      const normalized = normalizeBarPluginRule(rule);
+      const slot = takePluginBarWidget(remaining, normalized, monitors);
+      const { entry, instance, output, explicitInstance } = normalized;
+      rows[zone].push({
+        key: pluginBarWidgetKey(entry, instance, output), entry, instance, explicitInstance,
+        zone, mounted: slot !== undefined, saved: true,
+        ...(output != null ? { output } : {}),
+        ...(slot?.title !== undefined ? { title: slot.title } : {}),
+      });
+    }
+  }
+  for (const [key, slot] of remaining) {
+    rows.right.push({
+      key, entry: slot.entryId, instance: slot.instanceSlug ?? slot.id, explicitInstance: false,
+      zone: "right", mounted: true, saved: false,
+      ...(slot.scopedOutputId !== undefined ? { output: slot.scopedOutputId } : {}),
+      ...(slot.title !== undefined ? { title: slot.title } : {}),
+    });
+  }
+  return rows;
+}
+
+function serializeBarPluginRow(row: PluginBarWidgetRow): BarPluginSlotConfig {
+  const { entry, instance, output, explicitInstance } = row;
+  return !explicitInstance && instance === "default" && output === undefined
+    ? entry
+    : { entry, instance, ...(output !== undefined ? { output } : {}) };
+}
+
+export type PluginBarWidgetChange = { readonly kind: "move"; readonly zone: BarPluginZone }
+  | { readonly kind: "reorder"; readonly by: -1 | 1 }
+  | { readonly kind: "reset" };
+
+/** Returns only the zones changed by an edit; instance settings never travel in the patch. */
+export function patchPluginBarWidgetLayout(
+  rows: PluginBarWidgetRows,
+  row: PluginBarWidgetRow,
+  change: PluginBarWidgetChange,
+): Partial<BarPluginsSettings> | undefined {
+  const siblings = rows[row.zone];
+  if (change.kind === "reorder") {
+    if (!row.mounted || row.zone === "hidden") return undefined;
+    const from = siblings.findIndex(sibling => sibling.key === row.key);
+    if (from < 0) return undefined;
+    let to = from + change.by;
+    while (siblings[to]?.mounted === false) to += change.by;
+    const sibling = siblings[to];
+    if (!sibling) return undefined;
+    // Implicit widgets append in registration order. Save only the prefix needed to express
+    // a swap involving one; saved-only swaps leave all implicit placements alone.
+    const materializeThrough = row.saved && sibling.saved ? -1 : Math.max(from, to);
+    const ordered: BarPluginSlotConfig[] = [];
+    for (const [index, item] of siblings.entries()) {
+      const swapped = index === from ? sibling : index === to ? row : item;
+      if (swapped.saved || index <= materializeThrough) ordered.push(serializeBarPluginRow(swapped));
+    }
+    return { [row.zone]: ordered };
+  }
+
+  if (change.kind === "move" && change.zone === row.zone) return undefined;
+  const previous = row.saved
+    ? { [row.zone]: siblings.filter(sibling => sibling.saved && sibling.key !== row.key).map(serializeBarPluginRow) }
+    : undefined;
+  if (change.kind === "reset") return previous;
+
+  const target = rows[change.zone].filter(sibling => sibling.saved).map(serializeBarPluginRow);
+  return { ...previous, [change.zone]: [...target, serializeBarPluginRow(row)] };
+}
+
+export interface BarPluginZoneOption {
+  readonly id: BarPluginZone;
+  readonly label: string;
+}
+
+export function barPluginZoneOptions(position: BarPosition): readonly BarPluginZoneOption[] {
+  return [
+    { id: "left", label: position === "top" ? "Left" : "Top" },
+    { id: "center", label: "Center" },
+    { id: "right", label: position === "top" ? "Right" : "Bottom" },
+    { id: "hidden", label: "Hide" },
+  ];
 }
 
 /**
  * Partitions registered plugin bar widgets across `left`, `center`, and `right` bar zones
  * according to `[bar.plugins]` (`left`, `center`, `right`, `hidden`), falling back to `right`.
  */
-export function partitionPluginBarWidgets<
-  T extends { readonly id: string; readonly entryId?: string; readonly instanceSlug?: string; readonly outputId?: string },
->(
+export function partitionPluginBarWidgets<T extends PluginBarWidgetRegistration>(
   slots: readonly T[],
   pluginsConfig: BarPluginsSettings | undefined,
-  monitor: { readonly id: string; readonly name?: string },
+  monitor: BarPluginMonitor,
 ): { readonly left: readonly T[]; readonly center: readonly T[]; readonly right: readonly T[] } {
-  const monitorSlots = slots.filter(slot => barPluginOutputMatches(slot.outputId, monitor));
-  const hiddenRules = pluginsConfig?.hidden ?? [];
-  const visible = monitorSlots.filter(slot => !hiddenRules.some(rule => barPluginSlotMatchesRule(slot, rule, monitor)));
-  const remaining = [...visible];
-
-  const takeForZone = (rules: readonly BarPluginSlotConfig[] | undefined): T[] => {
-    const zoneSlots: T[] = [];
-    if (!rules) return zoneSlots;
-    for (const rule of rules) {
-      for (let idx = 0; idx < remaining.length; ) {
-        const candidate = remaining[idx]!;
-        if (barPluginSlotMatchesRule(candidate, rule, monitor)) {
-          zoneSlots.push(candidate);
-          remaining.splice(idx, 1);
-        } else {
-          idx += 1;
-        }
-      }
+  const remaining = new Map<string, T>();
+  for (const slot of slots) {
+    if (barPluginOutputMatches(slot.outputId, monitor)) {
+      const key = pluginBarRegistrationKey(slot);
+      if (!remaining.has(key)) remaining.set(key, slot);
     }
-    return zoneSlots;
-  };
+  }
 
-  const left = takeForZone(pluginsConfig?.left);
-  const center = takeForZone(pluginsConfig?.center);
-  const right = takeForZone(pluginsConfig?.right);
-  right.push(...remaining);
-
+  const monitors = [monitor];
+  const zones: Record<BarPluginZone, T[]> = { left: [], center: [], right: [], hidden: [] };
+  for (const zone of PLUGIN_PLACEMENT_PRIORITY) {
+    for (const rule of pluginsConfig?.[zone] ?? []) {
+      const slot = takePluginBarWidget(remaining, normalizeBarPluginRule(rule), monitors);
+      if (slot && zone !== "hidden") zones[zone].push(slot);
+    }
+  }
+  const { left, center, right } = zones;
+  for (const slot of remaining.values()) right.push(slot);
   return { left, center, right };
 }

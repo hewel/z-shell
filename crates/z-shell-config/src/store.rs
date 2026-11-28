@@ -5,6 +5,7 @@ use crate::settings::UserSettings;
 use crate::state::RuntimeState;
 use rustix::fs::{FlockOperation, flock};
 use serde_json::{Map as JsonMap, Value as JsonValue};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 use toml_edit::{
     Array as TomlArray, ArrayOfTables, DocumentMut, InlineTable, Item as TomlItem,
-    Table as TomlTable, Value as TomlValue,
+    Table as TomlTable, TableLike, Value as TomlValue,
 };
 use z_shell_protocol::PluginId;
 
@@ -27,6 +28,8 @@ const ALLOWED_PATCH_SECTIONS: [&str; 8] = [
     "idle",
     "plugins",
 ];
+
+const BAR_PLUGIN_ZONES: [&str; 4] = ["left", "center", "right", "hidden"];
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -127,6 +130,9 @@ impl ConfigStore {
     /// Only top-level core sections (`general`, `bar`, `theme`, `ime`, `polkit`, `wallpaper`,
     /// `idle`) are accepted; plugin overrides must go through [`Self::patch_plugin_settings`].
     ///
+    /// Bar widget placements retain private instance settings when a patch omits them or sends an
+    /// empty map. Removing a placement or replacing its settings with a non-empty map still applies.
+    ///
     /// # Errors
     ///
     /// Returns [`ConfigError`] if any section is unknown, parsing or validation fails, or atomic
@@ -149,7 +155,26 @@ impl ConfigStore {
                 )));
             };
             let table = ensure_table(doc.as_table_mut(), section, false)?;
-            merge_json_into_table(table, section_map)?;
+            if section == "bar" {
+                for (key, value) in section_map {
+                    if key == "plugins"
+                        && let Some(zones) = value.as_object()
+                    {
+                        let plugins = table
+                            .entry(key)
+                            .or_insert_with(|| TomlItem::Table(TomlTable::new()))
+                            .as_table_like_mut()
+                            .ok_or_else(|| {
+                                ConfigError::Validation(format!("expected TOML table at {key:?}"))
+                            })?;
+                        patch_bar_plugin_zones(plugins, zones)?;
+                    } else {
+                        merge_json_field(table, key, value)?;
+                    }
+                }
+            } else {
+                merge_json_into_table(table, section_map)?;
+            }
         }
         self.commit_patched_document(&path, &doc)
     }
@@ -318,45 +343,165 @@ fn ensure_table<'a>(
         .ok_or_else(|| ConfigError::Validation(format!("expected TOML table at {key:?}")))
 }
 
-fn merge_json_into_table(
-    table: &mut TomlTable,
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct BarPluginIdentity<'a> {
+    entry: &'a str,
+    instance: &'a str,
+    output: Option<&'a str>,
+}
+
+fn bar_plugin_identity(slot: &dyn TableLike) -> Option<BarPluginIdentity<'_>> {
+    Some(BarPluginIdentity {
+        entry: slot.get("entry")?.as_str()?,
+        instance: slot.get("instance")?.as_str()?,
+        output: slot.get("output").and_then(TomlItem::as_str),
+    })
+}
+
+fn collect_bar_plugin_settings<'a>(
+    saved: &mut BTreeMap<BarPluginIdentity<'a>, &'a TomlItem>,
+    slot: &'a dyn TableLike,
+) {
+    if let Some(identity) = bar_plugin_identity(slot)
+        && let Some(settings) = slot.get("settings")
+        && settings
+            .as_table_like()
+            .is_some_and(|table| !table.is_empty())
+    {
+        saved.insert(identity, settings);
+    }
+}
+
+fn patch_bar_plugin_zones(
+    table: &mut dyn TableLike,
     patch: &JsonMap<String, JsonValue>,
 ) -> Result<(), ConfigError> {
-    for (key, value) in patch {
-        match value {
-            JsonValue::Null => {
-                table.remove(key);
+    let mut saved = BTreeMap::new();
+    for zone in BAR_PLUGIN_ZONES {
+        let Some(slots) = table.get(zone) else {
+            continue;
+        };
+        if let Some(slots) = slots.as_array() {
+            for slot in slots.iter().filter_map(TomlValue::as_inline_table) {
+                collect_bar_plugin_settings(&mut saved, slot);
             }
-            JsonValue::Object(nested) => {
-                let subtable = ensure_table(table, key, false)?;
-                merge_json_into_table(subtable, nested)?;
+        } else if let Some(slots) = slots.as_array_of_tables() {
+            for slot in slots {
+                collect_bar_plugin_settings(&mut saved, slot);
             }
-            JsonValue::Array(items)
-                if !items.is_empty() && items.iter().all(JsonValue::is_object) =>
-            {
-                let mut aot = ArrayOfTables::new();
-                for item in items {
-                    let obj = item
-                        .as_object()
-                        .expect("array of objects element is an object");
-                    aot.push(json_object_to_table(obj)?);
+        }
+    }
+
+    // Resolve all replacements against the original layout, including slots moving out of a
+    // zone cleared by the same patch. Keep settings in TOML so TOML-only values stay intact.
+    let mut arrays = [const { None }; BAR_PLUGIN_ZONES.len()];
+    for (zone, replacement) in BAR_PLUGIN_ZONES.into_iter().zip(&mut arrays) {
+        let Some(slots) = patch.get(zone).and_then(JsonValue::as_array) else {
+            continue;
+        };
+        let mut array = TomlArray::new();
+        for slot in slots {
+            let mut value = json_to_toml_value(slot, zone)?;
+            let identity = match &value {
+                TomlValue::InlineTable(slot)
+                    if slot.get("settings").is_none_or(|settings| {
+                        settings
+                            .as_inline_table()
+                            .is_some_and(InlineTable::is_empty)
+                    }) =>
+                {
+                    bar_plugin_identity(slot)
                 }
-                table.insert(key, TomlItem::ArrayOfTables(aot));
+                TomlValue::String(entry) => Some(BarPluginIdentity {
+                    entry: entry.value(),
+                    instance: "default",
+                    output: None,
+                }),
+                _ => None,
+            };
+            if let Some(settings) = identity.and_then(|identity| saved.get(&identity)) {
+                let settings = (*settings)
+                    .clone()
+                    .into_value()
+                    .expect("saved widget settings are a TOML table");
+                if let TomlValue::InlineTable(slot) = &mut value {
+                    slot.insert("settings", settings);
+                } else {
+                    let mut slot = InlineTable::new();
+                    slot.insert("entry", value);
+                    slot.insert("instance", TomlValue::from("default"));
+                    slot.insert("settings", settings);
+                    value = TomlValue::InlineTable(slot);
+                }
             }
-            JsonValue::Array(items) if items.is_empty() => {
-                // Keep empty arrays as `key = []` (also clears prior [[array.of.tables]] cleanly).
-                set_preserving_decor(table, key, TomlValue::Array(TomlArray::new()));
-            }
-            _ => {
-                let toml_value = json_to_toml_value(value, key)?;
-                set_preserving_decor(table, key, toml_value);
-            }
+            array.push(value);
+        }
+        *replacement = Some(TomlValue::Array(array));
+    }
+    for (zone, value) in BAR_PLUGIN_ZONES.into_iter().zip(arrays) {
+        if let Some(value) = value {
+            set_preserving_decor(table, zone, value);
+        }
+    }
+    for (key, value) in patch {
+        if BAR_PLUGIN_ZONES.contains(&key.as_str()) && value.is_array() {
+            continue;
+        }
+        if value.is_null() {
+            table.remove(key);
+        } else {
+            set_preserving_decor(table, key, json_to_toml_value(value, key)?);
         }
     }
     Ok(())
 }
 
-fn set_preserving_decor(table: &mut TomlTable, key: &str, mut value: TomlValue) {
+fn merge_json_into_table(
+    table: &mut TomlTable,
+    patch: &JsonMap<String, JsonValue>,
+) -> Result<(), ConfigError> {
+    for (key, value) in patch {
+        merge_json_field(table, key, value)?;
+    }
+    Ok(())
+}
+
+fn merge_json_field(
+    table: &mut TomlTable,
+    key: &str,
+    value: &JsonValue,
+) -> Result<(), ConfigError> {
+    match value {
+        JsonValue::Null => {
+            table.remove(key);
+        }
+        JsonValue::Object(nested) => {
+            let subtable = ensure_table(table, key, false)?;
+            merge_json_into_table(subtable, nested)?;
+        }
+        JsonValue::Array(items) if !items.is_empty() && items.iter().all(JsonValue::is_object) => {
+            let mut aot = ArrayOfTables::new();
+            for item in items {
+                let obj = item
+                    .as_object()
+                    .expect("array of objects element is an object");
+                aot.push(json_object_to_table(obj)?);
+            }
+            table.insert(key, TomlItem::ArrayOfTables(aot));
+        }
+        JsonValue::Array(items) if items.is_empty() => {
+            // Keep empty arrays as `key = []` (also clears prior [[array.of.tables]] cleanly).
+            set_preserving_decor(table, key, TomlValue::Array(TomlArray::new()));
+        }
+        _ => {
+            let toml_value = json_to_toml_value(value, key)?;
+            set_preserving_decor(table, key, toml_value);
+        }
+    }
+    Ok(())
+}
+
+fn set_preserving_decor(table: &mut dyn TableLike, key: &str, mut value: TomlValue) {
     if let Some(existing) = table.get(key).and_then(TomlItem::as_value) {
         *value.decor_mut() = existing.decor().clone();
     }

@@ -15,7 +15,7 @@ import {
 import { POPOVER_SHADOW_INSETS, resolvePopoverGeometry, shellPanelsStyles } from "../panels/ShellPanels.tsx";
 import { useShellStore, type ShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
-import { PANEL_MAX_HEIGHTS, formatSurfaceName, isSessionLockActive, resolveBarLayout, resolveBarPopupAnchor, type BarPosition, type BarStyle } from "../topics.ts";
+import { PANEL_MAX_HEIGHTS, barPluginOutputMatches, formatSurfaceName, isSessionLockActive, resolveBarLayout, resolveBarPopupAnchor, type BarPosition, type BarStyle } from "../topics.ts";
 import { composedPlugins, type ComposedEntryInstanceDescriptor, type ComposedServiceDescriptor } from "./composed.ts";
 import styles from "./PluginHost.module.css";
 import { createComposedServiceController, type ComposedServiceController } from "./services.ts";
@@ -360,6 +360,8 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
                 pluginId: instance.pluginId,
                 entryId: instance.entryId,
                 ...(instance.instanceSlug !== undefined ? { instanceSlug: instance.instanceSlug } : {}),
+                ...(instance.outputId !== undefined ? { scopedOutputId: instance.outputId } : {}),
+                title: instance.title ?? formatPluginTitle(instance.pluginId, instance.entryId),
                 outputId,
                 render: slotProps => (
                   <box
@@ -385,9 +387,12 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
             onCleanup(() => unregister?.());
             return null;
           };
-          if (instance.outputId !== undefined) return register(instance.outputId);
-          // Slots only receive orientation. Bind one slot per output so a popup uses the bar that opened it.
-          return <For each={monitors()} keyed={monitor => monitor.id}>{monitor => register(untrack(() => monitor().id))}</For>;
+          // Bind each instance to its actual monitor ID so the widget opens panels on that bar.
+          return (
+            <For each={monitors().filter(monitor => barPluginOutputMatches(instance.outputId, monitor))} keyed={monitor => monitor.id}>
+              {monitor => register(untrack(() => monitor().id))}
+            </For>
+          );
         }}
       </For>
       <Show when={mountedPanelKey()} keyed>

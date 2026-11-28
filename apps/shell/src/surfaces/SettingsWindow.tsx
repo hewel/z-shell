@@ -1,6 +1,6 @@
 import {
   Button, For, Match, Show, Switch,
-  createEffect, createSignal,
+  createEffect, createMemo, createSignal,
   type NativeChild,
 } from "@hewel/zgui";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
@@ -14,6 +14,7 @@ import { useShellTheme } from "../theme.ts";
 import { AppearancePane } from "./settings/AppearancePane.tsx";
 import { BarLayoutPane } from "./settings/BarLayoutPane.tsx";
 import { IdlePane } from "./settings/IdlePane.tsx";
+import { PluginWidgetsView } from "./settings/PluginWidgetsView.tsx";
 import { PluginsPane } from "./settings/PluginsPane.tsx";
 import { PowerPane } from "./settings/PowerPane.tsx";
 import { TrayRulesView } from "./settings/TrayRulesView.tsx";
@@ -36,7 +37,7 @@ const SHELL_NAV_TABS: readonly ShellNavTab[] = [
   { id: "plugins", label: "Plugins", subtitle: "Installed plugins, catalog sources, capability review, and build state", icon: "extension" },
 ];
 
-/** M3 Shared Axis X wrapper for Settings sub-page drill-down (`Appearance <-> Wallpaper library`). */
+/** M3 Shared Axis X wrapper for Settings subpage navigation. */
 function SharedAxisXPane(props: { readonly direction: 1 | -1; readonly children: NativeChild }): NativeChild {
   const scheme = useMotionScheme();
   const progress = createEnterProgress("defaultSpatial", { scheme });
@@ -66,7 +67,7 @@ function SettingsWindowContent(): NativeChild {
   const activeTab = () => settingsWindowTab();
   const [animatePane, setAnimatePane] = createSignal(false);
   const [returnedFromLibrary, setReturnedFromLibrary] = createSignal(false);
-  const [returnedFromTrayRules, setReturnedFromTrayRules] = createSignal(false);
+  const [returnedFromBarSubpage, setReturnedFromBarSubpage] = createSignal(false);
   const [selectedPluginId, setSelectedPluginId] = createSignal<string | null>(null);
   let seenInitialTab = false;
   createEffect(activeTab, () => {
@@ -76,7 +77,7 @@ function SettingsWindowContent(): NativeChild {
     }
     setAnimatePane(true);
     setReturnedFromLibrary(false);
-    setReturnedFromTrayRules(false);
+    setReturnedFromBarSubpage(false);
     if (activeTab() !== "plugins") {
       setSelectedPluginId(null);
     }
@@ -90,16 +91,29 @@ function SettingsWindowContent(): NativeChild {
     setReturnedFromLibrary(true);
     setSettingsSubpage(null);
   };
-  const openTrayRules = () => {
-    setReturnedFromTrayRules(false);
-    setSettingsSubpage("tray-rules");
+  const openBarSubpage = (subpage: "tray-rules" | "bar-plugins") => {
+    setReturnedFromBarSubpage(false);
+    setSettingsSubpage(subpage);
   };
-  const closeTrayRules = () => {
-    setReturnedFromTrayRules(true);
+  const closeBarSubpage = () => {
+    setReturnedFromBarSubpage(true);
     setSettingsSubpage(null);
   };
-  const showingWallpaperLibrary = () => activeTab() === "appearance" && settingsSubpage() === "wallpaper-library";
-  const showingTrayRules = () => activeTab() === "bar" && settingsSubpage() === "tray-rules";
+  const activeSubpage = createMemo(() => {
+    const subpage = settingsSubpage();
+    switch (subpage) {
+      case "wallpaper-library": return activeTab() === "appearance" ? subpage : null;
+      case "tray-rules":
+      case "bar-plugins": return activeTab() === "bar" ? subpage : null;
+      default: return null;
+    }
+  });
+  const barLayout = () => (
+    <BarLayoutPane
+      onOpenTrayRules={() => openBarSubpage("tray-rules")}
+      onOpenPluginWidgets={() => openBarSubpage("bar-plugins")}
+    />
+  );
 
   const activeShellIndex = () => SHELL_NAV_TABS.findIndex(tab => tab.id === activeTab());
   const activePluginIndex = () => pluginSettingsPages().findIndex(page => page.id === activeTab() || page.pluginId === activeTab());
@@ -213,20 +227,21 @@ function SettingsWindowContent(): NativeChild {
 
       <column testId="settings-content-pane" class={styles.contentPane}>
         <Show
-          when={!showingWallpaperLibrary() && !showingTrayRules()}
+          when={activeSubpage() === null}
           fallback={
-            <Show
-              when={showingWallpaperLibrary()}
-              fallback={
-                <SharedAxisXPane direction={1}>
-                  <TrayRulesView onBack={closeTrayRules} />
-                </SharedAxisXPane>
-              }
-            >
-              <SharedAxisXPane direction={1}>
-                <WallpaperLibraryView onBack={closeWallpaperLibrary} onCloseSettings={closeSettingsWindow} />
-              </SharedAxisXPane>
-            </Show>
+            <SharedAxisXPane direction={1}>
+              <Switch>
+                <Match when={activeSubpage() === "wallpaper-library"}>
+                  <WallpaperLibraryView onBack={closeWallpaperLibrary} onCloseSettings={closeSettingsWindow} />
+                </Match>
+                <Match when={activeSubpage() === "tray-rules"}>
+                  <TrayRulesView onBack={closeBarSubpage} />
+                </Match>
+                <Match when={activeSubpage() === "bar-plugins"}>
+                  <PluginWidgetsView onBack={closeBarSubpage} />
+                </Match>
+              </Switch>
+            </SharedAxisXPane>
           }
         >
           <row class={styles.contentHeader}>
@@ -253,8 +268,8 @@ function SettingsWindowContent(): NativeChild {
                 </Show>
               </Match>
               <Match when={activeTab() === "bar"}>
-                <Show when={returnedFromTrayRules()} fallback={<FadeThroughPane animate={animatePane()}><BarLayoutPane onOpenTrayRules={openTrayRules} /></FadeThroughPane>}>
-                  <SharedAxisXPane direction={-1}><BarLayoutPane onOpenTrayRules={openTrayRules} /></SharedAxisXPane>
+                <Show when={returnedFromBarSubpage()} fallback={<FadeThroughPane animate={animatePane()}>{barLayout()}</FadeThroughPane>}>
+                  <SharedAxisXPane direction={-1}>{barLayout()}</SharedAxisXPane>
                 </Show>
               </Match>
               <Match when={activeTab() === "idle"}><FadeThroughPane animate={animatePane()}><IdlePane /></FadeThroughPane></Match>

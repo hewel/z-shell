@@ -188,9 +188,11 @@ z-shell-session msg power lock
 
 ## Configuration
 
+**Settings → Bar & layout → Plugin widgets** moves, reorders, or hides widgets on the live bar. Changes are saved to `[bar.plugins]` in `settings.toml`; moving or reordering an instance keeps its private settings. **Remove saved rule** and **Clear saved rules** delete the selected rules, including their private instance settings, even when a widget isn't mounted.
+
 ### Niri integration
 
-Enable `z-shell/niri` in the Plugin Store (or approve and enable it with `z-shell plugin`), then open **Settings → Niri**. To activate the managed drop-ins, add `include optional=true "z-shell.kdl"` in your Niri `config.kdl` (Niri 26.04 or newer). Niri applies the first matching `output` block, so put the include before user `output` blocks when managing displays; for merged theme and input settings, later definitions take precedence. The plugin never edits user KDL. Place `z-shell/niri:widget` in `[bar.plugins]` for Niri status and reload alerts. Launcher queries beginning with `?` look up hotkeys; `>` searches live Niri windows, workspaces, and actions.
+Enable `z-shell/niri` in the Plugin Store (or approve and enable it with `z-shell plugin`), then open **Settings → Niri** for configuration and reload diagnostics. To activate the managed drop-ins, add `include optional=true "z-shell.kdl"` in your Niri `config.kdl` (Niri 26.04 or newer). Niri applies the first matching `output` block, so put the include before user `output` blocks when managing displays; for merged theme and input settings, later definitions take precedence. The plugin never edits user KDL. Launcher queries beginning with `?` look up hotkeys; `>` searches live Niri windows, workspaces, and actions.
 
 Display changes are transient until confirmed; **Revert**, **Escape**, or the 15-second timeout restores the previous live settings. Upstream Niri does not support disabling an inherited `focus-follows-mouse` rule from a later include; remove it in your own KDL instead.
 

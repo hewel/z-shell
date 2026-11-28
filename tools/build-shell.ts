@@ -68,6 +68,10 @@ function readExplicitBarPluginSlots(settingsPath: string | undefined): ExplicitB
       const items = zones[zone];
       if (!Array.isArray(items)) continue;
       for (const item of items) {
+        if (typeof item === "string") {
+          collected.push({ entry: item, instance: "default" });
+          continue;
+        }
         if (!item || typeof item !== "object") continue;
         const slot = item as Record<string, unknown>;
         if (typeof slot.entry !== "string" || typeof slot.instance !== "string") continue;

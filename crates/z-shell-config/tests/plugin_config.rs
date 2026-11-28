@@ -80,7 +80,7 @@ enabled = false
 priority = 250
 
 [bar.plugins]
-left = ["z-shell/niri:widget"]
+left = ["z-shell/ai-usage:widget"]
 center = []
 right = [
   "z-shell/sample-keep:bar-indicator",
@@ -108,7 +108,7 @@ hidden = ["acme/weather:bar-temp"]
     assert_eq!(parsed.bar.plugins.left.len(), 1);
     assert!(matches!(
         &parsed.bar.plugins.left[0],
-        BarPluginSlot::Entry(entry) if entry.to_string() == "z-shell/niri:widget"
+        BarPluginSlot::Entry(entry) if entry.to_string() == "z-shell/ai-usage:widget"
     ));
     assert_eq!(parsed.bar.plugins.right.len(), 3);
     assert!(matches!(
@@ -312,4 +312,146 @@ fn bar_tray_omits_defaults_for_rollback_and_patches_with_plugins_sources() {
     assert!(patched_ws_on.bar.workspace_numbers);
     let summary_ws_on = serde_json::to_value(patched_ws_on.public_summary()).unwrap();
     assert!(summary_ws_on["bar"].get("workspace_numbers").is_none());
+}
+
+#[test]
+fn bar_plugin_layout_patches_keep_private_settings_with_their_instance() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let store = ConfigStore::new(ShellPaths::from_roots(
+        root.join("config"),
+        root.join("state"),
+        root.join("runtime"),
+        root.join("runtime/bus.sock"),
+    ));
+    store.paths().ensure_dirs().unwrap();
+    let path = store.paths().settings_file();
+    std::fs::write(
+        &path,
+        r#"# My shell settings
+[bar]
+gaps = 12 # Keep this spacing
+
+# Widget placements
+[bar.plugins]
+left = [] # Leading zone
+right = [
+  { entry = "acme/weather:widget", instance = "work", output = "DP-1", settings = { api_token = "secret-token", units = "metric" } },
+  { entry = "acme/weather:widget", instance = "default", settings = { units = "imperial" } }
+]
+"#,
+    )
+    .unwrap();
+    let patch = |plugins| {
+        let patch = JsonMap::from_iter([("bar".into(), json!({ "plugins": plugins }))]);
+        store.patch_settings(&patch).unwrap()
+    };
+    let entry = "acme/weather:widget";
+    let work_rule = json!({ "entry": entry, "instance": "work", "output": "DP-1" });
+    let moved = patch(json!({
+        "left": [work_rule], "center": [], "right": [entry], "hidden": []
+    }));
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert!(raw.contains("# My shell settings"));
+    assert!(raw.contains("# Keep this spacing"));
+    assert!(raw.contains("# Widget placements"));
+    assert!(raw.contains("# Leading zone"));
+
+    let mut work = BarPluginInstance {
+        entry: entry.parse().unwrap(),
+        instance: "work".into(),
+        output: Some("DP-1".into()),
+        settings: BTreeMap::from([
+            ("api_token".into(), toml::Value::from("secret-token")),
+            ("units".into(), toml::Value::from("metric")),
+        ]),
+    };
+    let default = BarPluginSlot::Instance(BarPluginInstance {
+        entry: entry.parse().unwrap(),
+        instance: "default".into(),
+        output: None,
+        settings: BTreeMap::from([("units".into(), toml::Value::from("imperial"))]),
+    });
+    assert_eq!(
+        moved.bar.plugins.left,
+        [BarPluginSlot::Instance(work.clone())]
+    );
+    assert_eq!(moved.bar.plugins.right, std::slice::from_ref(&default));
+
+    let mut work_rule = work_rule;
+    work_rule["settings"] = json!({});
+    let hidden = patch(json!({ "left": [], "hidden": [work_rule] }));
+    assert!(hidden.bar.plugins.left.is_empty());
+    assert_eq!(
+        hidden.bar.plugins.hidden,
+        [BarPluginSlot::Instance(work.clone())]
+    );
+
+    work_rule["settings"] = json!({ "units": "customary" });
+    let updated = patch(json!({ "hidden": [work_rule] }));
+    work.settings = BTreeMap::from([("units".into(), toml::Value::from("customary"))]);
+    assert_eq!(updated.bar.plugins.hidden, [BarPluginSlot::Instance(work)]);
+
+    let removed = patch(json!({ "hidden": [] }));
+    assert!(removed.bar.plugins.hidden.is_empty());
+    assert_eq!(removed.bar.plugins.right, [default]);
+
+    patch(JsonValue::Null);
+    let cleared = store.load_settings().unwrap();
+    assert_eq!(cleared.bar.plugins, Default::default());
+    assert_eq!(cleared.bar.gaps, 12);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("# Keep this spacing")
+    );
+}
+
+#[test]
+fn bar_plugin_layout_patches_inline_tables_without_losing_private_settings() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let store = ConfigStore::new(ShellPaths::from_roots(
+        root.join("config"),
+        root.join("state"),
+        root.join("runtime"),
+        root.join("runtime/bus.sock"),
+    ));
+    store.paths().ensure_dirs().unwrap();
+    let path = store.paths().settings_file();
+    std::fs::write(
+        &path,
+        r#"[bar]
+plugins = { center = ["acme/clock:widget"], right = [{ entry = "acme/weather:widget", instance = "default", output = "DP-1", settings = { api_token = "secret-token" } }] } # Keep widget placements
+"#,
+    )
+    .unwrap();
+    let patch = JsonMap::from_iter([(
+        "bar".into(),
+        json!({ "plugins": { "right": [], "hidden": [{
+            "entry": "acme/weather:widget", "instance": "default", "output": "DP-1"
+        }] } }),
+    )]);
+    store.patch_settings(&patch).unwrap();
+
+    let layout = store.load_settings().unwrap().bar.plugins;
+    assert!(layout.right.is_empty());
+    assert_eq!(
+        layout.center,
+        [BarPluginSlot::Entry("acme/clock:widget".parse().unwrap())]
+    );
+    assert_eq!(
+        layout.hidden,
+        [BarPluginSlot::Instance(BarPluginInstance {
+            entry: "acme/weather:widget".parse().unwrap(),
+            instance: "default".into(),
+            output: Some("DP-1".into()),
+            settings: BTreeMap::from([("api_token".into(), toml::Value::from("secret-token"))]),
+        })]
+    );
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("# Keep widget placements")
+    );
 }

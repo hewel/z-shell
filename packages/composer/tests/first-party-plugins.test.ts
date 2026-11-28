@@ -113,7 +113,11 @@ describe("First-party reference plugins end-to-end", () => {
         "z-shell/niri",
         "z-shell/theme-bridges",
       ]);
-      expect(parsePluginManifest(plugins[2].dir).busPermissions.displayPower).toBe(true);
+      const niriManifest = parsePluginManifest(plugins[2].dir);
+      expect(niriManifest.entries.map(entry => entry.kind).sort()).toEqual([
+        "launcher_provider", "layer", "service", "settings_page",
+      ]);
+      expect(niriManifest.busPermissions.displayPower).toBe(true);
       const registry = JSON.parse(readFileSync(registryPath, "utf8"));
       expect(registry.plugins["z-shell/niri"].approval.capabilities.bus.displayPower).toBe(true);
       expect(registry.plugins["z-shell/theme-bridges"].approval.capabilities.bus).not.toHaveProperty("displayPower");
@@ -188,8 +192,7 @@ describe("First-party reference plugins end-to-end", () => {
             entryId: "z-shell/niri:overview",
             instanceId: "niri-workspace-layer",
           },
-          { pluginId: "z-shell/niri", entryId: "z-shell/niri:widget", instanceId: "niri-widget" },
-          { pluginId: "z-shell/niri", entryId: "z-shell/niri:settings", instanceId: "niri-settings" },
+          { pluginId: "z-shell/niri", entryId: "z-shell/niri:settings", instanceId: "z-shell-niri-settings" },
           {
             pluginId: "z-shell/theme-bridges",
             entryId: "z-shell/theme-bridges:bridges",
@@ -417,7 +420,7 @@ describe("First-party reference plugins end-to-end", () => {
             check: { property: "text", equals: "84%" },
           },
           { id: "horizontal-niri-widget", op: "assert", target: { surface: "bar-dp-1", testId: "plugin-niri-widget" },
-            check: { property: "text", equals: "Column 2" } },
+            check: { property: "exists", equals: false } },
           { id: "capture-floating-idle", op: "capture", surface: "bar-dp-1", captureId: "floating-idle" },
           {
             id: "hover-floating-ai",
@@ -493,9 +496,11 @@ describe("First-party reference plugins end-to-end", () => {
           { id: "hover-docked-anim", op: "clock.advance", byMs: 150 },
           { id: "hover-docked-settled", op: "settle" },
           { id: "capture-docked-hover", op: "capture", surface: "bar-dp-1", captureId: "docked-hover" },
-          { id: "vertical-niri-widget", op: "assert", target: { surface: "bar-dp-1", testId: "plugin-niri-widget" }, check: { property: "text", equals: "2" } },
-          { id: "config-error-dot", op: "assert", target: { surface: "bar-dp-1", testId: "niri-widget-config-error" }, check: { property: "exists", equals: true } },
-          { id: "niri-widget-opens-settings", op: "pointer.click", button: "primary", target: { surface: "bar-dp-1", testId: "plugin-niri-widget" } },
+          { id: "vertical-niri-widget", op: "assert", target: { surface: "bar-dp-1", testId: "plugin-niri-widget" }, check: { property: "exists", equals: false } },
+          { id: "open-niri-settings", op: "service.emit", channel: "control.message", value: {
+            args: ["settings", "z-shell-niri-settings"],
+            reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"z-shell-niri-settings"}' },
+          } },
           { id: "waiting-for-settings", op: "clock.advance", byMs: 5 },
           { id: "niri-connecting", op: "assert", target: { surface: "settings-window", testId: "niri-connection-status" },
             check: { property: "text", equals: "Connecting…" } },
@@ -534,37 +539,35 @@ describe("First-party reference plugins end-to-end", () => {
       });
 
       // Add scenario-driven messages in wire order, relative to the operation that triggers them.
-      subscribe(28, at("daemon-events", -5), initialPluginTopics[0], niriClosedSnapshot);
-      subscribe(29, at("open-ai-panel", 5), initialPluginTopics[1], aiUsageSnapshot);
+      subscribe(28, at("open-ai-panel", 5), initialPluginTopics[1], aiUsageSnapshot);
       niriUpdate(at("built-in-overview-exited", 10), 2, niriOpenSnapshot);
-      niriCommand(30, at("focus-workspace", 1), "action", { kind: "focus-workspace", id: 1 });
-      niriCommand(31, at("focus-window", 2), "action", { kind: "focus-window", id: 11 });
-      niriCommand(32, at("move-column", 3), "action", { kind: "move-column-to-workspace", workspaceIndex: 2 });
-      niriCommand(33, at("escape-overview", 5), "toggle-overview", { open: false, mode: "custom" });
+      niriCommand(29, at("focus-workspace", 1), "action", { kind: "focus-workspace", id: 1 });
+      niriCommand(30, at("focus-window", 2), "action", { kind: "focus-window", id: 11 });
+      niriCommand(31, at("move-column", 3), "action", { kind: "move-column-to-workspace", workspaceIndex: 2 });
+      niriCommand(32, at("escape-overview", 5), "toggle-overview", { open: false, mode: "custom" });
       niriUpdate(at("escape-overview", 6), 3, niriClosedSnapshot);
       publicSocket.send.push(JSON.stringify({
-        jsonrpc: "2.0", id: 34, method: "topic.unsubscribe", params: { topic: "plugin.z-shell.ai-usage.quotas" },
+        jsonrpc: "2.0", id: 33, method: "topic.unsubscribe", params: { topic: "plugin.z-shell.ai-usage.quotas" },
       }));
       publicSocket.events.push({ ...dockedBarUpdate, atMs: at("toggle-reply", 5) }, {
-        kind: "message", atMs: at("toggle-reply", 6), text: JSON.stringify({ jsonrpc: "2.0", id: 34, result: {} }),
+        kind: "message", atMs: at("toggle-reply", 6), text: JSON.stringify({ jsonrpc: "2.0", id: 33, result: {} }),
       });
-      subscribe(35, at("toggle-reply", 7), initialPluginTopics[1], aiUsageSnapshot);
-      subscribe(36, at("toggle-reply", 8), initialPluginTopics[0], niriClosedSnapshot, 3);
+      subscribe(34, at("toggle-reply", 7), initialPluginTopics[1], aiUsageSnapshot);
       const hostSocket = fixtureValue.services.sockets[1]!;
       hostSocket.send.push(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "command.invoke",
         params: { name: "settings.get-plugin", args: [], payload: { plugin_id: "z-shell/niri" } } }));
-      hostSocket.events.push({ kind: "message", atMs: at("niri-widget-opens-settings", 2),
+      hostSocket.events.push({ kind: "message", atMs: at("open-niri-settings", 2),
         text: JSON.stringify({ jsonrpc: "2.0", id: 3, result: { data: { settings: niriClosedSnapshot.config } } }) });
-      subscribe(37, at("niri-widget-opens-settings", 8), initialPluginTopics[0], { ...niriClosedSnapshot, kdlLoaded: false }, 4);
+      subscribe(35, at("open-niri-settings", 8), initialPluginTopics[0], { ...niriClosedSnapshot, kdlLoaded: false }, 4);
       const firstPreview = at("first-settings-snapshot", 5);
       niriUpdate(firstPreview, 5, { ...niriClosedSnapshot, pendingOutputConfirmation: pendingAt(firstPreview) });
-      niriCommand(38, at("keep-display", 10), "confirm-output");
+      niriCommand(36, at("keep-display", 10), "confirm-output");
       niriUpdate(at("keep-display", 11), 6, niriClosedSnapshot);
       const secondPreview = at("keep-display", 30);
       niriUpdate(secondPreview, 7, { ...niriClosedSnapshot, pendingOutputConfirmation: pendingAt(secondPreview) });
-      niriCommand(39, at("revert-display", 10), "cancel-output");
+      niriCommand(37, at("revert-display", 10), "cancel-output");
       niriUpdate(at("revert-display", 11), 8, niriClosedSnapshot);
-      niriCommand(40, at("reset-layout-gaps", 10), "reset-override", { field: "gaps" });
+      niriCommand(38, at("reset-layout-gaps", 10), "reset-override", { field: "gaps" });
       niriUpdate(at("reset-layout-gaps", 15), 9, { ...niriClosedSnapshot, config: { ...NIRI_DEFAULTS } });
       publicSocket.events.push({ kind: "close", atMs: at("override-reset", 55), error: null });
 
@@ -577,9 +580,12 @@ describe("First-party reference plugins end-to-end", () => {
 
       expect(zguiHost && Bun.which(zguiHost)).not.toBeNull();
       const result = runPreview(published.dist, fixture, scenario, previewOut);
-      expectCleanPreview(result, 7, 16);
+      expectCleanPreview(result, 7, 15);
       expect(readCaptureFrame(previewOut, "niri-workspaces-dp-1", "niri-overview").layer?.namespace).toBe("z-shell-overlay");
       expect(readCaptureFrame(previewOut, "bar-backdrop-dp-1", "niri-backdrop").layer?.namespace).toBe("z-shell-backdrop");
+      expect(readCapture(previewOut, "settings-window", "niri-settings").tree.nodes.some(
+        node => node.text === "Config reload failed",
+      )).toBe(true);
 
       const pixelRgba = (image: ReturnType<typeof readCapture>["image"], x: number, y: number) => {
         const index = (y * image.width + x) * 4;

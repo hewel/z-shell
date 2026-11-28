@@ -603,7 +603,7 @@ export function createNiriPlugin(transport?: NiriSocketTransport, clock: Clock =
       id: "z-shell/niri", title: "Niri", version: "0.1.0", pluginApi: 1, defaults: NIRI_DEFAULTS,
       entries: [
         { name: "service", kind: "service", title: "Niri Coordinator" }, { name: "settings", kind: "settings_page", title: "Niri" },
-        { name: "launcher", kind: "launcher_provider", title: "Niri Hotkeys & Actions" }, { name: "widget", kind: "widget", title: "Niri Status" },
+        { name: "launcher", kind: "launcher_provider", title: "Niri Hotkeys & Actions" },
         { name: "overview", kind: "layer", title: "Niri Workspace Overview" },
       ],
       hostCapabilities: { shellSurfaces: true, controlChannel: true, namedSockets: ["niri"] },

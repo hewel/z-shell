@@ -110,6 +110,7 @@ export interface PreviewScrollMetrics {
 }
 
 export interface PreviewTreeNode {
+  readonly token?: string;
   readonly testId?: string;
   readonly role?: string;
   readonly text?: string;

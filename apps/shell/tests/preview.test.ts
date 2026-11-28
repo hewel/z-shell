@@ -4,11 +4,16 @@ import { join } from "node:path";
 
 import { buildShellApplication } from "@z-shell/composer";
 import type { PublishedApplication } from "@hewel/zgui-build";
-import { buildShellPreviewFixture, makeSamplePluginsTopicSnapshot, makeTinyPngBytes, type FixtureCommandExpectation } from "./fixture-builder.ts";
+import type { BarPluginsSettings, BarPosition, PublicSettingsSummary } from "../src/topics.ts";
+import {
+  DEFAULT_FIXTURE_BAR_SETTINGS, buildShellPreviewFixture, makeSamplePluginsTopicSnapshot, makeTinyPngBytes,
+  type FixtureCommandExpectation, type FixtureTopicUpdate,
+} from "./fixture-builder.ts";
 import {
   buildPublishedShell,
   createPreviewWorkspace,
   createVirtualTimeline,
+  diffRegionPixels,
   expectCleanPreview,
   zguiHost,
   pixel,
@@ -2262,6 +2267,225 @@ describe("apps/shell preview", () => {
 
       expect(previewSurfaces(out, "after-secondary-dismiss")).not.toContain("panel-quick-settings");
       expect(previewSurfaces(out, "after-hdmi1-open")).toContain("panel-calendar");
+    } finally {
+      cleanup();
+    }
+  });
+
+  previewTest("Plugin widgets wait for settings, preserve focus and motion, and remove saved rules", async () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-bar-plugins-");
+    try {
+      const appDirectory = join(workspace, "shell");
+      mkdirSync(appDirectory);
+      for (const entry of ["package.json", "tsconfig.json", "assets", "src", "preview"]) {
+        cpSync(join(shellDir, entry), join(appDirectory, entry), { recursive: true });
+      }
+      symlinkSync(join(repoRoot, "node_modules"), join(appDirectory, "node_modules"), "dir");
+
+      const alpha = "acme/meters:alpha";
+      const beta = { entry: "acme/meters:beta", instance: "default", output: "DP-1" };
+      const missing = "acme/missing:widget";
+      const offline = "acme/offline:widget";
+      const instances = [
+        { id: "alpha", entryId: alpha, title: "Alpha meter", instanceId: "meter-alpha", instanceSlug: "default" },
+        { id: "beta", entryId: beta.entry, title: "Beta meter", instanceId: "meter-beta", instanceSlug: "default", outputId: "dp-1" },
+      ].map(entry => ({
+        ...entry, pluginId: "acme/meters", kind: "widget", entry: "widget.tsx",
+        settings: {}, pluginSettings: {}, importKey: entry.entryId,
+      }));
+      writeFileSync(join(appDirectory, "src", "plugins", "preview-widgets.tsx"), `
+import type { ComposedPluginBundle } from "./PluginHost.tsx";
+export const composedPlugins = {
+  entryImports: {
+    "${alpha}": { default: () => <text>Alpha</text> },
+    "${beta.entry}": { default: () => <text>Beta</text> },
+  },
+  services: [],
+  entryInstances: ${JSON.stringify(instances)},
+} as const satisfies ComposedPluginBundle;
+`);
+      writeFileSync(join(appDirectory, "src", "plugins", "composed.ts"), `
+export { composedPlugins } from "./preview-widgets.tsx";
+${readFileSync(join(shellDir, "src", "plugins", "composed.ts"), "utf8").split("export const entryImports")[0]}
+`);
+      const widgetShell = await buildShellApplication({ app: "shell", appDirectory });
+
+      const timeline = createVirtualTimeline();
+      const commands: FixtureCommandExpectation[] = [];
+      const topicUpdates: FixtureTopicUpdate[] = [];
+      const emptyLayout: BarPluginsSettings = { left: [], center: [], right: [], hidden: [] };
+      const initialSettings: PublicSettingsSummary = {
+        general: { offline_mode: false, log_level: "info" },
+        bar: { ...DEFAULT_FIXTURE_BAR_SETTINGS, plugins: { ...emptyLayout, left: [missing], right: [alpha, beta], hidden: [offline] } },
+        theme: { mode: "dark", variant: "tonal", seed_color: null, backend: "builtin", gtk_linking: false },
+        ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
+        polkit: { enabled: true },
+        wallpaper: { directories: [], fit: "cover", sync_theme: true, slideshow_seconds: 300 },
+        pre_action_fade_seconds: 0,
+        configured_plugins: [],
+      };
+      let position: BarPosition = "top";
+      let plugins = initialSettings.bar.plugins;
+      const click = (id: string, testId: string) => {
+        timeline.step({ id, op: "pointer.click", target: { surface: "settings-window", testId }, button: "primary" });
+      };
+      const capture = (captureId: string, surface: "bar-dp-1" | "settings-window") => {
+        timeline.step({ id: `capture-${captureId}`, op: "capture", surface, captureId });
+      };
+      const publishSettings = () => {
+        const data = {
+          ...initialSettings,
+          bar: { ...DEFAULT_FIXTURE_BAR_SETTINGS, position, ...(plugins !== undefined ? { plugins } : {}) },
+        };
+        topicUpdates.push({ topic: "settings", atMs: timeline.after(10), revision: topicUpdates.length + 2, data });
+        return data;
+      };
+      const patchPlugins = (id: string, testId: string, patch: Partial<BarPluginsSettings> | null, inFlight?: string) => {
+        click(id, testId);
+        plugins = patch === null ? undefined : { ...emptyLayout, ...plugins, ...patch };
+        const data = publishSettings();
+        commands.push({ socket: "host", name: "settings.patch", payload: { bar: { plugins: patch } }, atMs: timeline.after(15), result: { data } });
+        if (inFlight) {
+          timeline.advance(`${id}-motion`, 55);
+          capture(inFlight, "settings-window");
+        }
+        timeline.advance(`${id}-settled`, 350);
+      };
+
+      const monitor = { id: "dp-1", name: "DP-1", x: 0, y: 0, width: 1440, height: 900, scale: 1, refreshRateMilliHz: 60000 };
+      timeline.step({ id: "outputs", op: "monitors.set", monitors: [monitor, { ...monitor, id: "hdmi-1", name: "HDMI-A-1", x: 1440 }] });
+      timeline.advance("daemon-ready", 50);
+      timeline.step({ id: "open-bar-settings", op: "service.emit", channel: "control.message", value: {
+        args: ["settings", "bar"], reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}' },
+      } });
+      timeline.advance("bar-settings-settled", 350);
+      capture("loading-summary", "settings-window");
+      click("open-plugin-widgets", "settings-bar-plugins-configure");
+      timeline.advance("widget-settings-settled", 400);
+      capture("loading-widgets", "settings-window");
+      const settingsAtMs = timeline.after(10);
+      timeline.advance("settings-snapshot-ready", 100);
+      capture("initial-order", "bar-dp-1");
+      capture("horizontal-options", "settings-window");
+
+      const alphaKey = `${alpha}/default/`;
+      const betaKey = `${beta.entry}/default/DP-1`;
+      patchPlugins("clear-missing", `bar-plugins-reset-${missing}/default/`, { left: [] });
+      patchPlugins("beta-up", `bar-plugins-up-${betaKey}`, { right: [beta, alpha] });
+      capture("beta-before-alpha", "bar-dp-1");
+      patchPlugins("beta-down", `bar-plugins-down-${betaKey}`, { right: [alpha, beta] });
+      capture("alpha-before-beta", "bar-dp-1");
+      capture("alpha-left-start", "settings-window");
+      patchPlugins("alpha-left", `bar-plugins-set-${alphaKey}-left`, { right: [beta], left: [alpha] }, "alpha-left-moving");
+      capture("alpha-left-settled", "settings-window");
+      capture("alpha-at-left", "bar-dp-1");
+      patchPlugins("alpha-center", `bar-plugins-set-${alphaKey}-center`, { left: [], center: [alpha] });
+      capture("alpha-at-center", "bar-dp-1");
+      patchPlugins("beta-hide", `bar-plugins-set-${betaKey}-hidden`, { right: [], hidden: [offline, beta] });
+      capture("beta-hidden", "bar-dp-1");
+      capture("beta-hidden-settings", "settings-window");
+
+      click("back-to-bar", "settings-bar-plugins-back");
+      timeline.advance("back-settled", 400);
+      capture("hidden-summary", "settings-window");
+      position = "left";
+      publishSettings();
+      timeline.advance("left-bar-settled", 350);
+      click("reopen-plugin-widgets", "settings-bar-plugins-configure");
+      timeline.advance("vertical-settings-settled", 400);
+      capture("vertical-options", "settings-window");
+      patchPlugins("clear-saved-rules", "bar-plugins-reset-all", null);
+      capture("settings-defaults", "settings-window");
+      capture("restored-defaults", "bar-dp-1");
+
+      const fixture = join(workspace, "fixture.json");
+      const scenario = join(workspace, "scenario.json");
+      writeFileSync(fixture, JSON.stringify(buildShellPreviewFixture({
+        initialTopics: { settings: initialSettings }, initialTopicAtMs: { settings: settingsAtMs }, commands, topicUpdates,
+      })));
+      writeFileSync(scenario, JSON.stringify({
+        schemaVersion: 1, id: "z-shell-bar-plugins", requiredCapabilities: ["surface.multiple", "virtual-time"],
+        steps: timeline.steps,
+      }));
+      expectCleanPreview(runPreviewBundle(widgetShell.dist, fixture, scenario, out), 17, 0);
+
+      const settingsCapture = (id: string) => readCapture(out, "settings-window", id);
+      const loadingSummary = settingsCapture("loading-summary").tree;
+      expect(treeNode(loadingSummary, "settings-bar-plugins-card").boundsLogical).toBeDefined();
+      expect(loadingSummary.nodes.some(node => node.text === "Loading…")).toBe(true);
+      expect(loadingSummary.nodes.some(node => node.text?.includes(" visible · "))).toBe(false);
+      const loadingWidgets = settingsCapture("loading-widgets").tree;
+      expect(treeNode(loadingWidgets, "settings-bar-plugins-view").boundsLogical).toBeDefined();
+      expect(loadingWidgets.nodes.some(node => node.text === "Loading…")).toBe(true);
+      expect(loadingWidgets.nodes.some(node => node.testId?.startsWith("bar-plugins-row-"))).toBe(false);
+      const horizontal = readCapture(out, "settings-window", "horizontal-options").tree;
+      expect(treeNode(horizontal, "settings-bar-plugins-view").boundsLogical).toBeDefined();
+      expect(horizontal.nodes.filter(node => node.testId === `bar-plugins-row-${alphaKey}`)).toHaveLength(1);
+      for (const text of ["Alpha meter", alpha, "DP-1 · default", "Not mounted"]) {
+        expect(horizontal.nodes.some(node => node.text === text), text).toBe(true);
+      }
+      expect(treeNode(horizontal, `bar-plugins-reset-${missing}/default/`)).toMatchObject({
+        text: "Remove saved rule", name: `Remove saved rule for ${missing}`,
+      });
+      expect(horizontal.nodes.some(node => node.testId?.startsWith(`bar-plugins-set-${missing}/`))).toBe(false);
+
+      const beforeMove = settingsCapture("alpha-left-start");
+      const duringMove = settingsCapture("alpha-left-moving");
+      const afterMove = settingsCapture("alpha-left-settled");
+      const leftOption = `bar-plugins-set-${alphaKey}-left`;
+      const beforeRow = treeNode(beforeMove.tree, `bar-plugins-row-${alphaKey}`);
+      expect(beforeRow.token).toBeDefined();
+      expect(treeNode(afterMove.tree, `bar-plugins-row-${alphaKey}`).token).toBe(beforeRow.token);
+      expect(treeNode(afterMove.tree, leftOption)).toMatchObject({ state: { focused: true } });
+      expect(treeNode(beforeMove.tree, `bar-plugins-down-${alphaKey}`)).toMatchObject({ state: { enabled: true } });
+      expect(afterMove.tree.nodes.some(node => node.testId === `bar-plugins-down-${alphaKey}`)).toBe(false);
+      // Exclude the clicked option's hover and focus ring from the sliding indicator comparison.
+      const center = treeNode(afterMove.tree, `bar-plugins-set-${alphaKey}-center`).boundsDevice!;
+      const right = treeNode(afterMove.tree, `bar-plugins-set-${alphaKey}-right`).boundsDevice!;
+      const track = { ...center, x: center.x + 4, width: right.x + right.width - center.x - 4 };
+      expect(diffRegionPixels(beforeMove.image, duringMove.image, track)).toBeGreaterThan(20);
+      expect(diffRegionPixels(duringMove.image, afterMove.image, track)).toBeGreaterThan(20);
+
+      const betaHidden = settingsCapture("beta-hidden-settings").tree;
+      const betaRowBefore = treeNode(afterMove.tree, `bar-plugins-row-${betaKey}`);
+      const betaRowAfter = treeNode(betaHidden, `bar-plugins-row-${betaKey}`);
+      expect(betaRowAfter.boundsLogical!.y).toBeGreaterThan(betaRowBefore.boundsLogical!.y);
+      expect(betaRowAfter.token).toBe(betaRowBefore.token);
+      expect(treeNode(betaHidden, `bar-plugins-set-${betaKey}-hidden`)).toMatchObject({ state: { focused: true } });
+
+      const vertical = readCapture(out, "settings-window", "vertical-options").tree;
+      for (const [zone, horizontalLabel, verticalLabel] of [
+        ["left", "Left", "Top"], ["center", "Center", "Center"],
+        ["right", "Right", "Bottom"], ["hidden", "Hide", "Hide"],
+      ]) {
+        const testId = `bar-plugins-set-${alphaKey}-${zone}`;
+        expect(treeNode(horizontal, testId).text).toBe(horizontalLabel);
+        expect(treeNode(vertical, testId).text).toBe(verticalLabel);
+      }
+      expect(vertical.nodes.some(node => node.testId === `bar-plugins-row-${missing}/default/`)).toBe(false);
+      const defaults = settingsCapture("settings-defaults").tree;
+      expect(treeNode(defaults, "bar-plugins-reset-all")).toMatchObject({
+        text: "Clear saved rules", name: "Clear saved rules", state: { enabled: false },
+      });
+      expect(settingsCapture("hidden-summary").tree.nodes.some(node => node.text === "1 visible · 2 hidden")).toBe(true);
+
+      const barTree = (id: string) => readCapture(out, "bar-dp-1", id).tree;
+      const alphaId = "bar-plugin-slot-meter-alpha";
+      const betaId = "bar-plugin-slot-meter-beta";
+      const bounds = (id: string, widget: string) => treeNode(barTree(id), widget).boundsLogical!;
+      expect(bounds("initial-order", alphaId).x).toBeGreaterThan(bounds("initial-order", "bar-clock").x);
+      expect(bounds("initial-order", alphaId).x).toBeLessThan(bounds("initial-order", betaId).x);
+      expect(bounds("beta-before-alpha", betaId).x).toBeLessThan(bounds("beta-before-alpha", alphaId).x);
+      expect(bounds("alpha-before-beta", alphaId).x).toBeLessThan(bounds("alpha-before-beta", betaId).x);
+      expect(bounds("alpha-at-left", alphaId).x).toBeLessThan(bounds("alpha-at-left", "bar-clock").x);
+      const centerClock = bounds("alpha-at-center", "bar-clock");
+      const centerGap = bounds("alpha-at-center", alphaId).x - (centerClock.x + centerClock.width);
+      expect(centerGap).toBeGreaterThanOrEqual(0);
+      expect(centerGap).toBeLessThan(20);
+      expect(barTree("beta-hidden").nodes.some(node => node.testId === betaId)).toBe(false);
+      const resetClock = bounds("restored-defaults", "bar-clock");
+      expect(bounds("restored-defaults", alphaId).y).toBeGreaterThan(resetClock.y + resetClock.height);
+      expect(bounds("restored-defaults", betaId).y).toBeGreaterThan(bounds("restored-defaults", alphaId).y);
     } finally {
       cleanup();
     }

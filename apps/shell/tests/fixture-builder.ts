@@ -110,6 +110,7 @@ export interface ShellPreviewFixtureOptions {
   readonly waylandDisplay?: string;
   readonly xdgRuntimeDir?: string;
   readonly initialTopics?: Partial<Record<ShellTopic, unknown>>;
+  readonly initialTopicAtMs?: Partial<Record<ShellTopic, number>>;
   readonly topicUpdates?: readonly FixtureTopicUpdate[];
   readonly publicTopicSubscriptions?: readonly FixtureExtraTopicSubscription[];
   readonly commands?: readonly FixtureCommandExpectation[];
@@ -683,7 +684,7 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
     const data = options.initialTopics && Object.hasOwn(options.initialTopics, topic)
       ? options.initialTopics[topic]
       : initialTopics[topic];
-    return message(INITIAL_SNAPSHOT_AT_MS, {
+    return message(options.initialTopicAtMs?.[topic] ?? INITIAL_SNAPSHOT_AT_MS, {
       jsonrpc: "2.0",
       id: index + 2,
       result: {
@@ -775,8 +776,7 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
           media_dir: `${xdgRuntimeDir}/z-shell/media`,
         },
       }),
-      ...snapshotEvents,
-      ...sortEvents([...extraSubEvents, ...updateEvents, ...publicCommandEvents, ...(options.extraPublicEvents ?? [])]),
+      ...sortEvents([...snapshotEvents, ...extraSubEvents, ...updateEvents, ...publicCommandEvents, ...(options.extraPublicEvents ?? [])]),
     ],
   };
 

@@ -20,6 +20,7 @@ import {
   VERTICAL_BAR_WIDTH,
   buildDockItems,
   buildMonthCalendarGrid,
+  buildPluginBarWidgetRows,
   clampOverlayPosition,
   computeMemoryBreakdown,
   describePluginBusPermissions,
@@ -53,6 +54,7 @@ import {
   notificationGroupKey,
   partitionPluginBarWidgets,
   partitionTrayItems,
+  patchPluginBarWidgetLayout,
   resolveActiveMonitor,
   resolveBarLayout,
   resolveBarPopupAnchor,
@@ -1793,8 +1795,8 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
 
     const slots = [
       { id: "ai-default", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "default", outputId: "DP-1" },
-      { id: "ai-primary", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "primary", outputId: "DP-1" },
-      { id: "ai-hdmi", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "secondary", outputId: "HDMI-A-1" },
+      { id: "ai-primary", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "primary", outputId: "DP-1", scopedOutputId: "DP-1" },
+      { id: "ai-hdmi", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "secondary", outputId: "HDMI-A-1", scopedOutputId: "HDMI-A-1" },
       { id: "weather", entryId: "acme/weather:bar-temp", instanceSlug: "default", outputId: "DP-1" },
       { id: "clock-extra", entryId: "acme/extra:widget", instanceSlug: "default", outputId: "DP-1" },
     ] as const;
@@ -1820,6 +1822,93 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
     expect(configured.center.map(s => s.id)).toEqual(["ai-primary"]);
     expect(configured.right.map(s => s.id)).toEqual(["clock-extra"]);
   });
+});
+
+test("plugin bar widget edits keep logical instances distinct and match live bar order", () => {
+  const monitor = { id: "dp-1", name: "DP-1" };
+  const registrations = [
+    { id: "weather", entryId: "acme/weather:widget", instanceSlug: "default", title: "Weather", outputId: "dp-1" },
+    { id: "weather", entryId: "acme/weather:widget", instanceSlug: "default", title: "Weather", outputId: "hdmi-1" },
+    { id: "weather-dp-1", entryId: "acme/weather:widget", instanceSlug: "default", outputId: "dp-1", scopedOutputId: "dp-1" },
+    { id: "cpu", entryId: "acme/meters:cpu", instanceSlug: "default", outputId: "dp-1" },
+  ];
+  const scoped = { entry: "acme/weather:widget", instance: "default", output: "DP-1" };
+  const config = { left: ["acme/missing:widget"], center: [scoped], right: [], hidden: [] };
+  const rows = buildPluginBarWidgetRows(registrations, config, [monitor]);
+  expect(rows.left[0]).toMatchObject({ entry: "acme/missing:widget", mounted: false, saved: true });
+  expect(rows.center[0]).toMatchObject({
+    entry: "acme/weather:widget", instance: "default", explicitInstance: true, output: "DP-1", mounted: true, saved: true,
+  });
+  expect(rows.right.map(row => [row.entry, row.title, row.output, row.saved])).toEqual([
+    ["acme/weather:widget", "Weather", undefined, false],
+    ["acme/meters:cpu", undefined, undefined, false],
+  ]);
+
+  const reordered = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "reorder", by: -1 });
+  expect(reordered).toEqual({ right: ["acme/meters:cpu", "acme/weather:widget"] });
+  const live = partitionPluginBarWidgets(registrations, { ...config, ...reordered }, monitor);
+  expect(live.right.map(slot => slot.id)).toEqual(["cpu", "weather"]);
+  expect(live.center.map(slot => slot.id)).toEqual(["weather-dp-1"]);
+
+  const hide = patchPluginBarWidgetLayout(rows, rows.center[0]!, { kind: "move", zone: "hidden" });
+  expect(hide).toEqual({ center: [], hidden: [scoped] });
+  const hidden = partitionPluginBarWidgets(registrations, { ...config, ...hide }, monitor);
+  expect(hidden.center).toEqual([]);
+  expect(hidden.right.map(slot => slot.id)).toEqual(["weather", "cpu"]);
+
+  expect(patchPluginBarWidgetLayout(rows, rows.left[0]!, { kind: "reset" })).toEqual({ left: [] });
+});
+
+test("connector and ID selectors also match registrations scoped by connector name", () => {
+  const monitor = { id: "dp-1", name: "DP-1" };
+  const slot = { id: "weather", entryId: "acme/weather:widget", instanceSlug: "default", outputId: "dp-1", scopedOutputId: "DP-1" };
+  const config = { left: [{ entry: slot.entryId, instance: "default", output: "dp-1" }], center: [], right: [], hidden: [] };
+  const rows = buildPluginBarWidgetRows([slot], config, [monitor]);
+  expect(rows.left[0]).toMatchObject({ output: "dp-1", mounted: true });
+  expect(rows.right).toEqual([]);
+  expect(partitionPluginBarWidgets([slot], config, monitor).left).toEqual([slot]);
+  expect(partitionPluginBarWidgets([slot], config, { id: "hdmi-1", name: "HDMI-A-1" }).left).toEqual([]);
+});
+
+test("instances without slugs use their composed IDs and deduplicate only monitor clones", () => {
+  const entry = "acme/weather:widget";
+  const first = { id: "w1", entryId: entry, outputId: "dp-1" };
+  const second = { id: "w2", entryId: entry, outputId: "dp-1" };
+  const slots = [first, second, { ...first, outputId: "hdmi-1" }, { ...second, outputId: "hdmi-1" }];
+  const config = { left: [], center: [], right: [], hidden: [] };
+  const rows = buildPluginBarWidgetRows(slots, config);
+  expect(rows.right.map(row => row.instance)).toEqual(["w1", "w2"]);
+  const patch = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "move", zone: "center" });
+  expect(patch).toEqual({ center: [{ entry, instance: "w2" }] });
+  for (const id of ["dp-1", "hdmi-1"]) {
+    const bar = partitionPluginBarWidgets(slots, { ...config, ...patch }, { id });
+    expect(bar.center.map(slot => slot.id)).toEqual(["w2"]);
+    expect(bar.right.map(slot => slot.id)).toEqual(["w1"]);
+  }
+});
+
+test("reorder writes only the saved rules and any implicit prefix needed to preserve live order", () => {
+  const monitor = { id: "dp-1" };
+  const [a, b, c, d, e] = ["acme/meters:a", "acme/meters:b", "acme/meters:c", "acme/meters:d", "acme/meters:e"] as const;
+  const slots = [a, b, c, d, e].map(entryId => ({
+    id: entryId.slice(-1), entryId, instanceSlug: "default", outputId: monitor.id,
+  }));
+  const explicit = { entry: a, instance: "default" };
+  const config = { left: [], center: [], right: [explicit, b], hidden: [] };
+  const rows = buildPluginBarWidgetRows(slots, config);
+
+  const savedSwap = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "reorder", by: -1 });
+  expect(savedSwap).toEqual({ right: [b, explicit] });
+
+  const crossesBoundary = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "reorder", by: 1 });
+  expect(crossesBoundary).toEqual({ right: [explicit, c, b] });
+  expect(partitionPluginBarWidgets(slots, { ...config, ...crossesBoundary }, monitor).right.map(slot => slot.id))
+    .toEqual(["a", "c", "b", "d", "e"]);
+
+  const implicitSwap = patchPluginBarWidgetLayout(rows, rows.right[3]!, { kind: "reorder", by: -1 });
+  expect(implicitSwap).toEqual({ right: [explicit, b, d, c] });
+  expect(partitionPluginBarWidgets(slots, { ...config, ...implicitSwap }, monitor).right.map(slot => slot.id))
+    .toEqual(["a", "b", "d", "c", "e"]);
 });
 
 describe("isSessionLockActive & buildDockItems desktopId", () => {

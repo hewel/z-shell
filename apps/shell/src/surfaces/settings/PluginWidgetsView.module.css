@@ -1,0 +1,139 @@
+.view {
+  width: 100%;
+  height: 100%;
+  gap: 12px;
+}
+
+.header {
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.headingRow {
+  align-items: center;
+  gap: 8px;
+}
+
+.heading {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.hint, .entryId, .empty {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.entryId {
+  font-family: var(--font-mono);
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scrollArea {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-height: 0px;
+  width: 100%;
+  overflow: hidden auto;
+}
+
+.rulesCard {
+  width: 100%;
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-container-high);
+}
+
+.empty {
+  padding: 8px 10px;
+}
+
+.widgetRow {
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 10px;
+
+  & + .widgetRow {
+    border-top: 1px solid var(--color-outline-variant);
+  }
+}
+
+.identity {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 2px;
+}
+
+.widgetTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.badges {
+  align-items: center;
+  gap: 4px;
+}
+
+.badge {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-surface-container-highest);
+}
+
+.actions, .orderActions {
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.zones {
+  width: 208px;
+  flex-shrink: 0;
+}
+
+.orderActions {
+  width: 60px;
+
+  & control:disabled vector {
+    opacity: var(--disabled-ink);
+  }
+}
+
+.removeSlot {
+  width: 124px;
+  flex-shrink: 0;
+
+  & text {
+    white-space: nowrap;
+  }
+}
+
+.footer {
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.error {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-error-container);
+  color: var(--color-on-error-container);
+  font-size: 12px;
+  line-height: 16px;
+}

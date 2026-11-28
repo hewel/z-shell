@@ -125,60 +125,38 @@
   width: 100%;
 }
 
-.trayCard {
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
-  padding: 10px 14px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.trayCardLead {
-  display: flex;
+.rulesCard {
   flex-grow: 1;
   flex-basis: 0px;
   min-width: 0px;
-  align-items: center;
-  gap: 10px;
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-container-high);
+  padding: 6px 12px;
+  gap: 2px;
 }
 
-.trayTitle {
+.rulesCardHeader {
+  align-items: center;
+  gap: 8px;
+}
+
+.rulesTitle {
+  flex-grow: 1;
   font-size: 13px;
   font-weight: 600;
-  flex-shrink: 0;
+  line-height: 18px;
 }
 
-.trayCounts {
+.rulesCounts {
   min-width: 0px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 14px;
   color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
-}
-
-.cardAction {
-  flex-shrink: 0;
-}
-
-.configurePill {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-surface-container-highest);
-}
-
-.configureLabel {
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
-  color: var(--color-on-surface);
 }
 
 .monitorCard {

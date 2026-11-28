@@ -717,7 +717,7 @@ priority = 200
 1. **声明式布局配置（`settings.toml` 兼容简写与多实例对象）**：
    ```toml
    [bar.plugins]
-   left = ["z-shell/niri:widget"]
+   left = ["acme/weather:bar-temp"]
    center = []
    right = [
      "z-shell/nosleep:bar-indicator",
@@ -746,7 +746,7 @@ priority = 200
 |---|---|---|
 | `z-shell/nosleep` | `service` + `widget` + `panel` + `settings_page` | 保持 `in_session`；补充预构建 `dist/`、`[store]` 元数据，验证 `bus_permissions.inhibitors = true` 的三阶段交接（换代期间抑制器租约零丢失、零竞态）、`widget` 三段编排以及从内置 `official` 本地种子向在线 `official` 源无缝升级 |
 | `z-shell/ai-usage` | `service` + `widget` + `panel` + `settings_page` | 保持 `in_session`；验证 `host_capabilities.commands = ["ai-usagebar"]` 与按来源 `network_origins` 能力对齐（打通 `fetchJson`）、净新增权限展示与升级能力 Diff |
-| `z-shell/niri` | `service` + `settings_page` + `launcher_provider` + `widget` + `layer` | 保持 `in_session`；按 [ADR-0008](adr/0008-niri-deep-integration-and-managed-kdl-dropins.md) 声明 Niri socket、KDL 和 Launcher 权限；Shell 不按插件 ID 分支。 |
+| `z-shell/niri` | `service` + `settings_page` + `launcher_provider` + `layer` | 保持 `in_session`；按 [ADR-0008](adr/0008-niri-deep-integration-and-managed-kdl-dropins.md) 声明 Niri socket、KDL 和 Launcher 权限；Shell 不按插件 ID 分支。 |
 | **`z-shell/theme-bridges`** | `service` + `settings_page` | **保持 `in_session` 并验证 Phase 0 文件/套接字能力闭环**：依托对齐后的 `zgui-js` `files`（写入 `zen_chrome_dir` 下的 `userChrome.css` 与恢复记录）与 `unix_sockets`（连接 `shojiwm`）补齐 `zgui-adapter.ts` 的 `readFile`/`writeFileAtomic`/`removeFile` 适配器，完整验证零 `external_process` 二进制前提下的壳内安全运行、配置热更新与彻底卸载 |
 
 ---

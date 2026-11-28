@@ -45,11 +45,6 @@ id = "launcher"
 entry = "src/service.ts"
 title = "Niri Hotkeys & Actions"
 
-[[widget]]
-id = "widget"
-entry = "src/widget.tsx"
-title = "Niri Status"
-
 [[layer]]
 id = "overview"
 entry = "src/layer.tsx"
