@@ -53,8 +53,8 @@ function chordKey(chord: string, mod: string): string {
 }
 function commandKey(args: readonly string[]): string | undefined {
   const exe = args[0]?.split("/").at(-1);
-  if (exe !== "z-shell" && exe !== "z-shell-ctl" && exe !== "z-shell-session") return undefined;
-  return (args[1] === "msg" ? args.slice(2) : args.slice(1)).join(" ");
+  if ((exe !== "z-shell" && exe !== "z-shell-session") || args[1] !== "msg") return undefined;
+  return args.slice(2).join(" ");
 }
 export function readBindings(nodes: readonly KdlNodeAst[], enabled: boolean) {
   const modConfig = nodes.filter(node => node.name === "input").flatMap(node => node.children ?? [])

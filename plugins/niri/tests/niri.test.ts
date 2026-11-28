@@ -519,7 +519,7 @@ test("unacknowledged one-shot requests close at the five-second deadline", async
 test("unprefixed launcher queries are empty; hotkey conflicts and safe activations are scoped", async () => {
   const app = await mount({ config: { enable_binds: true }, nodes: [node("binds", undefined, [
     node("super+d", undefined, [node("focus-column-left")]),
-    node("Super+J", undefined, [{ ...node("spawn"), entries: ["z-shell-ctl", "panel", "clipboard"].map(value => ({ name: null, ty: null, value })) }]),
+    node("Super+J", undefined, [{ ...node("spawn"), entries: ["z-shell-session", "msg", "panel", "clipboard"].map(value => ({ name: null, ty: null, value })) }]),
   ])] });
   try {
     expect(app.snapshot.bindConflicts).toEqual(expect.arrayContaining([
