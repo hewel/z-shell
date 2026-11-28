@@ -8,29 +8,25 @@ use z_shell_protocol::{
     CommandInvokeParams, CommandInvokeResult, CommandName, ErrorCode, MAX_SAFE_JS_INT, RpcError,
 };
 
+use crate::OutputPowerMode;
 use crate::outputs::PowerTarget;
 use crate::state::State;
+
+const ACK: CommandInvokeResult = CommandInvokeResult {
+    message: None,
+    data: None,
+};
 
 #[derive(Clone, Copy)]
 enum Action {
     ActivateWorkspace,
     ActivateWindow,
     CloseWindow,
-    SetPower,
 }
 
 impl Action {
     fn parse(self, params: &CommandInvokeParams) -> Result<Command, RpcError> {
-        let selector =
-            |name, position| match params.payload.as_ref().and_then(|value| value.get(name)) {
-                Some(Value::Number(id)) => id.as_u64().map(Selector::Id),
-                Some(Value::String(text)) => Some(Selector::Text(text)),
-                Some(_) => None,
-                None => params
-                    .args
-                    .get(position)
-                    .map(|text: &String| Selector::Text(text)),
-            };
+        let selector = |name, position| selector(params, name, position);
         match self {
             Self::ActivateWorkspace => Ok(Command::ActivateWorkspace(id(
                 selector("workspace_id", 0),
@@ -44,24 +40,6 @@ impl Action {
                 selector("window_id", 0),
                 "window_id",
             )?)),
-            Self::SetPower => {
-                let output = selector("output_instance_id", 0);
-                let target = match output {
-                    Some(Selector::Text("all")) => PowerTarget::All,
-                    _ => PowerTarget::Output(id(output, "output_instance_id")?),
-                };
-                let mode = match selector("mode", 1) {
-                    Some(Selector::Text("on")) => Mode::On,
-                    Some(Selector::Text("off")) => Mode::Off,
-                    _ => {
-                        return Err(RpcError::new(
-                            ErrorCode::InvalidParams,
-                            "mode must be 'on' or 'off'",
-                        ));
-                    }
-                };
-                Ok(Command::SetPower(target, mode))
-            }
         }
     }
 }
@@ -69,6 +47,19 @@ impl Action {
 enum Selector<'a> {
     Id(u64),
     Text(&'a str),
+}
+
+fn selector<'a>(
+    params: &'a CommandInvokeParams,
+    name: &str,
+    position: usize,
+) -> Option<Selector<'a>> {
+    match params.payload.as_ref().and_then(|value| value.get(name)) {
+        Some(Value::Number(id)) => id.as_u64().map(Selector::Id),
+        Some(Value::String(text)) => Some(Selector::Text(text)),
+        Some(_) => None,
+        None => params.args.get(position).map(|text| Selector::Text(text)),
+    }
 }
 
 fn id(selector: Option<Selector<'_>>, name: &str) -> Result<u64, RpcError> {
@@ -126,11 +117,6 @@ pub(crate) fn register(hub: &BusHub, sender: &mpsc::Sender<Request>) {
             "Ask a Wayland window to close",
             Action::CloseWindow,
         ),
-        (
-            "wayland.display_power.set",
-            "Set power for one Wayland output or all outputs",
-            Action::SetPower,
-        ),
     ] {
         let sender = sender.clone();
         hub.register_core_command(
@@ -141,20 +127,100 @@ pub(crate) fn register(hub: &BusHub, sender: &mpsc::Sender<Request>) {
                 let sender = sender.clone();
                 Box::pin(async move {
                     let command = command?;
-                    let disconnected =
-                        || RpcError::new(ErrorCode::Disabled, "wayland is disconnected");
-                    let (reply, result) = oneshot::channel();
-                    sender
-                        .send(Request { command, reply })
-                        .await
-                        .map_err(|_| disconnected())?;
-                    result.await.map_err(|_| disconnected())??;
-                    Ok(CommandInvokeResult {
-                        message: None,
-                        data: None,
-                    })
+                    send(&sender, command).await?;
+                    Ok(ACK)
                 })
             }),
+        );
+    }
+}
+
+pub(crate) async fn send(sender: &mpsc::Sender<Request>, command: Command) -> Result<(), RpcError> {
+    let disconnected = || RpcError::new(ErrorCode::Disabled, "wayland is disconnected");
+    let all_output_power = matches!(command, Command::SetPower(PowerTarget::All, _));
+    let (reply, result) = oneshot::channel();
+    sender
+        .send(Request { command, reply })
+        .await
+        .map_err(|_| disconnected())?;
+    result.await.map_err(|_| {
+        if all_output_power {
+            // A worker can disconnect during flush, after sending some power requests.
+            RpcError::new(
+                ErrorCode::Internal,
+                "wayland display power request was not confirmed",
+            )
+        } else {
+            disconnected()
+        }
+    })?
+}
+
+pub(crate) fn register_display_power<F, Fut>(
+    hub: &BusHub,
+    native: Option<&mpsc::Sender<Request>>,
+    set_all_power: F,
+) where
+    F: Fn(OutputPowerMode) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), RpcError>> + Send + 'static,
+{
+    let native = native.cloned();
+    hub.register_core_command(
+        CommandName::try_new("wayland.display_power.set").expect("static Wayland command name"),
+        "Set power for one Wayland output or all outputs",
+        Arc::new(move |call: CommandCall| {
+            let target = selector(&call.params, "output_instance_id", 0);
+            let mode = match selector(&call.params, "mode", 1) {
+                Some(Selector::Text("on")) => OutputPowerMode::On,
+                Some(Selector::Text("off")) => OutputPowerMode::Off,
+                _ => {
+                    return Box::pin(async {
+                        Err(RpcError::new(
+                            ErrorCode::InvalidParams,
+                            "mode must be 'on' or 'off'",
+                        ))
+                    });
+                }
+            };
+            if let Some(Selector::Text("all")) = target {
+                let result = set_all_power(mode);
+                Box::pin(async move {
+                    result.await?;
+                    Ok(ACK)
+                })
+            } else {
+                let id = id(target, "output_instance_id");
+                let native = native.clone();
+                Box::pin(async move {
+                    let target = PowerTarget::Output(id?);
+                    let sender = native.as_ref().ok_or_else(|| {
+                        RpcError::new(ErrorCode::Disabled, "wayland is disconnected")
+                    })?;
+                    send(sender, Command::SetPower(target, mode.into())).await?;
+                    Ok(ACK)
+                })
+            }
+        }),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn all_output_power_distinguishes_missing_worker_from_missing_reply() {
+        let (sender, mut receiver) = mpsc::channel(1);
+        let command = || Command::SetPower(PowerTarget::All, Mode::Off);
+        let (result, ()) = tokio::join!(send(&sender, command()), async {
+            drop(receiver.recv().await.expect("worker received the request"));
+        });
+        assert_eq!(result.unwrap_err().code, ErrorCode::Internal);
+
+        drop(receiver);
+        assert_eq!(
+            send(&sender, command()).await.unwrap_err().code,
+            ErrorCode::Disabled
         );
     }
 }

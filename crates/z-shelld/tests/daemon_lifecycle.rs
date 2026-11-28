@@ -2141,6 +2141,254 @@ fn kdl_error(result: Result<serde_json::Value, ClientError>) -> z_shell_protocol
 }
 
 #[tokio::test]
+async fn display_power_provider_requires_host_and_live_digest_bound_approval() {
+    let fixture = KdlFixture::new("");
+    fixture.manager.approve(&fixture.id).unwrap();
+    fixture.manager.enable(&fixture.id).unwrap();
+    let app = DaemonApp::bootstrap(fixture.paths.clone()).unwrap();
+    let shutdown = app.shutdown_handle();
+    let task = tokio::spawn(app.run());
+    let public = BusClient::connect(fixture.paths.socket_path())
+        .await
+        .unwrap();
+    let host = BusClient::connect(fixture.paths.host_socket_path())
+        .await
+        .unwrap();
+    for command in ["register", "unregister", "reply"] {
+        let command = format!("host.display-power.{command}");
+        assert_eq!(
+            kdl_error(kdl_invoke(&public, &command, json!("malformed")).await).code,
+            ErrorCode::PermissionDenied,
+        );
+    }
+    let scope = json!({
+        "plugin_id": fixture.id,
+        "content_digest": fixture.scope["content_digest"],
+    });
+    assert_eq!(
+        kdl_error(kdl_invoke(&host, "host.display-power.register", scope).await).code,
+        ErrorCode::PermissionDenied,
+    );
+    shutdown.shutdown();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn display_power_provider_dispatches_all_outputs_and_tracks_lease_lifetime() {
+    let fixture = KdlFixture::new("display_power = true");
+    fixture.manager.approve(&fixture.id).unwrap();
+    fixture.manager.enable(&fixture.id).unwrap();
+    let app = DaemonApp::bootstrap_with_options(
+        fixture.paths.clone(),
+        DaemonOptions::new()
+            .without_wayland_outputs()
+            .with_logind_bus(DaemonBus::Disabled)
+            .with_polkit_bus(DaemonBus::Disabled)
+            .with_session_bus(DaemonBus::Disabled),
+    )
+    .unwrap();
+    let shutdown = app.shutdown_handle();
+    let task = tokio::spawn(app.run());
+    let mut public = BusClient::connect(fixture.paths.socket_path())
+        .await
+        .unwrap();
+    let mut host = BusClient::connect(fixture.paths.host_socket_path())
+        .await
+        .unwrap();
+    let other = BusClient::connect(fixture.paths.host_socket_path())
+        .await
+        .unwrap();
+    let scope = json!({
+        "plugin_id": fixture.id,
+        "content_digest": fixture.scope["content_digest"],
+    });
+    let register = "host.display-power.register";
+    let unregister = "host.display-power.unregister";
+    let reply = "host.display-power.reply";
+    let set = "wayland.display_power.set";
+    let off = json!({ "output_instance_id": "all", "mode": "off" });
+
+    assert_eq!(
+        public
+            .subscribe(TopicName::try_new("session.idle").unwrap())
+            .await
+            .unwrap()
+            .data["screen_off_backend"],
+        "unavailable",
+    );
+    assert_eq!(
+        kdl_error(kdl_invoke(&public, set, off.clone()).await).code,
+        ErrorCode::Disabled
+    );
+    let mut stale = scope.clone();
+    stale["content_digest"] = json!("stale");
+    assert_eq!(
+        kdl_error(kdl_invoke(&host, register, stale).await).code,
+        ErrorCode::PermissionDenied
+    );
+    let lease = kdl_invoke(&host, register, scope.clone()).await.unwrap();
+    assert_idle_backend(&mut public, "plugin").await;
+    assert_eq!(
+        kdl_invoke(&public, "idle.status", json!(null))
+            .await
+            .unwrap()["screen_off_backend"],
+        "plugin"
+    );
+    assert_eq!(
+        kdl_error(kdl_invoke(&other, register, scope.clone()).await).code,
+        ErrorCode::AlreadyExists
+    );
+    assert_eq!(
+        kdl_error(kdl_invoke(&other, unregister, lease.clone()).await).code,
+        ErrorCode::PermissionDenied
+    );
+    let per_output = json!({ "output_instance_id": 42, "mode": "off" });
+    assert_eq!(
+        kdl_error(kdl_invoke(&public, set, per_output).await).code,
+        ErrorCode::Disabled
+    );
+
+    let registry = fixture.paths.plugins_registry_file();
+    let intact_registry = std::fs::read(&registry).unwrap();
+    std::fs::write(&registry, b"{").unwrap();
+    assert_eq!(
+        kdl_error(kdl_invoke(&other, register, scope.clone()).await).code,
+        ErrorCode::Internal,
+    );
+    assert_eq!(
+        kdl_error(kdl_invoke(&public, set, off.clone()).await).code,
+        ErrorCode::Internal,
+    );
+    assert_idle_backend(&mut public, "unavailable").await;
+    std::fs::write(&registry, intact_registry).unwrap();
+    assert_idle_backend(&mut public, "plugin").await;
+
+    for ok in [true, false] {
+        let (result, ()) = tokio::join!(kdl_invoke(&public, set, off.clone()), async {
+            let mut dispatch = next_power_dispatch(&mut host).await;
+            assert_eq!(dispatch["lease_id"], lease["lease_id"]);
+            assert_eq!(dispatch["mode"], "off");
+            dispatch.as_object_mut().unwrap().remove("mode");
+            dispatch["ok"] = json!(ok);
+            if !ok {
+                dispatch["error"] = json!("compositor rejected power change");
+            }
+            assert_eq!(
+                kdl_error(kdl_invoke(&other, reply, dispatch.clone()).await).code,
+                ErrorCode::PermissionDenied
+            );
+            kdl_invoke(&host, reply, dispatch).await.unwrap();
+        });
+        if ok {
+            result.unwrap();
+        } else {
+            let error = kdl_error(result);
+            assert_eq!(error.code, ErrorCode::Internal);
+            assert_eq!(error.message, "compositor rejected power change");
+        }
+    }
+
+    let (result, event) = tokio::join!(
+        timeout(
+            Duration::from_secs(8),
+            kdl_invoke(&public, set, off.clone())
+        ),
+        next_power_dispatch(&mut host),
+    );
+    assert_eq!(kdl_error(result.unwrap()).code, ErrorCode::Timeout);
+    let late_reply = json!({
+        "lease_id": lease["lease_id"], "request_id": event["request_id"], "ok": true,
+    });
+    assert_eq!(
+        kdl_error(kdl_invoke(&host, reply, late_reply).await).code,
+        ErrorCode::NotFound
+    );
+
+    let (result, ()) = tokio::join!(kdl_invoke(&public, set, off.clone()), async {
+        assert_eq!(
+            next_power_dispatch(&mut host).await["lease_id"],
+            lease["lease_id"]
+        );
+        kdl_invoke(&host, unregister, lease.clone()).await.unwrap();
+    });
+    assert_eq!(kdl_error(result).code, ErrorCode::Disabled);
+    assert_idle_backend(&mut public, "unavailable").await;
+    let renewed = kdl_invoke(&host, register, scope.clone()).await.unwrap();
+    assert!(renewed["lease_id"].as_u64().unwrap() > lease["lease_id"].as_u64().unwrap());
+    assert_idle_backend(&mut public, "plugin").await;
+    let (result, ()) = tokio::join!(kdl_invoke(&public, set, off.clone()), async {
+        assert_eq!(
+            next_power_dispatch(&mut host).await["lease_id"],
+            renewed["lease_id"]
+        );
+        drop(host);
+    });
+    assert_eq!(kdl_error(result).code, ErrorCode::Disabled);
+    assert_idle_backend(&mut public, "unavailable").await;
+
+    let old_lease = kdl_invoke(&other, register, scope.clone()).await.unwrap();
+    assert_idle_backend(&mut public, "plugin").await;
+    fixture.manager.disable(&fixture.id).unwrap();
+    fixture.manager.enable(&fixture.id).unwrap();
+    let revoked_lease = kdl_invoke(&other, register, scope).await.unwrap();
+    assert_ne!(revoked_lease, old_lease);
+    assert_eq!(
+        kdl_error(kdl_invoke(&other, unregister, old_lease).await).code,
+        ErrorCode::NotFound,
+    );
+    assert_eq!(
+        kdl_invoke(&public, "idle.status", json!(null))
+            .await
+            .unwrap()["screen_off_backend"],
+        "plugin"
+    );
+    fixture.manager.revoke(&fixture.id).unwrap();
+    assert_idle_backend(&mut public, "unavailable").await;
+    assert_eq!(
+        kdl_error(kdl_invoke(&public, set, off).await).code,
+        ErrorCode::Disabled
+    );
+    assert_eq!(
+        kdl_error(kdl_invoke(&other, unregister, revoked_lease).await).code,
+        ErrorCode::NotFound
+    );
+    shutdown.shutdown();
+    task.await.unwrap().unwrap();
+}
+
+async fn next_power_dispatch(host: &mut BusClient) -> serde_json::Value {
+    let message = timeout(Duration::from_secs(2), host.next_notification())
+        .await
+        .unwrap();
+    let Some(ServerMessage::Notification { method, params }) = message else {
+        panic!("expected a display power request");
+    };
+    assert_eq!(method, "host.display-power.dispatch");
+    params
+}
+
+async fn assert_idle_backend(client: &mut BusClient, expected: &str) {
+    timeout(Duration::from_secs(2), async {
+        loop {
+            let Some(ServerMessage::Notification { method, params }) =
+                client.next_notification().await
+            else {
+                panic!("expected a live session.idle update");
+            };
+            assert_eq!(method, methods::TOPIC_UPDATE);
+            let update: TopicUpdate = serde_json::from_value(params).unwrap();
+            assert_eq!(update.topic.as_str(), "session.idle");
+            if update.data["screen_off_backend"] == expected {
+                assert!(!update.source_baseline);
+                break;
+            }
+        }
+    })
+    .await
+    .expect("screen off backend did not update");
+}
+
+#[tokio::test]
 async fn kdl_requires_host_and_live_digest_bound_approval() {
     let fixture = KdlFixture::new(r#"kdl_read = ["niri"]"#);
     let root = fixture.dir.path().join("config/niri/config.kdl");

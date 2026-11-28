@@ -27,6 +27,7 @@ topics_read = ["settings"]
 topics_publish = ["plugin.z-shell.example.state"]
 commands_register = ["plugin.z-shell.example.ping"]
 inhibitors = false
+display_power = false           # optional bool: provide all-output display power when Wayland cannot
 kdl_read = ["niri"]             # optional named KDL targets the plugin may inspect
 kdl_manage = ["niri"]           # optional named KDL targets the plugin may stage, commit, and roll back
 launcher_providers = ["z-shell/example:search"] # optional launcher provider entry IDs
@@ -70,6 +71,7 @@ entry = "src/search.ts"
 - `kdl_read` and `kdl_manage` accept lowercase target slugs, not filesystem paths. They grant independent permissions. The daemon currently ships the `niri` target.
 - `launcher_providers` must contain fully qualified entry IDs owned by this plugin and declared as `[[launcher_provider]]` in the same manifest.
 - The three optional sets default to empty. Non-empty sets appear in serialized Bus approvals and capability diffs as `kdlRead`, `kdlManage`, and `launcherProviders`; empty sets are omitted.
+- `display_power` defaults to false and is omitted as `displayPower` from serialized Bus approvals and diffs unless granted.
 - `plugin.toml` is parsed purely statically; plugin source code is NEVER executed during manifest parsing or auditing.
 
 ### KDL Bus contract
@@ -83,6 +85,8 @@ The four KDL commands require the Host control channel and a flat `plugin_id`, `
 Composed services with an approved KDL grant use `ctx.kdl`; the host supplies the verified plugin identity and digest. The methods return the daemon's response data and reject with the original `BusRpcError` (`code` and `data` included). A service is responsible for returning cleanup that releases its Bus leases before setup can run again with updated settings.
 
 `[[launcher_provider]]` entries are not mounted as UI. The service registers a declared entry with `ctx.registerLauncherProvider(entryName, handlers, prefix?)` and awaits the returned unregister function during cleanup. The daemon strips the matching prefix from queries before notifying the service.
+
+Services that currently request and are approved for `display_power` can register an all-output fallback through `ctx.registerDisplayPowerProvider(handler)` on a live compositor connection. The Host control channel binds the lease to the verified plugin digest, authorization epoch, and connection. Disabling or revoking the plugin invalidates the lease even if it is later enabled at the same digest. Release the lease when the backend stops; the shell also retires it when the service run ends or setup fails. Native Wayland power control takes precedence, and numeric output requests never use the fallback.
 
 ## 2. Registry File (`$XDG_STATE_HOME/z-shell/plugins/registry.json`)
 

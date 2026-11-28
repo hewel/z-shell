@@ -26,6 +26,7 @@ export const METHODS = {
   COMMAND_REPLY: "command.reply",
   LAUNCHER_PROVIDER_QUERY: "launcher.provider-query",
   LAUNCHER_PROVIDER_ACTIVATE: "launcher.provider-activate",
+  HOST_DISPLAY_POWER_DISPATCH: "host.display-power.dispatch",
   INHIBITOR_ACQUIRE: "inhibitor.acquire",
   INHIBITOR_RELEASE: "inhibitor.release",
 } as const;
@@ -213,6 +214,14 @@ export interface LauncherProviderHandlers {
     readonly actionId: string | null;
     readonly activationToken?: string;
   }): boolean | Promise<boolean>;
+}
+
+export type DisplayPowerHandler = (mode: "on" | "off") => Promise<void> | void;
+
+export interface DisplayPowerDispatchNotification {
+  readonly request_id: number;
+  readonly lease_id: number;
+  readonly mode: "on" | "off";
 }
 
 export type InhibitorScope = "idle" | "sleep" | "lock";

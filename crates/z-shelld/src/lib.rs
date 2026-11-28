@@ -1,5 +1,6 @@
 //! Shell daemon (`z-shelld`) library entry point with serialized atomic state and trust tiers.
 
+mod display_power;
 mod kdl;
 mod plugins;
 
@@ -27,7 +28,10 @@ use z_shell_session::{
         InhibitorFuture, LockPhaseName, LogindEvent, LogindSleepInhibitor, SleepInhibitor,
         SleepInhibitorError, SleepSignal,
     },
-    idle::{ActionCompletion, IdleAction, IdleEffect, MediaPlayback, SleepState},
+    idle::{
+        ActionCompletion, IdleAction, IdleEffect, MediaPlayback, ScreenOffBackend, ScreenOffState,
+        SleepState,
+    },
     pam::PamHelperAuthenticator,
     polkit::{PolkitBus, PolkitEnabled, PolkitLockState, PolkitRegistration, PolkitService},
     screensaver::{ScreenSaverRegistry, ScreenSaverServer},
@@ -38,6 +42,8 @@ use z_shell_system::{SystemHandle, SystemServices};
 use z_shell_theme::{GtkLinker, ThemeEngine};
 use z_shell_wallpaper::{WallpaperLockState, WallpaperService, WallpaperSleepState};
 use z_shell_wayland::{OutputPowerMode, WaylandHandle};
+
+use crate::display_power::{DisplayPower, PowerFailure};
 
 /// Canonical core topic names published by `z-shelld`.
 pub mod topics {
@@ -88,6 +94,7 @@ pub struct DaemonOptions {
     logind_bus: DaemonBus,
     polkit_bus: DaemonBus,
     session_bus: DaemonBus,
+    disable_wayland_outputs: bool,
     xdg_data_dirs: Option<Vec<PathBuf>>,
     kdl_targets: std::collections::BTreeMap<String, kdl::TargetOverride>,
 }
@@ -134,6 +141,13 @@ impl DaemonOptions {
         self
     }
 
+    /// Publishes disconnected Wayland baselines without opening a compositor output connection.
+    #[must_use]
+    pub fn without_wayland_outputs(mut self) -> Self {
+        self.disable_wayland_outputs = true;
+        self
+    }
+
     /// Overrides XDG data directories scanned by the desktop application catalog.
     #[must_use]
     pub fn with_xdg_data_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
@@ -166,6 +180,7 @@ pub struct DaemonApp {
     server: BusServer,
     wallpaper_theme: WallpaperThemeBridge,
     _wayland: Option<Arc<WaylandHandle>>,
+    display_power: Arc<DisplayPower>,
     _system: Option<SystemHandle>,
     _clipboard: Arc<ClipboardService>,
     wallpaper: Arc<WallpaperService>,
@@ -210,6 +225,7 @@ impl DaemonApp {
             logind_bus,
             polkit_bus,
             session_bus,
+            disable_wayland_outputs,
             xdg_data_dirs,
             kdl_targets,
         } = options;
@@ -277,14 +293,20 @@ impl DaemonApp {
         };
         wallpaper_theme.start();
 
-        let wayland = match z_shell_wayland::connect_from_env() {
-            Ok(handle) => Some(Arc::new(z_shell_wayland::install_on_bus(&hub, handle))),
-            Err(err) => {
-                tracing::info!(error = %err, "no Wayland compositor detected; publishing disconnected baselines");
-                z_shell_wayland::publish_disconnected_baselines(&hub);
-                None
+        let wayland = if disable_wayland_outputs {
+            None
+        } else {
+            match z_shell_wayland::connect_from_env() {
+                Ok(handle) => Some(Arc::new(z_shell_wayland::install_on_bus(&hub, handle))),
+                Err(err) => {
+                    tracing::info!(error = %err, "no Wayland compositor detected; publishing disconnected baselines");
+                    None
+                }
             }
         };
+        if wayland.is_none() {
+            z_shell_wayland::publish_disconnected_baselines(&hub);
+        }
 
         let system = tokio::runtime::Handle::try_current()
             .ok()
@@ -351,11 +373,13 @@ impl DaemonApp {
             }),
         );
         session.install_on_bus(&hub);
+        let display_power =
+            DisplayPower::install(&hub, wayland.as_ref(), &plugins_service, &session);
 
         let session_drivers = SessionRuntimeDrivers::start(
             Arc::clone(&session),
             sleep_inhibitor,
-            wayland.as_ref().map(Arc::downgrade),
+            Arc::clone(&display_power),
             &polkit,
             polkit_bus,
         );
@@ -390,6 +414,7 @@ impl DaemonApp {
             server,
             wallpaper_theme,
             _wayland: wayland,
+            display_power,
             _system: system,
             _clipboard: clipboard,
             wallpaper,
@@ -423,7 +448,12 @@ impl DaemonApp {
     pub async fn run(mut self) -> Result<()> {
         self.wallpaper_theme.start();
         self.kdl.start(&self.hub);
-        let result = self.server.serve().await.context("serving z-shelld bus");
+        let result = tokio::select! {
+            result = self.server.serve() => result.context("serving z-shelld bus"),
+            () = self.display_power.monitor(self.plugins.subscribe_registry_updates()) => {
+                unreachable!("display power monitor owns its hub and daemon owns plugin service")
+            }
+        };
         self.plugins.shutdown();
         self.session.shutdown();
         drop(self.wallpaper);
@@ -1136,7 +1166,7 @@ impl SessionRuntimeDrivers {
     fn start(
         session: Arc<SessionService>,
         sleep_inhibitor: Arc<LazyLogindSleepInhibitor>,
-        wayland: Option<Weak<WaylandHandle>>,
+        display_power: Arc<DisplayPower>,
         polkit: &Arc<PolkitService>,
         polkit_bus: DaemonBus,
     ) -> Option<Self> {
@@ -1169,7 +1199,7 @@ impl SessionRuntimeDrivers {
 
         let mut tasks = Vec::new();
 
-        // 1. DPMS ScreenOff / ResumeAction consumer bridging idle effects to wlr-output-power.
+        // DPMS ScreenOff and ResumeAction use the same dispatcher as the public all-output command.
         {
             let session_weak = Arc::downgrade(&session);
             let effects = session.subscribe_idle_effects();
@@ -1178,11 +1208,10 @@ impl SessionRuntimeDrivers {
                 stop_dpms,
                 session_weak,
                 effects,
+                session.subscribe_screen_off_backend(),
                 move |mode| {
-                    wayland
-                        .as_ref()
-                        .and_then(Weak::upgrade)
-                        .map(|handle| async move { handle.set_all_outputs_power(mode).await })
+                    let display_power = Arc::clone(&display_power);
+                    async move { display_power.set_all_power(mode).await }
                 },
             )));
         }
@@ -1556,11 +1585,14 @@ async fn drive_dpms_idle_effects<F, Fut>(
     mut stop_dpms: watch::Receiver<bool>,
     session_weak: Weak<SessionService>,
     mut effects: tokio::sync::broadcast::Receiver<IdleEffect>,
+    mut backend: watch::Receiver<ScreenOffBackend>,
     mut set_power: F,
 ) where
-    F: FnMut(OutputPowerMode) -> Option<Fut>,
-    Fut: Future<Output = Result<(), RpcError>>,
+    F: FnMut(OutputPowerMode) -> Fut,
+    Fut: Future<Output = Result<(), PowerFailure>>,
 {
+    let mut pending_wake_on = false;
+    let mut max_reconciled_action_id = 0;
     loop {
         tokio::select! {
             biased;
@@ -1571,17 +1603,9 @@ async fn drive_dpms_idle_effects<F, Fut>(
                         action_id,
                         action: IdleAction::ScreenOff,
                         ..
-                    }) => {
-                        let outcome = match set_power(OutputPowerMode::Off) {
-                            Some(fut) => match fut.await {
-                                Ok(()) => ActionCompletion::Succeeded,
-                                Err(error) => {
-                                    tracing::warn!(%error, "ScreenOff output-power failed");
-                                    ActionCompletion::Failed
-                                }
-                            },
-                            None => ActionCompletion::Failed,
-                        };
+                    }) if action_id > max_reconciled_action_id => {
+                        pending_wake_on = false;
+                        let outcome = complete_screen_off(set_power(OutputPowerMode::Off).await);
                         if let Some(svc) = session_weak.upgrade() {
                             svc.complete_idle_action(action_id, outcome).await;
                         }
@@ -1590,50 +1614,35 @@ async fn drive_dpms_idle_effects<F, Fut>(
                         action: IdleAction::ScreenOff,
                         ..
                     }) => {
-                        if let Some(fut) = set_power(OutputPowerMode::On)
-                            && let Err(error) = fut.await
-                        {
-                            tracing::warn!(%error, "ScreenOff resume output-power failed");
-                        }
+                        pending_wake_on = !wake_screen(set_power(OutputPowerMode::On)).await;
                     }
                     Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                         if let Some(svc) = session_weak.upgrade() {
-                            let (running_ids, applied) = svc.reconcile_lagged_screen_off();
-                            if !running_ids.is_empty() {
+                            let (running_ids, screen_off) = svc.reconcile_lagged_screen_off();
+                            if let Some(&latest) = running_ids.iter().max() {
+                                max_reconciled_action_id = max_reconciled_action_id.max(latest);
+                                pending_wake_on = false;
                                 tracing::warn!(
                                     skipped,
                                     count = running_ids.len(),
                                     "idle effects receiver lagged across ScreenOff RunAction; driving Off and completing"
                                 );
-                                let outcome = match set_power(OutputPowerMode::Off) {
-                                    Some(fut) => match fut.await {
-                                        Ok(()) => ActionCompletion::Succeeded,
-                                        Err(error) => {
-                                            tracing::warn!(%error, "lagged ScreenOff output-power failed");
-                                            ActionCompletion::Failed
-                                        }
-                                    },
-                                    None => ActionCompletion::Failed,
-                                };
+                                let outcome = complete_screen_off(set_power(OutputPowerMode::Off).await);
                                 for action_id in running_ids {
                                     svc.complete_idle_action(action_id, outcome).await;
                                 }
                             } else {
-                                let desired = if applied {
-                                    OutputPowerMode::Off
-                                } else {
-                                    OutputPowerMode::On
-                                };
-                                tracing::warn!(
-                                    skipped,
-                                    ?desired,
-                                    "idle effects receiver lagged; reconciling DPMS output power"
-                                );
-                                if let Some(fut) = set_power(desired)
-                                    && let Err(error) = fut.await
-                                {
-                                    tracing::warn!(%error, ?desired, "DPMS lag reconciliation failed");
+                                match screen_off {
+                                    ScreenOffState::Inactive => {
+                                        pending_wake_on = !wake_screen(set_power(OutputPowerMode::On)).await;
+                                    }
+                                    ScreenOffState::Applied => {
+                                        if let Err(error) = set_power(OutputPowerMode::Off).await {
+                                            tracing::warn!(error = %error.into_rpc(), "DPMS lag reconciliation failed");
+                                        }
+                                    }
+                                    ScreenOffState::Uncertain => {}
                                 }
                             }
                         }
@@ -1641,6 +1650,35 @@ async fn drive_dpms_idle_effects<F, Fut>(
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
+            result = backend.changed() => {
+                if result.is_err() { break; }
+                let available = *backend.borrow_and_update() != ScreenOffBackend::Unavailable;
+                if pending_wake_on && available {
+                    pending_wake_on = !wake_screen(set_power(OutputPowerMode::On)).await;
+                }
+            }
+        }
+    }
+}
+
+async fn wake_screen(result: impl Future<Output = Result<(), PowerFailure>>) -> bool {
+    if let Err(error) = result.await {
+        tracing::warn!(error = %error.into_rpc(), "ScreenOff resume output-power failed");
+        return false;
+    }
+    true
+}
+
+fn complete_screen_off(result: Result<(), PowerFailure>) -> ActionCompletion {
+    match result {
+        Ok(()) => ActionCompletion::Succeeded,
+        Err(PowerFailure::Rejected(error)) => {
+            tracing::warn!(%error, "ScreenOff output-power rejected");
+            ActionCompletion::Failed
+        }
+        Err(PowerFailure::Uncertain(error)) => {
+            tracing::warn!(%error, "ScreenOff output-power outcome uncertain");
+            ActionCompletion::Uncertain
         }
     }
 }
@@ -1649,29 +1687,172 @@ async fn drive_dpms_idle_effects<F, Fut>(
 mod tests {
     use super::*;
     use tokio::time::{Duration, timeout};
+    use z_shell_bus::{CallerContext, hub::ClientOutbound};
     use z_shell_config::{IdleRuleAction, IdleRuleSettings, IdleSettings};
+    use z_shell_plugins::registry::PluginManager;
     use z_shell_session::wayland_idle::WaylandIdleEvent;
 
-    #[tokio::test]
-    async fn dpms_consumer_reconciles_output_power_when_broadcast_receiver_lags() {
+    fn idle_session<const N: usize>(actions: [(&str, IdleRuleAction); N]) -> Arc<SessionService> {
+        idle_session_with_resume(actions, None)
+    }
+
+    fn idle_session_with_resume<const N: usize>(
+        actions: [(&str, IdleRuleAction); N],
+        resume_command: Option<Vec<String>>,
+    ) -> Arc<SessionService> {
         let settings = IdleSettings {
             pre_action_fade_seconds: 0,
             fallback_locker: None,
-            rules: vec![IdleRuleSettings {
-                name: "screen-off".to_owned(),
-                timeout_seconds: 60,
-                locked_timeout_seconds: None,
-                action: IdleRuleAction::ScreenOff,
-                resume_command: None,
-                pre_action_fade_seconds: Some(0),
-                enabled: true,
-            }],
+            rules: actions
+                .into_iter()
+                .map(|(name, action)| IdleRuleSettings {
+                    name: name.to_owned(),
+                    timeout_seconds: 60,
+                    locked_timeout_seconds: None,
+                    action,
+                    resume_command: resume_command.clone(),
+                    pre_action_fade_seconds: Some(0),
+                    enabled: true,
+                })
+                .collect(),
         };
-        let session = Arc::new(SessionService::new(
+        Arc::new(SessionService::new(
             "test-daemon",
             Arc::new(PamHelperAuthenticator::resolve(None)),
             Arc::new(LazyLogindSleepInhibitor::new(DaemonBus::Disabled)),
             &settings,
+        ))
+    }
+
+    struct PowerProvider {
+        _root: tempfile::TempDir,
+        _plugins: Arc<plugins::PluginService>,
+        hub: BusHub,
+        owner: u64,
+        outbound: ClientOutbound,
+        scope: Value,
+        power: Arc<DisplayPower>,
+    }
+
+    impl PowerProvider {
+        fn new(session: &Arc<SessionService>) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let paths = ShellPaths::from_roots(
+                root.path().join("config"),
+                root.path().join("state"),
+                root.path().join("run"),
+                root.path().join("run/bus.sock"),
+            );
+            let source = root.path().join("provider");
+            std::fs::create_dir(&source).unwrap();
+            std::fs::write(source.join("worker.ts"), "export default 0").unwrap();
+            std::fs::write(
+                source.join("plugin.toml"),
+                r#"
+id = "test/power"
+name = "Display power fixture"
+version = "1.0.0"
+plugin_api = 1
+[bus_permissions]
+display_power = true
+[[service]]
+id = "worker"
+entry = "worker.ts"
+"#,
+            )
+            .unwrap();
+            let manager = PluginManager::new(paths.clone());
+            let summary = manager.add_path(source).unwrap();
+            manager.approve(&summary.id).unwrap();
+            manager.enable(&summary.id).unwrap();
+            let hub = BusHub::new("test-version", root.path().join("media"));
+            let plugins = plugins::PluginService::install(&hub, paths, &UserSettings::default());
+            let power = DisplayPower::install(&hub, None, &plugins, session);
+            let (owner, outbound) = hub.register_client(ClientRole::PrivilegedHost).unwrap();
+            Self {
+                _root: root,
+                _plugins: plugins,
+                hub,
+                owner,
+                outbound,
+                scope: json!({ "plugin_id": summary.id, "content_digest": summary.content_digest }),
+                power,
+            }
+        }
+
+        async fn invoke(&self, name: &str, payload: Value) -> CommandInvokeResult {
+            self.hub
+                .invoke_command(
+                    CallerContext {
+                        client_id: self.owner,
+                        role: ClientRole::PrivilegedHost,
+                    },
+                    z_shell_protocol::CommandInvokeParams {
+                        name: CommandName::try_new(name).unwrap(),
+                        args: Vec::new(),
+                        payload: Some(payload),
+                    },
+                )
+                .await
+                .unwrap()
+        }
+
+        async fn register(&self) -> Value {
+            self.invoke("host.display-power.register", self.scope.clone())
+                .await
+                .data
+                .unwrap()
+        }
+
+        async fn next_dispatch(&self, mode: &str, lease: &Value) -> Value {
+            let line = timeout(Duration::from_secs(1), self.outbound.next_line())
+                .await
+                .expect("display power dispatch")
+                .expect("provider still connected");
+            let ServerMessage::Notification { method, params } = decode_server_line(&line).unwrap()
+            else {
+                panic!("expected a display power notification");
+            };
+            assert_eq!(method, "host.display-power.dispatch");
+            assert_eq!(params["mode"], mode);
+            assert_eq!(params["lease_id"], lease["lease_id"]);
+            params
+        }
+
+        async fn acknowledge(&self, dispatch: Value) {
+            self.invoke(
+                "host.display-power.reply",
+                json!({
+                    "request_id": dispatch["request_id"],
+                    "lease_id": dispatch["lease_id"],
+                    "ok": true,
+                }),
+            )
+            .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn dpms_consumer_reconciles_output_power_when_broadcast_receiver_lags() {
+        let session = idle_session([
+            ("screen-off", IdleRuleAction::ScreenOff),
+            ("sleep", IdleRuleAction::Suspend),
+            ("lock-and-sleep", IdleRuleAction::LockAndSuspend),
+        ]);
+        let before = session.active_idle_watches();
+        session
+            .set_caffeine(z_shell_session::idle::Caffeine::Enabled)
+            .await;
+        assert_eq!(session.active_idle_watches(), [before[0]]);
+        let mut policy_effects = session.subscribe_idle_effects();
+        for &(rule_index, token, _) in &before[1..] {
+            session
+                .handle_wayland_idle(WaylandIdleEvent::Idled { rule_index, token })
+                .await;
+        }
+        assert!(matches!(
+            policy_effects.try_recv(),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
         ));
         let (tx, rx) = tokio::sync::broadcast::channel(2);
         let (stop_tx, stop_rx) = watch::channel(false);
@@ -1681,12 +1862,13 @@ mod tests {
             stop_rx,
             Arc::downgrade(&session),
             rx,
+            session.subscribe_screen_off_backend(),
             move |mode| {
                 let power_tx = power_tx.clone();
-                Some(async move {
+                async move {
                     power_tx.send(mode).expect("power channel open");
                     Ok(())
-                })
+                }
             },
         ));
 
@@ -1755,5 +1937,251 @@ mod tests {
             .await
             .expect("consumer stops cleanly")
             .expect("consumer task ok");
+    }
+
+    #[tokio::test]
+    async fn rejected_display_power_does_not_apply_or_resume_screen_off() {
+        let session = idle_session([("screen-off", IdleRuleAction::ScreenOff)]);
+        let effects = session.subscribe_idle_effects();
+        let mut observer = session.subscribe_idle_effects();
+        let (stop, stop_rx) = watch::channel(false);
+        let (power, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let consumer = tokio::spawn(drive_dpms_idle_effects(
+            stop_rx,
+            Arc::downgrade(&session),
+            effects,
+            session.subscribe_screen_off_backend(),
+            move |mode| {
+                power.send(mode).expect("power observer must be open");
+                std::future::ready(Err(PowerFailure::Rejected(RpcError::new(
+                    ErrorCode::ResourceExhausted,
+                    "provider queue is full",
+                ))))
+            },
+        ));
+        let (rule_index, token, _) = session.active_idle_watches()[0];
+        session
+            .handle_wayland_idle(WaylandIdleEvent::Idled { rule_index, token })
+            .await;
+        assert_eq!(
+            timeout(Duration::from_secs(1), received.recv())
+                .await
+                .unwrap(),
+            Some(OutputPowerMode::Off)
+        );
+        assert_eq!(
+            session.reconcile_lagged_screen_off(),
+            (vec![], ScreenOffState::Inactive)
+        );
+        session
+            .handle_wayland_idle(WaylandIdleEvent::Resumed { rule_index, token })
+            .await;
+        while let Ok(effect) = observer.try_recv() {
+            assert!(!matches!(
+                effect,
+                IdleEffect::ResumeAction {
+                    action: IdleAction::ScreenOff,
+                    ..
+                }
+            ));
+        }
+        stop.send(true).unwrap();
+        consumer.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn off_ack_timeout_wakes_on_activity_without_running_resume_command() {
+        for activity_while_off_is_in_flight in [true, false] {
+            let session = idle_session_with_resume(
+                [("screen-off", IdleRuleAction::ScreenOff)],
+                Some(vec!["/bin/false".to_owned()]),
+            );
+            let provider = PowerProvider::new(&session);
+            let lease = provider.register().await;
+            let display_power = Arc::clone(&provider.power);
+            let (stop, stop_rx) = watch::channel(false);
+            let (off_completion, off_completed) = tokio::sync::oneshot::channel();
+            let mut off_completion = Some(off_completion);
+            let mut observed = session.subscribe_idle_effects();
+            let consumer = tokio::spawn(drive_dpms_idle_effects(
+                stop_rx,
+                Arc::downgrade(&session),
+                session.subscribe_idle_effects(),
+                session.subscribe_screen_off_backend(),
+                move |mode| {
+                    let power = Arc::clone(&display_power);
+                    let completion = if mode == OutputPowerMode::Off {
+                        off_completion.take()
+                    } else {
+                        None
+                    };
+                    async move {
+                        let result = power.set_all_power(mode).await;
+                        if let Some(completion) = completion {
+                            completion.send(matches!(
+                                &result,
+                                Err(PowerFailure::Uncertain(error)) if error.code == ErrorCode::Timeout
+                            )).unwrap();
+                        }
+                        result
+                    }
+                },
+            ));
+            let (rule_index, token, _) = session.active_idle_watches()[0];
+            session
+                .handle_wayland_idle(WaylandIdleEvent::Idled { rule_index, token })
+                .await;
+            let _unacknowledged = provider.next_dispatch("off", &lease).await;
+            if activity_while_off_is_in_flight {
+                session
+                    .handle_wayland_idle(WaylandIdleEvent::Resumed { rule_index, token })
+                    .await;
+            }
+            assert!(
+                timeout(Duration::from_secs(8), off_completed)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                "withholding the provider reply must give an uncertain timeout"
+            );
+            if !activity_while_off_is_in_flight {
+                assert!(!session.is_screen_off_applied());
+                assert_eq!(
+                    session.reconcile_lagged_screen_off().1,
+                    ScreenOffState::Uncertain
+                );
+                session
+                    .handle_wayland_idle(WaylandIdleEvent::Resumed { rule_index, token })
+                    .await;
+            }
+            let wake = provider.next_dispatch("on", &lease).await;
+            provider.acknowledge(wake).await;
+            assert!(!session.is_screen_off_applied());
+            let resumes: Vec<_> = std::iter::from_fn(|| observed.try_recv().ok())
+                .filter(|effect| matches!(effect, IdleEffect::ResumeAction { .. }))
+                .collect();
+            assert_eq!(
+                resumes,
+                [IdleEffect::ResumeAction {
+                    rule_name: "screen-off".to_owned(),
+                    action: IdleAction::ScreenOff,
+                    resume_command: None,
+                }]
+            );
+            stop.send(true).unwrap();
+            consumer.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn wake_is_retried_when_the_provider_returns() {
+        let session = idle_session([("screen-off", IdleRuleAction::ScreenOff)]);
+        let provider = PowerProvider::new(&session);
+        let lease = provider.register().await;
+        let display_power = Arc::clone(&provider.power);
+        let (stop, stop_rx) = watch::channel(false);
+        let (results, mut completed) = tokio::sync::mpsc::unbounded_channel();
+        let consumer = tokio::spawn(drive_dpms_idle_effects(
+            stop_rx,
+            Arc::downgrade(&session),
+            session.subscribe_idle_effects(),
+            session.subscribe_screen_off_backend(),
+            move |mode| {
+                let power = Arc::clone(&display_power);
+                let results = results.clone();
+                async move {
+                    let result = power.set_all_power(mode).await;
+                    results.send((mode, result.is_ok())).unwrap();
+                    result
+                }
+            },
+        ));
+        let (rule_index, token, _) = session.active_idle_watches()[0];
+        session
+            .handle_wayland_idle(WaylandIdleEvent::Idled { rule_index, token })
+            .await;
+        let off = provider.next_dispatch("off", &lease).await;
+        provider.acknowledge(off).await;
+        assert_eq!(completed.recv().await, Some((OutputPowerMode::Off, true)));
+        assert!(session.is_screen_off_applied());
+        provider
+            .invoke("host.display-power.unregister", lease)
+            .await;
+        session
+            .handle_wayland_idle(WaylandIdleEvent::Resumed { rule_index, token })
+            .await;
+        assert_eq!(
+            timeout(Duration::from_secs(1), completed.recv())
+                .await
+                .unwrap(),
+            Some((OutputPowerMode::On, false))
+        );
+        let replacement = provider.register().await;
+        let wake = provider.next_dispatch("on", &replacement).await;
+        provider.acknowledge(wake).await;
+        assert_eq!(completed.recv().await, Some((OutputPowerMode::On, true)));
+        stop.send(true).unwrap();
+        consumer.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn lag_reconciliation_does_not_dispatch_a_retained_off_twice() {
+        let session = idle_session([("screen-off", IdleRuleAction::ScreenOff)]);
+        let (tx, rx) = tokio::sync::broadcast::channel(2);
+        let (stop, stop_rx) = watch::channel(false);
+        let (power, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let mut policy = session.subscribe_idle_effects();
+        let (rule_index, token, _) = session.active_idle_watches()[0];
+        session
+            .handle_wayland_idle(WaylandIdleEvent::Idled { rule_index, token })
+            .await;
+        let run = policy.try_recv().unwrap();
+        assert!(matches!(
+            run,
+            IdleEffect::RunAction {
+                action: IdleAction::ScreenOff,
+                ..
+            }
+        ));
+        let filler = IdleEffect::CancelWatch { rule_index, token };
+        tx.send(filler.clone()).unwrap();
+        tx.send(run).unwrap();
+        tx.send(filler).unwrap();
+
+        let consumer = tokio::spawn(drive_dpms_idle_effects(
+            stop_rx,
+            Arc::downgrade(&session),
+            rx,
+            session.subscribe_screen_off_backend(),
+            move |mode| {
+                power.send(mode).unwrap();
+                std::future::ready(Ok(()))
+            },
+        ));
+        assert_eq!(next_power_mode(&mut received).await, OutputPowerMode::Off);
+        session
+            .handle_wayland_idle(WaylandIdleEvent::Resumed { rule_index, token })
+            .await;
+        let resume = policy.try_recv().unwrap();
+        assert!(matches!(
+            resume,
+            IdleEffect::ResumeAction {
+                action: IdleAction::ScreenOff,
+                ..
+            }
+        ));
+        tx.send(resume).unwrap();
+        assert_eq!(next_power_mode(&mut received).await, OutputPowerMode::On);
+        stop.send(true).unwrap();
+        consumer.await.unwrap();
+    }
+
+    async fn next_power_mode(
+        received: &mut tokio::sync::mpsc::UnboundedReceiver<OutputPowerMode>,
+    ) -> OutputPowerMode {
+        timeout(Duration::from_secs(1), received.recv())
+            .await
+            .expect("display power request")
+            .expect("provider still connected")
     }
 }

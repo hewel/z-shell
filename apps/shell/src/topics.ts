@@ -1150,6 +1150,7 @@ export interface IdleSnapshot {
   readonly caffeine_duration_seconds?: number | null;
   readonly caffeine_expires_at_ms?: number | null;
   readonly sleep_block_status?: SleepBlockStatus;
+  readonly screen_off_backend?: "wayland" | "plugin" | "unavailable";
   readonly media_playing: boolean;
   readonly active_inhibitors: readonly IdleInhibitor[];
   readonly warning: WarningFade | null;
@@ -1292,6 +1293,7 @@ export function describePluginBusPermissions(bus: CapabilityBundle["bus"]): stri
   for (const topic of bus.topicsPublish) list.push(`publish:${topic}`);
   for (const command of bus.commandsRegister) list.push(`cmd:${command}`);
   if (bus.inhibitors) list.push("inhibitors");
+  if (bus.displayPower) list.push("Display power fallback");
   for (const target of bus.kdlRead ?? []) list.push(`Read KDL: ${target}`);
   for (const target of bus.kdlManage ?? []) list.push(`Manage KDL drop-ins: ${target}`);
   for (const entry of bus.launcherProviders ?? []) list.push(`Launcher provider: ${entry}`);

@@ -1,6 +1,7 @@
 mod mock;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use mock::{Mock, Protocols, Request};
@@ -15,6 +16,7 @@ use z_shell_protocol::{
 };
 use z_shell_wayland::{
     OutputPowerMode, WaylandHandle, connect_stream, install_on_bus, publish_disconnected_baselines,
+    register_display_power_command,
 };
 
 const OUTPUTS: &str = "wayland.outputs";
@@ -128,8 +130,18 @@ impl Observer {
         .expect("Wayland command did not reply")
     }
 
-    fn install(&self, stream: std::os::unix::net::UnixStream) -> WaylandHandle {
-        install_on_bus(&self.hub, connect_stream(stream).unwrap())
+    fn install(&self, stream: std::os::unix::net::UnixStream) -> Arc<WaylandHandle> {
+        let handle = Arc::new(install_on_bus(&self.hub, connect_stream(stream).unwrap()));
+        let weak = Arc::downgrade(&handle);
+        register_display_power_command(&self.hub, Some(&handle), move |mode| {
+            let handle = weak.upgrade();
+            async move {
+                let handle =
+                    handle.ok_or_else(|| RpcError::new(ErrorCode::Disabled, "disconnected"))?;
+                handle.set_all_outputs_power(mode).await
+            }
+        });
+        handle
     }
 }
 
@@ -475,6 +487,35 @@ async fn stalled_registry_does_not_block_controls_or_shutdown() {
     {
         assert_eq!(data["capability"], "disconnected");
     }
+}
+
+#[tokio::test]
+async fn all_output_power_ignores_a_live_power_object_before_output_done() {
+    let observer = Observer::new().await;
+    let (mut compositor, stream) = Mock::start(Protocols::FullWithoutOutputDone);
+    let service = observer.install(stream);
+    let baseline = observer
+        .updates(true, &[OUTPUTS, WORKSPACES, WINDOWS, POWER])
+        .await;
+    assert_eq!(baseline[POWER]["capability"], "readable");
+    assert_eq!(
+        service
+            .set_all_outputs_power(OutputPowerMode::Off)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Disabled
+    );
+
+    compositor.act(|state, _| state.finish_first_output());
+    let ready = observer.updates(false, &[OUTPUTS, POWER]).await;
+    assert_eq!(ready[POWER]["capability"], "controllable");
+    service
+        .set_all_outputs_power(OutputPowerMode::On)
+        .await
+        .unwrap();
+    compositor.expect(Request::SetPower(1, Mode::On)).await;
+    compositor.stop().await;
 }
 
 #[tokio::test]

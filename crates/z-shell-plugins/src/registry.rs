@@ -434,17 +434,42 @@ impl PluginManager {
         id: &PluginId,
         expected_content_digest: &str,
     ) -> Result<Option<BusPermissions>, PluginError> {
-        let mut registry = self.load_with_migration()?;
-        Ok(registry
+        // A covering approval authorizes exactly the requested set, not any historical surplus.
+        Ok(self
+            .approved_record(id, expected_content_digest)?
+            .map(|record| record.requested_capabilities.bus))
+    }
+
+    /// Returns the authorization epoch for an enabled plugin's exact display-power grant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PluginError`] if the registry cannot be loaded or migrated.
+    pub fn display_power_grant_epoch(
+        &self,
+        id: &PluginId,
+        expected_content_digest: &str,
+    ) -> Result<Option<u64>, PluginError> {
+        Ok(self
+            .approved_record(id, expected_content_digest)?
+            .filter(|record| record.requested_capabilities.bus.display_power)
+            .map(|record| record.authorization_epoch))
+    }
+
+    fn approved_record(
+        &self,
+        id: &PluginId,
+        expected_content_digest: &str,
+    ) -> Result<Option<Record>, PluginError> {
+        Ok(self
+            .load_with_migration()?
             .plugins
             .remove(id)
             .filter(|record| {
                 record.enabled
                     && record.content_digest == expected_content_digest
                     && record.is_approved()
-            })
-            .and_then(|record| record.approval)
-            .map(|approval| approval.capabilities.bus))
+            }))
     }
 
     /// Lists all installed plugins without reading secret plugin settings.
@@ -945,6 +970,7 @@ impl PluginManager {
             enabled: false,
             revoked: false,
             migration_reapproval_required: false,
+            authorization_epoch: 0,
             requested_capabilities: staged.requested_capabilities.clone(),
             approval,
         };
@@ -1082,6 +1108,7 @@ impl PluginManager {
         }
         let _lock = self.lock()?;
         let mut registry = self.load_migrated_locked()?;
+        registry.desired_revision = registry.desired_revision.saturating_add(1);
         let bundles_dir = self.paths.plugins_bundles_dir();
         let old_bundle: PathBuf;
         let summary;
@@ -1112,6 +1139,7 @@ impl PluginManager {
                 .requested_capabilities
                 .diff(record.approval.as_ref().map(|a| &a.capabilities));
             let was_enabled = record.enabled;
+            let digest_changed = record.content_digest != staged.to_digest;
             match approval_mode {
                 UpgradeApprovalMode::KeepExistingOnly => {
                     if diff.requires_approval() {
@@ -1147,10 +1175,12 @@ impl PluginManager {
             if matches!(approval_mode, UpgradeApprovalMode::ApproveExpanded) {
                 record.enabled = was_enabled && record.is_approved();
             }
+            if digest_changed || record.enabled != was_enabled {
+                record.authorization_epoch = registry.desired_revision;
+            }
             summary = record.summary();
         }
 
-        registry.desired_revision = registry.desired_revision.saturating_add(1);
         self.save(&registry)?;
         if old_bundle != staged.new_source.bundle_path() && old_bundle.starts_with(&bundles_dir) {
             cleanup_unreferenced_bundle(&bundles_dir, &registry, &old_bundle);
@@ -1319,6 +1349,7 @@ impl PluginManager {
         let plugins_dir = self.paths.plugins_dir();
         let _lock = self.lock()?;
         let mut registry = self.load_migrated_locked()?;
+        registry.desired_revision = registry.desired_revision.saturating_add(1);
         let summary;
         {
             let record = registry
@@ -1432,6 +1463,8 @@ impl PluginManager {
                 .build
                 .as_ref()
                 .map_or(HOST_SHARED_RUNTIME_ABI, |b| b.shared_runtime_abi);
+            let was_enabled = record.enabled;
+            let digest_changed = record.content_digest != digest;
             record.content_digest = digest.clone();
             record.name = manifest.name;
             record.version = manifest.version;
@@ -1447,10 +1480,12 @@ impl PluginManager {
             } else {
                 record.enabled = false;
             }
+            if digest_changed || record.enabled != was_enabled {
+                record.authorization_epoch = registry.desired_revision;
+            }
             summary = record.summary();
         }
 
-        registry.desired_revision = registry.desired_revision.saturating_add(1);
         self.save(&registry)?;
         Ok(summary)
     }
@@ -1830,6 +1865,7 @@ impl PluginManager {
                 enabled: false,
                 revoked: false,
                 migration_reapproval_required: false,
+                authorization_epoch: 0,
                 requested_capabilities: manifest.capabilities,
                 approval: None,
             })
@@ -1846,13 +1882,17 @@ impl PluginManager {
     ) -> Result<PluginSummary, PluginError> {
         let _lock = self.lock()?;
         let mut registry = self.load_migrated_locked()?;
+        registry.desired_revision = registry.desired_revision.saturating_add(1);
         let record = registry
             .plugins
             .get_mut(id)
             .ok_or_else(|| PluginError::NotFound(id.clone()))?;
+        let was_authorized = record.enabled && record.is_approved();
         change(record)?;
+        if was_authorized != (record.enabled && record.is_approved()) {
+            record.authorization_epoch = registry.desired_revision;
+        }
         let summary = record.summary();
-        registry.desired_revision = registry.desired_revision.saturating_add(1);
         self.save(&registry)?;
         Ok(summary)
     }
@@ -1962,6 +2002,7 @@ impl PluginManager {
                     enabled: false,
                     revoked: rec.revoked,
                     migration_reapproval_required: true,
+                    authorization_epoch: 0,
                     requested_capabilities: rec.requested_capabilities,
                     approval: None,
                 },
@@ -2257,6 +2298,9 @@ struct Record {
     enabled: bool,
     revoked: bool,
     migration_reapproval_required: bool,
+    // Bound to the registry revision at the last authority transition, including CLI edits.
+    #[serde(default)]
+    authorization_epoch: u64,
     requested_capabilities: CapabilityBundle,
     approval: Option<ApprovalRecord>,
 }

@@ -50,6 +50,7 @@ const BUS_PERMISSION_KEYS: Record<string, true> = {
   topics_publish: true,
   commands_register: true,
   inhibitors: true,
+  display_power: true,
   kdl_read: true,
   kdl_manage: true,
   launcher_providers: true,
@@ -243,6 +244,7 @@ function parseBusPermissions(value: unknown, entries: readonly ParsedPluginEntry
     topicsPublish?: string[];
     commandsRegister?: string[];
     inhibitors?: boolean;
+    displayPower?: boolean;
     kdlRead?: string[];
     kdlManage?: string[];
     launcherProviders?: string[];
@@ -252,6 +254,7 @@ function parseBusPermissions(value: unknown, entries: readonly ParsedPluginEntry
   if (record.commands_register !== undefined) result.commandsRegister = commandsRegister;
   const inhibitors = optionalBoolean(record, "inhibitors", "bus_permissions");
   if (inhibitors !== undefined) result.inhibitors = inhibitors;
+  if (optionalBoolean(record, "display_power", "bus_permissions")) result.displayPower = true;
   if (kdlRead.length > 0) result.kdlRead = kdlRead;
   if (kdlManage.length > 0) result.kdlManage = kdlManage;
   if (launcherProviders.length > 0) result.launcherProviders = launcherProviders;

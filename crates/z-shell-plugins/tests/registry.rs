@@ -32,6 +32,67 @@ secret = true
 }
 
 #[test]
+fn display_power_grant_tracks_enable_cycles_and_manifest_reduction() {
+    let work = tempdir().unwrap();
+    let state = tempdir().unwrap();
+    let paths = ShellPaths::from_roots(
+        state.path().join("config"),
+        state.path().to_owned(),
+        state.path().join("run"),
+        state.path().join("run/bus.sock"),
+    );
+    let manager = PluginManager::new(paths.clone());
+    let root = work.path();
+    fs::write(root.join("worker.ts"), "export default 0").unwrap();
+    manifest(root, "");
+    let path = root.join("plugin.toml");
+    let reduced = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        format!("{reduced}\n[bus_permissions]\ndisplay_power = true\n"),
+    )
+    .unwrap();
+
+    let installed = manager.add_path(root).unwrap();
+    let id = &installed.id;
+    let digest = &installed.content_digest;
+    manager.approve(id).unwrap();
+    manager.enable(id).unwrap();
+    let epoch = manager
+        .display_power_grant_epoch(id, digest)
+        .unwrap()
+        .unwrap();
+
+    let external_manager = PluginManager::new(paths);
+    external_manager.disable(id).unwrap();
+    external_manager.enable(id).unwrap();
+    assert!(
+        manager
+            .display_power_grant_epoch(id, digest)
+            .unwrap()
+            .unwrap()
+            > epoch
+    );
+
+    fs::write(path, reduced).unwrap();
+    let synced = manager.sync(id, OfflinePolicy::Offline).unwrap();
+    assert!(synced.enabled);
+    assert!(
+        !manager
+            .approved_bus_permissions(id, &synced.content_digest)
+            .unwrap()
+            .unwrap()
+            .display_power
+    );
+    assert_eq!(
+        manager
+            .display_power_grant_epoch(id, &synced.content_digest)
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
 fn path_lifecycle_pins_content_and_never_restores_revoked_approval() {
     let work = tempdir().unwrap();
     let state = tempdir().unwrap();

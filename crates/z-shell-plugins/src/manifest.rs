@@ -1139,6 +1139,8 @@ struct RawBusPermissions {
     topics_publish: BTreeSet<String>,
     commands_register: BTreeSet<String>,
     inhibitors: bool,
+    #[serde(default)]
+    display_power: bool,
     kdl_read: Vec<String>,
     kdl_manage: Vec<String>,
     launcher_providers: Vec<String>,
@@ -1192,6 +1194,7 @@ impl RawBusPermissions {
             topics_publish: self.topics_publish,
             commands_register: self.commands_register,
             inhibitors: self.inhibitors,
+            display_power: self.display_power,
             kdl_read: targets("bus_permissions.kdl_read", self.kdl_read)?,
             kdl_manage: targets("bus_permissions.kdl_manage", self.kdl_manage)?,
             launcher_providers,

@@ -182,6 +182,9 @@ pub struct BusPermissions {
     pub commands_register: BTreeSet<String>,
     /// Permission to acquire inhibitors.
     pub inhibitors: bool,
+    /// Permission to supply the daemon's all-output display-power fallback.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub display_power: bool,
     /// Named configuration targets whose KDL the plugin may inspect.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub kdl_read: BTreeSet<String>,
@@ -249,6 +252,7 @@ impl BusPermissions {
                 .commands_register
                 .is_subset(&approved.commands_register)
             && (!self.inhibitors || approved.inhibitors)
+            && (!self.display_power || approved.display_power)
             && self.kdl_read.is_subset(&approved.kdl_read)
             && self.kdl_manage.is_subset(&approved.kdl_manage)
             && self
@@ -263,6 +267,7 @@ impl BusPermissions {
             && self.topics_publish.is_empty()
             && self.commands_register.is_empty()
             && !self.inhibitors
+            && !self.display_power
             && self.kdl_read.is_empty()
             && self.kdl_manage.is_empty()
             && self.launcher_providers.is_empty()
@@ -274,6 +279,7 @@ impl BusPermissions {
             topics_publish: difference(&self.topics_publish, &other.topics_publish),
             commands_register: difference(&self.commands_register, &other.commands_register),
             inhibitors: self.inhibitors && !other.inhibitors,
+            display_power: self.display_power && !other.display_power,
             kdl_read: difference(&self.kdl_read, &other.kdl_read),
             kdl_manage: difference(&self.kdl_manage, &other.kdl_manage),
             launcher_providers: difference(&self.launcher_providers, &other.launcher_providers),
@@ -345,6 +351,10 @@ pub fn net_added_host_capabilities(
     requested: &HostCapabilities,
 ) -> HostCapabilities {
     requested.difference_from(baseline)
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 fn difference<T: Ord + Clone>(left: &BTreeSet<T>, right: &BTreeSet<T>) -> BTreeSet<T> {

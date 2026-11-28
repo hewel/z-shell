@@ -6,8 +6,8 @@ use crate::coordinator::{
 };
 use crate::idle::{
     ActionCompletion, Caffeine, IdleConfig, IdleEffect, IdleInhibitor, IdlePolicy,
-    IdleServiceStatus, IdleSnapshot, LockState, MediaPlayback, SleepBlockStatus, SleepState,
-    current_epoch_ms,
+    IdleServiceStatus, IdleSnapshot, LockState, MediaPlayback, ScreenOffBackend, ScreenOffState,
+    SleepBlockStatus, SleepState, current_epoch_ms,
 };
 use crate::pam::{Authenticator, Credentials};
 use serde::{Deserialize, Deserializer};
@@ -118,6 +118,7 @@ pub struct SessionService {
     hub: Mutex<Option<BusHub>>,
     subscription: Mutex<Option<Subscription>>,
     effects: tokio::sync::broadcast::Sender<IdleEffect>,
+    screen_off_backend: tokio::sync::watch::Sender<ScreenOffBackend>,
 }
 
 impl fmt::Debug for SessionService {
@@ -174,6 +175,7 @@ impl SessionService {
             hub: Mutex::new(None),
             subscription: Mutex::new(None),
             effects,
+            screen_off_backend: tokio::sync::watch::Sender::new(ScreenOffBackend::default()),
         }
     }
 
@@ -260,10 +262,9 @@ impl SessionService {
 
     /// Reconciles `ScreenOff` action state after an idle-effect broadcast receiver lags.
     ///
-    /// Removes cancelled `ScreenOff` pending actions and returns
-    /// `(uncancelled_running_screen_off_action_ids, is_screen_off_applied)`.
+    /// Returns uncancelled running actions and the settled ScreenOff state.
     #[must_use]
-    pub fn reconcile_lagged_screen_off(&self) -> (Vec<u64>, bool) {
+    pub fn reconcile_lagged_screen_off(&self) -> (Vec<u64>, ScreenOffState) {
         self.idle
             .lock()
             .expect("idle policy lock poisoned")
@@ -273,6 +274,12 @@ impl SessionService {
     /// Subscribes a native Wayland/action adapter to policy effects.
     pub fn subscribe_idle_effects(&self) -> tokio::sync::broadcast::Receiver<IdleEffect> {
         self.effects.subscribe()
+    }
+
+    /// Watches changes to the ScreenOff backend without rearming idle rules.
+    #[must_use]
+    pub fn subscribe_screen_off_backend(&self) -> tokio::sync::watch::Receiver<ScreenOffBackend> {
+        self.screen_off_backend.subscribe()
     }
 
     /// Returns currently active `(rule_index, token, timeout_seconds)` watches for initial driver arming.
@@ -575,6 +582,18 @@ impl SessionService {
             .set_service_status(IdleServiceStatus::Unavailable {
                 reason: reason.into(),
             });
+        self.publish_idle();
+    }
+
+    /// Publishes a backend change without resetting idle rules, watches, or actions.
+    pub fn set_screen_off_backend(&self, backend: ScreenOffBackend) {
+        {
+            let mut idle = self.idle.lock().expect("idle policy lock poisoned");
+            if !idle.set_screen_off_backend(backend) {
+                return;
+            }
+            self.screen_off_backend.send_replace(backend);
+        }
         self.publish_idle();
     }
 

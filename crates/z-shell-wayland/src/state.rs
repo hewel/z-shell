@@ -164,7 +164,11 @@ impl State {
         self.dirty |= topic.flag();
     }
 
-    pub(crate) fn publish(&mut self, hub: &BusHub) {
+    pub(crate) fn publish(
+        &mut self,
+        hub: &BusHub,
+        power_capability: &tokio::sync::watch::Sender<CapabilityState>,
+    ) {
         if !self.settled {
             return;
         }
@@ -181,7 +185,13 @@ impl State {
                 Topic::Outputs => self.outputs.data(),
                 Topic::Workspaces => self.workspaces.data(),
                 Topic::Windows => self.windows.data(),
-                Topic::Power => self.outputs.power_data(),
+                Topic::Power => {
+                    let capability = self.outputs.power_capability();
+                    power_capability.send_if_modified(|current| {
+                        std::mem::replace(current, capability) != capability
+                    });
+                    self.outputs.power_data(capability)
+                }
             };
             topic.publish(hub, kind, data);
         }

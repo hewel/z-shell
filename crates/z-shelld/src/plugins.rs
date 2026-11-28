@@ -173,6 +173,7 @@ pub(crate) struct PluginService {
     cancel: Arc<CancelToken>,
     state: Mutex<StoreState>,
     stop_watch: watch::Sender<bool>,
+    registry_updates: watch::Sender<()>,
     watch_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -195,6 +196,7 @@ impl PluginService {
                 ..StoreState::default()
             }),
             stop_watch,
+            registry_updates: watch::Sender::new(()),
             watch_task: Mutex::new(None),
         });
 
@@ -217,6 +219,20 @@ impl PluginService {
         self.manager
             .approved_bus_permissions(id, digest)
             .map_err(|_| internal_rpc("plugin approval registry is unavailable"))
+    }
+
+    pub(crate) fn display_power_grant_epoch(
+        &self,
+        id: &PluginId,
+        digest: &str,
+    ) -> Result<Option<u64>, RpcError> {
+        self.manager
+            .display_power_grant_epoch(id, digest)
+            .map_err(|_| internal_rpc("plugin approval registry is unavailable"))
+    }
+
+    pub(crate) fn subscribe_registry_updates(&self) -> watch::Receiver<()> {
+        self.registry_updates.subscribe()
     }
 
     pub(crate) fn apply_settings(&self, settings: &UserSettings) {
@@ -323,6 +339,7 @@ impl PluginService {
     }
 
     fn publish_snapshot(&self, kind: UpdateKind) {
+        self.registry_updates.send_replace(());
         let snapshot = self.build_topic_snapshot();
         let value = serde_json::to_value(&snapshot).expect("PluginsTopicSnapshot serializes");
         let serialized = value.to_string();
@@ -348,8 +365,8 @@ impl PluginService {
         };
         let weak = Arc::downgrade(self);
         let registry_path = self.paths.plugins_registry_file();
+        let mut last_sig = read_file_stamp(&registry_path);
         let task = runtime.spawn(async move {
-            let mut last_sig = read_file_stamp(&registry_path);
             loop {
                 tokio::select! {
                     biased;

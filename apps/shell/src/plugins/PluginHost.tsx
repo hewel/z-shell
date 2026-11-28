@@ -233,6 +233,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
       };
     },
   );
+  createEffect(hostClient, () => { serviceController?.refreshHostClient(); });
 
   function openPanel(widget: ComposedEntryInstanceDescriptor, outputId: string, entryId?: string, anchor?: NativeNode): void {
     const monitor = monitors().find(candidate => candidate.id === outputId);

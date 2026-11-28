@@ -4932,6 +4932,62 @@ describe("apps/shell design geometry & pixel lint", () => {
     }
   }, 30_000);
 
+  previewTest("Idle settings warns only for a committed Screen off rule without a display-power backend", () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-idle-dpms-");
+    try {
+      const fixture = join(workspace, "fixture.json");
+      const scenario = join(workspace, "scenario.json");
+      const rule = { name: "dpms", timeout_seconds: 300, locked_timeout_seconds: null, action: "screen_off",
+        resume_command: null, pre_action_fade_seconds: 0, enabled: true };
+      const idle = { caffeine: true, caffeine_scope: "sleep", caffeine_duration_seconds: null, caffeine_expires_at_ms: null,
+        sleep_block_status: { status: "held" }, media_playing: false, active_inhibitors: [], warning: null,
+        rules: [rule], service_status: { status: "running" } };
+      const unavailable = { ...idle, screen_off_backend: "unavailable" };
+      const timeline = createVirtualTimeline();
+      timeline.step({ id: "output", op: "monitors.set", monitors: [{ id: "DP-1", name: "DP-1", x: 0, y: 0, width: 1440, height: 900, scale: 1 }] });
+      timeline.advance("daemon-events", 30);
+      timeline.step({
+        id: "open-idle", op: "service.emit", channel: "control.message",
+        value: { args: ["settings", "idle"], reply: { text: "{\"settingsWindowOpen\":true,\"settingsWindowTab\":\"idle\"}" } },
+      });
+      timeline.advance("idle-open-settle", 350);
+      const capture = (id: string) => timeline.step({ id: `capture-${id}`, op: "capture", surface: "settings-window", captureId: id });
+      capture("unavailable");
+      const variants = [
+        ["plugin", { ...idle, screen_off_backend: "plugin" }],
+        ["wayland", { ...idle, screen_off_backend: "wayland" }],
+        ["legacy", idle],
+        ["disabled-rule", { ...unavailable, rules: [{ ...rule, enabled: false }] }],
+      ] as const;
+      const topicUpdates = variants.map(([id, data], index) => {
+        const atMs = timeline.after(10);
+        timeline.advance(`apply-${id}`, 50);
+        capture(id);
+        return { atMs, topic: "session.idle", revision: index + 2, data };
+      });
+      writeFileSync(fixture, JSON.stringify(buildShellPreviewFixture({
+        id: "idle-dpms", initialTopics: { "session.idle": unavailable }, topicUpdates,
+      })));
+      writeFileSync(scenario, JSON.stringify({
+        schemaVersion: 1, id: "idle-dpms",
+        requiredCapabilities: ["pixels", "surface.multiple", "virtual-time"],
+        steps: timeline.steps,
+      }));
+      expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 5, 0);
+      const warning = "settings-idle-screen-off-unavailable";
+      const first = readCapture(out, "settings-window", "unavailable").tree;
+      expect(treeNode(first, "settings-keep-awake-status").text).not.toBe("Off");
+      expect(treeNode(first, warning).boundsLogical).toBeDefined();
+      expect(first.nodes.some(node => node.text === "Screen off is configured, but no display-power backend is available.")).toBe(true);
+      for (const [id] of variants) {
+        const { tree } = readCapture(out, "settings-window", id);
+        expect(tree.nodes.some(node => node.testId === warning), id).toBe(false);
+      }
+    } finally {
+      cleanup();
+    }
+  }, 30_000);
+
   previewTest("L4 22I/22K Plugin Store (PNG Blobs + Pending Apply) & 12C App-Key Identity + Atomic Dismiss Preservation", () => {
     const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-design-store-12c-");
     try {

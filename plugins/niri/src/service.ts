@@ -49,6 +49,7 @@ interface Stream {
   sawOverview: boolean;
   configBaseline?: Promise<void>;
   settleConfigBaseline?: Cancel;
+  releasePower?: () => Promise<void>;
 }
 interface ReloadGate { readonly stream: Stream; readonly finish: (failed: boolean | undefined) => void }
 interface OutputPreview { readonly value: PendingOutputConfirmation; readonly cancel: Cancel; restoring: boolean }
@@ -75,6 +76,7 @@ async function setup(ctx: PluginContext<NiriConfig>, transport: NiriSocketTransp
   const kdl = ctx.kdl;
   const disposers: (() => void | Promise<void>)[] = [];
   const runKdl = serialQueue(), runOutput = serialQueue();
+  const runPower = serialQueue();
   const desiredOnDisk = new Map<Fragment, string | null>();
   const knownOutputs = new Map<string, NiriState["outputs"][number]>();
   let config = { ...ctx.config };
@@ -114,6 +116,10 @@ async function setup(ctx: PluginContext<NiriConfig>, transport: NiriSocketTransp
   function retire() {
     const old = stream;
     stream = undefined;
+    if (old?.releasePower) {
+      const releasing = old.releasePower().catch(report);
+      void runPower(() => releasing);
+    }
     unregisterOverview?.();
     unregisterOverview = undefined;
     old?.settleConfigBaseline?.();
@@ -201,10 +207,29 @@ async function setup(ctx: PluginContext<NiriConfig>, transport: NiriSocketTransp
       await drain(active);
       if (stream !== active) return;
       unregisterOverview = ctx.registerOverviewHandler?.(toggleOverview);
+      registerPower(active, transport);
       observeOutputs(active.model.outputs);
       requestSync();
       if (outputDirty) requestOutputs();
     } catch { disconnected(active); }
+  }
+
+  function registerPower(active: Stream, socket: NiriSocketTransport): void {
+    const register = ctx.registerDisplayPowerProvider;
+    if (!register) return;
+    // A replacement stream must not race an old registration or unregister on the Host bus.
+    void runPower(async () => {
+      if (stopped || stream !== active) return;
+      const release = await register(async mode => {
+        if (stopped || stream !== active) throw new Error("Niri socket stream is not active");
+        const reply = await socket.sendRequest({
+          Action: mode === "off" ? { PowerOffMonitors: {} } : { PowerOnMonitors: {} },
+        });
+        if (reply !== "Handled") throw new Error("Niri display power request was not acknowledged (expected Handled)");
+      });
+      if (stopped || stream !== active) await release();
+      else active.releasePower = release;
+    }).catch(report);
   }
 
   async function fetchOutputs(): Promise<NiriState["outputs"]> {
@@ -515,6 +540,7 @@ async function setup(ctx: PluginContext<NiriConfig>, transport: NiriSocketTransp
     await Promise.allSettled([
       runOutput(async () => { if (preview) await revertPreview(preview); }),
       runKdl(async () => {}),
+      runPower(async () => {}),
       ...disposers.reverse().map(async dispose => { await dispose(); }),
     ]);
   }
@@ -581,6 +607,7 @@ export function createNiriPlugin(transport?: NiriSocketTransport, clock: Clock =
         { name: "overview", kind: "layer", title: "Niri Workspace Overview" },
       ],
       hostCapabilities: { shellSurfaces: true, controlChannel: true, namedSockets: ["niri"] },
+      busPermissions: { displayPower: true },
     },
     setup: ctx => setup(ctx, transport, clock),
   });

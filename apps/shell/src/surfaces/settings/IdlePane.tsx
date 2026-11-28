@@ -245,6 +245,10 @@ export function IdlePane(): NativeChild {
     return "Manual sleep inhibit · Allow screen-off";
   };
   const serviceStatus = () => idle.data()?.service_status?.status ?? "stopped";
+  const screenOffUnavailable = () => {
+    const snap = idle.data();
+    return snap?.screen_off_backend === "unavailable" && snap.rules.some(rule => rule.enabled && rule.action === "screen_off");
+  };
   const [draftRules, setDraftRules] = createSignal<EditableIdleRule[]>([]);
   const [selectedName, setSelectedName] = createSignal<string | null>(null);
   const [editorAnimated, setEditorAnimated] = createSignal(false);
@@ -386,6 +390,11 @@ export function IdlePane(): NativeChild {
             <text>+ Add rule</text>
           </Button>
         </row>
+        <Show when={screenOffUnavailable()}>
+          <row testId="settings-idle-screen-off-unavailable" class={cx(styles.warningBanner)}>
+            <text class={cx(styles.warningText)}>Screen off is configured, but no display-power backend is available.</text>
+          </row>
+        </Show>
         <For each={draftRules()} keyed={rule => rule.name} fallback={<text class={cx(styles.emptyText)}>No declarative idle rules configured</text>}>
           {rule => {
             const selected = () => selectedName() === rule().name;

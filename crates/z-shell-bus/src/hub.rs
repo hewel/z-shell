@@ -143,7 +143,7 @@ impl ClientRecord {
                             ),
                         )
                     }
-                    _ => return true,
+                    _ => return false,
                 };
                 match encode_line(&fallback) {
                     Ok(line) => line,
@@ -403,6 +403,18 @@ impl BusHub {
         self.inner.retired_clients.subscribe()
     }
 
+    /// Returns whether a connection can still receive control messages.
+    #[must_use]
+    pub fn is_client_active(&self, client_id: u64) -> bool {
+        self.inner
+            .state
+            .lock()
+            .expect("hub state lock poisoned")
+            .clients
+            .get(&client_id)
+            .is_some_and(|client| !client.closed)
+    }
+
     /// Retires a connection owner atomically, rejecting any future commits from it, notifying
     /// subscribers of removed plugin topics, failing its in-flight delegated commands, and releasing
     /// all inhibitors it acquired.
@@ -507,10 +519,29 @@ impl BusHub {
 
     /// Enqueues a single control/error frame directly onto one active client's ordered queue.
     pub fn enqueue_control(&self, client_id: u64, msg: &ServerMessage) {
+        let _ = self.try_enqueue_control(client_id, msg);
+    }
+
+    /// Enqueues a control frame or reports why it could not be queued.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Disabled` for a closed connection and `ResourceExhausted` for a saturated
+    /// queue or a frame exceeding the wire budget.
+    pub fn try_enqueue_control(&self, client_id: u64, msg: &ServerMessage) -> Result<(), RpcError> {
         let mut state = self.inner.state.lock().expect("hub state lock poisoned");
-        if let Some(client) = state.clients.get_mut(&client_id) {
-            client.push_control(msg, self.inner.limits);
+        let client = state
+            .clients
+            .get_mut(&client_id)
+            .filter(|client| !client.closed)
+            .ok_or_else(|| RpcError::new(ErrorCode::Disabled, "bus client is disconnected"))?;
+        if !client.push_control(msg, self.inner.limits) {
+            return Err(RpcError::new(
+                ErrorCode::ResourceExhausted,
+                "bus client control frame exceeds queue or wire budget",
+            ));
         }
+        Ok(())
     }
 
     /// Atomically commits a daemon-owned core topic revision and enqueues strictly ordered updates

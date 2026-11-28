@@ -47,7 +47,7 @@ import {
   type ThemeBridgesStatus,
 } from "../../../plugins/theme-bridges/src/service.ts";
 import { NIRI_DEFAULTS } from "../../../plugins/niri/src/config.ts";
-import { buildShellApplication, composePlugins } from "../src/index.ts";
+import { buildShellApplication, composePlugins, parsePluginManifest } from "../src/index.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const SHELL_DIR = join(REPO_ROOT, "apps", "shell");
@@ -113,6 +113,10 @@ describe("First-party reference plugins end-to-end", () => {
         "z-shell/niri",
         "z-shell/theme-bridges",
       ]);
+      expect(parsePluginManifest(plugins[2].dir).busPermissions.displayPower).toBe(true);
+      const registry = JSON.parse(readFileSync(registryPath, "utf8"));
+      expect(registry.plugins["z-shell/niri"].approval.capabilities.bus.displayPower).toBe(true);
+      expect(registry.plugins["z-shell/theme-bridges"].approval.capabilities.bus).not.toHaveProperty("displayPower");
 
       const manifestCaps = JSON.parse(
         readFileSync(join(outDir, "manifest-capabilities.json"), "utf8"),

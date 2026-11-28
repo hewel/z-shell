@@ -8,6 +8,7 @@ import {
   MAX_SEGMENT_LEN,
   type CommandHandler,
   type CommandInvokeResult,
+  type DisplayPowerHandler,
   type InhibitorScope,
   type LauncherProviderHandlers,
   type SubscribeOptions,
@@ -63,6 +64,7 @@ export interface BusPermissions {
   readonly topicsPublish?: readonly string[];
   readonly commandsRegister?: readonly string[];
   readonly inhibitors?: boolean;
+  readonly displayPower?: boolean;
   readonly kdlRead?: readonly string[];
   readonly kdlManage?: readonly string[];
   readonly launcherProviders?: readonly string[];
@@ -162,12 +164,13 @@ export interface PluginKdlClient {
 }
 
 export interface PluginRuntimeHooks {
-  /** When supplied by the host, authorizes only the listed launcher entry IDs. */
+  /** When supplied by the host, restricts registrations to the approved grants. */
   readonly approvedBusPermissions?: BusPermissions;
   readonly kdl?: PluginKdlClient;
   patchPluginSettings?(patch: Readonly<Record<string, unknown>>): Promise<boolean>;
   dismissShellOverlay?(): void;
   registerOverviewHandler?(handler: () => void | Promise<void>): () => void;
+  registerDisplayPowerProvider?(handler: DisplayPowerHandler): Promise<() => Promise<void>>;
 }
 
 export type { LauncherProviderHandlers } from "@z-shell/sdk";
@@ -323,13 +326,21 @@ export function createPluginContext<TConfig extends Record<string, unknown>>(
     throw new Error(`invalid plugin id: ${JSON.stringify(pluginId)}`);
   }
   const config = Object.freeze({ ...defaults, ...overrides }) as Readonly<TConfig>;
-  const { approvedBusPermissions, ...runtimeHooks } = hooks ?? {};
+  const { approvedBusPermissions, registerDisplayPowerProvider, ...runtimeHooks } = hooks ?? {};
   const launcherEntries = approvedBusPermissions && new Set(approvedBusPermissions.launcherProviders);
   const ctxBase: PluginContext<TConfig> = {
     pluginId,
     config,
     ...(instance !== undefined ? { instance: Object.freeze({ ...instance }) } : {}),
     ...runtimeHooks,
+    ...(registerDisplayPowerProvider ? {
+      registerDisplayPowerProvider(handler: DisplayPowerHandler) {
+        if (approvedBusPermissions && approvedBusPermissions.displayPower !== true) {
+          return Promise.reject(new Error(`Display power provider is not approved: ${pluginId}`));
+        }
+        return registerDisplayPowerProvider(handler);
+      },
+    } : {}),
     subscribe(topic, listenerOrOptions) {
       return client.subscribe(topic, listenerOrOptions);
     },

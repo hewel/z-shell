@@ -73,7 +73,11 @@ export type NiriEvent =
   | { type: "OverviewOpenedOrClosed"; open: boolean }
   | { type: "ConfigLoaded"; failed: boolean };
 
-export type NiriRequest = "Outputs" | { Action: Record<string, object> } | { Output: { output: string; action: Record<string, object> } };
+type NiriAction = Record<string, object> & {
+  readonly PowerOffMonitors?: Record<string, never>;
+  readonly PowerOnMonitors?: Record<string, never>;
+};
+export type NiriRequest = "Outputs" | { Action: NiriAction } | { Output: { output: string; action: Record<string, object> } };
 export interface NiriSocketTransport {
   isAvailable(): boolean;
   openStream(onEvent: (event: NiriEvent) => void, onDisconnect: () => void): { baseline: Promise<NiriState>; close: Cancel };

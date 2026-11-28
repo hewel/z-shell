@@ -76,6 +76,12 @@ struct Output {
 }
 
 impl Output {
+    fn controllable_power(&self) -> Option<&power::ZwlrOutputPowerV1> {
+        self.power
+            .as_ref()
+            .filter(|proxy| self.ready && proxy.is_alive())
+    }
+
     fn attach_xdg(&mut self, id: u64, manager: &ZxdgOutputManagerV1, qh: &QueueHandle<State>) {
         // A v1 wl_output hotplug cannot delimit a v3 xdg-output transaction.
         if self.proxy.version() >= 2 || manager.version() < 3 {
@@ -305,18 +311,21 @@ impl Outputs {
         )
     }
 
-    pub(crate) fn power_data(&self) -> Value {
-        let capability = if self.power_manager.is_none() {
+    pub(crate) fn power_capability(&self) -> CapabilityState {
+        if self.power_manager.is_none() {
             CapabilityState::Unsupported
         } else if self
             .items
             .values()
-            .any(|output| output.ready && output.power.is_some())
+            .any(|output| output.controllable_power().is_some())
         {
             CapabilityState::Controllable
         } else {
             CapabilityState::Readable
-        };
+        }
+    }
+
+    pub(crate) fn power_data(&self, capability: CapabilityState) -> Value {
         let modes = self
             .items
             .iter()
@@ -346,11 +355,9 @@ impl Outputs {
             }
             PowerTarget::All => {
                 let mut sent_any = false;
-                for output in self.items.values() {
-                    if let Some(power) = output.power.as_ref().filter(|proxy| proxy.is_alive()) {
-                        power.set_mode(mode);
-                        sent_any = true;
-                    }
+                for power in self.items.values().filter_map(Output::controllable_power) {
+                    power.set_mode(mode);
+                    sent_any = true;
                 }
                 if !sent_any {
                     return Err(unavailable());

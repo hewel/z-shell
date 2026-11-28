@@ -1,5 +1,6 @@
+import { createTimeout, runWithOwner } from "@hewel/zgui";
 import { createPluginContext, type PluginCleanup, type PluginDefinition, type PluginKdlClient, type PluginRuntimeHooks } from "@z-shell/plugin-api";
-import type { ZShellClient } from "@z-shell/sdk";
+import { BusRpcError, type DisplayPowerHandler, type ZShellClient } from "@z-shell/sdk";
 import type { ComposedServiceDescriptor } from "./composed.ts";
 
 export interface ComposedServiceBundle {
@@ -15,6 +16,8 @@ export type PluginServiceErrorHandler = (
 export interface ComposedServiceController {
   /** Cleanly restarts every service owned by `pluginId` with updated `[plugin_settings]` overrides. */
   restartPlugin(pluginId: string, pluginSettingsOverrides: Readonly<Record<string, unknown>>): void;
+  /** Rebinds live display-power providers after the Host control connection changes. */
+  refreshHostClient(): void;
   /** Stops new runs and retires existing ones, including any setup still in flight. */
   dispose(): void;
 }
@@ -26,11 +29,115 @@ type PluginServiceHost = {
 interface ServiceSlot {
   readonly service: ComposedServiceDescriptor;
   queued: Readonly<Record<string, unknown>> | undefined;
+  run?: ServiceRun;
   cleanup: PluginCleanup | undefined;
   busy: boolean;
 }
 
-function createServiceHooks(service: ComposedServiceDescriptor, host: PluginServiceHost): PluginRuntimeHooks {
+type ReleaseProvider = () => Promise<void>;
+
+interface ServiceRun {
+  readonly providers: Set<ReleaseProvider>;
+  stopping: boolean;
+  retired?: Promise<void>;
+}
+
+function retireProviders(run: ServiceRun): Promise<void> | undefined {
+  if (!run.stopping) {
+    run.stopping = true;
+    if (run.providers.size) run.retired = Promise.all([...run.providers].map(release => release())).then(() => {});
+  }
+  return run.retired;
+}
+
+function retryAfter(delay: number): Promise<void> {
+  // Retirement outlives the controller's Solid owner; the bundle targets ES2022.
+  return new Promise(resolve => { runWithOwner(null, () => createTimeout(resolve, delay)); });
+}
+
+type HostClientListener = (client: ZShellClient | undefined) => void;
+type WatchHostClient = (listener: HostClientListener) => () => void;
+
+function registerDisplayPower(
+  service: ComposedServiceDescriptor,
+  host: PluginServiceHost,
+  watchHostClient: WatchHostClient,
+  reportError: (error: unknown) => void,
+  run: ServiceRun,
+  handler: DisplayPowerHandler,
+): Promise<ReleaseProvider> {
+  if (run.stopping) return Promise.reject(new Error("Plugin service run is retiring"));
+  let desired: ZShellClient | undefined;
+  let registered: { client: ZShellClient; release: ReleaseProvider } | undefined;
+  let generation = 0;
+  let inFlight: Promise<void> | undefined;
+
+  function bind(client: ZShellClient | undefined): Promise<void> {
+    if (client === desired && (inFlight || registered?.client === client)) return inFlight ?? Promise.resolve();
+    desired = client;
+    const token = ++generation;
+    async function reconcile() {
+      let delay = 20;
+      while (registered && token === generation) {
+        try {
+          await registered.release();
+          registered = undefined;
+        } catch (error) {
+          // A different Host already owns the authority; this lease cannot receive work.
+          if (error instanceof BusRpcError && error.code === "permission_denied") {
+            registered = undefined;
+          } else if (token === generation) {
+            await retryAfter(delay);
+            delay = Math.min(delay * 2, 250);
+          }
+        }
+      }
+      if (!client || token !== generation) return;
+
+      delay = 20;
+      for (let attempt = 0; token === generation; attempt++) {
+        try {
+          const release = await client.registerDisplayPowerProvider(service.pluginId, service.contentDigest, mode => {
+            if (token !== generation) throw new Error("Display power Host connection is no longer active");
+            return handler(mode);
+          });
+          // A newer generation waits on this one and must retire even a late registration.
+          registered = { client, release };
+          return;
+        } catch (error) {
+          if (token !== generation) return;
+          if (!(error instanceof BusRpcError && error.code === "already_exists") || attempt === 7) throw error;
+          await retryAfter(delay);
+          delay = Math.min(delay * 2, 250);
+        }
+      }
+    }
+    const changed = inFlight ? inFlight.then(reconcile, reconcile) : reconcile();
+    inFlight = changed;
+    const clear = () => { if (inFlight === changed) inFlight = undefined; };
+    void changed.then(clear, clear);
+    return changed;
+  }
+
+  const unwatch = watchHostClient(client => { void bind(client).catch(reportError); });
+  const release = () => {
+    unwatch();
+    return bind(undefined).then(() => { run.providers.delete(release); });
+  };
+  run.providers.add(release);
+  return bind(host.hostClient()).then(() => release, async error => {
+    await release();
+    throw error;
+  });
+}
+
+function createServiceHooks(
+  service: ComposedServiceDescriptor,
+  host: PluginServiceHost,
+  watchHostClient: WatchHostClient,
+  run: ServiceRun,
+  reportError: (error: unknown) => void,
+): PluginRuntimeHooks {
   const { pluginId, contentDigest, approvedBusPermissions } = service;
   async function invokeKdl<T>(name: string, payload: Record<string, unknown>): Promise<T> {
     const client = host.hostClient();
@@ -53,6 +160,10 @@ function createServiceHooks(service: ComposedServiceDescriptor, host: PluginServ
   return {
     approvedBusPermissions,
     ...(kdl ? { kdl } : {}),
+    ...(approvedBusPermissions.displayPower === true ? {
+      registerDisplayPowerProvider: (handler: DisplayPowerHandler) =>
+        registerDisplayPower(service, host, watchHostClient, reportError, run, handler),
+    } : {}),
     dismissShellOverlay: host.dismissShellOverlay,
     registerOverviewHandler: host.registerOverviewHandler,
     async patchPluginSettings(settings) {
@@ -80,6 +191,11 @@ export function createComposedServiceController(
 ): ComposedServiceController {
   let disposed = false;
   const slots = new Map<string, ServiceSlot>();
+  const hostClientListeners = new Set<HostClientListener>();
+  const watchHostClient: WatchHostClient = listener => {
+    hostClientListeners.add(listener);
+    return () => { hostClientListeners.delete(listener); };
+  };
 
   function reportServiceError(service: ComposedServiceDescriptor, error: unknown): void {
     try {
@@ -96,29 +212,35 @@ export function createComposedServiceController(
   }
 
   function advance(slot: ServiceSlot): void {
-    if (slot.busy || (disposed ? !slot.cleanup : !slot.queued)) return;
-    const { service, cleanup } = slot;
+    if (slot.busy || (disposed ? !slot.run && !slot.cleanup : !slot.queued && !slot.run?.stopping)) return;
+    const { service, cleanup, run } = slot;
     slot.busy = true;
     slot.cleanup = undefined;
+    delete slot.run;
 
     // A queued restart may be replaced while either setup or cleanup is in flight.
     // Never start another run on this connection until the previous leases are released.
-    if (cleanup) {
-      try {
-        const pending = cleanup();
-        if (pending) {
-          void Promise.resolve(pending).then(
-            () => settle(slot),
-            error => {
-              reportServiceError(service, error);
-              settle(slot);
-            },
-          );
-          return;
-        }
-      } catch (error) {
-        reportServiceError(service, error);
-      }
+    const retiring = run && retireProviders(run);
+    let cleanupPending: void | Promise<void> = undefined;
+    try {
+      cleanupPending = cleanup?.();
+    } catch (error) {
+      reportServiceError(service, error);
+    }
+    const pending = retiring && cleanupPending
+      ? Promise.allSettled([retiring, cleanupPending]).then(results => {
+          for (const result of results) if (result.status === "rejected") reportServiceError(service, result.reason);
+        })
+      : retiring ?? cleanupPending;
+    if (pending) {
+      void pending.then(
+        () => settle(slot),
+        error => {
+          reportServiceError(service, error);
+          settle(slot);
+        },
+      );
+      return;
     }
 
     const pluginSettingsOverride = slot.queued;
@@ -128,6 +250,13 @@ export function createComposedServiceController(
       return;
     }
 
+    const nextRun: ServiceRun = { providers: new Set(), stopping: false };
+    slot.run = nextRun;
+    const failSetup = (error: unknown) => {
+      retireProviders(nextRun);
+      reportServiceError(service, error);
+      settle(slot);
+    };
     try {
       const definition = bundle.entryImports[service.importKey]?.default as PluginDefinition | undefined;
       if (!definition || typeof definition.setup !== "function") {
@@ -135,22 +264,20 @@ export function createComposedServiceController(
       }
       const defaults = definition.manifest?.defaults ?? {};
       const overrides = { ...service.pluginSettings, ...pluginSettingsOverride, ...service.settings };
-      const hooks = host ? createServiceHooks(service, host) : { approvedBusPermissions: service.approvedBusPermissions };
+      const hooks = host
+        ? createServiceHooks(service, host, watchHostClient, nextRun, error => reportServiceError(service, error))
+        : { approvedBusPermissions: service.approvedBusPermissions };
       const result = definition.setup(createPluginContext(service.pluginId, client, defaults, overrides, undefined, hooks));
       if (typeof result === "function" || !result) {
         settle(slot, result || undefined);
       } else {
         void Promise.resolve(result).then(
           cleanup => settle(slot, cleanup || undefined),
-          error => {
-            reportServiceError(service, error);
-            settle(slot);
-          },
+          failSetup,
         );
       }
     } catch (error) {
-      reportServiceError(service, error);
-      settle(slot);
+      failSetup(error);
     }
   }
 
@@ -169,8 +296,14 @@ export function createComposedServiceController(
         slots.delete(service.entryId);
         slots.set(service.entryId, slot);
         slot.queued = pluginSettingsOverrides;
+        if (slot.busy && slot.run) retireProviders(slot.run);
         advance(slot);
       }
+    },
+    refreshHostClient() {
+      if (disposed) return;
+      const client = host?.hostClient();
+      for (const listener of hostClientListeners) listener(client);
     },
     dispose() {
       if (disposed) return;
@@ -179,6 +312,7 @@ export function createComposedServiceController(
       slots.clear();
       for (const slot of entries) {
         slot.queued = undefined;
+        if (slot.busy && slot.run) retireProviders(slot.run);
         advance(slot);
       }
     },

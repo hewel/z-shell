@@ -26,6 +26,8 @@ export {
   type CommandDispatchNotification,
   type CommandInvokeResult,
   type CommandSummary,
+  type DisplayPowerDispatchNotification,
+  type DisplayPowerHandler,
   type ErrorCode,
   type InhibitorEntry,
   type InhibitorScope,

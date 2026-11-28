@@ -26,11 +26,11 @@ use std::os::unix::net::UnixStream;
 use std::thread::JoinHandle;
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use wayland_client::Connection;
 use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_power_v1::Mode as WlrOutputPowerMode;
 use z_shell_bus::{BusHub, UpdateKind};
-use z_shell_protocol::{ErrorCode, RpcError};
+use z_shell_protocol::RpcError;
 
 /// Target display power state for compositor `wlr-output-power` control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +81,7 @@ pub enum ConnectError {
 #[must_use = "dropping the handle stops the Wayland service"]
 pub struct WaylandHandle {
     commands: mpsc::Sender<commands::Request>,
+    power_capability: watch::Receiver<CapabilityState>,
     install: Option<oneshot::Sender<BusHub>>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -102,17 +103,17 @@ impl WaylandHandle {
     /// Returns [`RpcError`] if the Wayland worker has stopped, output-power is unsupported,
     /// or zero outputs currently hold an active power-control object.
     pub async fn set_all_outputs_power(&self, mode: OutputPowerMode) -> Result<(), RpcError> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-        self.commands
-            .send(commands::Request {
-                command: commands::Command::SetPower(outputs::PowerTarget::All, mode.into()),
-                reply: reply_tx,
-            })
-            .await
-            .map_err(|_| RpcError::new(ErrorCode::Disabled, "Wayland service is disconnected"))?;
-        reply_rx
-            .await
-            .map_err(|_| RpcError::new(ErrorCode::Disabled, "Wayland service disconnected"))?
+        commands::send(
+            &self.commands,
+            commands::Command::SetPower(outputs::PowerTarget::All, mode.into()),
+        )
+        .await
+    }
+
+    /// Watches the same display-power capability published to `wayland.display_power`.
+    #[must_use]
+    pub fn display_power_capability(&self) -> watch::Receiver<CapabilityState> {
+        self.power_capability.clone()
     }
 }
 
@@ -155,9 +156,7 @@ pub fn connect_stream(stream: UnixStream) -> Result<WaylandHandle, ConnectError>
 ///
 /// Command parameters are JSON object fields or positional arguments in this order:
 /// `workspace_id` for workspace activation; `window_id` for window activation and
-/// close; `output_instance_id` (an ID or `"all"`) and `mode` (`"on"` or `"off"`)
-/// for display power. `"all"` applies best-effort across controllable outputs and
-/// requires at least one output with an active power-control object.
+/// close. Register display power separately with [`register_display_power_command`].
 ///
 /// # Panics
 /// Panics if the given handle is already installed.
@@ -169,6 +168,21 @@ pub fn install_on_bus(hub: &BusHub, mut handle: WaylandHandle) -> WaylandHandle 
     commands::register(hub, &handle.commands);
     let _ = install.send(hub.clone());
     handle
+}
+
+/// Registers `wayland.display_power.set` for an ID or `"all"` and mode `"on"` or `"off"`.
+///
+/// Accepts `output_instance_id` and `mode` as object fields or positional arguments in that
+/// order. Only `"all"` uses the supplied dispatcher. Numeric targets always require Wayland.
+pub fn register_display_power_command<F, Fut>(
+    hub: &BusHub,
+    native: Option<&WaylandHandle>,
+    set_all_power: F,
+) where
+    F: Fn(OutputPowerMode) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), RpcError>> + Send + 'static,
+{
+    commands::register_display_power(hub, native.map(|handle| &handle.commands), set_all_power);
 }
 
 /// Initializes all Wayland topics with empty, disconnected source baselines.

@@ -650,28 +650,45 @@ export function createShellStore(): ShellStore {
     }
   }
 
-  function open(path: string | null, name: string, onConnected?: (client: ZShellClient) => void) {
+  function open(path: string | null, name: string, onConnected?: (client: ZShellClient) => Promise<void>) {
     const [client, setClient] = createSignal<ZShellClient>();
     const [status, setStatus] = createSignal<SocketStatus>(path === null ? "disconnected" : "connecting");
     const hello = () => client()?.helloInfo;
     if (path === null) return { client, status, hello, close: undefined };
 
-    let transport: BusTransport | undefined;
-    let connected: ZShellClient | undefined;
-    let stopWatchingClose: (() => void) | undefined;
-    let peerClosed = false;
+    const socketPath = path;
+    const reconnect = createDelay();
+    let retryDelay = 100;
+    let wasReady = false;
+    let closeConnection: (() => void) | undefined;
     const onError = (error: unknown) => {
       if (disposed) return;
       reportError(error);
       setStatus("error");
     };
+    function scheduleReconnect() {
+      if (disposed || !wasReady || reconnect.pending()) return;
+      reconnect.schedule(retryDelay, () => { void connect(); });
+      retryDelay = Math.min(retryDelay * 2, 5_000);
+    }
+
     const close = () => {
-      stopWatchingClose?.();
-      if (connected) connected.close();
-      else transport?.close();
+      reconnect.cancel();
+      closeConnection?.();
     };
 
-    async function connect(socketPath: string) {
+    async function connect() {
+      let transport: BusTransport | undefined;
+      let connected: ZShellClient | undefined;
+      let stopWatchingClose: (() => void) | undefined;
+      let peerClosed = false;
+      let ready = false;
+      const closeAttempt = () => {
+        stopWatchingClose?.();
+        if (connected) connected.close();
+        else transport?.close();
+      };
+      closeConnection = closeAttempt;
       try {
         // Own the transport until bus.hello returns a client that can close it.
         transport = runWithOwner(null, () => createZguiSocketTransport(socketPath, { onError }));
@@ -681,29 +698,33 @@ export function createShellStore(): ShellStore {
           if (disposed) return;
           setClient(undefined);
           setStatus(previous => previous === "error" ? previous : "disconnected");
+          if (ready) scheduleReconnect();
         });
         connected = await connecting;
+        if (onConnected && !disposed && !peerClosed) await onConnected(connected);
         if (disposed || peerClosed) {
-          connected.close();
+          closeAttempt();
+          scheduleReconnect();
           return;
         }
-        onConnected?.(connected);
+        ready = wasReady = true;
+        retryDelay = 100;
         setClient(connected);
         setStatus("ready");
       } catch (error) {
-        if (disposed) return;
-        close();
+        closeAttempt();
         onError(error);
+        scheduleReconnect();
       }
     }
-    void connect(path);
+    void connect();
     return { client, status, hello, close };
   }
 
   const { client: publicClient, status: publicStatus, hello: publicHello, close: closePublic } = open(publicSocket, "z-shell-ui");
-  const { client: hostClient, status: hostStatus, hello: hostHello, close: closeHost } = open(hostSocket, "z-shell-host", connected => {
-    // Register before publishing the host client, so this is always request 2.
-    void connected.invokeCommand("host.session-register", [], { ui_session_generation: getSessionGeneration() }).catch(reportError);
+  const { client: hostClient, status: hostStatus, hello: hostHello, close: closeHost } = open(hostSocket, "z-shell-host", async connected => {
+    // Complete Host session registration before services can use the connection.
+    await connected.invokeCommand("host.session-register", [], { ui_session_generation: getSessionGeneration() });
   });
   let disposeTopics: (() => void) | undefined;
   onCleanup(() => {

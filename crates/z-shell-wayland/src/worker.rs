@@ -4,7 +4,7 @@ use std::thread;
 
 use tokio::io::{Interest, unix::AsyncFd};
 use tokio::runtime::Builder;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use wayland_client::backend::WaylandError;
 use wayland_client::{Connection, DispatchError};
 use z_shell_bus::{BusHub, UpdateKind};
@@ -12,7 +12,7 @@ use z_shell_protocol::{ErrorCode, RpcError};
 
 use crate::commands::Request;
 use crate::state::{Barrier, State, publish_disconnected};
-use crate::{ConnectError, WaylandHandle};
+use crate::{CapabilityState, ConnectError, WaylandHandle};
 
 const COMMAND_QUEUE_CAPACITY: usize = 32;
 
@@ -25,15 +25,24 @@ pub(crate) fn spawn(conn: Connection) -> Result<WaylandHandle, ConnectError> {
         unsafe { AsyncFd::register(fd) }.map_err(io::Error::from)?
     };
     let (commands, recv_commands) = mpsc::channel(COMMAND_QUEUE_CAPACITY);
+    let (power_sender, power_capability) = watch::channel(CapabilityState::Disconnected);
     let (install, recv_install) = oneshot::channel();
     let (stop, recv_stop) = oneshot::channel();
     let thread = thread::Builder::new()
         .name("z-shell-wayland".into())
         .spawn(move || {
-            runtime.block_on(run(conn, fd, recv_install, recv_stop, recv_commands));
+            runtime.block_on(run(
+                conn,
+                fd,
+                recv_install,
+                recv_stop,
+                recv_commands,
+                power_sender,
+            ));
         })?;
     Ok(WaylandHandle {
         commands,
+        power_capability,
         install: Some(install),
         stop: Some(stop),
         thread: Some(thread),
@@ -46,6 +55,7 @@ async fn run(
     install: oneshot::Receiver<BusHub>,
     mut stop: oneshot::Receiver<()>,
     commands: mpsc::Receiver<Request>,
+    power_capability: watch::Sender<CapabilityState>,
 ) {
     let hub = tokio::select! {
         biased;
@@ -59,7 +69,7 @@ async fn run(
     tokio::select! {
         biased;
         _ = &mut stop => {}
-        result = dispatch(&conn, &fd, &hub, &mut state, commands) => {
+        result = dispatch(&conn, &fd, &hub, &mut state, commands, &power_capability) => {
             if let Err(error) = result {
                 tracing::debug!(%error, "Wayland connection closed");
             }
@@ -71,6 +81,7 @@ async fn run(
         UpdateKind::SourceBaseline
     };
     publish_disconnected(&hub, kind);
+    power_capability.send_replace(CapabilityState::Disconnected);
 }
 
 async fn dispatch(
@@ -79,6 +90,7 @@ async fn dispatch(
     hub: &BusHub,
     state: &mut State,
     mut commands: mpsc::Receiver<Request>,
+    power_capability: &watch::Sender<CapabilityState>,
 ) -> Result<(), DispatchError> {
     let mut queue = conn.new_event_queue::<State>();
     let qh = queue.handle();
@@ -88,7 +100,7 @@ async fn dispatch(
 
     loop {
         queue.dispatch_pending(state)?;
-        state.publish(hub);
+        state.publish(hub, power_capability);
         flush(conn, fd).await?;
         let Some(read) = queue.prepare_read() else {
             continue;

@@ -341,6 +341,19 @@ pub enum SleepBlockStatus {
     },
 }
 
+/// Effective backend for idle display power.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenOffBackend {
+    /// Native Wayland output power control.
+    Wayland,
+    /// An approved host plugin's display-power lease.
+    Plugin,
+    /// Neither backend is available.
+    #[default]
+    Unavailable,
+}
+
 /// Non-secret idle topic snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct IdleSnapshot {
@@ -354,6 +367,8 @@ pub struct IdleSnapshot {
     pub caffeine_expires_at_ms: Option<u64>,
     /// Status of the OS-level `systemd-logind` `sleep:block` inhibitor.
     pub sleep_block_status: SleepBlockStatus,
+    /// Effective backend for Screen off and resume.
+    pub screen_off_backend: ScreenOffBackend,
     /// Whether MPRIS currently inhibits idle.
     pub media_playing: bool,
     /// All active Caffeine, media, ScreenSaver, and plugin inhibitors.
@@ -429,6 +444,8 @@ pub enum ActionCompletion {
     Succeeded,
     /// Action failed; do not retry until a fresh activity cycle.
     Failed,
+    /// ScreenOff may have reached the compositor but was not confirmed.
+    Uncertain,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -438,6 +455,18 @@ enum RulePhase {
     Running(u64),
     Applied,
     Failed,
+    Uncertain,
+}
+
+/// Whether idle policy holds output power off after all running actions settle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenOffState {
+    /// No ScreenOff rule is holding output power off.
+    Inactive,
+    /// At least one ScreenOff action was confirmed.
+    Applied,
+    /// ScreenOff may have been applied; wait for activity before waking.
+    Uncertain,
 }
 
 #[derive(Debug)]
@@ -475,6 +504,7 @@ pub struct IdlePolicy {
     plugin_inhibitors: Vec<IdleInhibitor>,
     service_status: IdleServiceStatus,
     sleep_block_status: SleepBlockStatus,
+    screen_off_backend: ScreenOffBackend,
 }
 
 impl Default for IdlePolicy {
@@ -506,6 +536,7 @@ impl Default for IdlePolicy {
             plugin_inhibitors: Vec::new(),
             service_status: IdleServiceStatus::Running,
             sleep_block_status: SleepBlockStatus::Inactive,
+            screen_off_backend: ScreenOffBackend::default(),
         }
     }
 }
@@ -686,7 +717,10 @@ impl IdlePolicy {
         }
         let mut effects = self.cancel_fade();
         for index in 0..self.states.len() {
-            if self.states[index].phase != RulePhase::Applied {
+            if !matches!(
+                self.states[index].phase,
+                RulePhase::Applied | RulePhase::Uncertain
+            ) {
                 self.reset_rule(index, &mut effects);
             }
             self.unwatch(index, &mut effects);
@@ -702,20 +736,29 @@ impl IdlePolicy {
     /// Reports whether any [`IdleAction::ScreenOff`] rule is currently applied and awaiting resume.
     #[must_use]
     pub fn is_screen_off_applied(&self) -> bool {
-        self.config
-            .rules
-            .iter()
-            .zip(&self.states)
-            .any(|(rule, state)| {
-                rule.action == IdleAction::ScreenOff && state.phase == RulePhase::Applied
-            })
+        self.screen_off_state() == ScreenOffState::Applied
+    }
+
+    fn screen_off_state(&self) -> ScreenOffState {
+        let mut result = ScreenOffState::Inactive;
+        for (rule, state) in self.config.rules.iter().zip(&self.states) {
+            if rule.action != IdleAction::ScreenOff {
+                continue;
+            }
+            match state.phase {
+                RulePhase::Applied => return ScreenOffState::Applied,
+                RulePhase::Uncertain => result = ScreenOffState::Uncertain,
+                _ => {}
+            }
+        }
+        result
     }
 
     /// Reconciles `ScreenOff` action state after an idle-effect broadcast receiver lags.
     ///
     /// Removes cancelled `ScreenOff` pending actions whose `RunAction` may have been dropped, and
-    /// returns `(uncancelled_running_screen_off_action_ids, is_screen_off_applied)`.
-    pub fn reconcile_lagged_screen_off(&mut self) -> (Vec<u64>, bool) {
+    /// returns their uncancelled IDs and the settled ScreenOff state.
+    pub fn reconcile_lagged_screen_off(&mut self) -> (Vec<u64>, ScreenOffState) {
         let mut pruned_cancelled = false;
         self.pending.retain(|pending| {
             if pending.action == IdleAction::ScreenOff && pending.cancelled {
@@ -734,7 +777,7 @@ impl IdlePolicy {
             .filter(|pending| pending.action == IdleAction::ScreenOff && !pending.cancelled)
             .map(|pending| pending.id)
             .collect();
-        (running_ids, self.is_screen_off_applied())
+        (running_ids, self.screen_off_state())
     }
 
     /// Returns whether OS-level `systemd-logind` `sleep:block` inhibition should be held.
@@ -866,7 +909,10 @@ impl IdlePolicy {
             .position(|action| action.id == action_id)
         else {
             if action_id <= self.reconciled_cancelled_screen_off_serial
-                && completion == ActionCompletion::Succeeded
+                && matches!(
+                    completion,
+                    ActionCompletion::Succeeded | ActionCompletion::Uncertain
+                )
                 && !self.is_screen_off_applied()
                 && !self
                     .config
@@ -887,7 +933,11 @@ impl IdlePolicy {
                     id: action_id,
                     rule_name: rule.name.clone(),
                     action: IdleAction::ScreenOff,
-                    resume_command: rule.resume_command.clone(),
+                    resume_command: if completion == ActionCompletion::Succeeded {
+                        rule.resume_command.clone()
+                    } else {
+                        None
+                    },
                     cancelled: true,
                 };
                 if self.sleep == SleepState::Sleeping {
@@ -898,7 +948,17 @@ impl IdlePolicy {
             }
             return Vec::new();
         };
-        let pending = self.pending.remove(index);
+        let mut pending = self.pending.remove(index);
+        let completion = match completion {
+            ActionCompletion::Uncertain if pending.action != IdleAction::ScreenOff => {
+                ActionCompletion::Failed
+            }
+            ActionCompletion::Uncertain => {
+                pending.resume_command = None;
+                completion
+            }
+            _ => completion,
+        };
         if pending.cancelled {
             if completion == ActionCompletion::Failed {
                 return Vec::new();
@@ -914,10 +974,10 @@ impl IdlePolicy {
             .iter_mut()
             .find(|state| matches!(state.phase, RulePhase::Running(id) if id == action_id))
         {
-            state.phase = if completion == ActionCompletion::Succeeded {
-                RulePhase::Applied
-            } else {
-                RulePhase::Failed
+            state.phase = match completion {
+                ActionCompletion::Succeeded => RulePhase::Applied,
+                ActionCompletion::Failed => RulePhase::Failed,
+                ActionCompletion::Uncertain => RulePhase::Uncertain,
             };
         }
         Vec::new()
@@ -949,6 +1009,7 @@ impl IdlePolicy {
             caffeine_duration_seconds: self.caffeine_duration_seconds,
             caffeine_expires_at_ms: self.caffeine_expires_at_ms,
             sleep_block_status: self.sleep_block_status.clone(),
+            screen_off_backend: self.screen_off_backend,
             media_playing: self.media == MediaPlayback::Playing,
             active_inhibitors,
             warning: self.fade.map(|token| WarningFade {
@@ -969,6 +1030,10 @@ impl IdlePolicy {
         }
     }
 
+    pub(crate) fn set_screen_off_backend(&mut self, backend: ScreenOffBackend) -> bool {
+        std::mem::replace(&mut self.screen_off_backend, backend) != backend
+    }
+
     fn reset_all(&mut self) -> Vec<IdleEffect> {
         let mut effects = self.cancel_fade();
         for index in 0..self.states.len() {
@@ -980,12 +1045,16 @@ impl IdlePolicy {
 
     fn reset_rule(&mut self, index: usize, effects: &mut Vec<IdleEffect>) {
         match self.states[index].phase {
-            RulePhase::Applied => {
+            phase @ (RulePhase::Applied | RulePhase::Uncertain) => {
                 let rule = &self.config.rules[index];
                 effects.push(IdleEffect::ResumeAction {
                     rule_name: rule.name.clone(),
                     action: rule.action.clone(),
-                    resume_command: rule.resume_command.clone(),
+                    resume_command: if phase == RulePhase::Applied {
+                        rule.resume_command.clone()
+                    } else {
+                        None
+                    },
                 });
             }
             RulePhase::Running(id) => {

@@ -87,6 +87,7 @@ const REGISTRY_PLUGIN_KEYS_V2: Record<string, true> = {
   enabled: true,
   revoked: true,
   migration_reapproval_required: true,
+  authorization_epoch: true,
   requested_capabilities: true,
   approval: true,
 };
@@ -368,7 +369,8 @@ function generateModule(
       return {
         pluginId: manifest.id,
         contentDigest: registry.contentDigest,
-        approvedBusPermissions: registry.approvedCapabilities?.bus ?? {},
+        // Composition already requires approval to cover every manifest permission.
+        approvedBusPermissions: manifest.busPermissions,
         ...descriptor(entry, resolvedServiceSettings),
         entryId: entry.entryId,
         pluginSettings: publicSettings,

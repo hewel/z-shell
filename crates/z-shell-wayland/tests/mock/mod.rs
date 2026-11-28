@@ -29,6 +29,7 @@ use wayland_server::{
 pub enum Protocols {
     Full,
     Partial,
+    FullWithoutOutputDone,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -106,6 +107,7 @@ pub struct Compositor {
     first_global: Option<GlobalId>,
     second_global: Option<GlobalId>,
     first_output: Option<output::WlOutput>,
+    defer_first_output_done: bool,
     xdg_output: Option<xdg_output::ZxdgOutputV1>,
     group: Option<group::ExtWorkspaceGroupHandleV1>,
     workspace: Option<workspace::ExtWorkspaceHandleV1>,
@@ -122,7 +124,7 @@ impl Compositor {
         requests: mpsc::UnboundedSender<Request>,
     ) -> Self {
         // Advertise the extensions first: registry order cannot determine output associations.
-        if matches!(protocols, Protocols::Full) {
+        if !matches!(protocols, Protocols::Partial) {
             handle.create_global::<Self, xdg_outputs::ZxdgOutputManagerV1, _>(3, ());
             handle.create_global::<Self, power_manager::ZwlrOutputPowerManagerV1, _>(1, ());
             handle.create_global::<Self, workspaces::ExtWorkspaceManagerV1, _>(1, ());
@@ -134,6 +136,7 @@ impl Compositor {
             first_global: Some(first_global),
             second_global: None,
             first_output: None,
+            defer_first_output_done: matches!(protocols, Protocols::FullWithoutOutputDone),
             xdg_output: None,
             group: None,
             workspace: None,
@@ -161,6 +164,10 @@ impl Compositor {
         self.first_output.as_ref().unwrap().done();
         self.workspaces.as_ref().unwrap().done();
         self.window.as_ref().unwrap().done();
+    }
+
+    pub fn finish_first_output(&self) {
+        self.first_output.as_ref().unwrap().done();
     }
 
     pub fn fail_power(&mut self) {
@@ -248,7 +255,9 @@ bind!(output::WlOutput, u32, |state,
     output.scale(2);
     output.name(format!("DP-{id}"));
     output.description(format!("Mock monitor {id}"));
-    output.done();
+    if *id != 1 || !state.defer_first_output_done {
+        output.done();
+    }
     if *id == 1 {
         state.first_output = Some(output);
     }
@@ -272,7 +281,7 @@ dispatch!(
             xdg.logical_size(1500, 840);
             if xdg.version() < 3 {
                 xdg.done();
-            } else {
+            } else if output.data::<u32>() != Some(&1) || !state.defer_first_output_done {
                 output.done();
             }
             if output.data::<u32>() == Some(&1) {

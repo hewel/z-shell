@@ -25,6 +25,7 @@ commands_register = [
   "plugin.z-shell.niri.reapply",
 ]
 inhibitors = false
+display_power = true
 kdl_read = ["niri"]
 kdl_manage = ["niri"]
 launcher_providers = ["z-shell/niri:launcher"]

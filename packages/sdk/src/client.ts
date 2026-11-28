@@ -11,6 +11,8 @@ import {
   type CommandDispatchNotification,
   type CommandInvokeResult,
   type CommandSummary,
+  type DisplayPowerDispatchNotification,
+  type DisplayPowerHandler,
   type InhibitorScope,
   type LauncherProviderActivateNotification,
   type LauncherProviderHandlers,
@@ -65,12 +67,20 @@ interface RegisteredCommandEntry {
   readonly handler: CommandHandler;
 }
 
+interface DisplayPowerProvider {
+  readonly handler: DisplayPowerHandler;
+  retiring: boolean;
+}
+
 export class ZShellClient {
   readonly #transport: BusTransport;
   readonly #pending = new Map<RequestId, PendingRequest>();
   readonly #topics = new Map<string, TopicSubscriptionState>();
   readonly #commandHandlers = new Map<string, RegisteredCommandEntry>();
   readonly #launcherProviders = new Map<string, LauncherProviderHandlers>();
+  readonly #displayPowerProviders = new Map<number, DisplayPowerProvider>();
+  readonly #earlyDisplayPowerDispatches: DisplayPowerDispatchNotification[] = [];
+  #displayPowerRegistrations = 0;
   readonly #onError?: ClientErrorListener;
   readonly #unsubLine: Unsubscribe;
   readonly #unsubClose: Unsubscribe;
@@ -275,6 +285,48 @@ export class ZShellClient {
       : Promise.resolve();
   }
 
+  /** Registers the all-output fallback on this Host control connection. */
+  async registerDisplayPowerProvider(
+    pluginId: string,
+    contentDigest: string,
+    handler: DisplayPowerHandler,
+  ): Promise<() => Promise<void>> {
+    this.#displayPowerRegistrations++;
+    try {
+      const { data } = await this.invokeCommand("host.display-power.register", [], {
+        plugin_id: pluginId, content_digest: contentDigest,
+      });
+      const leaseId = data && typeof data === "object" && "lease_id" in data ? data.lease_id : undefined;
+      if (typeof leaseId !== "number" || !Number.isSafeInteger(leaseId) || leaseId <= 0) {
+        throw new Error("display power registration did not return a valid lease_id");
+      }
+      if (this.#closed) throw new Error("z-shell bus client is closed");
+      const provider = { handler, retiring: false };
+      this.#displayPowerProviders.set(leaseId, provider);
+      // Dispatch can arrive before the command response that identifies its handler.
+      for (const dispatch of this.#earlyDisplayPowerDispatches) {
+        if (dispatch.lease_id === leaseId) void this.#handleDisplayPowerDispatch(dispatch, provider);
+      }
+      let unregistered: Promise<void> | undefined;
+      return () => {
+        if (unregistered) return unregistered;
+        provider.retiring = true;
+        if (this.#closed) return unregistered = Promise.resolve();
+        unregistered = this.invokeCommand("host.display-power.unregister", [], { lease_id: leaseId })
+          .catch(error => {
+            if (!this.#closed && !(error instanceof BusRpcError && error.code === "not_found")) {
+              unregistered = undefined;
+              throw error;
+            }
+          })
+          .then(() => { this.#displayPowerProviders.delete(leaseId); });
+        return unregistered;
+      };
+    } finally {
+      if (--this.#displayPowerRegistrations === 0) this.#earlyDisplayPowerDispatches.length = 0;
+    }
+  }
+
   acquireInhibitor(
     scope: InhibitorScope,
     reason: string,
@@ -298,6 +350,8 @@ export class ZShellClient {
     this.#topics.clear();
     this.#commandHandlers.clear();
     this.#launcherProviders.clear();
+    this.#displayPowerProviders.clear();
+    this.#earlyDisplayPowerDispatches.length = 0;
     this.#rejectAllPending(new Error("z-shell bus client closed"));
   }
 
@@ -307,6 +361,8 @@ export class ZShellClient {
     this.#topics.clear();
     this.#commandHandlers.clear();
     this.#launcherProviders.clear();
+    this.#displayPowerProviders.clear();
+    this.#earlyDisplayPowerDispatches.length = 0;
     this.#rejectAllPending(new Error("z-shell bus connection closed"));
   }
 
@@ -419,6 +475,36 @@ export class ZShellClient {
       void this.#handleLauncherQuery(frame.params as LauncherProviderQueryNotification);
     } else if (frame.method === METHODS.LAUNCHER_PROVIDER_ACTIVATE) {
       void this.#handleLauncherActivation(frame.params as LauncherProviderActivateNotification);
+    } else if (frame.method === METHODS.HOST_DISPLAY_POWER_DISPATCH) {
+      const dispatch = frame.params as DisplayPowerDispatchNotification | null;
+      if (!dispatch || !Number.isSafeInteger(dispatch.request_id) || !Number.isSafeInteger(dispatch.lease_id) ||
+          (dispatch.mode !== "on" && dispatch.mode !== "off")) return;
+      const provider = this.#displayPowerProviders.get(dispatch.lease_id);
+      if (provider) void this.#handleDisplayPowerDispatch(dispatch, provider);
+      else if (this.#displayPowerRegistrations > 0) this.#earlyDisplayPowerDispatches.push(dispatch);
+    }
+  }
+
+  async #handleDisplayPowerDispatch(
+    { request_id, lease_id, mode }: DisplayPowerDispatchNotification,
+    provider: DisplayPowerProvider,
+  ): Promise<void> {
+    let reply: { ok: boolean; error?: string };
+    if (provider.retiring) {
+      reply = { ok: false, error: "display power provider is retiring" };
+    } else {
+      try {
+        await provider.handler(mode);
+        reply = { ok: true };
+      } catch (error) {
+        reply = { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    if (!this.#displayPowerProviders.has(lease_id)) return;
+    try {
+      await this.invokeCommand("host.display-power.reply", [], { request_id, lease_id, ...reply });
+    } catch (error) {
+      if (!this.#closed && !(error instanceof BusRpcError && error.code === "not_found")) this.#reportError(error);
     }
   }
 

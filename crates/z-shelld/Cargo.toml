@@ -31,6 +31,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 image = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 zbus = { workspace = true }
 
 [lints]

@@ -204,6 +204,56 @@ describe("@z-shell/sdk (protocol vectors & FixtureTransport)", () => {
     expect(errors).toEqual([]);
     client.close();
   });
+
+  test("keeps a rejected display power unregister retryable without dispatching to the retiring provider", async () => {
+    let activeLease = 0;
+    let nextLease = 1;
+    let unregisterCalls = 0;
+    const replies: unknown[] = [];
+    const handled: string[] = [];
+    const transport = new FixtureTransport(({ params }) => {
+      const { name, payload } = params as { name: string; payload: unknown };
+      if (name === "host.display-power.register") {
+        if (activeLease) return { error: { code: "already_exists", message: "lease held" } };
+        activeLease = nextLease++;
+        return { result: { data: { lease_id: activeLease } } };
+      }
+      if (name === "host.display-power.unregister") {
+        if (++unregisterCalls === 1) {
+          return { error: { code: "resource_exhausted", message: "try again" } };
+        }
+        activeLease = 0;
+      } else if (name === "host.display-power.reply") {
+        replies.push(payload);
+      }
+      return { result: {} };
+    });
+    const client = new ZShellClient(transport);
+    const emit = (lease_id: number) => transport.emitRaw({
+      jsonrpc: "2.0", method: "host.display-power.dispatch",
+      params: { request_id: lease_id, lease_id, mode: "on" },
+    });
+    try {
+      const release = await client.registerDisplayPowerProvider("test/power", "digest", mode => { handled.push(mode); });
+      const first = release();
+      expect(release()).toBe(first);
+      await expect(first).rejects.toMatchObject({ code: "resource_exhausted" });
+      emit(1);
+      expect(replies).toEqual([{ request_id: 1, lease_id: 1, ok: false, error: "display power provider is retiring" }]);
+      expect(handled).toEqual([]);
+
+      await release();
+      await release();
+      expect(unregisterCalls).toBe(2);
+      await client.registerDisplayPowerProvider("test/power", "digest", mode => { handled.push(mode); });
+      emit(2);
+      await Promise.resolve();
+      expect(handled).toEqual(["on"]);
+      expect(replies.at(-1)).toEqual({ request_id: 2, lease_id: 2, ok: true });
+    } finally {
+      client.close();
+    }
+  });
 });
 
 describe("@z-shell/sdk (Live z-shelld dual-socket UDS + z-shell CLI)", () => {

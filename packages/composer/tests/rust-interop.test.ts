@@ -69,6 +69,7 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
           'topics_publish = ["plugin.z-shell.ai-usage.quotas"]',
           'commands_register = ["plugin.z-shell.ai-usage.refresh"]',
           "inhibitors = false",
+          "display_power = true",
           'kdl_read = ["niri"]',
           'kdl_manage = ["niri"]',
           'launcher_providers = ["z-shell/ai-usage:search"]',
@@ -128,6 +129,12 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
 
       const enableRes = runCli(["plugin", "enable", "z-shell/ai-usage"]);
       expect(enableRes.exitCode, enableRes.stderr.toString()).toBe(0);
+
+      // Sync preserves the historical approval but must not expose a removed grant.
+      const manifest = join(pluginDir, "plugin.toml");
+      writeFileSync(manifest, readFileSync(manifest, "utf8").replace("display_power = true\n", ""));
+      const syncRes = runCli(["plugin", "sync", "z-shell/ai-usage"]);
+      expect(syncRes.exitCode, syncRes.stderr.toString()).toBe(0);
 
       // 4. Bun @z-shell/composer reads the exact Rust-generated registry.json and verifies SHA-256 parity!
       const registryPath = join(stateDir, "plugins", "registry.json");
@@ -192,6 +199,7 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
           launcherProviders: ["z-shell/ai-usage:search"],
         },
       });
+      expect(services[0].approvedBusPermissions).not.toHaveProperty("displayPower");
       expect(Object.keys(entryImports)).not.toContain("z-shell/ai-usage:search");
       expect(report.entryInstances.map(instance => instance.instanceId)).not.toContain("not-a-surface");
     } finally {

@@ -27,6 +27,7 @@ const BUS_KEYS: Record<string, true> = {
   topicsPublish: true,
   commandsRegister: true,
   inhibitors: true,
+  displayPower: true,
   kdlRead: true,
   kdlManage: true,
   launcherProviders: true,
@@ -113,6 +114,7 @@ export function normalizeBusPermissions(value?: BusPermissions | null): BusPermi
     "plugin.",
   );
   const inhibitors = booleanValue(input.inhibitors, "bus.inhibitors");
+  const displayPower = booleanValue(input.displayPower, "bus.displayPower");
   const kdlRead = normalizedStrings(input.kdlRead, "bus.kdlRead");
   const kdlManage = normalizedStrings(input.kdlManage, "bus.kdlManage");
   const launcherProviders = normalizedStrings(input.launcherProviders, "bus.launcherProviders");
@@ -121,6 +123,7 @@ export function normalizeBusPermissions(value?: BusPermissions | null): BusPermi
     topicsPublish?: string[];
     commandsRegister?: string[];
     inhibitors?: boolean;
+    displayPower?: boolean;
     kdlRead?: string[];
     kdlManage?: string[];
     launcherProviders?: string[];
@@ -129,6 +132,7 @@ export function normalizeBusPermissions(value?: BusPermissions | null): BusPermi
   if (topicsPublish.length > 0) result.topicsPublish = topicsPublish;
   if (commandsRegister.length > 0) result.commandsRegister = commandsRegister;
   if (inhibitors) result.inhibitors = true;
+  if (displayPower) result.displayPower = true;
   if (kdlRead.length > 0) result.kdlRead = kdlRead;
   if (kdlManage.length > 0) result.kdlManage = kdlManage;
   if (launcherProviders.length > 0) result.launcherProviders = launcherProviders;
@@ -189,6 +193,7 @@ function diffBus(approved: BusPermissions, requested: BusPermissions): BusPermis
     topicsPublish?: string[];
     commandsRegister?: string[];
     inhibitors?: boolean;
+    displayPower?: boolean;
     kdlRead?: string[];
     kdlManage?: string[];
     launcherProviders?: string[];
@@ -203,6 +208,7 @@ function diffBus(approved: BusPermissions, requested: BusPermissions): BusPermis
   if (topicsPublish.length > 0) result.topicsPublish = topicsPublish;
   if (commandsRegister.length > 0) result.commandsRegister = commandsRegister;
   if (approved.inhibitors === true && requested.inhibitors !== true) result.inhibitors = true;
+  if (approved.displayPower === true && requested.displayPower !== true) result.displayPower = true;
   if (kdlRead.length > 0) result.kdlRead = kdlRead;
   if (kdlManage.length > 0) result.kdlManage = kdlManage;
   if (launcherProviders.length > 0) result.launcherProviders = launcherProviders;
@@ -224,7 +230,8 @@ function hasCapabilities(value: PluginCapabilities): boolean {
   ].some((items) => (items?.length ?? 0) > 0) ||
     value.host.shellSurfaces === true ||
     value.host.controlChannel === true ||
-    value.bus.inhibitors === true;
+    value.bus.inhibitors === true ||
+    value.bus.displayPower === true;
 }
 
 export function diffCapabilities(

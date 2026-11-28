@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { setImmediate } from "node:timers/promises";
 import { definePlugin, PLUGIN_API_LEVEL, type PluginContext } from "@z-shell/plugin-api";
 import { BusRpcError, FixtureTransport, ZShellClient } from "@z-shell/sdk";
 import type { ComposedServiceDescriptor } from "../src/plugins/composed.ts";
@@ -384,6 +385,213 @@ describe("startComposedPluginServices", () => {
       controller.dispose();
       client.close();
       hostClient.close();
+    }
+  });
+
+  test("display power uses the verified Host lease and follows Host connection and service replacements", async () => {
+    const service = { ...makeServiceDescriptor("test/plugin", "worker"), approvedBusPermissions: { displayPower: true } };
+    const scope = { plugin_id: service.pluginId, content_digest: service.contentDigest };
+    const seen: string[] = [];
+    const errors: unknown[] = [];
+    const publicTransport = new FixtureTransport(() => ({ result: {} }));
+    const publicClient = new ZShellClient(publicTransport);
+    function host(base: number) {
+      let leaseId = base;
+      const emit = (request_id: number, lease_id: number, mode: "on" | "off") => transport.emitRaw({
+        jsonrpc: "2.0", method: "host.display-power.dispatch", params: { request_id, lease_id, mode },
+      });
+      const transport = new FixtureTransport(({ params }) => {
+        const { name } = params as { name: string };
+        if (name === "host.display-power.register") {
+          ++leaseId;
+          // A public power command can reach the new lease before the register reply.
+          emit(1, leaseId, "off");
+          return { result: { data: { lease_id: leaseId } } };
+        }
+        return { result: {} };
+      });
+      return { client: new ZShellClient(transport), emit,
+        frames: () => transport.sentFrames.map(frame => frame.params),
+      };
+    }
+    const first = host(10), second = host(20);
+    let hostClient: ZShellClient | undefined = first.client;
+    const controller = createComposedServiceController({
+      services: [service],
+      entryImports: { worker: { default: {
+        async setup(ctx: PluginContext) {
+          return await ctx.registerDisplayPowerProvider!(mode => {
+            seen.push(`${ctx.config.generation ?? 0}:${mode}`);
+            if (mode === "on") throw new Error("backend rejected wake");
+          });
+        },
+      } } },
+    }, publicClient, (_, error) => errors.push(error), {
+      hostClient: () => hostClient,
+      dismissShellOverlay() {},
+      registerOverviewHandler: () => () => {},
+    });
+    const rpc = (name: string, payload: unknown) => ({ name: `host.display-power.${name}`, args: [], payload });
+    try {
+      await setImmediate();
+      expect(first.frames()).toEqual([
+        rpc("register", scope),
+        rpc("reply", { request_id: 1, lease_id: 11, ok: true }),
+      ]);
+      first.emit(2, 99, "on");
+      first.emit(3, 11, "on");
+      await setImmediate();
+      expect(first.frames().at(-1)).toEqual(rpc("reply", { request_id: 3, lease_id: 11, ok: false, error: "backend rejected wake" }));
+
+      hostClient = second.client;
+      controller.refreshHostClient();
+      first.emit(4, 11, "off");
+      await setImmediate();
+      expect(first.frames().slice(-2)).toEqual([
+        rpc("unregister", { lease_id: 11 }),
+        rpc("reply", { request_id: 4, lease_id: 11, ok: false, error: "display power provider is retiring" }),
+      ]);
+      expect(second.frames()).toEqual([
+        rpc("register", scope),
+        rpc("reply", { request_id: 1, lease_id: 21, ok: true }),
+      ]);
+
+      controller.restartPlugin(service.pluginId, { generation: 1 });
+      await setImmediate();
+      expect(second.frames().slice(2)).toEqual([
+        rpc("unregister", { lease_id: 21 }),
+        rpc("register", scope),
+        rpc("reply", { request_id: 1, lease_id: 22, ok: true }),
+      ]);
+      expect(seen).toEqual(["0:off", "0:on", "0:off", "1:off"]);
+      expect(publicTransport.sentFrames).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      controller.dispose();
+      await setImmediate();
+      first.client.close();
+      second.client.close();
+      publicClient.close();
+    }
+  });
+
+  test("a failed setup retires its provider and does not rebind it to a new Host", async () => {
+    const service = { ...makeServiceDescriptor("test/power", "worker"), approvedBusPermissions: { displayPower: true } };
+    const retired = Promise.withResolvers<void>();
+    const errors: unknown[] = [];
+    const oldHost = new ZShellClient(new FixtureTransport(({ params }) => {
+      const { name } = params as { name: string };
+      if (name === "host.display-power.unregister") retired.resolve();
+      return { result: { data: { lease_id: 1 } } };
+    }));
+    const replacementTransport = new FixtureTransport(() => ({ result: { data: { lease_id: 2 } } }));
+    const replacement = new ZShellClient(replacementTransport);
+    const publicClient = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
+    let hostClient = oldHost;
+    const controller = createComposedServiceController({
+      services: [service],
+      entryImports: { worker: { default: {
+        async setup(ctx: PluginContext) {
+          await ctx.registerDisplayPowerProvider!(() => {});
+          throw new Error("setup failed after registering");
+        },
+      } } },
+    }, publicClient, (_, error) => errors.push(error), {
+      hostClient: () => hostClient,
+      dismissShellOverlay() {},
+      registerOverviewHandler: () => () => {},
+    });
+    try {
+      await retired.promise;
+      expect(errors).toEqual([new Error("setup failed after registering")]);
+      hostClient = replacement;
+      controller.refreshHostClient();
+      await setImmediate();
+      expect(replacementTransport.sentFrames).toEqual([]);
+    } finally {
+      controller.dispose();
+      oldHost.close();
+      replacement.close();
+      publicClient.close();
+    }
+  });
+
+  test("Host handoff retries retirement and waits for the shared authority before taking over", async () => {
+    const service = { ...makeServiceDescriptor("test/power", "worker"), approvedBusPermissions: { displayPower: true } };
+    const installed = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    const handled = Promise.withResolvers<void>();
+    const seen: string[] = [];
+    let owner: "old" | "delayed" | "new" | undefined;
+    let retireAttempts = 0;
+    const oldHost = new ZShellClient(new FixtureTransport(({ params }) => {
+      const { name } = params as { name: string };
+      if (name === "host.display-power.register") {
+        owner = "old";
+        return { result: { data: { lease_id: 1 } } };
+      }
+      if (name === "host.display-power.unregister") {
+        if (++retireAttempts === 1) {
+          seen.push("old:busy");
+          return { error: { code: "resource_exhausted", message: "try again" } };
+        }
+        seen.push("old:retired");
+        owner = "delayed";
+      }
+      return { result: {} };
+    }));
+    const replacementTransport = new FixtureTransport(({ params }) => {
+      const { name } = params as { name: string };
+      if (name === "host.display-power.register") {
+        if (owner) {
+          seen.push(`new:blocked-by-${owner}`);
+          if (owner === "delayed") owner = undefined;
+          return { error: { code: "already_exists", message: "lease held" } };
+        }
+        seen.push("new:registered");
+        owner = "new";
+        replacementTransport.emitRaw({
+          jsonrpc: "2.0", method: "host.display-power.dispatch",
+          params: { request_id: 3, lease_id: 2, mode: "on" },
+        });
+        return { result: { data: { lease_id: 2 } } };
+      }
+      if (name === "host.display-power.unregister") {
+        owner = undefined;
+        released.resolve();
+      }
+      return { result: {} };
+    });
+    const replacement = new ZShellClient(replacementTransport);
+    const publicClient = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
+    let hostClient = oldHost;
+    const controller = createComposedServiceController({
+      services: [service],
+      entryImports: { worker: { default: {
+        async setup(ctx: PluginContext) {
+          await ctx.registerDisplayPowerProvider!(mode => { if (mode === "on") handled.resolve(); });
+          installed.resolve();
+        },
+      } } },
+    }, publicClient, undefined, {
+      hostClient: () => hostClient,
+      dismissShellOverlay() {},
+      registerOverviewHandler: () => () => {},
+    });
+    try {
+      await installed.promise;
+      hostClient = replacement;
+      controller.refreshHostClient();
+      await handled.promise;
+      expect(seen).toEqual(["old:busy", "old:retired", "new:blocked-by-delayed", "new:registered"]);
+      controller.dispose();
+      await released.promise;
+      expect(owner).toBeUndefined();
+    } finally {
+      controller.dispose();
+      oldHost.close();
+      replacement.close();
+      publicClient.close();
     }
   });
 });

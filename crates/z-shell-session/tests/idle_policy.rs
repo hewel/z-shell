@@ -1,7 +1,7 @@
 use z_shell_protocol::{InhibitorEntry, InhibitorScope, TopicOwner};
 use z_shell_session::idle::{
     ActionCompletion, Caffeine, IdleAction, IdleConfig, IdleEffect, IdlePolicy, IdleRule,
-    LockState, MediaPlayback, SleepState,
+    LockState, MediaPlayback, ScreenOffState, SleepState,
 };
 
 fn rule(name: &str, action: IdleAction, fade: u32) -> IdleRule {
@@ -440,14 +440,17 @@ fn reconcile_lagged_screen_off_recovers_running_actions_and_prunes_cancelled_ent
     };
     assert_eq!(
         policy.reconcile_lagged_screen_off(),
-        (vec![action_id], false)
+        (vec![action_id], ScreenOffState::Inactive)
     );
     assert!(
         policy
             .action_completed(action_id, ActionCompletion::Succeeded)
             .is_empty()
     );
-    assert_eq!(policy.reconcile_lagged_screen_off(), (Vec::new(), true));
+    assert_eq!(
+        policy.reconcile_lagged_screen_off(),
+        (Vec::new(), ScreenOffState::Applied)
+    );
 
     // Resume clears Applied and rearms a new watch.
     let resume_effects = policy.activity();
@@ -473,7 +476,10 @@ fn reconcile_lagged_screen_off_recovers_running_actions_and_prunes_cancelled_ent
         other => panic!("expected RunAction, got {other:?}"),
     };
     let _ = policy.activity();
-    assert_eq!(policy.reconcile_lagged_screen_off(), (Vec::new(), false));
+    assert_eq!(
+        policy.reconcile_lagged_screen_off(),
+        (Vec::new(), ScreenOffState::Inactive)
+    );
     // Even if a queued RunAction(cancelled_id) completes afterward, it immediately emits ResumeAction.
     let late_effects = policy.action_completed(cancelled_id, ActionCompletion::Succeeded);
     assert_eq!(

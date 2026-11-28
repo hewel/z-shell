@@ -17,16 +17,20 @@ const workspaces = [{ id: 10, idx: 1, output: "DP-1", name: "Work", is_active: t
 const windows = [{ id: 42, workspace_id: 10, title: "Terminal", app_id: "org.example.Terminal", is_floating: false,
   is_focused: true, is_urgent: false, layout: { pos_in_scrolling_layout: [2, 1], tile_pos_in_workspace_view: [10, 20], tile_size: [900, 800] } }];
 
-function compositor(short = false, delayConfigStatus = false) {
+function compositor(short = false, delayConfigStatus = false, delayEventStream = false) {
   let liveOutputs: Readonly<Record<string, unknown>> = outputs;
   let overviewOpen = false, overviewAtHandshake = false, dropRequests = false;
   const boot = new Map<string, unknown>([
     ["Version", { Version: "26.04" }], ["Workspaces", { Workspaces: workspaces }],
     ["Windows", { Windows: windows }], ["KeyboardLayouts", { KeyboardLayouts: { names: ["English", "German"], current_idx: 0 } }],
-    ["EventStream", "Handled"],
   ]);
   const connections: { frames: unknown[]; closed: boolean; emit(value: unknown): void; disconnect(): void }[] = [];
   let oneShotReply = { Ok: "Handled" } as { Ok?: unknown; Err?: string };
+  const beginStreaming = (connection: typeof connections[number]) => {
+    connection.emit({ Ok: "Handled" });
+    connection.emit({ OverviewOpenedOrClosed: { is_open: overviewOpen } });
+    if (!delayConfigStatus) connection.emit({ ConfigLoaded: { failed: true } });
+  };
   let outputReply = { Ok: { OutputConfigChanged: "Applied" } };
   const host: NiriHost = {
     connectUnixSocket(path, { framing, onMessage, onClose }) {
@@ -41,11 +45,8 @@ function compositor(short = false, delayConfigStatus = false) {
             if (short && ["Version", "KeyboardLayouts", "OverviewState"].includes(value)) return;
             if (value === "Outputs") connection.emit({ Ok: { Outputs: liveOutputs } });
             else if (value === "OverviewState") connection.emit({ Ok: { OverviewState: { is_open: overviewAtHandshake } } });
+            else if (value === "EventStream" && !delayEventStream) beginStreaming(connection);
             else if (boot.has(value)) connection.emit({ Ok: boot.get(value) });
-            if (value === "EventStream") {
-              connection.emit({ OverviewOpenedOrClosed: { is_open: overviewOpen } });
-              if (!delayConfigStatus) connection.emit({ ConfigLoaded: { failed: true } });
-            }
           } else if (dropRequests) connection.disconnect();
           else if (typeof value === "object" && value && "Output" in value) connection.emit(outputReply);
           else connection.emit(oneShotReply);
@@ -56,6 +57,8 @@ function compositor(short = false, delayConfigStatus = false) {
   };
   return { host, connections,
     failRequest(message: string) { oneShotReply = { Err: message }; },
+    acknowledgeRequest(value: unknown) { oneShotReply = { Ok: value }; },
+    settleStream() { beginStreaming(connections.at(-1)!); },
     dropOneShotRequests(drop: boolean) { dropRequests = drop; },
     setOutputPresent(present: boolean) { liveOutputs = present ? outputs : {}; },
     setOutputReply(status: "Applied" | "OutputWasMissing") { outputReply = { Ok: { OutputConfigChanged: status } }; },
@@ -71,8 +74,10 @@ function node(name: string, value?: string | number, children: KdlNodeAst[] | nu
 async function mount(options: {
   config?: Partial<NiriConfig>; unsupported?: boolean; short?: boolean; nodes?: KdlNodeAst[]; documents?: KdlReadData["documents"];
   wired?: boolean; rejectBlur?: boolean; rejectPatch?: boolean; overviewOpen?: boolean; delayConfigStatus?: boolean;
+  delayEventStream?: boolean;
+  delayPowerRegistration?: Promise<unknown>;
 } = {}) {
-  const socket = compositor(options.short, options.delayConfigStatus);
+  const socket = compositor(options.short, options.delayConfigStatus, options.delayEventStream);
   if (options.overviewOpen) socket.setOverview(true);
   const states: NiriSnapshot[] = [];
   const commits: { fragment: string; content: string | null }[] = [];
@@ -83,6 +88,8 @@ async function mount(options: {
   const timers = new Set<{ at: number; run: () => void }>();
   let now = 0, id = 0, revision = 1, dismissed = 0, stageId = 0;
   let nodes = options.nodes ?? [];
+  type PowerHandler = (mode: "on" | "off") => void | Promise<void>;
+  const powerLeases: { handler: PowerHandler; released: boolean }[] = [];
   let overview: (() => void | Promise<void>) | undefined;
   const fixture = new FixtureTransport(frame => {
     const params = frame.params as Record<string, unknown>;
@@ -137,6 +144,12 @@ async function mount(options: {
   }, undefined, {
     kdl, async patchPluginSettings(patch) { patches.push(patch); return !options.rejectPatch; }, dismissShellOverlay() { dismissed++; },
     registerOverviewHandler(handler) { overview = handler; return () => { overview = undefined; }; },
+    async registerDisplayPowerProvider(handler: PowerHandler) {
+      const lease = { handler, released: false };
+      powerLeases.push(lease);
+      await options.delayPowerRegistration;
+      return async () => { lease.released = true; };
+    },
   }));
   await setImmediate();
   function topicId(name: string): number { return ["theme", "settings", "wayland.outputs", "kdl.niri.changed"].indexOf(name) + 1; }
@@ -145,6 +158,7 @@ async function mount(options: {
       revision: ++revision, source_baseline: false, data });
   }
   return { ...socket, calls, commits, rollbacks, patches, timers, fixture,
+    powerLeases,
     get snapshot() { return states.at(-1)!; }, get dismissed() { return dismissed; },
     get overviewRegistered() { return overview !== undefined; },
     overview: () => overview?.(), publish,
@@ -176,11 +190,76 @@ test("unsupported Niri settles without opening a socket, retrying or writing KDL
   try {
     expect(app.snapshot).toMatchObject({ capability: "unsupported", resetting: false });
     expect(app.overviewRegistered).toBe(false);
+    expect(app.powerLeases).toEqual([]);
     expect(app.connections).toEqual([]);
     expect(app.commits).toEqual([]);
     expect(app.calls).not.toContain("read");
     expect(app.timers.size).toBe(0);
   } finally { await app.stop(); }
+});
+
+test("display power leases follow a settled Niri stream and require acknowledged actions", async () => {
+  const app = await mount({ delayEventStream: true, config: { max_queue_depth: 8 } });
+  try {
+    expect(app.powerLeases).toEqual([]);
+    app.settleStream();
+    await setImmediate();
+    const first = app.powerLeases[0]!;
+    expect(first).toBeDefined();
+    await first.handler("off");
+    await first.handler("on");
+    expect(app.connections.slice(1).map(({ frames }) => frames)).toEqual([
+      [{ Action: { PowerOffMonitors: {} } }],
+      [{ Action: { PowerOnMonitors: {} } }],
+    ]);
+    app.failRequest("Niri rejected power off");
+    await expect(Promise.resolve().then(() => first.handler("off"))).rejects.toThrow("Niri rejected power off");
+    app.acknowledgeRequest({ Unexpected: true });
+    await expect(Promise.resolve().then(() => first.handler("on"))).rejects.toThrow("Handled");
+
+    app.connections[0]!.disconnect();
+    expect(first.released).toBe(true);
+    await expect(Promise.resolve().then(() => first.handler("off"))).rejects.toThrow("stream is not active");
+    await app.advance(1000);
+    expect(app.powerLeases).toHaveLength(1);
+    app.settleStream();
+    await setImmediate();
+    const second = app.powerLeases[1]!;
+    expect(second).toBeDefined();
+    for (let i = 0; i < 9; i++) app.connections.at(-1)!.emit({ WindowFocusChanged: { id: null } });
+    expect(second.released).toBe(true);
+    await app.advance(1000);
+    app.settleStream();
+    await setImmediate();
+    const third = app.powerLeases[2]!;
+    expect(third).toBeDefined();
+    const stopping = app.stop();
+    expect(third.released).toBe(true);
+    await stopping;
+  } finally { await app.stop(); }
+});
+
+test("a display power registration that resolves after disconnect is released before replacement", async () => {
+  const gate = Promise.withResolvers<void>();
+  const app = await mount({ delayPowerRegistration: gate.promise });
+  try {
+    const first = app.powerLeases[0]!;
+    expect(first).toBeDefined();
+    app.connections[0]!.disconnect();
+    await expect(Promise.resolve().then(() => first.handler("off"))).rejects.toThrow("stream is not active");
+    await app.advance(1000);
+    expect(app.snapshot.capability).toBe("available");
+    expect(app.powerLeases).toHaveLength(1);
+    gate.resolve();
+    await setImmediate();
+    expect(first.released).toBe(true);
+    expect(app.powerLeases[1]?.released).toBe(false);
+    await app.powerLeases[1]!.handler("on");
+    expect(app.connections.at(-1)?.frames).toEqual([{ Action: { PowerOnMonitors: {} } }]);
+  } finally {
+    gate.resolve();
+    await app.stop();
+  }
 });
 
 test("an open Overview source baseline does not dismiss overlays on connect or reconnect", async () => {
