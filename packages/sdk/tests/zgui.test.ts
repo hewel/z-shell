@@ -89,14 +89,15 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
     expect(getMountedShellLayerNamespaces()).toEqual([
       { name: "wallpaper", output: null, namespace: "z-shell-wallpaper" },
     ]);
+    expect(open[0]).toMatchObject({ name: "wallpaper", placement: { namespace: "z-shell-wallpaper", height: 5 } });
 
     flush(() => { setName("dock"); setOutput("DP-2"); setNamespace("z-shell-dock"); });
     expect(getMountedShellLayerNamespaces()).toEqual([
       { name: "dock", output: "DP-2", namespace: "z-shell-dock" },
     ]);
-    expect(open[1]).toMatchObject({ name: "dock", placement: { output: "DP-2", height: 5 } });
+    expect(open[1]).toMatchObject({ name: "dock", placement: { output: "DP-2", namespace: "z-shell-dock", height: 5 } });
     flush(() => { setHeight(50); });
-    expect(update[0]).toMatchObject({ id: 2, placement: { output: "DP-2", height: 50 } });
+    expect(update[0]).toMatchObject({ id: 2, placement: { output: "DP-2", namespace: "z-shell-dock", height: 50 } });
     layer.dispose();
     expect(getMountedShellLayerNamespaces()).toEqual([]);
     expect(close).toEqual([1, 2]);

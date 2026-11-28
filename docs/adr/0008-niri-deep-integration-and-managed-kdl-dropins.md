@@ -25,6 +25,6 @@
 
 ## Consequences
 
-- Cross-repo Phase 0 work in `zgui-js` is required to wire `<LayerSurface namespace>` through `zgui-host` before `apps/shell` and `z-shell/niri` `rules.kdl` generation can target distinct layer namespaces.
+- `zgui-js` 0.1.4 forwards `<LayerSurface namespace>` through `zgui-host`, allowing `apps/shell` and the `z-shell/niri` managed `rules.kdl` to use distinct layer namespaces.
 - `plugins/niri-overview` is retired and replaced in place by `plugins/niri` across bundled seeds, tests, and documentation prior to Store v1 freeze.
 - Other KDL-configured tools can reuse `z-shelld`'s path-scoped KDL AST and **Managed drop-in** primitives via explicit capability declarations without adding tool-specific code to `z-shelld`.

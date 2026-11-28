@@ -266,14 +266,19 @@ export function expectCleanPreview(result: PreviewResult, captureCount: number, 
 
 export type RecordedBlurRegion = "none" | "full" | readonly DeviceBounds[];
 
+export function readCaptureFrame(out: string, surface: string, captureId: string) {
+  return JSON.parse(readFileSync(join(out, "captures/surfaces", surface, `${captureId}.frame.json`), "utf8")) as {
+    readonly renderer: { readonly alphaMode: string };
+    readonly blurRegion?: RecordedBlurRegion;
+    readonly windowGeometry?: DeviceBounds;
+    readonly layer?: { readonly namespace?: string };
+  };
+}
+
 export function readCapture(out: string, surface: string, captureId: string) {
   const capture = join(out, "captures/surfaces", surface, captureId);
   return {
-    frame: JSON.parse(readFileSync(`${capture}.frame.json`, "utf8")) as {
-      readonly renderer: { readonly alphaMode: string };
-      readonly blurRegion?: RecordedBlurRegion;
-      readonly windowGeometry?: DeviceBounds;
-    },
+    frame: readCaptureFrame(out, surface, captureId),
     tree: JSON.parse(readFileSync(`${capture}.tree.json`, "utf8")) as {
       readonly nodes: readonly PreviewTreeNode[];
     },

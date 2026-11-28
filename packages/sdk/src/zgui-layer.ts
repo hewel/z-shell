@@ -25,7 +25,6 @@ export function ShellLayerSurface(props: LayerSurfaceProps & { readonly namespac
     value => { mounted.set(mount, value); },
   );
   onCleanup(() => { mounted.delete(mount); });
-  // zgui 0.1.3 ignores namespace in its placement allowlist. Keep every prop reactive for newer hosts.
   return LayerSurface(props);
 }
 

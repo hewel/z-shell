@@ -39,7 +39,7 @@ import {
   INITIAL_SNAPSHOT_AT_MS,
   buildShellPreviewFixture,
 } from "../../../apps/shell/tests/fixture-builder.ts";
-import { createPreviewWorkspace, createVirtualTimeline, expectCleanPreview, readCapture, runPreview, zguiHost } from "../../../apps/shell/tests/preview-harness.ts";
+import { createPreviewWorkspace, createVirtualTimeline, expectCleanPreview, readCapture, readCaptureFrame, runPreview, zguiHost } from "../../../apps/shell/tests/preview-harness.ts";
 import {
   THEME_BRIDGES_DEFAULTS,
   createThemeBridgesPlugin,
@@ -468,6 +468,8 @@ describe("First-party reference plugins end-to-end", () => {
               { name: "niri-workspaces-dp-1", output: "dp-1", namespace: "z-shell-overlay" },
             ]) },
           } },
+          { id: "capture-niri-overview", op: "capture", surface: "niri-workspaces-dp-1", captureId: "niri-overview" },
+          { id: "capture-niri-backdrop", op: "capture", surface: "bar-backdrop-dp-1", captureId: "niri-backdrop" },
           { id: "focus-workspace", op: "pointer.click", button: "primary", target: { surface: "niri-workspaces-dp-1", testId: "niri-ws-1" } },
           { id: "focus-window", op: "pointer.click", button: "primary", target: { surface: "niri-workspaces-dp-1", testId: "niri-win-11" } },
           { id: "move-column", op: "pointer.click", button: "primary", target: { surface: "niri-workspaces-dp-1", testId: "niri-column-to-2" } },
@@ -575,7 +577,9 @@ describe("First-party reference plugins end-to-end", () => {
 
       expect(zguiHost && Bun.which(zguiHost)).not.toBeNull();
       const result = runPreview(published.dist, fixture, scenario, previewOut);
-      expectCleanPreview(result, 5, 16);
+      expectCleanPreview(result, 7, 16);
+      expect(readCaptureFrame(previewOut, "niri-workspaces-dp-1", "niri-overview").layer?.namespace).toBe("z-shell-overlay");
+      expect(readCaptureFrame(previewOut, "bar-backdrop-dp-1", "niri-backdrop").layer?.namespace).toBe("z-shell-backdrop");
 
       const pixelRgba = (image: ReturnType<typeof readCapture>["image"], x: number, y: number) => {
         const index = (y * image.width + x) * 4;
@@ -586,6 +590,7 @@ describe("First-party reference plugins end-to-end", () => {
         ["docked", "docked-idle", "docked-hover"],
       ] as const) {
         const idle = readCapture(previewOut, "bar-dp-1", idleId);
+        expect(idle.frame.layer?.namespace, `${mode} bar namespace`).toBe("z-shell-bar");
         const hovered = readCapture(previewOut, "bar-dp-1", hoverId);
         const slot = hovered.tree.nodes.find(n => n.testId === "bar-plugin-slot-ai-quota-bar")!.boundsDevice!;
         const btn = hovered.tree.nodes.find(n => n.testId === "plugin-ai-usage-widget")!.boundsDevice!;

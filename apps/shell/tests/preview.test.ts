@@ -74,6 +74,10 @@ describe("apps/shell preview", () => {
       for (const capture of [dpBar, hdmiBar, dpWallpaper, hdmiWallpaper, trayMenu]) {
         expect(capture.frame.renderer.alphaMode).toBe("PreMultiplied");
       }
+      expect(dpBar.frame.layer?.namespace).toBe("z-shell-bar");
+      expect(hdmiBar.frame.layer?.namespace).toBe("z-shell-bar");
+      expect(dpWallpaper.frame.layer?.namespace).toBe("z-shell-wallpaper");
+      expect(hdmiWallpaper.frame.layer?.namespace).toBe("z-shell-wallpaper");
 
       // Floating top bar includes transparent shadowBleed (10px top, 22px bottom, 14px sides).
       expect([dpBar.image.width, dpBar.image.height]).toEqual([1440, 64]);
@@ -892,6 +896,10 @@ describe("apps/shell preview", () => {
       for (const capture of [toasts, osd, idle, kimpanel]) {
         expect(capture.frame.renderer.alphaMode).toBe("PreMultiplied");
       }
+      expect(toasts.frame.layer?.namespace).toBe("z-shell-notifications");
+      expect(osd.frame.layer?.namespace).toBe("z-shell-osd");
+      expect(idle.frame.layer?.namespace).toBe("z-shell-backdrop");
+      expect(kimpanel.frame.layer?.namespace).toBe("z-shell-kimpanel");
 
       expect(pixel(toasts.image, 0, 0)).toEqual([0, 0, 0, 0]);
       expect(treeNode(toasts.tree, "toast-card-1").boundsDevice).toBeDefined();
@@ -1079,6 +1087,8 @@ describe("apps/shell preview", () => {
       expect(previewSurfaces(out, "launcher-closed-surfaces")).not.toContain("launcher-overlay");
       const dock = readCapture(out, "dock-dp-1", "dock-dp-1");
       const launcher = readCapture(out, "launcher-overlay", "launcher-overlay");
+      expect(dock.frame.layer?.namespace).toBe("z-shell-dock");
+      expect(launcher.frame.layer?.namespace).toBe("z-shell-overlay");
       expect(dock.frame.renderer.alphaMode).toBe("PreMultiplied");
       expect(launcher.frame.renderer.alphaMode).toBe("PreMultiplied");
       expect(pixel(dock.image, 0, 0)).toEqual([0, 0, 0, 0]);
