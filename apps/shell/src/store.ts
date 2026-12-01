@@ -1036,6 +1036,15 @@ export function createShellStore(): ShellStore {
           flush(closeSettingsWindow);
           return { settingsWindowOpen: false };
         }
+        if (
+          action === "privacy" &&
+          !pluginSettingsPages().some((page) => page.id === action || page.pluginId === action)
+        ) {
+          return {
+            error:
+              'Settings tab "privacy" was replaced. Use "settings notifications" or "settings clipboard".',
+          };
+        }
         flush(() =>
           openSettingsWindow(typeof action === "string" && action !== "open" ? action : undefined),
         );

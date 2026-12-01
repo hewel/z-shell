@@ -106,9 +106,37 @@ fn saves_toast_preferences_when_notification_history_uses_defaults() {
             "persist_history": true,
             "max_entries": 100,
             "output": "DP-9",
-            "show_over_fullscreen": "all"
+            "show_over_fullscreen": "all",
+            "position": "clock"
         })
     );
+}
+
+#[test]
+fn notification_position_round_trips_as_the_only_nondefault_setting() {
+    let (_dir, store) = test_store();
+    for position in [
+        "top-left",
+        "top-center",
+        "top-right",
+        "bottom-left",
+        "bottom-center",
+        "bottom-right",
+        "clock",
+    ] {
+        let patch = json!({ "notifications": { "position": position } });
+        let settings = store
+            .patch_settings(patch.as_object().unwrap())
+            .expect("patch notification position");
+        store.save_settings(&settings).expect("save settings");
+
+        let reloaded = store.load_settings().expect("reload settings");
+        assert_eq!(
+            json!(reloaded.public_summary().notifications)["position"],
+            position,
+            "notification position must survive saving and reloading settings"
+        );
+    }
 }
 
 #[test]

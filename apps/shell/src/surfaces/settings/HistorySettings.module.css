@@ -14,19 +14,13 @@
   gap: 8px;
 }
 
-.switchRow {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-}
-
 .popupSettingsRow {
   display: flex;
   align-items: flex-start;
   gap: 8px;
 }
 
-.outputTrigger {
+.pickerTrigger {
   display: flex;
   align-items: center;
   width: 100%;
@@ -37,12 +31,12 @@
   background-color: var(--color-surface-container);
   color: var(--color-on-surface);
 
-  &:active .outputTriggerInner {
+  &:active .pickerTriggerInner {
     transform: scale(0.975);
   }
 }
 
-.outputTriggerInner {
+.pickerTriggerInner {
   width: 100%;
   min-width: 0px;
   align-items: center;
@@ -51,7 +45,7 @@
   transition: transform var(--motion-duration-short2) var(--motion-easing-standard);
 }
 
-.outputTriggerLabel {
+.pickerTriggerLabel {
   font-size: 12px;
   min-width: 0px;
   overflow: hidden;
@@ -59,7 +53,7 @@
   white-space: nowrap;
 }
 
-.outputChoices {
+.pickerChoices {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -168,13 +162,13 @@
   gap: 1px;
 }
 
-.retentionLabel {
+.fieldLabel {
   font-size: 12px;
   font-weight: 500;
   color: var(--color-on-surface);
 }
 
-.retentionHint {
+.fieldHint {
   font-size: 11px;
   color: var(--color-on-surface-variant);
 }

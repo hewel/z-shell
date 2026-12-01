@@ -2468,6 +2468,41 @@ describe("apps/shell preview", () => {
         });
         timeline.advance("new-batch", 450);
         capture("all");
+        // Keep the same batch on screen while its global position changes.
+        const fixedPositions = [
+          "top-left",
+          "top-center",
+          "top-right",
+          "bottom-left",
+          "bottom-center",
+          "bottom-right",
+        ] as const;
+        updates.push({
+          topic: "desktop.notifications",
+          atMs: timeline.after(5),
+          revision: 4,
+          data: {
+            ...batch,
+            popups: [...batch.popups, { ...batch.popups[0], id: 3, app_name: "Mail" }],
+          },
+        });
+        for (const [index, position] of fixedPositions.entries()) {
+          const prefs = settings("critical", position === "bottom-right" ? "right" : "top");
+          updates.push({
+            topic: "settings",
+            atMs: timeline.after(10),
+            revision: 4 + index,
+            data: { ...prefs, notifications: { ...prefs.notifications, position } },
+          });
+          timeline.advance(`move-${position}`, 450);
+          capture(position);
+          if (position === "top-left") capture("top-critical", urgent);
+          if (position === "bottom-right") {
+            capture("side-critical", urgent);
+            capture("side-bar", "bar-external");
+          }
+          if (position === "bottom-left") capture("bottom-critical", urgent);
+        }
         writeFileSync(
           fixture,
           JSON.stringify(
@@ -2491,13 +2526,11 @@ describe("apps/shell preview", () => {
             steps: timeline.steps,
           }),
         );
-        expectCleanPreview(runPreview(fixture, scenario, out), 7, 0);
+        expectCleanPreview(runPreview(fixture, scenario, out), 17, 0);
         const quiet = readCapture(out, normal, "quiet");
         expect(quiet.frame.layer).toMatchObject({ output: "external", layer: "top" });
-        const clock = treeNode(
-          readCapture(out, "bar-external", "clock").tree,
-          "bar-clock",
-        ).boundsLogical!;
+        const topBar = readCapture(out, "bar-external", "clock");
+        const clock = treeNode(topBar.tree, "bar-clock").boundsLogical!;
         expect(
           Math.abs(
             quiet.frame.layer!.margin.left + quiet.image.width / 2 - (clock.x + clock.width / 2),
@@ -2522,6 +2555,58 @@ describe("apps/shell preview", () => {
         expect(next.frame.layer).toMatchObject({ output: "external", layer: "overlay" });
         expect(next.frame.layer!.margin.left).toBeLessThan(100);
         expect(next.frame.layer!.margin.top).toBeGreaterThan(quiet.frame.layer!.margin.top);
+        const topCritical = readCapture(out, urgent, "top-critical");
+        const topCard = treeNode(topCritical.tree, "toast-card-2").boundsLogical!;
+        expect(topCritical.frame.layer!.margin.top + topCard.y).toBeGreaterThanOrEqual(
+          topBar.frame.layer!.exclusiveZone,
+        );
+        const sideCritical = readCapture(out, urgent, "side-critical");
+        const sideCard = treeNode(sideCritical.tree, "toast-card-2").boundsLogical!;
+        const sideBar = readCapture(out, "bar-external", "side-bar").frame.layer!;
+        expect(sideCritical.frame.layer!.anchor).toContain("right");
+        const rightInset =
+          sideCritical.frame.layer!.margin.right +
+          sideCritical.image.width -
+          sideCard.x -
+          sideCard.width;
+        expect(rightInset).toBeGreaterThanOrEqual(sideBar.exclusiveZone);
+        for (const position of fixedPositions) {
+          const { frame, image, tree } = readCapture(out, normal, position);
+          const { anchor, margin } = frame.layer!;
+          const first = treeNode(tree, "toast-card-1").boundsLogical!;
+          const second = treeNode(tree, "toast-card-3").boundsLogical!;
+          const originX = anchor.includes("right")
+            ? external.width - margin.right - image.width
+            : margin.left;
+          const left = originX + first.x;
+          const right = external.width - (left + first.width);
+          if (position.endsWith("left")) expect(left).toBeLessThan(50);
+          else if (position.endsWith("right")) {
+            const reserved = position === "bottom-right" ? sideBar.exclusiveZone : 0;
+            expect(right).toBeGreaterThanOrEqual(reserved);
+            expect(right).toBeLessThan(reserved + 50);
+          } else expect(Math.abs(right - left)).toBeLessThan(12);
+
+          if (position.startsWith("top")) {
+            expect(anchor).toContain("top");
+            expect(first.y + first.height).toBeLessThanOrEqual(second.y);
+          } else {
+            expect(anchor).toContain("bottom");
+            expect(second.y + second.height).toBeLessThanOrEqual(first.y);
+            if (position === "bottom-left") {
+              const critical = readCapture(out, urgent, "bottom-critical");
+              expect(critical.frame.layer!.anchor).toContain("bottom");
+              const head = treeNode(critical.tree, "toast-card-2").boundsLogical!;
+              const edgeGap =
+                critical.frame.layer!.margin.bottom + critical.image.height - head.y - head.height;
+              expect(edgeGap).toBeGreaterThanOrEqual(0);
+              expect(edgeGap).toBeLessThan(50);
+              expect(margin.bottom + image.height - first.y - first.height).toBeGreaterThanOrEqual(
+                edgeGap + head.height,
+              );
+            }
+          }
+        }
       } finally {
         cleanup();
       }
@@ -5525,9 +5610,9 @@ export function installTestActivationShim(): void {
   );
 
   previewTest(
-    "ADR-0009 Privacy & history settings pane (keyring status, retention, clear unpinned/all, DND) and Idle immediate rule sync + restore defaults",
+    "Clipboard history and Notifications settings preserve history controls, and Idle rules sync and restore",
     () => {
-      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-privacy-idle-");
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-history-idle-");
       const monitor = {
         id: "dp-1",
         name: "DP-1",
@@ -5550,20 +5635,20 @@ export function installTestActivationShim(): void {
         timeline.step({ id: "ready", op: "settle" });
 
         timeline.step({
-          id: "open-settings-privacy",
+          id: "open-settings-clipboard",
           op: "service.emit",
           channel: "control.message",
           value: {
-            args: ["settings", "privacy"],
-            reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"privacy"}' },
+            args: ["settings", "clipboard"],
+            reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"clipboard"}' },
           },
         });
-        timeline.advance("privacy-open-settle", 250);
+        timeline.advance("clipboard-open-settle", 250);
         timeline.step({
-          id: "capture-privacy",
+          id: "capture-clipboard",
           op: "capture",
           surface: "settings-window",
-          captureId: "settings-privacy",
+          captureId: "settings-clipboard",
         });
 
         // 1. Toggle clipboard encrypted persistence off -> host settings.patch
@@ -5630,6 +5715,19 @@ export function installTestActivationShim(): void {
 
         // 4. Toggle DND & clear notifications -> public notifications.set-dnd & notifications.clear
         timeline.step({
+          id: "nav-notifications",
+          op: "pointer.click",
+          target: { surface: "settings-window", testId: "settings-nav-notifications" },
+          button: "primary",
+        });
+        timeline.advance("notifications-open-settle", 300);
+        timeline.step({
+          id: "capture-notifications",
+          op: "capture",
+          surface: "settings-window",
+          captureId: "settings-notifications",
+        });
+        timeline.step({
           id: "toggle-privacy-dnd",
           op: "pointer.click",
           target: { surface: "settings-window", testId: "settings-privacy-dnd" },
@@ -5660,7 +5758,7 @@ export function installTestActivationShim(): void {
         // 5. Switch to Idle & sleep tab: rule switch commits immediately without clicking Apply,
         //    and "Restore defaults" sends { idle: { rules: null } }.
         timeline.step({
-          id: "nav-idle-from-privacy",
+          id: "nav-idle-from-notifications",
           op: "pointer.click",
           target: { surface: "settings-window", testId: "settings-nav-idle" },
           button: "primary",
@@ -5835,17 +5933,18 @@ export function installTestActivationShim(): void {
         );
 
         const result = runPreview(fixture, scenario, out);
-        expectCleanPreview(result, 2, 0);
+        expectCleanPreview(result, 3, 0);
 
-        const privacy = readCapture(out, "settings-window", "settings-privacy");
-        expect(privacy.tree.nodes.some((node) => node.text === "Encrypted · Keyring")).toBe(true);
+        const clipboard = readCapture(out, "settings-window", "settings-clipboard");
+        const notifications = readCapture(out, "settings-window", "settings-notifications");
+        expect(clipboard.tree.nodes.some((node) => node.text === "Encrypted · Keyring")).toBe(true);
         expect(
-          privacy.tree.nodes.some((node) => node.text === "Memory only · Keyring locked"),
+          notifications.tree.nodes.some((node) => node.text === "Memory only · Keyring locked"),
         ).toBe(true);
-        expect(treeNode(privacy.tree, "settings-privacy-clipboard-count").text).toBe(
+        expect(treeNode(clipboard.tree, "settings-privacy-clipboard-count").text).toBe(
           "3 / 100 kept",
         );
-        expect(treeNode(privacy.tree, "settings-privacy-notifications-count").text).toBe(
+        expect(treeNode(notifications.tree, "settings-privacy-notifications-count").text).toBe(
           "2 / 100 kept",
         );
 

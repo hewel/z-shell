@@ -494,6 +494,28 @@ pub enum NotificationFullscreenPolicy {
     All,
 }
 
+/// Placement of notification toasts on the selected output.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum NotificationPosition {
+    /// Anchor to the bar clock.
+    #[default]
+    Clock,
+    /// Anchor to the top-left corner of the output.
+    TopLeft,
+    /// Anchor to the center of the output's top edge.
+    TopCenter,
+    /// Anchor to the top-right corner of the output.
+    TopRight,
+    /// Anchor to the bottom-left corner of the output.
+    BottomLeft,
+    /// Anchor to the center of the output's bottom edge.
+    BottomCenter,
+    /// Anchor to the bottom-right corner of the output.
+    BottomRight,
+}
+
 /// Notification toast and encrypted history preferences (`[notifications]`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -506,6 +528,8 @@ pub struct NotificationSettings {
     pub output: String,
     /// Which toasts may appear over fullscreen windows.
     pub show_over_fullscreen: NotificationFullscreenPolicy,
+    /// Toast placement, shared by all outputs.
+    pub position: NotificationPosition,
 }
 
 impl NotificationSettings {
@@ -522,6 +546,7 @@ impl NotificationSettings {
         self.history_persistence().is_default()
             && self.output == DEFAULT_NOTIFICATION_OUTPUT
             && self.show_over_fullscreen == NotificationFullscreenPolicy::default()
+            && self.position == NotificationPosition::default()
     }
 }
 
@@ -536,6 +561,7 @@ impl Default for NotificationSettings {
             max_entries,
             output: DEFAULT_NOTIFICATION_OUTPUT.to_owned(),
             show_over_fullscreen: NotificationFullscreenPolicy::default(),
+            position: NotificationPosition::default(),
         }
     }
 }

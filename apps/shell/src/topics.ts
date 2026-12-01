@@ -89,10 +89,19 @@ export interface HistoryPersistenceSettings {
 }
 
 export type NotificationFullscreenPolicy = "none" | "critical" | "all";
+export type NotificationPosition =
+  | "clock"
+  | "top-left"
+  | "top-center"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-center"
+  | "bottom-right";
 
 export interface NotificationSettings extends HistoryPersistenceSettings {
   readonly output?: string;
   readonly show_over_fullscreen?: NotificationFullscreenPolicy;
+  readonly position?: NotificationPosition;
 }
 
 export const DEFAULT_HISTORY_PERSISTENCE_SETTINGS: HistoryPersistenceSettings = {

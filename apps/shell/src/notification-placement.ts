@@ -4,6 +4,7 @@ import {
   type NotificationFullscreenPolicy,
   type NotificationItem,
   type NotificationPopupGroup,
+  type NotificationPosition,
   type ResolvedBarLayout,
 } from "./topics.ts";
 
@@ -34,16 +35,62 @@ export function notificationDecks(
   };
 }
 
-/** The clock rectangle is local to its bar surface; layer margins are relative to the output. */
+export interface ToastPlacement {
+  readonly horizontal: "left" | "right";
+  readonly vertical: "top" | "bottom";
+  readonly horizontalMargin: number;
+  readonly verticalMargin: number;
+  readonly width: number;
+  readonly availableHeight: number;
+  readonly preset: boolean;
+}
+
 export function notificationPlacement(
   size: { width: number; height: number },
   bar: ResolvedBarLayout,
   clock?: NativeWindowRect,
-) {
+  position: NotificationPosition = "clock",
+): ToastPlacement {
+  if (position !== "clock") {
+    // The layer ignores exclusive zones. Place its drawable area clear of the bar ourselves.
+    const barLeft = bar.position === "left" ? Math.min(bar.exclusiveZone, size.width - 1) : 0;
+    const barRight = bar.position === "right" ? Math.min(bar.exclusiveZone, size.width - 1) : 0;
+    const barTop = bar.position === "top" ? Math.min(bar.exclusiveZone, size.height - 1) : 0;
+    const width = Math.min(396, size.width - barLeft - barRight);
+    const bottom = position.startsWith("bottom-");
+    const right = position.endsWith("-right");
+    const horizontalMargin = right
+      ? barRight
+      : position.endsWith("-left")
+        ? barLeft
+        : Math.max(
+            barLeft,
+            Math.min(size.width - barRight - width, Math.round((size.width - width) / 2)),
+          );
+    return {
+      horizontal: right ? "right" : "left",
+      vertical: bottom ? "bottom" : "top",
+      horizontalMargin,
+      verticalMargin: bottom ? 0 : barTop,
+      width,
+      availableHeight: Math.max(1, size.height - barTop - 8),
+      preset: true,
+    };
+  }
+
   const width = Math.min(396, size.width);
   if (!clock || clock.width <= 0 || clock.height <= 0) {
-    return { left: size.width - width, top: 0, width, height: size.height };
+    return {
+      horizontal: "left",
+      vertical: "top",
+      horizontalMargin: size.width - width,
+      verticalMargin: 0,
+      width,
+      availableHeight: Math.max(1, size.height - 8),
+      preset: false,
+    };
   }
+  // The clock rectangle is local to its bar surface; layer margins are output-relative.
   // Align the visible card, not the transparent shadow padding around the toast list.
   const beside = bar.exclusiveZone + (bar.style === "docked" ? 10 : 12);
   const x =
@@ -53,10 +100,14 @@ export function notificationPlacement(
         ? beside - 22
         : size.width - width - beside + 14;
   const y = bar.position === "top" ? beside - 12 : bar.margin.top + clock.y - 12;
+  const top = Math.round(Math.max(0, Math.min(size.height - 240, y)));
   return {
-    left: Math.round(Math.max(0, Math.min(size.width - width, x))),
-    top: Math.round(Math.max(0, Math.min(size.height - 240, y))),
+    horizontal: "left",
+    vertical: "top",
+    horizontalMargin: Math.round(Math.max(0, Math.min(size.width - width, x))),
+    verticalMargin: top,
     width,
-    height: size.height,
+    availableHeight: Math.max(1, size.height - top - 8),
+    preset: false,
   };
 }

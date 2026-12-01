@@ -15,18 +15,19 @@ import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import { AppearancePane } from "./settings/AppearancePane.tsx";
 import { BarLayoutPane } from "./settings/BarLayoutPane.tsx";
+import { ClipboardPane } from "./settings/ClipboardPane.tsx";
 import { IdlePane } from "./settings/IdlePane.tsx";
+import { NotificationsPane } from "./settings/NotificationsPane.tsx";
 import { PluginWidgetsView } from "./settings/PluginWidgetsView.tsx";
 import { PluginsPane } from "./settings/PluginsPane.tsx";
 import { PowerPane } from "./settings/PowerPane.tsx";
-import { PrivacyPane } from "./settings/PrivacyPane.tsx";
 import { TrayRulesView } from "./settings/TrayRulesView.tsx";
 import { WallpaperLibraryView } from "./settings/WallpaperLibraryView.tsx";
 import styles from "./SettingsWindow.module.css";
 import { FadeThroughPane, SingleInstanceWindowSurface, SlidingNavPill } from "./window-chrome.tsx";
 
 type ShellNavTab = {
-  readonly id: "appearance" | "bar" | "idle" | "power" | "privacy" | "plugins";
+  readonly id: "appearance" | "bar" | "idle" | "power" | "notifications" | "clipboard" | "plugins";
   readonly label: string;
   readonly subtitle: string;
   readonly icon: ShellIconName;
@@ -58,10 +59,16 @@ const SHELL_NAV_TABS: readonly ShellNavTab[] = [
     icon: "batteryCharging",
   },
   {
-    id: "privacy",
-    label: "Privacy & history",
-    subtitle: "Notification popups and encrypted clipboard & notification history",
-    icon: "shield",
+    id: "notifications",
+    label: "Notifications",
+    subtitle: "Configure popups, Do Not Disturb, and notification history",
+    icon: "bell",
+  },
+  {
+    id: "clipboard",
+    label: "Clipboard history",
+    subtitle: "Manage encrypted clipboard history, retention, and clearing",
+    icon: "copy",
   },
   {
     id: "plugins",
@@ -368,9 +375,14 @@ function SettingsWindowContent(): NativeChild {
                   <PowerPane />
                 </FadeThroughPane>
               </Match>
-              <Match when={activeTab() === "privacy"}>
+              <Match when={activeTab() === "notifications"}>
                 <FadeThroughPane animate={animatePane()}>
-                  <PrivacyPane />
+                  <NotificationsPane />
+                </FadeThroughPane>
+              </Match>
+              <Match when={activeTab() === "clipboard"}>
+                <FadeThroughPane animate={animatePane()}>
+                  <ClipboardPane />
                 </FadeThroughPane>
               </Match>
               <Match when={activeTab() === "plugins"}>

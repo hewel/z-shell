@@ -311,10 +311,17 @@ export function readCaptureFrame(out: string, surface: string, captureId: string
     readonly blurRegion?: RecordedBlurRegion;
     readonly windowGeometry?: DeviceBounds;
     readonly layer?: {
+      readonly anchor: readonly string[];
+      readonly exclusiveZone: number;
       readonly namespace: string;
       readonly output: string;
       readonly layer: string;
-      readonly margin: { readonly top: number; readonly left: number };
+      readonly margin: {
+        readonly top: number;
+        readonly bottom: number;
+        readonly left: number;
+        readonly right: number;
+      };
     };
   };
 }

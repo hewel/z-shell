@@ -9,6 +9,7 @@ import {
   cx,
   observeGeometry,
   onCleanup,
+  scrollTo,
   type Accessor,
   type NativeChild,
   type NativeNode,
@@ -24,7 +25,11 @@ import {
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
-import { notificationDecks, notificationPlacement } from "../notification-placement.ts";
+import {
+  notificationDecks,
+  notificationPlacement,
+  type ToastPlacement,
+} from "../notification-placement.ts";
 import { usePinnedOutput, useShellStore } from "../store.ts";
 import {
   formatNotificationBody,
@@ -60,6 +65,7 @@ function ToastCard(props: {
   trackBlur: TrackNode;
   stackSpatial: M3Spring;
   stackOpacity: M3Spring;
+  bottom: boolean;
   promoted: boolean;
   staggerIndex?: number;
   groupCount?: Accessor<number> | number;
@@ -84,7 +90,8 @@ function ToastCard(props: {
   const cardFade = createOpacityEnter("fastEffects", scheme);
   const combinedOpacity = () => Math.max(0, Math.min(1, cardFade() * props.stackOpacity()));
   const flipDeltaY = () =>
-    propsOr(props.promoted, 44, 14 + Math.min(props.staggerIndex ?? 0, 4) * 10);
+    (props.bottom ? -1 : 1) *
+    (props.promoted ? 44 : 14 + Math.min(props.staggerIndex ?? 0, 4) * 10);
   const actions = createMemo(() => splitNotificationActions(props.toast().actions));
   const formattedBody = createMemo(() => formatNotificationBody(props.toast().body));
 
@@ -195,7 +202,7 @@ function ToastCard(props: {
                 {expandedValue() ? `${countValue()}` : `+${countValue() - 1}`}
               </text>
               <ShellIcon
-                name={expandedValue() ? "expandLess" : "expandMore"}
+                name={expandedValue() !== props.bottom ? "expandLess" : "expandMore"}
                 size={14}
                 color="var(--color-on-primary-container)"
               />
@@ -261,10 +268,6 @@ function ToastCard(props: {
   );
 }
 
-function propsOr(cond: boolean, a: number, b: number): number {
-  return cond ? a : b;
-}
-
 function ToastDeckPeek(props: {
   headId: number;
   count: number;
@@ -292,9 +295,8 @@ function ToastSurface(props: {
   name: string;
   layer: "top" | "overlay";
   groups: readonly NotificationPopupGroup[];
-  left: number;
-  top: number;
-  width: number;
+  placement: ToastPlacement;
+  offset?: number;
   availableHeight: number;
   onHeight?: (height: number) => void;
   setPaused: (paused: boolean) => void;
@@ -309,6 +311,7 @@ function ToastSurface(props: {
   const [promoted, setPromoted] = createSignal(false);
   const [expandedKeys, setExpandedKeys] = createSignal<readonly string[]>([]);
   const [hovered, setHovered] = createSignal(false);
+  const bottom = createMemo(() => props.placement.vertical === "bottom");
 
   let lastHeadId: number | undefined;
   createEffect(
@@ -346,6 +349,34 @@ function ToastSurface(props: {
       return observeGeometry(node, "borderSize", (size) => report(Math.ceil(size.height)));
     }
   });
+  let resetScrollTop = false;
+  createEffect(
+    () => [scrollNode(), bottom()] as const,
+    ([node, alignBottom]) => {
+      if (!node) return;
+      if (!alignBottom) {
+        if (resetScrollTop) scrollTo(node, { top: 0, behavior: "instant" });
+        resetScrollTop = false;
+        return;
+      }
+      resetScrollTop = true;
+      // Keep the scrollport in normal coordinates so older cards stay reachable.
+      // Follow the anchored end as content grows, unless the user has scrolled away.
+      let lastMax: number | undefined;
+      let atEnd = true;
+      return observeGeometry(node, "scrollPosition", ({ offset, contentSize, scrollport }) => {
+        const max = Math.max(0, contentSize.height - scrollport.height);
+        const reachedEnd = offset.y >= max - 1;
+        const extentChanged = max !== lastMax;
+        lastMax = max;
+        if (extentChanged && atEnd && !reachedEnd) {
+          scrollTo(node, { top: max, behavior: "instant" });
+        } else {
+          atEnd = reachedEnd;
+        }
+      });
+    },
+  );
 
   const toggleGroup = (appKey: string) => {
     setExpandedKeys((prev) =>
@@ -411,7 +442,7 @@ function ToastSurface(props: {
       ),
     ),
   );
-  const scrollMaxHeight = createMemo(() => Math.max(1, surfaceHeight() - 12));
+  const scrollMaxHeight = createMemo(() => Math.max(1, surfaceHeight() - (bottom() ? 0 : 12)));
 
   return (
     <ShellLayerSurface
@@ -419,9 +450,12 @@ function ToastSurface(props: {
       name={props.name}
       output={props.output}
       layer={props.layer}
-      anchor={["top", "left"]}
-      margin={{ top: props.top, left: props.left }}
-      width={props.width}
+      anchor={[props.placement.vertical, props.placement.horizontal]}
+      margin={{
+        [props.placement.vertical]: props.placement.verticalMargin + (props.offset ?? 0),
+        [props.placement.horizontal]: props.placement.horizontalMargin,
+      }}
+      width={props.placement.width}
       height={surfaceHeight()}
       exclusiveZone={-1}
       keyboard="none"
@@ -432,7 +466,7 @@ function ToastSurface(props: {
         inert={!props.visible()}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
-        class={styles.toastSurfaceRoot}
+        class={cx(styles.toastSurfaceRoot, bottom() && styles.bottom)}
       >
         <scroll
           ref={setScrollNode}
@@ -442,7 +476,7 @@ function ToastSurface(props: {
           class={styles.scrollArea}
           style={{ maxHeight: `${scrollMaxHeight()}px` }}
         >
-          <column class={styles.toastList}>
+          <column class={cx(styles.toastList, props.placement.preset && styles.presetList)}>
             <For each={props.groups} keyed={(group) => group.appKey}>
               {(group, groupIndex) => {
                 const head = () => group().items[0]!;
@@ -457,6 +491,7 @@ function ToastSurface(props: {
                       trackBlur={trackBlur}
                       stackSpatial={props.spatial}
                       stackOpacity={props.opacity}
+                      bottom={bottom()}
                       promoted={groupIndex() === 0 && promoted()}
                       groupCount={() => group().items.length}
                       groupExpanded={isExpanded}
@@ -487,6 +522,7 @@ function ToastSurface(props: {
                               trackBlur={trackBlur}
                               stackSpatial={props.spatial}
                               stackOpacity={props.opacity}
+                              bottom={bottom()}
                               promoted={false}
                               staggerIndex={itemIndex() + 1}
                               onActionDispatch={props.trackActionDispatch}
@@ -573,14 +609,26 @@ export function NotificationToasts(): NativeChild {
   return (
     <Show when={presence.value()?.output} keyed>
       {(output) => {
-        const geometry = createMemo(() => {
+        const geometry = createMemo<ToastPlacement>(() => {
+          const position = preferences()?.position ?? "clock";
           const monitor = monitors().find((candidate) => candidate.id === output);
-          if (!monitor) return { left: 0, top: 0, width: 1, height: 1 };
+          if (!monitor) {
+            return {
+              horizontal: "left",
+              vertical: "top",
+              horizontalMargin: 0,
+              verticalMargin: 0,
+              width: 1,
+              availableHeight: 1,
+              preset: false,
+            };
+          }
           const desktopOutputs = outputs.data();
           return notificationPlacement(
             resolveMonitorLogicalSize(monitor, desktopOutputs),
             resolveBarLayout(settings.data()?.bar, monitor, desktopOutputs),
-            notificationAnchor(output),
+            position === "clock" ? notificationAnchor(output) : undefined,
+            position,
           );
         });
         const decks = createMemo(() =>
@@ -590,7 +638,7 @@ export function NotificationToasts(): NativeChild {
           ),
         );
         const [criticalHeight, setCriticalHeight] = createSignal(0);
-        const available = () => Math.max(1, geometry().height - geometry().top - 8);
+        const available = () => geometry().availableHeight;
         const split = () => decks().critical.length > 0 && decks().regular.length > 0;
         const criticalLimit = () => (split() ? Math.floor(available() / 2) : available());
         const offset = () =>
@@ -603,9 +651,7 @@ export function NotificationToasts(): NativeChild {
                 layer="overlay"
                 output={output}
                 groups={decks().critical}
-                left={geometry().left}
-                top={geometry().top}
-                width={geometry().width}
+                placement={geometry()}
                 availableHeight={criticalLimit()}
                 onHeight={setCriticalHeight}
                 setPaused={setCriticalPaused}
@@ -621,9 +667,8 @@ export function NotificationToasts(): NativeChild {
                 layer={decks().layer}
                 output={output}
                 groups={decks().regular}
-                left={geometry().left}
-                top={geometry().top + offset()}
-                width={geometry().width}
+                placement={geometry()}
+                offset={offset()}
                 availableHeight={available() - offset()}
                 setPaused={setRegularPaused}
                 trackActionDispatch={trackActionDispatch}

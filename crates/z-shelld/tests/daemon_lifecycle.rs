@@ -929,15 +929,14 @@ async fn notification_toast_settings_persist_and_publish_without_changing_histor
          [clipboard]\npersist_history = false\n",
     )
     .unwrap();
-    let app = DaemonApp::bootstrap_with_options(
-        paths.clone(),
+    let make_options = || {
         DaemonOptions::new()
             .without_wayland_outputs()
             .with_session_bus(DaemonBus::Disabled)
             .with_logind_bus(DaemonBus::Disabled)
-            .with_polkit_bus(DaemonBus::Disabled),
-    )
-    .unwrap();
+            .with_polkit_bus(DaemonBus::Disabled)
+    };
+    let app = DaemonApp::bootstrap_with_options(paths.clone(), make_options()).unwrap();
     let shutdown = app.shutdown_handle();
     let server = tokio::spawn(app.run());
     let mut public = BusClient::connect(paths.socket_path()).await.unwrap();
@@ -955,7 +954,8 @@ async fn notification_toast_settings_persist_and_publish_without_changing_histor
             "persist_history": false,
             "max_entries": 17,
             "output": "active",
-            "show_over_fullscreen": "none"
+            "show_over_fullscreen": "none",
+            "position": "clock"
         })
     );
 
@@ -976,7 +976,8 @@ async fn notification_toast_settings_persist_and_publish_without_changing_histor
             "persist_history": false,
             "max_entries": 17,
             "output": "eDP-9",
-            "show_over_fullscreen": "critical"
+            "show_over_fullscreen": "critical",
+            "position": "clock"
         })
     );
     assert_eq!(patched["clipboard"], initial.data["clipboard"]);
@@ -994,6 +995,29 @@ async fn notification_toast_settings_persist_and_publish_without_changing_histor
     assert!(!update.source_baseline);
     assert_eq!(update.data, patched);
 
+    let positioned = host
+        .invoke_command(command(
+            "settings.patch",
+            Some(json!({ "notifications": { "position": "bottom-center" } })),
+        ))
+        .await
+        .unwrap()
+        .data
+        .unwrap();
+    assert_eq!(positioned["notifications"]["position"], "bottom-center");
+    let Some(ServerMessage::Notification { method, params }) =
+        timeout(Duration::from_secs(2), public.next_notification())
+            .await
+            .unwrap()
+    else {
+        panic!("expected a live settings topic update for a position-only patch");
+    };
+    assert_eq!(method, methods::TOPIC_UPDATE);
+    let position_update: TopicUpdate = serde_json::from_value(params).unwrap();
+    assert_eq!(position_update.topic, settings_topic);
+    assert!(!position_update.source_baseline);
+    assert_eq!(position_update.data, positioned);
+
     let on_disk = std::fs::read_to_string(&settings_path).unwrap();
     for payload in [
         json!({ "notifications": { "output": "" } }),
@@ -1002,8 +1026,11 @@ async fn notification_toast_settings_persist_and_publish_without_changing_histor
         json!({ "notifications": { "output": false } }),
         json!({ "notifications": { "show_over_fullscreen": "always" } }),
         json!({ "notifications": { "show_over_fullscreen": true } }),
+        json!({ "notifications": { "position": "center" } }),
+        json!({ "notifications": { "position": false } }),
         json!({ "clipboard": { "output": "DP-9" } }),
         json!({ "clipboard": { "show_over_fullscreen": "all" } }),
+        json!({ "clipboard": { "position": "top-right" } }),
     ] {
         let result = host
             .invoke_command(command("settings.patch", Some(payload)))
@@ -1014,10 +1041,10 @@ async fn notification_toast_settings_persist_and_publish_without_changing_histor
         );
     }
     assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), on_disk);
-    let stored = z_shell_config::ConfigStore::new(paths)
+    let stored = z_shell_config::ConfigStore::new(paths.clone())
         .load_settings()
         .unwrap();
-    assert_eq!(json!(stored.public_summary()), patched);
+    assert_eq!(json!(stored.public_summary()), positioned);
     assert_eq!(
         public
             .invoke_command(command("settings.get", None))
@@ -1025,12 +1052,25 @@ async fn notification_toast_settings_persist_and_publish_without_changing_histor
             .unwrap()
             .data
             .unwrap(),
-        patched
+        positioned
     );
-    let snapshot = public.subscribe(settings_topic).await.unwrap();
-    assert_eq!(snapshot.revision, update.revision);
-    assert_eq!(snapshot.data, patched);
+    let snapshot = public.subscribe(settings_topic.clone()).await.unwrap();
+    assert_eq!(snapshot.revision, position_update.revision);
+    assert_eq!(snapshot.data, positioned);
 
+    shutdown.shutdown();
+    timeout(Duration::from_secs(3), server)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    let restarted = DaemonApp::bootstrap_with_options(paths.clone(), make_options()).unwrap();
+    let shutdown = restarted.shutdown_handle();
+    let server = tokio::spawn(restarted.run());
+    let public = BusClient::connect(paths.socket_path()).await.unwrap();
+    let snapshot = public.subscribe(settings_topic).await.unwrap();
+    assert_eq!(snapshot.data["notifications"], positioned["notifications"]);
     shutdown.shutdown();
     timeout(Duration::from_secs(3), server)
         .await
