@@ -20,6 +20,67 @@
           "unusedDisableDirectives": "deny"
         }
       }
+    },
+    "oxfmt": {
+      "binary": {
+        "path": "bun",
+        "arguments": ["--bun", "run", "oxfmt", "--lsp"]
+      },
+      "initialization_options": {
+        "settings": {
+          "fmt.configPath": null
+        }
+      }
+    }
+  },
+  "languages": {
+    "JavaScript": {
+      "formatter": {
+        "language_server": {
+          "name": "oxfmt"
+        }
+      }
+    },
+    "TypeScript": {
+      "formatter": {
+        "language_server": {
+          "name": "oxfmt"
+        }
+      }
+    },
+    "TSX": {
+      "formatter": {
+        "language_server": {
+          "name": "oxfmt"
+        }
+      }
+    },
+    "CSS": {
+      "formatter": {
+        "language_server": {
+          "name": "oxfmt"
+        }
+      }
+    },
+    "JSON": {
+      "prettier": {
+        "allowed": false
+      },
+      "formatter": {
+        "language_server": {
+          "name": "oxfmt"
+        }
+      }
+    },
+    "JSONC": {
+      "prettier": {
+        "allowed": false
+      },
+      "formatter": {
+        "language_server": {
+          "name": "oxfmt"
+        }
+      }
     }
   }
 }
