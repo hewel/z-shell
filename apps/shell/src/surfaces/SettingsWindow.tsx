@@ -35,7 +35,7 @@ const SHELL_NAV_TABS: readonly ShellNavTab[] = [
   { id: "bar", label: "Bar & layout", subtitle: "Wayland layer-shell edge strut, spacing rhythm, and visible modules", icon: "overview" },
   { id: "idle", label: "Idle & sleep", subtitle: "Automatic actions pause while media is playing · Declarative rules", icon: "sleep" },
   { id: "power", label: "Power & battery", subtitle: "UPower telemetry, power-profiles-daemon switching, and system load", icon: "batteryCharging" },
-  { id: "privacy", label: "Privacy & history", subtitle: "Encrypted clipboard & notification retention synced to settings.toml", icon: "shield" },
+  { id: "privacy", label: "Privacy & history", subtitle: "Notification popups and encrypted clipboard & notification history", icon: "shield" },
   { id: "plugins", label: "Plugins", subtitle: "Installed plugins, catalog sources, capability review, and build state", icon: "extension" },
 ];
 

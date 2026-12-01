@@ -1,15 +1,121 @@
-import { Button, For, TextField, createEffect, createSignal, cx, type NativeChild } from "@hewel/zgui";
-import { M3Button } from "@z-shell/sdk/primitives";
+import {
+  Button, For, Show, TextField, createEffect, createMemo, createSignal, cx, flush, focus,
+  type NativeChild, type NativeNode,
+} from "@hewel/zgui";
+import { M3Button, M3Collapsible, M3SegmentedControl, type M3SegmentedOption } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import {
   DEFAULT_HISTORY_PERSISTENCE_SETTINGS,
   formatPersistenceBadge,
+  type NotificationFullscreenPolicy,
+  type NotificationSettings,
 } from "../../topics.ts";
 import styles from "./PrivacyPane.module.css";
-import { SettingsSwitch, primary } from "./shared.tsx";
+import { SettingsSwitch, muted, primary } from "./shared.tsx";
 
 const RETENTION_PRESETS = [25, 50, 100, 250, 500] as const;
+const NOTIFICATION_FULLSCREEN_OPTIONS: readonly M3SegmentedOption<NotificationFullscreenPolicy>[] = [
+  { id: "none", label: "Never", testId: "settings-notification-popup-fullscreen-none" },
+  { id: "critical", label: "Critical only", testId: "settings-notification-popup-fullscreen-critical" },
+  { id: "all", label: "All", testId: "settings-notification-popup-fullscreen-all" },
+];
+const ACTIVE_DISPLAY = { id: "active", label: "Active display" };
+
+function NotificationPopupSettings(props: {
+  readonly output: string;
+  readonly fullscreenPolicy: NotificationFullscreenPolicy;
+  readonly onPatch: (patch: Partial<NotificationSettings>) => Promise<unknown>;
+}): NativeChild {
+  const { monitors } = useShellStore();
+  const [pickerOpen, setPickerOpen] = createSignal(false);
+  const [pendingFullscreen, setPendingFullscreen] = createSignal<NotificationFullscreenPolicy>();
+  let fullscreenRequest = 0;
+  let trigger: NativeNode | undefined;
+
+  const connectedOutputs = createMemo(() => {
+    const names: string[] = [];
+    for (const { name } of monitors()) {
+      if (name && name !== ACTIVE_DISPLAY.id) names.push(name);
+    }
+    return names;
+  });
+  const disconnected = () => props.output !== ACTIVE_DISPLAY.id && !connectedOutputs().includes(props.output);
+  const selectedLabel = () => {
+    if (props.output === ACTIVE_DISPLAY.id) return ACTIVE_DISPLAY.label;
+    return disconnected() ? `${props.output} (disconnected)` : props.output;
+  };
+  const outputChoices = createMemo(() => {
+    const choices = [ACTIVE_DISPLAY, ...connectedOutputs().map(name => ({ id: name, label: name }))];
+    if (disconnected()) choices.push({ id: props.output, label: selectedLabel() });
+    return choices;
+  });
+
+  async function changeFullscreenPolicy(policy: NotificationFullscreenPolicy): Promise<void> {
+    // The radio primitive can select on both focus and click before a settings update arrives.
+    if (policy === (pendingFullscreen() ?? props.fullscreenPolicy)) return;
+    const request = ++fullscreenRequest;
+    flush(() => setPendingFullscreen(policy));
+    await props.onPatch({ show_over_fullscreen: policy });
+    if (request === fullscreenRequest) setPendingFullscreen(undefined);
+  }
+
+  return (
+    <row class={cx(styles.popupSettingsRow)}>
+      <column class={cx(styles.titleCol)}>
+        <text class={cx(styles.retentionLabel)}>Popup display</text>
+        <Button
+          testId="settings-notification-popup-display"
+          ref={node => { trigger = node; }}
+          ariaLabel={`Popup display: ${selectedLabel()}`}
+          expanded={pickerOpen()}
+          class={cx(styles.outputTrigger)}
+          onClick={() => setPickerOpen(open => !open)}
+        >
+          <row class={cx(styles.outputTriggerInner)}>
+            <text class={cx(styles.outputTriggerLabel)}>{selectedLabel()}</text>
+            <ShellIcon name={pickerOpen() ? "expandLess" : "expandMore"} size={15} color={muted} />
+          </row>
+        </Button>
+        <Show when={disconnected()}>
+          <text class={cx(styles.retentionHint)}>Using the active display until it reconnects</text>
+        </Show>
+        <M3Collapsible open={pickerOpen()} estimatedHeight={38}>
+          <row class={cx(styles.outputChoices)}>
+            <For each={outputChoices()} keyed={choice => choice.id}>
+              {choice => (
+                <M3Button
+                  testId={`settings-notification-popup-display-${choice().id}`}
+                  size="sm"
+                  selected={choice().id === props.output}
+                  variant={choice().id === props.output ? "accent-tonal" : "neutral-tonal"}
+                  onClick={() => {
+                    const output = choice().id;
+                    if (output !== props.output) void props.onPatch({ output });
+                    setPickerOpen(false);
+                    if (trigger) focus(trigger);
+                  }}
+                >
+                  <text>{choice().label}</text>
+                </M3Button>
+              )}
+            </For>
+          </row>
+        </M3Collapsible>
+      </column>
+      <column class={cx(styles.titleCol)}>
+        <text class={cx(styles.retentionLabel)}>Popups over fullscreen</text>
+        <M3SegmentedControl
+          compact
+          ariaLabel="Popups over fullscreen"
+          options={NOTIFICATION_FULLSCREEN_OPTIONS}
+          value={pendingFullscreen() ?? props.fullscreenPolicy}
+          onChange={policy => void changeFullscreenPolicy(policy)}
+        />
+      </column>
+    </row>
+  );
+}
 
 function parseBoundedMaxEntries(raw: string): number | null {
   const trimmed = raw.trim();
@@ -103,8 +209,8 @@ export function PrivacyPane(): NativeChild {
     void invokeHost("settings.patch", { clipboard: patch });
   }
 
-  function patchNotifications(patch: { persist_history?: boolean; max_entries?: number }): void {
-    void invokeHost("settings.patch", { notifications: patch });
+  function patchNotifications(patch: Partial<NotificationSettings>): Promise<unknown> {
+    return invokeHost("settings.patch", { notifications: patch });
   }
 
   return (
@@ -178,7 +284,7 @@ export function PrivacyPane(): NativeChild {
           <column class={cx(styles.titleCol)}>
             <row class={cx(styles.titleRow)}>
               <ShellIcon name="bell" size={15} color={primary} />
-              <text class={cx(styles.sectionTitle)}>Notification history</text>
+              <text class={cx(styles.sectionTitle)}>Notifications</text>
               <row
                 testId="settings-privacy-notifications-status"
                 class={cx(styles.statusBadge)}
@@ -202,7 +308,7 @@ export function PrivacyPane(): NativeChild {
             label="Encrypted disk history"
             detail="Persist non-transient history"
             checked={notifSettings().persist_history}
-            onToggle={() => patchNotifications({ persist_history: !notifSettings().persist_history })}
+            onToggle={() => void patchNotifications({ persist_history: !notifSettings().persist_history })}
           />
           <SettingsSwitch
             compact
@@ -214,12 +320,18 @@ export function PrivacyPane(): NativeChild {
           />
         </row>
 
+        <NotificationPopupSettings
+          output={settings.data()?.notifications?.output ?? ACTIVE_DISPLAY.id}
+          fullscreenPolicy={settings.data()?.notifications?.show_over_fullscreen ?? "none"}
+          onPatch={patchNotifications}
+        />
+
         <RetentionRow
           domain="notifications"
           inputLabel="Notification max entries"
           hint="1–500 entries · Oldest closed notifications evict first"
           currentMax={notifSettings().max_entries}
-          onCommit={max_entries => patchNotifications({ max_entries })}
+          onCommit={max_entries => void patchNotifications({ max_entries })}
         />
 
         <box ariaHidden class={cx(styles.divider)} />

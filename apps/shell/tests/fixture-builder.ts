@@ -457,27 +457,27 @@ export function makeTwoActiveNicTelemetrySnapshot(options: {
   };
 }
 
+export function makeSampleSettingsSnapshot() {
+  return {
+    general: { offline_mode: false, log_level: "info" },
+    bar: DEFAULT_FIXTURE_BAR_SETTINGS,
+    theme: {
+      mode: "dark", variant: "tonal", seed_color: null, backend: "builtin", gtk_linking: false,
+    },
+    ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
+    polkit: { enabled: true },
+    wallpaper: { directories: [], fit: "cover", sync_theme: true, slideshow_seconds: 300 },
+    clipboard: { persist_history: true, max_entries: 100 },
+    notifications: { persist_history: true, max_entries: 100 },
+    pre_action_fade_seconds: 0,
+    configured_plugins: [],
+  };
+}
+
 function defaultTopicSnapshots(): Record<ShellTopic, unknown> {
   return {
     theme: makeSampleThemeSnapshot(),
-    settings: {
-      general: { offline_mode: false, log_level: "info" },
-      bar: DEFAULT_FIXTURE_BAR_SETTINGS,
-      theme: {
-        mode: "dark",
-        variant: "tonal",
-        seed_color: null,
-        backend: "builtin",
-        gtk_linking: false,
-      },
-      ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
-      polkit: { enabled: true },
-      wallpaper: { directories: [], fit: "cover", sync_theme: true, slideshow_seconds: 300 },
-      clipboard: { persist_history: true, max_entries: 100 },
-      notifications: { persist_history: true, max_entries: 100 },
-      pre_action_fade_seconds: 0,
-      configured_plugins: [],
-    },
+    settings: makeSampleSettingsSnapshot(),
     wallpaper: {
       available: false,
       fit: "cover",

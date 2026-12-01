@@ -88,6 +88,13 @@ export interface HistoryPersistenceSettings {
   readonly max_entries: number;
 }
 
+export type NotificationFullscreenPolicy = "none" | "critical" | "all";
+
+export interface NotificationSettings extends HistoryPersistenceSettings {
+  readonly output?: string;
+  readonly show_over_fullscreen?: NotificationFullscreenPolicy;
+}
+
 export const DEFAULT_HISTORY_PERSISTENCE_SETTINGS: HistoryPersistenceSettings = {
   persist_history: true,
   max_entries: 100,
@@ -122,7 +129,7 @@ export interface PublicSettingsSummary {
     readonly slideshow_seconds: number;
   };
   readonly clipboard?: HistoryPersistenceSettings;
-  readonly notifications?: HistoryPersistenceSettings;
+  readonly notifications?: NotificationSettings;
   readonly pre_action_fade_seconds: number;
   readonly configured_plugins: readonly string[];
 }

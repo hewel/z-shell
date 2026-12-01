@@ -441,7 +441,7 @@ impl DaemonApp {
                 offline_policy,
                 ime: settings.ime.clone(),
                 initial_dnd: runtime_state.dnd_enabled,
-                notification_persistence: settings.notifications.clone(),
+                notification_persistence: settings.notifications.history_persistence(),
                 notification_key_provider: Some(notification_key_provider),
                 defer_notification_persistence_init: true,
                 shared_state: Some(Arc::clone(&shared_state)),
@@ -470,7 +470,7 @@ impl DaemonApp {
                     )
                     .await;
                 if let Some(slot) = init_desktop {
-                    let notif_settings = guard.notifications.clone();
+                    let notif_settings = guard.notifications.history_persistence();
                     let fut = slot
                         .lock()
                         .expect("desktop slot mutex poisoned")
@@ -681,7 +681,8 @@ async fn apply_and_publish_settings(
     let polkit_changed = guard.polkit != fresh.polkit;
     let wallpaper_changed = guard.wallpaper != fresh.wallpaper;
     let clipboard_changed = guard.clipboard != fresh.clipboard;
-    let notifications_changed = guard.notifications != fresh.notifications;
+    let notif_settings = fresh.notifications.history_persistence();
+    let notif_persistence_changed = guard.notifications.history_persistence() != notif_settings;
     let palette_changed = guard.theme.mode != fresh.theme.mode
         || guard.theme.variant != fresh.theme.variant
         || guard.theme.seed_color != fresh.theme.seed_color
@@ -705,7 +706,7 @@ async fn apply_and_publish_settings(
             .await;
     }
     let desktop_handle =
-        if old_offline != fresh.general.offline_mode || ime_changed || notifications_changed {
+        if old_offline != fresh.general.offline_mode || ime_changed || notif_persistence_changed {
             targets
                 .desktop
                 .as_ref()
@@ -725,14 +726,13 @@ async fn apply_and_publish_settings(
                         }
                     }
                     drop(guard);
-                    notifications_changed.then_some(slot)
+                    notif_persistence_changed.then_some(slot)
                 })
         } else {
             None
         };
     if let Some(slot) = desktop_handle {
         // Clone Notifications call future without holding std::sync::Mutex across .await.
-        let notif_settings = fresh.notifications.clone();
         let fut = slot
             .lock()
             .expect("desktop slot mutex poisoned")

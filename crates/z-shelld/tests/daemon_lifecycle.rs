@@ -913,6 +913,133 @@ async fn settings_patch_and_patch_plugin_require_host_socket_preserve_comments_a
 }
 
 #[tokio::test]
+async fn notification_toast_settings_persist_and_publish_without_changing_history_preferences() {
+    let dir = TempDir::new().unwrap();
+    let paths = ShellPaths::from_roots(
+        dir.path().join("config"),
+        dir.path().join("state"),
+        dir.path().join("runtime"),
+        dir.path().join("runtime/bus.sock"),
+    );
+    paths.ensure_dirs().unwrap();
+    let settings_path = paths.settings_file();
+    std::fs::write(
+        &settings_path,
+        "[notifications]\npersist_history = false\nmax_entries = 17\n\
+         [clipboard]\npersist_history = false\n",
+    )
+    .unwrap();
+    let app = DaemonApp::bootstrap_with_options(
+        paths.clone(),
+        DaemonOptions::new()
+            .without_wayland_outputs()
+            .with_session_bus(DaemonBus::Disabled)
+            .with_logind_bus(DaemonBus::Disabled)
+            .with_polkit_bus(DaemonBus::Disabled),
+    )
+    .unwrap();
+    let shutdown = app.shutdown_handle();
+    let server = tokio::spawn(app.run());
+    let mut public = BusClient::connect(paths.socket_path()).await.unwrap();
+    let host = BusClient::connect(paths.host_socket_path()).await.unwrap();
+    let command = |name: &str, payload| CommandInvokeParams {
+        name: CommandName::try_new(name).unwrap(),
+        args: Vec::new(),
+        payload,
+    };
+    let settings_topic = TopicName::try_new("settings").unwrap();
+    let initial = public.subscribe(settings_topic.clone()).await.unwrap();
+    assert_eq!(
+        initial.data["notifications"],
+        json!({
+            "persist_history": false,
+            "max_entries": 17,
+            "output": "active",
+            "show_over_fullscreen": "none"
+        })
+    );
+
+    let patched = host
+        .invoke_command(command(
+            "settings.patch",
+            Some(json!({
+                "notifications": { "output": "eDP-9", "show_over_fullscreen": "critical" }
+            })),
+        ))
+        .await
+        .unwrap()
+        .data
+        .unwrap();
+    assert_eq!(
+        patched["notifications"],
+        json!({
+            "persist_history": false,
+            "max_entries": 17,
+            "output": "eDP-9",
+            "show_over_fullscreen": "critical"
+        })
+    );
+    assert_eq!(patched["clipboard"], initial.data["clipboard"]);
+
+    let Some(ServerMessage::Notification { method, params }) =
+        timeout(Duration::from_secs(2), public.next_notification())
+            .await
+            .unwrap()
+    else {
+        panic!("expected a live settings topic update for a toast-only patch");
+    };
+    assert_eq!(method, methods::TOPIC_UPDATE);
+    let update: TopicUpdate = serde_json::from_value(params).unwrap();
+    assert_eq!(update.topic, settings_topic);
+    assert!(!update.source_baseline);
+    assert_eq!(update.data, patched);
+
+    let on_disk = std::fs::read_to_string(&settings_path).unwrap();
+    for payload in [
+        json!({ "notifications": { "output": "" } }),
+        json!({ "notifications": { "output": "   " } }),
+        json!({ "notifications": { "output": "DP-\t9" } }),
+        json!({ "notifications": { "output": false } }),
+        json!({ "notifications": { "show_over_fullscreen": "always" } }),
+        json!({ "notifications": { "show_over_fullscreen": true } }),
+        json!({ "clipboard": { "output": "DP-9" } }),
+        json!({ "clipboard": { "show_over_fullscreen": "all" } }),
+    ] {
+        let result = host
+            .invoke_command(command("settings.patch", Some(payload)))
+            .await;
+        assert!(
+            matches!(&result, Err(ClientError::Rpc(rpc)) if rpc.code == ErrorCode::InvalidParams),
+            "invalid toast settings patch: {result:?}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&settings_path).unwrap(), on_disk);
+    let stored = z_shell_config::ConfigStore::new(paths)
+        .load_settings()
+        .unwrap();
+    assert_eq!(json!(stored.public_summary()), patched);
+    assert_eq!(
+        public
+            .invoke_command(command("settings.get", None))
+            .await
+            .unwrap()
+            .data
+            .unwrap(),
+        patched
+    );
+    let snapshot = public.subscribe(settings_topic).await.unwrap();
+    assert_eq!(snapshot.revision, update.revision);
+    assert_eq!(snapshot.data, patched);
+
+    shutdown.shutdown();
+    timeout(Duration::from_secs(3), server)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
 async fn plugin_store_trust_redaction_blobs_revocation_watcher_and_offline() {
     use image::{ImageBuffer, ImageFormat, Rgba};
     use sha2::{Digest, Sha256};

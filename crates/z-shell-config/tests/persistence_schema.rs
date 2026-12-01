@@ -32,13 +32,8 @@ fn validates_and_patches_clipboard_notifications_and_optional_idle_rules() {
             max_entries: 100,
         }
     );
-    assert_eq!(
-        defaults.notifications,
-        HistoryPersistenceSettings {
-            persist_history: true,
-            max_entries: 100,
-        }
-    );
+    assert!(defaults.notifications.persist_history);
+    assert_eq!(defaults.notifications.max_entries, 100);
     assert_eq!(defaults.idle.rules, None);
 
     // Explicitly patching idle.rules = [] persists Some([]) instead of None,
@@ -91,6 +86,29 @@ fn validates_and_patches_clipboard_notifications_and_optional_idle_rules() {
             Err(ConfigError::Validation(_))
         ));
     }
+}
+
+#[test]
+fn saves_toast_preferences_when_notification_history_uses_defaults() {
+    let (_dir, store) = test_store();
+    let patch = json!({
+        "notifications": { "output": "DP-9", "show_over_fullscreen": "all" }
+    });
+    let settings = store
+        .patch_settings(patch.as_object().unwrap())
+        .expect("patch toast preferences with default history");
+    store.save_settings(&settings).expect("save settings");
+
+    let reloaded = store.load_settings().expect("reload settings");
+    assert_eq!(
+        json!(reloaded.public_summary().notifications),
+        json!({
+            "persist_history": true,
+            "max_entries": 100,
+            "output": "DP-9",
+            "show_over_fullscreen": "all"
+        })
+    );
 }
 
 #[test]

@@ -172,6 +172,8 @@ export interface ShellStore extends ShellTopics {
   readonly activeMonitor: Accessor<Monitor | undefined>;
   readonly powerDialogMonitor: Accessor<Monitor | undefined>;
   recordActiveMonitor(monitorId: string): void;
+  notificationAnchor(output: string): NativeWindowRect | undefined;
+  setNotificationAnchor(output: string, rect: NativeWindowRect | undefined): void;
   readonly publicClient: Accessor<ZShellClient | undefined>;
   readonly hostClient: Accessor<ZShellClient | undefined>;
   readonly publicStatus: Accessor<SocketStatus>;
@@ -254,6 +256,7 @@ const COMPOSITOR_DISMISS_PRESS_WINDOW_MS = 80;
 
 export function createShellStore(): ShellStore {
   const monitors = useMonitors();
+  const [notificationAnchors, setNotificationAnchors] = createSignal<ReadonlyMap<string, NativeWindowRect>>(new Map());
   const { publicSocket, hostSocket } = resolveShellSocketPaths(getResolvedCapabilities().unixSockets);
   const [lastError, setLastError] = createSignal<string>();
   const [lastMonitorId, setLastMonitorId] = createSignal<string | null>(null);
@@ -873,6 +876,15 @@ export function createShellStore(): ShellStore {
 
   return {
     monitors, activeMonitor, powerDialogMonitor, recordActiveMonitor,
+    notificationAnchor: output => notificationAnchors().get(output),
+    setNotificationAnchor(output, rect) {
+      setNotificationAnchors(previous => {
+        const next = new Map(previous);
+        if (rect) next.set(output, rect);
+        else next.delete(output);
+        return next;
+      });
+    },
     publicClient, hostClient, publicStatus, hostStatus, publicHello, hostHello, lastError,
     ...topics,
     invokePublic: (name, payload) => invoke(publicClient(), name, payload),
@@ -1019,6 +1031,7 @@ export function useShellStore(): ShellStore {
  */
 export function usePinnedOutput<K = true>(
   sessionKey: Accessor<K | null | undefined>,
+  preferredConnector?: Accessor<string | undefined>,
 ): Accessor<string | null> {
   const { monitors, activeMonitor } = useShellStore();
   const pinned = createMemo<PinnedOutputState<K>>(previous => {
@@ -1027,7 +1040,11 @@ export function usePinnedOutput<K = true>(
       previous,
       key,
       key === null ? [] : monitors(),
-      () => untrack(activeMonitor)?.id ?? null,
+      () => untrack(() => {
+        const connector = preferredConnector?.();
+        const preferred = connector && connector !== "active" ? monitors().find(m => m.name === connector) : undefined;
+        return (preferred ?? activeMonitor())?.id ?? null;
+      }),
     );
   });
   return () => pinned().outputId;

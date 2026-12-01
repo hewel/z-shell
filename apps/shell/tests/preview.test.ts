@@ -6,7 +6,7 @@ import { buildShellApplication } from "@z-shell/composer";
 import type { PublishedApplication } from "@hewel/zgui-build";
 import type { BarPluginsSettings, BarPosition, PublicSettingsSummary } from "../src/topics.ts";
 import {
-  DEFAULT_FIXTURE_BAR_SETTINGS, buildShellPreviewFixture, makeSamplePluginsTopicSnapshot, makeTinyPngBytes,
+  DEFAULT_FIXTURE_BAR_SETTINGS, buildShellPreviewFixture, makeSamplePluginsTopicSnapshot, makeSampleSettingsSnapshot, makeTinyPngBytes,
   type FixtureCommandExpectation, type FixtureTopicUpdate,
 } from "./fixture-builder.ts";
 import {
@@ -1614,6 +1614,82 @@ describe("apps/shell preview", () => {
       expect(previewSurfaces(out, "polkit-hidden-while-locked")).not.toContain("lock-dp-1");
       expect(previewSurfaces(out, "power-dialog-closed")).not.toContain("power-dialog");
       expect(sessionLockTrace(out).unlockCount).toBe(0);
+    } finally {
+      cleanup();
+    }
+  });
+
+  previewTest("notification display preference survives hotplug and separates same-app alerts across fullscreen layers", () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-toast-routing");
+    try {
+      const fixture = join(workspace, "fixture.json");
+      const scenario = join(workspace, "scenario.json");
+      const base = makeSampleSettingsSnapshot();
+      const settings = (policy: string, position: BarPosition = "top") => ({
+        ...base, bar: { ...base.bar, position },
+        notifications: { ...base.notifications, output: "HDMI-A-1", show_over_fullscreen: policy },
+      });
+      const internal = { id: "internal", name: "eDP-1", x: 0, y: 0, width: 1280, height: 800, scale: 1, refreshRateMilliHz: 60000 };
+      const external = { ...internal, id: "external", name: "HDMI-A-1", x: 1280 };
+      const batch = {
+        available: true, dnd: false, history: [], popups: [1, 2].map(urgency => ({
+          id: urgency, revision: 1, app_name: "Power", summary: urgency === 2 ? "Battery critical" : "Charge estimate",
+          body: "", actions: [], icon: null, attachment: null, urgency,
+        })),
+      };
+      const normal = "notification-toasts";
+      const urgent = "notification-toasts-critical";
+      const timeline = createVirtualTimeline();
+      const updates: FixtureTopicUpdate[] = [];
+      const capture = (id: string, surface = normal) => timeline.step({ id, op: "capture", captureId: id, surface });
+      timeline.step({ id: "attach", op: "monitors.set", monitors: [internal, external] });
+      timeline.advance("ready", 450);
+      capture("quiet");
+      capture("clock", "bar-external");
+      updates.push({ topic: "settings", atMs: timeline.after(5), revision: 2, data: settings("critical") });
+      timeline.advance("split", 450);
+      capture("ordinary");
+      capture("critical", urgent);
+      timeline.step({ id: "unplug", op: "monitors.set", monitors: [internal] });
+      timeline.advance("fallback", 450);
+      capture("unplugged", urgent);
+      timeline.step({ id: "reconnect", op: "monitors.set", monitors: [internal, external] });
+      timeline.advance("keep-batch", 450);
+      capture("reconnected", urgent);
+      updates.push({ topic: "desktop.notifications", atMs: timeline.after(5), revision: 2, data: { ...batch, dnd: true } });
+      timeline.advance("do-not-disturb", 30);
+      timeline.step({ id: "suppressed", op: "settle" });
+      updates.push({ topic: "settings", atMs: timeline.after(5), revision: 3, data: settings("all", "left") });
+      updates.push({ topic: "desktop.notifications", atMs: timeline.after(10), revision: 3, data: batch });
+      timeline.advance("new-batch", 450);
+      capture("all");
+      writeFileSync(fixture, JSON.stringify(buildShellPreviewFixture({
+        initialTopics: { settings: settings("none"), "desktop.notifications": batch }, topicUpdates: updates,
+      })));
+      writeFileSync(scenario, JSON.stringify({
+        schemaVersion: 1, id: "notification-display-preferences",
+        requiredCapabilities: ["pixels", "capture.transparent", "surface.multiple", "virtual-time"], steps: timeline.steps,
+      }));
+      expectCleanPreview(runPreview(fixture, scenario, out), 7, 0);
+      const quiet = readCapture(out, normal, "quiet");
+      expect(quiet.frame.layer).toMatchObject({ output: "external", layer: "top" });
+      const clock = treeNode(readCapture(out, "bar-external", "clock").tree, "bar-clock").boundsLogical!;
+      expect(Math.abs(quiet.frame.layer!.margin.left + quiet.image.width / 2 - (clock.x + clock.width / 2))).toBeLessThan(2);
+      const critical = readCapture(out, urgent, "critical");
+      const ordinary = readCapture(out, normal, "ordinary");
+      expect(critical.frame.layer).toMatchObject({ output: "external", layer: "overlay" });
+      expect(ordinary.frame.layer).toMatchObject({ output: "external", layer: "top" });
+      expect(critical.tree.nodes.some(n => n.text === "Battery critical")).toBe(true);
+      expect(critical.tree.nodes.some(n => n.text === "Charge estimate")).toBe(false);
+      expect(ordinary.tree.nodes.some(n => n.text === "Charge estimate")).toBe(true);
+      const criticalCard = treeNode(critical.tree, "toast-card-2").boundsLogical!;
+      expect(ordinary.frame.layer!.margin.top).toBeGreaterThanOrEqual(critical.frame.layer!.margin.top + criticalCard.y + criticalCard.height);
+      for (const id of ["unplugged", "reconnected"]) expect(readCapture(out, urgent, id).frame.layer?.output).toBe("internal");
+      for (const surface of [urgent, normal]) expect(previewSurfaces(out, "suppressed")).not.toContain(surface);
+      const next = readCapture(out, normal, "all");
+      expect(next.frame.layer).toMatchObject({ output: "external", layer: "overlay" });
+      expect(next.frame.layer!.margin.left).toBeLessThan(100);
+      expect(next.frame.layer!.margin.top).toBeGreaterThan(quiet.frame.layer!.margin.top);
     } finally {
       cleanup();
     }

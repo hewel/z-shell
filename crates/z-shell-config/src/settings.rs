@@ -451,7 +451,7 @@ impl Default for IdleSettings {
     }
 }
 
-/// Encrypted history persistence and retention settings shared by `[clipboard]` and `[notifications]`.
+/// Encrypted history persistence and retention settings, without toast presentation policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HistoryPersistenceSettings {
@@ -474,6 +474,68 @@ impl Default for HistoryPersistenceSettings {
         Self {
             persist_history: true,
             max_entries: DEFAULT_HISTORY_MAX_ENTRIES,
+        }
+    }
+}
+
+const DEFAULT_NOTIFICATION_OUTPUT: &str = "active";
+
+/// Controls whether notification toasts can appear above fullscreen windows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum NotificationFullscreenPolicy {
+    /// Do not show toasts over fullscreen windows.
+    #[default]
+    None,
+    /// Show only critical toasts over fullscreen windows.
+    Critical,
+    /// Show all eligible toasts over fullscreen windows.
+    All,
+}
+
+/// Notification toast and encrypted history preferences (`[notifications]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotificationSettings {
+    /// Enables Secret Service + ChaCha20-Poly1305 encrypted history persistence on disk.
+    pub persist_history: bool,
+    /// Maximum number of retained entries (`1..=500`).
+    pub max_entries: usize,
+    /// Target output for toasts: `"active"` or an exact connector name.
+    pub output: String,
+    /// Which toasts may appear over fullscreen windows.
+    pub show_over_fullscreen: NotificationFullscreenPolicy,
+}
+
+impl NotificationSettings {
+    /// Projects only the settings used by the daemon's notification history.
+    #[must_use]
+    pub const fn history_persistence(&self) -> HistoryPersistenceSettings {
+        HistoryPersistenceSettings {
+            persist_history: self.persist_history,
+            max_entries: self.max_entries,
+        }
+    }
+
+    fn is_default(&self) -> bool {
+        self.history_persistence().is_default()
+            && self.output == DEFAULT_NOTIFICATION_OUTPUT
+            && self.show_over_fullscreen == NotificationFullscreenPolicy::default()
+    }
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        let HistoryPersistenceSettings {
+            persist_history,
+            max_entries,
+        } = HistoryPersistenceSettings::default();
+        Self {
+            persist_history,
+            max_entries,
+            output: DEFAULT_NOTIFICATION_OUTPUT.to_owned(),
+            show_over_fullscreen: NotificationFullscreenPolicy::default(),
         }
     }
 }
@@ -669,8 +731,8 @@ pub struct PublicSettingsSummary {
     pub wallpaper: WallpaperSettings,
     /// Encrypted clipboard history persistence and retention preferences.
     pub clipboard: HistoryPersistenceSettings,
-    /// Encrypted notification history persistence and retention preferences.
-    pub notifications: HistoryPersistenceSettings,
+    /// Notification toast and encrypted history preferences.
+    pub notifications: NotificationSettings,
     /// Idle warning duration (omits host-only fallback argv).
     pub pre_action_fade_seconds: u32,
     /// Sorted list of plugin IDs that have configuration overrides in `settings.toml`.
@@ -699,12 +761,9 @@ pub struct UserSettings {
         skip_serializing_if = "HistoryPersistenceSettings::is_default"
     )]
     pub clipboard: HistoryPersistenceSettings,
-    /// Notification history persistence preferences (`[notifications]`).
-    #[serde(
-        default,
-        skip_serializing_if = "HistoryPersistenceSettings::is_default"
-    )]
-    pub notifications: HistoryPersistenceSettings,
+    /// Notification toast and encrypted history preferences (`[notifications]`).
+    #[serde(default, skip_serializing_if = "NotificationSettings::is_default")]
+    pub notifications: NotificationSettings,
     /// Idle and lock preferences.
     pub idle: IdleSettings,
     /// Plugin store catalog sources (`[[plugins.sources]]`).
@@ -802,16 +861,22 @@ impl UserSettings {
                     .to_owned(),
             );
         }
-        for (section, cfg) in [
-            ("clipboard", &self.clipboard),
-            ("notifications", &self.notifications),
+        for (section, max_entries) in [
+            ("clipboard", self.clipboard.max_entries),
+            ("notifications", self.notifications.max_entries),
         ] {
-            if !(1..=MAX_HISTORY_ENTRIES_LIMIT).contains(&cfg.max_entries) {
+            if !(1..=MAX_HISTORY_ENTRIES_LIMIT).contains(&max_entries) {
                 return Err(format!(
-                    "{section}.max_entries must be within 1..={MAX_HISTORY_ENTRIES_LIMIT}, got {}",
-                    cfg.max_entries
+                    "{section}.max_entries must be within 1..={MAX_HISTORY_ENTRIES_LIMIT}, got {max_entries}"
                 ));
             }
+        }
+        let output = &self.notifications.output;
+        if output.trim().is_empty() || output.chars().any(char::is_control) {
+            return Err(
+                "notifications.output must be \"active\" or a non-empty connector name without control characters"
+                    .to_owned(),
+            );
         }
         if let Some(rules) = &self.idle.rules {
             if rules.len() > MAX_IDLE_RULES {

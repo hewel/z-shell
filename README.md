@@ -190,6 +190,16 @@ z-shell-session msg power lock
 
 **Settings → Bar & layout → Plugin widgets** moves, reorders, or hides widgets on the live bar. Changes are saved to `[bar.plugins]` in `settings.toml`; moving or reordering an instance keeps its private settings. **Remove saved rule** and **Clear saved rules** delete the selected rules, including their private instance settings, even when a widget isn't mounted.
 
+**Settings → Privacy & history → Popup display** chooses where notifications appear. Use the active display or select a connector such as `DP-1`. Popups appear beside that display’s clock, or at the top right if no clock is available. If the selected display disconnects, the current batch moves to an available display and stays there even after reconnection.
+
+**Popups over fullscreen** controls which notifications may interrupt fullscreen windows. Do Not Disturb and session lock still suppress all popups. The equivalent `settings.toml` defaults are:
+
+```toml
+[notifications]
+output = "active"                 # Or a connector name, e.g. "DP-1"
+show_over_fullscreen = "none"     # "none", "critical", or "all"
+```
+
 ### Niri integration
 
 Enable `z-shell/niri` in the Plugin Store (or approve and enable it with `z-shell plugin`), then open **Settings → Niri** for configuration and reload diagnostics. To activate the managed drop-ins, add `include optional=true "z-shell.kdl"` in your Niri `config.kdl` (Niri 26.04 or newer). Niri applies the first matching `output` block, so put the include before user `output` blocks when managing displays; for merged theme and input settings, later definitions take precedence. The plugin never edits user KDL. Launcher queries beginning with `?` look up hotkeys; `>` searches live Niri windows, workspaces, and actions.

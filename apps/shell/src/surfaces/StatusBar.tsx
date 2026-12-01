@@ -1,5 +1,5 @@
 import {
-  Button, For, Image, Show, createDelay, createEffect, createMemo, createSignal, cx, getWindowRect, onCleanup,
+  Button, For, Image, Show, createDelay, createEffect, createMemo, createSignal, cx, getWindowRect, observeGeometry, onCleanup,
   type Accessor, type ButtonProps, type Monitor, type NativeNode, type NativeStyle, type NativeWheelEvent, type NativeWindowRect,
 } from "@hewel/zgui";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
@@ -398,11 +398,20 @@ function ClockPill(props: {
   layout: ResolvedBarLayout;
   trackBlur: TrackBlurNode;
 }) {
-  const { notifications, togglePanel } = useShellStore();
+  const { notifications, togglePanel, setNotificationAnchor } = useShellStore();
   const count = () => notifications.data()?.history.length ?? 0;
   const dnd = () => notifications.data()?.dnd ?? false;
   const hasBadge = () => count() > 0 || dnd();
-  const blurRef = useBlurRef(node => props.trackBlur(node));
+  const blurRef = useBlurRef(node => {
+    const detach = props.trackBlur(node);
+    const output = props.monitorId;
+    const stop = observeGeometry(node, "borderBox", rect => setNotificationAnchor(output, rect));
+    return () => {
+      stop();
+      detach();
+      setNotificationAnchor(output, undefined);
+    };
+  });
   return (
     <Button
       ref={blurRef}

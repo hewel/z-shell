@@ -1,18 +1,20 @@
-import { Button, For, Image, Show, createEffect, createMemo, createSignal, cx, onCleanup, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
+import { Button, For, Image, Show, createEffect, createMemo, createSignal, cx, observeGeometry, onCleanup, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
 import { M3CardAction, M3Collapsible, M3InteractiveCard } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { invokeNotificationAction } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
 import { createEnterProgress, createOpacityEnter, createRetainedPresence, useMotionScheme, type M3Spring } from "../motion.ts";
+import { notificationDecks, notificationPlacement } from "../notification-placement.ts";
 import { usePinnedOutput, useShellStore } from "../store.ts";
 import {
   formatNotificationBody,
-  groupNotificationPopups,
   isSessionLockActive,
+  resolveBarLayout,
   resolveMonitorLogicalSize,
   resolveNotificationMediaLayout,
   splitNotificationActions,
   type NotificationItem,
+  type NotificationPopupGroup,
 } from "../topics.ts";
 import styles from "./NotificationToasts.module.css";
 
@@ -215,63 +217,51 @@ function ToastDeckPeek(props: {
 
 function ToastSurface(props: {
   output: string;
-  monitorHeight: Accessor<number>;
-  popups: Accessor<readonly NotificationItem[]>;
+  name: string;
+  layer: "top" | "overlay";
+  groups: readonly NotificationPopupGroup[];
+  left: number;
+  top: number;
+  width: number;
+  availableHeight: number;
+  onHeight?: (height: number) => void;
+  setPaused: (paused: boolean) => void;
+  trackActionDispatch: (pending: Promise<void>) => void;
   visible: Accessor<boolean>;
   spatial: M3Spring;
   opacity: M3Spring;
 }): NativeChild {
-  const { settings, publicClient, invokePublic } = useShellStore();
+  const { publicClient, invokePublic } = useShellStore();
   const [trackedNodes, setTrackedNodes] = createSignal<readonly NativeNode[]>([]);
   const [blurNodes, setBlurNodes] = createSignal<readonly NativeNode[]>([]);
   const [promoted, setPromoted] = createSignal(false);
   const [expandedKeys, setExpandedKeys] = createSignal<readonly string[]>([]);
   const [hovered, setHovered] = createSignal(false);
-  const grouped = createMemo(() => groupNotificationPopups(props.popups(), 3));
 
   let lastHeadId: number | undefined;
-  createEffect(() => props.popups()[0]?.id, headId => {
+  createEffect(() => props.groups[0]?.items[0]?.id, headId => {
     if (lastHeadId !== undefined && headId !== undefined && headId !== lastHeadId) {
       setPromoted(true);
     }
     lastHeadId = headId;
   });
 
-  createEffect(() => grouped().groups.filter(group => group.items.length > 1).map(group => group.appKey), multiKeys => {
+  createEffect(() => props.groups.filter(group => group.items.length > 1).map(group => group.appKey), multiKeys => {
     setExpandedKeys(prev => {
       const next = prev.filter(key => multiKeys.includes(key));
       return next.length === prev.length ? prev : next;
     });
   });
 
-  // Pause daemon 5s auto-expiry whenever the user is hovering or viewing any expanded app group.
-  let lastPaused = false;
-  let pendingActionDispatch: Promise<void> | null = null;
-  const trackActionDispatch = (pending: Promise<void>) => {
-    pendingActionDispatch = pending;
-  };
-  createEffect(() => props.visible() && (expandedKeys().length > 0 || hovered()), paused => {
-    if (paused === lastPaused) return;
-    lastPaused = paused;
-    const waitForAction = pendingActionDispatch;
-    pendingActionDispatch = null;
-    if (waitForAction) {
-      void waitForAction.finally(() => {
-        if (disposed || lastPaused !== paused) return;
-        void invokePublic("notifications.set-paused", { paused });
-      });
-      return;
+  createEffect(() => props.visible() && (expandedKeys().length > 0 || hovered()), paused => { props.setPaused(paused); });
+  onCleanup(() => props.setPaused(false));
+
+  const [scrollNode, setScrollNode] = createSignal<NativeNode>();
+  createEffect(scrollNode, node => {
+    if (node && props.onHeight) {
+      const report = props.onHeight;
+      return observeGeometry(node, "borderSize", size => report(Math.ceil(size.height)));
     }
-    void invokePublic("notifications.set-paused", { paused });
-  });
-  onCleanup(() => {
-    if (!lastPaused) return;
-    lastPaused = false;
-    // Defer by a microtask so whole-app teardown lets ShellStoreProvider mark itself disposed first,
-    // while live unmounts (e.g. monitor hotplug or DND) still resume the daemon countdown cleanly.
-    queueMicrotask(() => {
-      void invokePublic("notifications.set-paused", { paused: false });
-    });
   });
 
   const toggleGroup = (appKey: string) => {
@@ -319,22 +309,15 @@ function ToastSurface(props: {
       setBlurNodes(nodes => nodes.filter(candidate => candidate !== node));
     };
   };
-  const topMargin = createMemo(() => {
-    const bar = settings.data()?.bar;
-    if (bar?.position && bar.position !== "top") return 14;
-    return bar?.style === "docked" ? 48 : 58;
-  });
-  const anyExpanded = () => expandedKeys().length > 0;
-  const surfaceHeight = createMemo(() =>
-    anyExpanded() || grouped().groups.length > 1
-      ? Math.min(760, Math.max(456, Math.round(props.monitorHeight() - topMargin() - 20)))
-      : 456,
-  );
-  const scrollMaxHeight = createMemo(() => Math.max(240, surfaceHeight() - 12));
+  const surfaceHeight = createMemo(() => Math.max(1, Math.min(
+    props.availableHeight,
+    expandedKeys().length > 0 || props.groups.length > 1 ? 760 : 456,
+  )));
+  const scrollMaxHeight = createMemo(() => Math.max(1, surfaceHeight() - 12));
 
   return (
-    <ShellLayerSurface namespace="z-shell-notifications" name="notification-toasts" output={props.output} layer="overlay" anchor={["top", "right"]}
-      margin={{ top: Math.max(0, topMargin() - 12), right: 0 }} width={396} height={surfaceHeight()} keyboard="none"
+    <ShellLayerSurface namespace="z-shell-notifications" name={props.name} output={props.output} layer={props.layer} anchor={["top", "left"]}
+      margin={{ top: props.top, left: props.left }} width={props.width} height={surfaceHeight()} exclusiveZone={-1} keyboard="none"
       inputRegion={trackedNodes()} blurRegion={blurNodes().length > 0 ? blurNodes() : "none"}>
       <column
         inert={!props.visible()}
@@ -343,6 +326,7 @@ function ToastSurface(props: {
         class={styles.toastSurfaceRoot}
       >
         <scroll
+          ref={setScrollNode}
           testId="toast-expanded-scroll"
           role="scrollView"
           ariaLabel="Active notifications"
@@ -350,7 +334,7 @@ function ToastSurface(props: {
           style={{ maxHeight: `${scrollMaxHeight()}px` }}
         >
           <column class={styles.toastList}>
-            <For each={grouped().groups} keyed={group => group.appKey}>
+            <For each={props.groups} keyed={group => group.appKey}>
               {(group, groupIndex) => {
                 const head = () => group().items[0]!;
                 const rest = () => group().items.slice(1);
@@ -369,7 +353,7 @@ function ToastSurface(props: {
                       groupExpanded={isExpanded}
                       onToggleGroup={() => toggleGroup(group().appKey)}
                       onDismissGroup={() => { void dismissGroup(group().items); }}
-                      onActionDispatch={trackActionDispatch}
+                      onActionDispatch={props.trackActionDispatch}
                     />
                     <Show when={isMulti() && !isExpanded()}>
                       <ToastDeckPeek
@@ -391,7 +375,7 @@ function ToastSurface(props: {
                               stackOpacity={props.opacity}
                               promoted={false}
                               staggerIndex={itemIndex() + 1}
-                              onActionDispatch={trackActionDispatch}
+                              onActionDispatch={props.trackActionDispatch}
                             />
                           )}
                         </For>
@@ -409,12 +393,34 @@ function ToastSurface(props: {
 }
 
 export function NotificationToasts(): NativeChild {
-  const { monitors, notifications, outputs, sessionLock } = useShellStore();
+  const { monitors, notifications, outputs, sessionLock, settings, notificationAnchor, invokePublic } = useShellStore();
+  const preferences = () => settings.data()?.notifications;
+  const [regularPaused, setRegularPaused] = createSignal(false);
+  const [criticalPaused, setCriticalPaused] = createSignal(false);
+  let pendingAction: Promise<void> | undefined;
+  let lastPaused = false;
+  let disposed = false;
+  const trackActionDispatch = (pending: Promise<void>) => { pendingAction = pending; };
+  createEffect(() => regularPaused() || criticalPaused(), paused => {
+    if (paused === lastPaused) return;
+    lastPaused = paused;
+    const dispatch = pendingAction;
+    pendingAction = undefined;
+    const publish = () => {
+      if (!disposed && paused === lastPaused) void invokePublic("notifications.set-paused", { paused });
+    };
+    if (dispatch) void dispatch.finally(publish);
+    else publish();
+  });
+  onCleanup(() => {
+    disposed = true;
+    if (lastPaused) queueMicrotask(() => { void invokePublic("notifications.set-paused", { paused: false }); });
+  });
   const scheme = useMotionScheme();
   const dnd = () => notifications.data()?.dnd === true;
   const suppressToasts = () => dnd() || isSessionLockActive(sessionLock.data());
   const hasPopups = createMemo(() => !suppressToasts() && (notifications.data()?.popups.length ?? 0) > 0);
-  const pinnedOutput = usePinnedOutput(() => (hasPopups() ? true : null));
+  const pinnedOutput = usePinnedOutput(() => (hasPopups() ? preferences()?.output ?? "active" : null), () => preferences()?.output);
   const target = createMemo(() => {
     if (suppressToasts()) return null;
     const output = pinnedOutput();
@@ -431,19 +437,37 @@ export function NotificationToasts(): NativeChild {
   return (
     <Show when={presence.value()?.output} keyed>
       {output => {
-        const monitorHeight = createMemo(() => {
+        const geometry = createMemo(() => {
           const monitor = monitors().find(candidate => candidate.id === output);
-          return monitor ? resolveMonitorLogicalSize(monitor, outputs.data()).height : 900;
+          if (!monitor) return { left: 0, top: 0, width: 1, height: 1 };
+          const desktopOutputs = outputs.data();
+          return notificationPlacement(
+            resolveMonitorLogicalSize(monitor, desktopOutputs),
+            resolveBarLayout(settings.data()?.bar, monitor, desktopOutputs),
+            notificationAnchor(output),
+          );
         });
+        const decks = createMemo(() => notificationDecks(presence.value()?.popups ?? [], preferences()?.show_over_fullscreen ?? "none"));
+        const [criticalHeight, setCriticalHeight] = createSignal(0);
+        const available = () => Math.max(1, geometry().height - geometry().top - 8);
+        const split = () => decks().critical.length > 0 && decks().regular.length > 0;
+        const criticalLimit = () => split() ? Math.floor(available() / 2) : available();
+        const offset = () => split() ? Math.min(criticalHeight() || criticalLimit(), criticalLimit()) : 0;
         return (
-          <ToastSurface
-            output={output}
-            monitorHeight={monitorHeight}
-            popups={() => presence.value()?.popups ?? []}
-            visible={presence.visible}
-            spatial={presence.progress}
-            opacity={presence.opacity}
-          />
+          <>
+            <Show when={decks().critical.length > 0}>
+              <ToastSurface name="notification-toasts-critical" layer="overlay" output={output} groups={decks().critical}
+                left={geometry().left} top={geometry().top} width={geometry().width} availableHeight={criticalLimit()}
+                onHeight={setCriticalHeight} setPaused={setCriticalPaused} trackActionDispatch={trackActionDispatch}
+                visible={presence.visible} spatial={presence.progress} opacity={presence.opacity} />
+            </Show>
+            <Show when={decks().regular.length > 0}>
+              <ToastSurface name="notification-toasts" layer={decks().layer} output={output} groups={decks().regular}
+                left={geometry().left} top={geometry().top + offset()} width={geometry().width} availableHeight={available() - offset()}
+                setPaused={setRegularPaused} trackActionDispatch={trackActionDispatch}
+                visible={presence.visible} spatial={presence.progress} opacity={presence.opacity} />
+            </Show>
+          </>
         );
       }}
     </Show>
