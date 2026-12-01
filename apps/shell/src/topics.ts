@@ -1328,7 +1328,7 @@ export interface PluginSummaryPublic {
 }
 
 export interface PublicPluginEntry extends PluginSummaryPublic {
-  readonly runtime_state: "active" | "unknown" | string;
+  readonly runtime_state: "active" | "unknown" | (string & {});
 }
 
 export interface PublicCatalogSource {

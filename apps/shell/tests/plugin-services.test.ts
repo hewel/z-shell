@@ -2,8 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 import { definePlugin, PLUGIN_API_LEVEL, type PluginContext } from "@z-shell/plugin-api";
 import { BusRpcError, FixtureTransport, ZShellClient } from "@z-shell/sdk";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
 import type { ComposedServiceDescriptor } from "../src/plugins/composed.ts";
 import { createComposedServiceController, startComposedPluginServices } from "../src/plugins/services.ts";
+
+class TestServiceError extends Data.TaggedError("TestServiceError")<{
+  readonly message: string;
+}> {}
 
 function makeServiceDescriptor(pluginId: string, importKey: string, settings: Record<string, unknown> = {}): ComposedServiceDescriptor {
   return {
@@ -24,7 +31,7 @@ describe("startComposedPluginServices", () => {
   test("starts all composed services, isolates failures, and invokes cleanups synchronously on dispose", async () => {
     const events: string[] = [];
     const errors: Array<{ entryId: string; message: string }> = [];
-    let deferredResolve!: (cleanup: () => void) => void;
+    const deferredGate = Deferred.makeUnsafe<void>();
 
     const syncPlugin = definePlugin({
       manifest: {
@@ -36,10 +43,10 @@ describe("startComposedPluginServices", () => {
         defaults: { threshold: 10 },
       },
       setup(ctx) {
-        events.push(`setup:sync:${ctx.config.threshold}`);
-        return () => {
-          events.push("cleanup:sync");
-        };
+        return Effect.acquireRelease(
+          Effect.sync(() => { events.push(`setup:sync:${ctx.config.threshold}`); }),
+          () => Effect.sync(() => { events.push("cleanup:sync"); }),
+        ).pipe(Effect.asVoid);
       },
     });
 
@@ -53,7 +60,7 @@ describe("startComposedPluginServices", () => {
         defaults: {},
       },
       setup() {
-        throw new Error("boom");
+        return Effect.fail(new TestServiceError({ message: "boom" }));
       },
     });
 
@@ -67,9 +74,10 @@ describe("startComposedPluginServices", () => {
         defaults: {},
       },
       setup() {
-        events.push("setup:deferred");
-        return new Promise<() => void>(resolve => {
-          deferredResolve = resolve;
+        return Effect.gen(function*() {
+          events.push("setup:deferred");
+          yield* Deferred.await(deferredGate);
+          yield* Effect.addFinalizer(() => Effect.sync(() => { events.push("cleanup:deferred"); }));
         });
       },
     });
@@ -103,10 +111,8 @@ describe("startComposedPluginServices", () => {
     dispose();
     expect(events).toEqual(["setup:sync:42", "setup:deferred", "cleanup:sync"]);
 
-    // Cleanups from in-flight setup promises that resolve after disposal are retired immediately.
-    deferredResolve(() => {
-      events.push("cleanup:deferred");
-    });
+    // Cleanups from in-flight setup effects that finish after disposal are retired immediately.
+    Deferred.doneUnsafe(deferredGate, Effect.void);
     await Promise.resolve();
     expect(events).toEqual(["setup:sync:42", "setup:deferred", "cleanup:sync", "cleanup:deferred"]);
   });
@@ -124,10 +130,10 @@ describe("startComposedPluginServices", () => {
         defaults: { poll: 1000 },
       },
       setup(ctx) {
-        events.push(`setup:alpha:${ctx.config.poll}`);
-        return () => {
-          events.push(`cleanup:alpha:${ctx.config.poll}`);
-        };
+        return Effect.acquireRelease(
+          Effect.sync(() => { events.push(`setup:alpha:${ctx.config.poll}`); }),
+          () => Effect.sync(() => { events.push(`cleanup:alpha:${ctx.config.poll}`); }),
+        ).pipe(Effect.asVoid);
       },
     });
 
@@ -141,10 +147,10 @@ describe("startComposedPluginServices", () => {
         defaults: { enabled: true },
       },
       setup(ctx) {
-        events.push(`setup:beta:${ctx.config.enabled}`);
-        return () => {
-          events.push("cleanup:beta");
-        };
+        return Effect.acquireRelease(
+          Effect.sync(() => { events.push(`setup:beta:${ctx.config.enabled}`); }),
+          () => Effect.sync(() => { events.push("cleanup:beta"); }),
+        ).pipe(Effect.asVoid);
       },
     });
 
@@ -183,7 +189,7 @@ describe("startComposedPluginServices", () => {
     ]);
   });
 
-  test("forwards async setup and async cleanup promise rejections to onError without breaking sibling services", async () => {
+  test("forwards async setup and async cleanup failures to onError without breaking sibling services", async () => {
     const events: string[] = [];
     const errors: Array<{ entryId: string; message: string }> = [];
 
@@ -197,7 +203,7 @@ describe("startComposedPluginServices", () => {
         defaults: {},
       },
       setup() {
-        return Promise.reject(new Error("async setup failed"));
+        return Effect.yieldNow.pipe(Effect.andThen(Effect.fail(new TestServiceError({ message: "async setup failed" }))));
       },
     });
 
@@ -211,8 +217,12 @@ describe("startComposedPluginServices", () => {
         defaults: { rev: 1 },
       },
       setup(ctx) {
-        events.push(`setup:${ctx.config.rev}`);
-        return () => Promise.reject(new Error(`async cleanup failed ${ctx.config.rev}`));
+        return Effect.gen(function*() {
+          events.push(`setup:${ctx.config.rev}`);
+          yield* Effect.addFinalizer(() =>
+            Effect.yieldNow.pipe(Effect.andThen(Effect.die(new Error(`async cleanup failed ${ctx.config.rev}`)))),
+          );
+        });
       },
     });
 
@@ -226,10 +236,10 @@ describe("startComposedPluginServices", () => {
         defaults: {},
       },
       setup() {
-        events.push("setup:healthy");
-        return () => {
-          events.push("cleanup:healthy");
-        };
+        return Effect.acquireRelease(
+          Effect.sync(() => { events.push("setup:healthy"); }),
+          () => Effect.sync(() => { events.push("cleanup:healthy"); }),
+        ).pipe(Effect.asVoid);
       },
     });
 
@@ -278,32 +288,40 @@ describe("startComposedPluginServices", () => {
   test("does not overlap leases while setup or cleanup is pending; only the latest restart runs", async () => {
     const service = makeServiceDescriptor("test/plugin", "worker");
     const events: string[] = [];
-    const firstSetup = Promise.withResolvers<() => Promise<void>>();
+    const firstSetup = Deferred.makeUnsafe<void>();
     let releaseCleanup!: () => void;
-    const cleanup = () => {
-      events.push("unregister:start");
-      const gate = Promise.withResolvers<void>();
-      releaseCleanup = () => {
-        events.push("unregister:done");
-        gate.resolve();
-      };
-      return gate.promise;
-    };
+    const addCleanupFinalizer = Effect.addFinalizer(() =>
+      Effect.gen(function*() {
+        events.push("unregister:start");
+        const gate = Deferred.makeUnsafe<void>();
+        releaseCleanup = () => {
+          events.push("unregister:done");
+          Deferred.doneUnsafe(gate, Effect.void);
+        };
+        yield* Deferred.await(gate);
+      }),
+    );
     const client = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
     const controller = createComposedServiceController({
       services: [service],
-      entryImports: { worker: { default: {
-        setup(ctx: PluginContext) {
-          events.push(`register:${ctx.config.generation ?? 0}`);
-          if (ctx.config.generation === undefined) return firstSetup.promise;
-          return cleanup;
+      entryImports: {
+        worker: {
+          default: {
+            setup(ctx: PluginContext) {
+              return Effect.gen(function*() {
+                events.push(`register:${ctx.config.generation ?? 0}`);
+                if (ctx.config.generation === undefined) yield* Deferred.await(firstSetup);
+                yield* addCleanupFinalizer;
+              });
+            },
+          },
         },
-      } } },
+      },
     }, client);
 
     controller.restartPlugin(service.pluginId, { generation: 1 });
     expect(events).toEqual(["register:0"]);
-    firstSetup.resolve(cleanup);
+    Deferred.doneUnsafe(firstSetup, Effect.void);
     await Promise.resolve();
     expect(events).toEqual(["register:0", "unregister:start"]);
     controller.restartPlugin(service.pluginId, { generation: 2 });
@@ -346,7 +364,16 @@ describe("startComposedPluginServices", () => {
     const uiEvents: string[] = [];
     const controller = createComposedServiceController({
       services: [service],
-      entryImports: { worker: { default: { setup(context: PluginContext) { ctx = context; } } } },
+      entryImports: {
+        worker: {
+          default: {
+            setup(context: PluginContext) {
+              ctx = context;
+              return Effect.void;
+            },
+          },
+        },
+      },
     }, client, undefined, {
       hostClient: () => hostClient,
       dismissShellOverlay: () => { uiEvents.push("dismissed"); },
@@ -356,21 +383,32 @@ describe("startComposedPluginServices", () => {
       },
     });
     try {
-      const kdl = ctx.kdl!;
-      const { revision } = await kdl.read("niri");
-      const { stage_id } = await kdl.stage({ target: "niri", fragment: "rules", content: null, expectedRevision: revision });
-      const { commit_id } = await kdl.commit({ target: "niri", stageId: stage_id });
-      const failure = await kdl.rollback({ target: "niri", commitId: commit_id }).catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(BusRpcError);
-      expect(failure).toMatchObject({
-        code: "invalid_params", data: { reason: "disk_conflict" },
-      });
-      expect(await ctx.patchPluginSettings?.({ sync: false })).toBe(true);
-      const unregister = ctx.registerOverviewHandler!(() => { ctx.dismissShellOverlay!(); });
-      await toggleOverview?.();
-      unregister();
-      expect(toggleOverview).toBeUndefined();
-      expect(uiEvents).toEqual(["dismissed"]);
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          const kdl = ctx.kdl!;
+          const { revision } = yield* kdl.read("niri");
+          const { stage_id } = yield* kdl.stage({ target: "niri", fragment: "rules", content: null, expectedRevision: revision });
+          const { commit_id } = yield* kdl.commit({ target: "niri", stageId: stage_id });
+          const rollbackOutcome = yield* kdl.rollback({ target: "niri", commitId: commit_id }).pipe(Effect.result);
+          expect(rollbackOutcome._tag).toBe("Failure");
+          if (rollbackOutcome._tag === "Failure") {
+            expect(rollbackOutcome.failure).toBeInstanceOf(BusRpcError);
+            expect(rollbackOutcome.failure).toMatchObject({
+              code: "invalid_params",
+              data: { reason: "disk_conflict" },
+            });
+          }
+          expect(yield* ctx.patchPluginSettings!({ sync: false })).toBe(true);
+          yield* Effect.scoped(
+            Effect.gen(function*() {
+              yield* ctx.registerOverviewHandler!(() => ctx.dismissShellOverlay!());
+              yield* Effect.promise(async () => { await toggleOverview?.(); });
+            }),
+          );
+          expect(toggleOverview).toBeUndefined();
+          expect(uiEvents).toEqual(["dismissed"]);
+        }),
+      );
 
       const scope = { target: "niri", plugin_id: service.pluginId, content_digest: service.contentDigest };
       expect(publicTransport.sentFrames).toEqual([]);
@@ -410,7 +448,9 @@ describe("startComposedPluginServices", () => {
         }
         return { result: {} };
       });
-      return { client: new ZShellClient(transport), emit,
+      return {
+        client: new ZShellClient(transport),
+        emit,
         frames: () => transport.sentFrames.map(frame => frame.params),
       };
     }
@@ -418,14 +458,20 @@ describe("startComposedPluginServices", () => {
     let hostClient: ZShellClient | undefined = first.client;
     const controller = createComposedServiceController({
       services: [service],
-      entryImports: { worker: { default: {
-        async setup(ctx: PluginContext) {
-          return await ctx.registerDisplayPowerProvider!(mode => {
-            seen.push(`${ctx.config.generation ?? 0}:${mode}`);
-            if (mode === "on") throw new Error("backend rejected wake");
-          });
+      entryImports: {
+        worker: {
+          default: {
+            setup(ctx: PluginContext) {
+              return ctx.registerDisplayPowerProvider!((mode) => {
+                seen.push(`${ctx.config.generation ?? 0}:${mode}`);
+                return mode === "on"
+                  ? Effect.fail(new TestServiceError({ message: "backend rejected wake" }))
+                  : Effect.void;
+              });
+            },
+          },
         },
-      } } },
+      },
     }, publicClient, (_, error) => errors.push(error), {
       hostClient: () => hostClient,
       dismissShellOverlay() {},
@@ -490,12 +536,18 @@ describe("startComposedPluginServices", () => {
     let hostClient = oldHost;
     const controller = createComposedServiceController({
       services: [service],
-      entryImports: { worker: { default: {
-        async setup(ctx: PluginContext) {
-          await ctx.registerDisplayPowerProvider!(() => {});
-          throw new Error("setup failed after registering");
+      entryImports: {
+        worker: {
+          default: {
+            setup(ctx: PluginContext) {
+              return Effect.gen(function*() {
+                yield* ctx.registerDisplayPowerProvider!(() => Effect.void);
+                return yield* new TestServiceError({ message: "setup failed after registering" });
+              });
+            },
+          },
         },
-      } } },
+      },
     }, publicClient, (_, error) => errors.push(error), {
       hostClient: () => hostClient,
       dismissShellOverlay() {},
@@ -503,7 +555,7 @@ describe("startComposedPluginServices", () => {
     });
     try {
       await retired.promise;
-      expect(errors).toEqual([new Error("setup failed after registering")]);
+      expect(errors).toEqual([new TestServiceError({ message: "setup failed after registering" })]);
       hostClient = replacement;
       controller.refreshHostClient();
       await setImmediate();
@@ -567,12 +619,20 @@ describe("startComposedPluginServices", () => {
     let hostClient = oldHost;
     const controller = createComposedServiceController({
       services: [service],
-      entryImports: { worker: { default: {
-        async setup(ctx: PluginContext) {
-          await ctx.registerDisplayPowerProvider!(mode => { if (mode === "on") handled.resolve(); });
-          installed.resolve();
+      entryImports: {
+        worker: {
+          default: {
+            setup(ctx: PluginContext) {
+              return Effect.gen(function*() {
+                yield* ctx.registerDisplayPowerProvider!((mode) =>
+                  Effect.sync(() => { if (mode === "on") handled.resolve(); }),
+                );
+                installed.resolve();
+              });
+            },
+          },
         },
-      } } },
+      },
     }, publicClient, undefined, {
       hostClient: () => hostClient,
       dismissShellOverlay() {},

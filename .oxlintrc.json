@@ -1,6 +1,9 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "extends": ["./node_modules/@hewel/zgui/oxlint/recommended.json"],
+  "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
+  "extends": [
+    "./node_modules/@hewel/zgui/oxlint/recommended.json",
+    "./node_modules/@effect/tsgo/oxlint-presets/recommended.json"
+  ],
   "plugins": ["eslint", "typescript", "oxc"],
   "jsPlugins": ["./tools/oxlint-design-plugin.mjs"],
   "ignorePatterns": [
@@ -12,7 +15,9 @@
     "apps/shell/src/plugins/composed.ts"
   ],
   "rules": {
-    "zshell/no-lint-suppression": "error"
+    "zshell/no-lint-suppression": "error",
+    "typescript/unbound-method": "off",
+    "typescript/no-duplicate-type-constituents": "off"
   },
   "overrides": [
     {
@@ -82,7 +87,11 @@
       "files": ["**/tests/**", "tools/**"],
       "rules": {
         "zshell/no-lint-suppression": "off",
-        "zgui/no-lint-suppression": "off"
+        "zgui/no-lint-suppression": "off",
+        "typescript/require-array-sort-compare": "off",
+        "typescript/await-thenable": "off",
+        "typescript/no-base-to-string": "off",
+        "typescript/restrict-template-expressions": "off"
       }
     },
     {
@@ -90,6 +99,7 @@
         "packages/composer/**",
         "packages/plugin-api/**",
         "packages/sdk/src/client.ts",
+        "packages/sdk/src/effect.ts",
         "packages/sdk/src/motion.ts",
         "packages/sdk/src/zgui-transport.ts",
         "plugins/*/src/*.ts",

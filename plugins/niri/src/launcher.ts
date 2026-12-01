@@ -1,5 +1,6 @@
 import type { KdlNodeAst, LauncherProviderHandlers } from "@z-shell/plugin-api";
 import type { LauncherProviderReplyItem } from "@z-shell/sdk";
+import * as Effect from "effect/Effect";
 import { arg, block } from "./config.ts";
 import type { NiriModel } from "./model.ts";
 import type { NiriRequest } from "./socket.ts";
@@ -100,66 +101,73 @@ export function readBindings(nodes: readonly KdlNodeAst[], enabled: boolean) {
   return { bindings: [...user, ...managed], conflicts, content: lines.length ? block("binds", lines) + "\n" : null };
 }
 
-export function launcherHandlers(getModel: () => NiriModel | undefined, getBindings: () => readonly Binding[],
-  send: (action: Action) => Promise<void>): LauncherProviderHandlers {
+export function launcherHandlers<E, R = never>(
+  getModel: () => NiriModel | undefined,
+  getBindings: () => readonly Binding[],
+  send: (action: Action) => Effect.Effect<void, E, R>,
+): LauncherProviderHandlers<E, R> {
   // IDs include the chord, not just its list offset: a user edit cannot turn a
   // selected result into a different chord before the launcher asks to activate it.
   const bindingItems = () => getBindings().map((binding, index) => ({ binding, id: `bind:${index}:${binding.chord}` }));
   return {
     onQuery({ query, limit }) {
-      const prefix = query[0];
-      if (prefix !== "?" && prefix !== ">") return [];
-      const terms = query.slice(1).trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const items: LauncherProviderReplyItem[] = [];
-      const matches = (title: string, subtitle: string) => items.length < limit
-        && terms.every(term => `${title} ${subtitle}`.toLowerCase().includes(term));
-      if (prefix === "?") {
-        for (const { binding, id } of bindingItems()) {
-          const subtitle = `${binding.chord} · ${binding.summary}`;
-          if (matches(binding.title, subtitle)) items.push({ item_id: id, title: binding.title, subtitle });
+      return Effect.sync(() => {
+        const prefix = query[0];
+        if (prefix !== "?" && prefix !== ">") return [];
+        const terms = query.slice(1).trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const items: LauncherProviderReplyItem[] = [];
+        const matches = (title: string, subtitle: string) => items.length < limit
+          && terms.every(term => `${title} ${subtitle}`.toLowerCase().includes(term));
+        if (prefix === "?") {
+          for (const { binding, id } of bindingItems()) {
+            const subtitle = `${binding.chord} · ${binding.summary}`;
+            if (matches(binding.title, subtitle)) items.push({ item_id: id, title: binding.title, subtitle });
+          }
+          return items;
+        }
+        const model = getModel();
+        if (!model) return items;
+        for (const { item_id, title } of actionItems(model)) if (matches(title, "Niri action")) items.push({ item_id, title, subtitle: "Niri action" });
+        for (const win of model.windows.values()) {
+          const title = win.title || win.appId || "Window";
+          const subtitle = win.appId || "Niri window";
+          if (matches(title, subtitle)) items.push({ item_id: `window:${win.id}`, title, subtitle, actions: [{ action_id: "close", title: "Close window" }] });
+        }
+        for (const workspace of model.workspaces) {
+          const title = workspace.name || `Workspace ${workspace.index}`;
+          const subtitle = workspace.output || "Niri workspace";
+          if (matches(title, subtitle)) items.push({ item_id: `workspace:${workspace.id}`, title, subtitle });
         }
         return items;
-      }
-      const model = getModel();
-      if (!model) return items;
-      for (const { item_id, title } of actionItems(model)) if (matches(title, "Niri action")) items.push({ item_id, title, subtitle: "Niri action" });
-      for (const win of model.windows.values()) {
-        const title = win.title || win.appId || "Window";
-        const subtitle = win.appId || "Niri window";
-        if (matches(title, subtitle)) items.push({ item_id: `window:${win.id}`, title, subtitle, actions: [{ action_id: "close", title: "Close window" }] });
-      }
-      for (const workspace of model.workspaces) {
-        const title = workspace.name || `Workspace ${workspace.index}`;
-        const subtitle = workspace.output || "Niri workspace";
-        if (matches(title, subtitle)) items.push({ item_id: `workspace:${workspace.id}`, title, subtitle });
-      }
-      return items;
+      });
     },
-    async onActivate({ itemId, actionId }) {
-      let action: Action | undefined;
-      if (itemId.startsWith("bind:")) {
-        const item = bindingItems().find(item => item.id === itemId);
-        if (!item || actionId !== null) return false;
-        action = item.binding.action;
-        if (!action) return true; // Read-only shortcut; never execute user spawn/spawn-sh.
-      } else {
-        const model = getModel();
-        if (!model) return false;
-        const [kind, rawId] = itemId.split(":");
-        const id = Number(rawId);
-        if (kind === "window" && model.windows.has(id)) {
-          if (actionId === "close") action = { CloseWindow: { id } };
-          else if (actionId === null) action = { FocusWindow: { id } };
-        } else if (actionId === null) {
-          if (kind === "workspace" && model.workspaces.some(ws => ws.id === id)) action = { FocusWorkspace: { reference: { Id: id } } };
-          else for (const item of actionItems(model)) {
-            if (item.item_id === itemId) { action = item.action; break; }
+    onActivate({ itemId, actionId }) {
+      return Effect.gen(function*() {
+        let action: Action | undefined;
+        if (itemId.startsWith("bind:")) {
+          const item = bindingItems().find(item => item.id === itemId);
+          if (!item || actionId !== null) return false;
+          action = item.binding.action;
+          if (!action) return true; // Read-only shortcut; never execute user spawn/spawn-sh.
+        } else {
+          const model = getModel();
+          if (!model) return false;
+          const [kind, rawId] = itemId.split(":");
+          const id = Number(rawId);
+          if (kind === "window" && model.windows.has(id)) {
+            if (actionId === "close") action = { CloseWindow: { id } };
+            else if (actionId === null) action = { FocusWindow: { id } };
+          } else if (actionId === null) {
+            if (kind === "workspace" && model.workspaces.some(ws => ws.id === id)) action = { FocusWorkspace: { reference: { Id: id } } };
+            else for (const item of actionItems(model)) {
+              if (item.item_id === itemId) { action = item.action; break; }
+            }
           }
         }
-      }
-      if (!action) return false;
-      await send(action);
-      return true;
+        if (!action) return false;
+        yield* send(action);
+        return true;
+      });
     },
   };
 }

@@ -1,35 +1,54 @@
-import { getOwner, onCleanup } from "@hewel/zgui";
 import { connectUnixSocket, type UnixSocket } from "@hewel/zgui-services";
-import { createThemeBridgesPlugin, type ThemeBridgesRuntime } from "./service.ts";
+import { errorText } from "@z-shell/sdk/effect";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import {
+  BridgeFailureError,
+  createThemeBridgesPlugin,
+  makeThemeBridgesHostLayer,
+} from "./service.ts";
 
-export function createZguiThemeBridgesRuntime(): ThemeBridgesRuntime {
-  return {
-    async sendShojiWmTheme(socketPath, payload) {
+export const zguiThemeBridgesHostLayer = makeThemeBridgesHostLayer({
+  sendShojiWmTheme: (socketPath, payload) =>
+    Effect.suspend(() => {
       let socket: UnixSocket | undefined;
-      let cancelDeadline: (() => void) | undefined;
-      try {
-        // The native bundle targets ES2022; Promise.withResolvers is not in that contract.
-        await new Promise<void>((resolve, reject) => {
+      return Effect.callback<void, BridgeFailureError>((resume) => {
+        try {
           socket = connectUnixSocket(socketPath, {
             framing: "line",
-            onMessage: () => resolve(),
-            onClose: error => reject(error ?? new Error("ShojiWM disconnected before replying")),
+            onMessage: () => resume(Effect.void),
+            onClose: (error) =>
+              resume(
+                Effect.fail(
+                  new BridgeFailureError({
+                    target: socketPath,
+                    message: error ? errorText(error) : "ShojiWM disconnected before replying",
+                  }),
+                ),
+              ),
           });
-          if (getOwner()) onCleanup(() => reject(new Error("ShojiWM request cancelled")));
-          const deadline = setTimeout(() => reject(new Error("ShojiWM did not reply within 5 seconds")), 5_000);
-          cancelDeadline = () => clearTimeout(deadline);
           socket.send(JSON.stringify(payload));
-        });
-      } finally {
-        cancelDeadline?.();
-        socket?.close();
-      }
-    },
-  };
-}
+        } catch (cause) {
+          resume(Effect.fail(new BridgeFailureError({ target: socketPath, message: errorText(cause) })));
+        }
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(5_000),
+          orElse: () =>
+            Effect.fail(
+              new BridgeFailureError({
+                target: socketPath,
+                message: "ShojiWM did not reply within 5 seconds",
+              }),
+            ),
+        }),
+        Effect.ensuring(Effect.sync(() => { socket?.close(); })),
+      );
+    }),
+});
 
 export function createZguiThemeBridgesPlugin() {
-  return createThemeBridgesPlugin(createZguiThemeBridgesRuntime());
+  return createThemeBridgesPlugin(zguiThemeBridgesHostLayer);
 }
 
 export default createZguiThemeBridgesPlugin();

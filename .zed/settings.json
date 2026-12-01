@@ -1,0 +1,25 @@
+{
+  "lsp": {
+    "typescript-ls": {
+      "binary": {
+        "path": "bun",
+        "arguments": ["--bun", "run", "effect-tsgo", "tsrs", "--lsp", "--stdio"]
+      }
+    },
+    "oxlint": {
+      "binary": {
+        "path": "bun",
+        "arguments": ["--bun", "run", "effect-tsgo", "--tsrs-lint", "oxlint", "--lsp"]
+      },
+      "initialization_options": {
+        "settings": {
+          "configPath": null,
+          "run": "onType",
+          "disableNestedConfig": false,
+          "fixKind": "safe_fix",
+          "unusedDisableDirectives": "deny"
+        }
+      }
+    }
+  }
+}

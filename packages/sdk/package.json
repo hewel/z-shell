@@ -6,15 +6,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./bun": "./src/bun-transport.ts",
+    "./effect": "./src/effect.ts",
     "./zgui": "./src/zgui.ts",
     "./primitives": "./src/zgui-primitives.tsx"
   },
   "peerDependencies": {
     "@hewel/zgui": "*",
-    "@hewel/zgui-services": "*"
+    "@hewel/zgui-services": "*",
+    "effect": "*"
   },
   "peerDependenciesMeta": {
     "@hewel/zgui": { "optional": true },
-    "@hewel/zgui-services": { "optional": true }
+    "@hewel/zgui-services": { "optional": true },
+    "effect": { "optional": true }
   }
 }

@@ -15,7 +15,13 @@
     "exactOptionalPropertyTypes": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false
+      }
+    ]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

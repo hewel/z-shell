@@ -1,24 +1,43 @@
 /**
- * Plugin manifest, capability, and scoped lifecycle contract for z-shell TSX plugins.
+ * Plugin manifest, capability, and scoped Effect lifecycle contract for z-shell plugins.
  * Strict ES2022 with zero Node/Bun/browser globals so plugins run inside zgui-js QuickJS.
  */
 
 import {
   MAX_IDENTIFIER_LEN,
   MAX_SEGMENT_LEN,
-  type CommandHandler,
   type CommandInvokeResult,
-  type DisplayPowerHandler,
   type InhibitorScope,
-  type LauncherProviderHandlers,
-  type SubscribeOptions,
-  type TopicListener,
   type TopicSnapshot,
   type ZShellClient,
 } from "@z-shell/sdk";
+import {
+  acquireInhibitorEffect,
+  invokeCommandEffect,
+  publishTopicEffect,
+  registerCommandScoped,
+  registerLauncherProviderScoped,
+  registerTopicScoped,
+  releaseInhibitorEffect,
+  subscribeScoped,
+  toBusError,
+  type BusError,
+  type EffectCommandHandler,
+  type EffectDisplayPowerHandler,
+  type EffectLauncherProviderHandlers,
+  type EffectSubscribeOptions,
+  type EffectTopicListener,
+} from "@z-shell/sdk/effect";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 
 /** Current cumulative plugin API compatibility level (independent of package semver and bus protocol). */
 export const PLUGIN_API_LEVEL = 1 as const;
+
+export class PluginPermissionError extends Data.TaggedError("PluginPermissionError")<{
+  readonly message: string;
+}> {}
 
 export type PluginEntryKind =
   | "widget"
@@ -157,64 +176,84 @@ export interface KdlRollbackData {
 }
 
 export interface PluginKdlClient {
-  read(target: string): Promise<KdlReadData>;
-  stage(input: { target: string; fragment: string; content: string | null; expectedRevision?: number }): Promise<KdlStageData>;
-  commit(input: { target: string; stageId: string }): Promise<KdlCommitData>;
-  rollback(input: { target: string; commitId: string }): Promise<KdlRollbackData>;
+  read(target: string): Effect.Effect<KdlReadData, BusError>;
+  stage(input: {
+    target: string;
+    fragment: string;
+    content: string | null;
+    expectedRevision?: number;
+  }): Effect.Effect<KdlStageData, BusError>;
+  commit(input: { target: string; stageId: string }): Effect.Effect<KdlCommitData, BusError>;
+  rollback(input: { target: string; commitId: string }): Effect.Effect<KdlRollbackData, BusError>;
 }
 
 export interface PluginRuntimeHooks {
   /** When supplied by the host, restricts registrations to the approved grants. */
   readonly approvedBusPermissions?: BusPermissions;
   readonly kdl?: PluginKdlClient;
-  patchPluginSettings?(patch: Readonly<Record<string, unknown>>): Promise<boolean>;
-  dismissShellOverlay?(): void;
-  registerOverviewHandler?(handler: () => void | Promise<void>): () => void;
-  registerDisplayPowerProvider?(handler: DisplayPowerHandler): Promise<() => Promise<void>>;
+  patchPluginSettings?(patch: Readonly<Record<string, unknown>>): Effect.Effect<boolean>;
+  dismissShellOverlay?(): Effect.Effect<void>;
+  registerOverviewHandler?<E = never, R = never>(
+    handler: () => Effect.Effect<void, E, R>,
+  ): Effect.Effect<void, never, R | Scope.Scope>;
+  registerDisplayPowerProvider?<E = never, R = never>(
+    handler: EffectDisplayPowerHandler<E, R>,
+  ): Effect.Effect<void, BusError | PluginPermissionError, R | Scope.Scope>;
 }
 
-export type { LauncherProviderHandlers } from "@z-shell/sdk";
+export type {
+  BusError,
+  EffectCommandHandler as PluginCommandHandler,
+  EffectDisplayPowerHandler as PluginDisplayPowerHandler,
+  EffectLauncherProviderHandlers as LauncherProviderHandlers,
+  EffectSubscribeOptions as PluginSubscribeOptions,
+  EffectTopicListener as PluginTopicListener,
+} from "@z-shell/sdk/effect";
 
 /**
- * Scoped plugin runtime handle: intentionally omits raw `ZShellClient` so plugins interact only
- * through namespace-prefixed, revocable operations.
+ * Scoped Effect plugin runtime handle: omits raw `ZShellClient` so plugins interact only through
+ * namespace-prefixed, `Scope`-managed operations whose Bus registrations clean up automatically.
  */
-export interface PluginContext<TConfig extends Record<string, unknown> = Record<string, unknown>> extends Omit<PluginRuntimeHooks, "approvedBusPermissions"> {
+export interface PluginContext<TConfig extends Record<string, unknown> = Record<string, unknown>>
+  extends Omit<PluginRuntimeHooks, "approvedBusPermissions"> {
   readonly pluginId: string;
   readonly config: Readonly<TConfig>;
   readonly instance?: EntryInstanceScope;
-  subscribe<T = unknown>(
+  subscribe<T = unknown, R = never>(
     topic: string,
-    listenerOrOptions: TopicListener<T> | SubscribeOptions<T>,
-  ): Promise<{ readonly snapshot: TopicSnapshot<T>; readonly unsubscribe: () => Promise<void> }>;
+    listenerOrOptions: EffectTopicListener<T, R> | EffectSubscribeOptions<T, R>,
+  ): Effect.Effect<TopicSnapshot<T>, BusError, R | Scope.Scope>;
   registerTopic(
     subtopic: string,
     initial: unknown,
-  ): Promise<{ readonly topic_instance_id: number; readonly revision: number }>;
-  publishTopic(subtopic: string, data: unknown): Promise<{ readonly revision: number }>;
-  unregisterTopic(subtopic: string): Promise<void>;
-  registerCommand(
+  ): Effect.Effect<{ readonly topic_instance_id: number; readonly revision: number }, BusError, Scope.Scope>;
+  publishTopic(subtopic: string, data: unknown): Effect.Effect<{ readonly revision: number }, BusError>;
+  registerCommand<E = never, R = never>(
     subcommand: string,
     description: string,
-    handler: CommandHandler,
-  ): Promise<() => Promise<void>>;
-  registerLauncherProvider(entryName: string, handlers: LauncherProviderHandlers, prefix?: string): Promise<() => Promise<void>>;
+    handler: EffectCommandHandler<E, R>,
+  ): Effect.Effect<void, BusError, R | Scope.Scope>;
+  registerLauncherProvider<E = never, R = never>(
+    entryName: string,
+    handlers: EffectLauncherProviderHandlers<E, R>,
+    prefix?: string,
+  ): Effect.Effect<void, BusError | PluginPermissionError, R | Scope.Scope>;
   invokeCommand(
     name: string,
     args?: readonly string[],
     payload?: unknown,
-  ): Promise<CommandInvokeResult>;
-  acquireInhibitor(scope: InhibitorScope, reason: string): Promise<{ readonly cookie: number }>;
-  releaseInhibitor(cookie: number): Promise<void>;
+  ): Effect.Effect<CommandInvokeResult, BusError>;
+  acquireInhibitor(scope: InhibitorScope, reason: string): Effect.Effect<{ readonly cookie: number }, BusError>;
+  releaseInhibitor(cookie: number): Effect.Effect<void, BusError>;
 }
-
-export type PluginCleanup = () => void | Promise<void>;
 
 export interface PluginDefinition<
   TConfig extends Record<string, unknown> = Record<string, unknown>,
+  E = Error,
+  R = never,
 > {
   readonly manifest: PluginManifest<TConfig>;
-  setup(ctx: PluginContext<TConfig>): PluginCleanup | void | Promise<PluginCleanup | void>;
+  setup(ctx: PluginContext<TConfig>): Effect.Effect<void, E, R | Scope.Scope>;
 }
 
 const SLUG_RE = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/;
@@ -281,9 +320,13 @@ export function pluginCommandName(pluginId: string, subcommand: string): string 
 }
 
 /** Validates manifest identifiers and returns a deeply frozen [`PluginDefinition`]. */
-export function definePlugin<TConfig extends Record<string, unknown>>(
-  definition: PluginDefinition<TConfig>,
-): PluginDefinition<TConfig> {
+export function definePlugin<
+  TConfig extends Record<string, unknown>,
+  E = Error,
+  R = never,
+>(
+  definition: PluginDefinition<TConfig, E, R>,
+): PluginDefinition<TConfig, E, R> {
   const { manifest } = definition;
   if (!isValidPluginId(manifest.id)) {
     throw new Error(`invalid plugin id in manifest: ${JSON.stringify(manifest.id)}`);
@@ -313,7 +356,7 @@ export function definePlugin<TConfig extends Record<string, unknown>>(
   });
 }
 
-/** Creates a scoped [`PluginContext`] without exposing the raw [`ZShellClient`]. */
+/** Creates a scoped Effect [`PluginContext`] without exposing the raw [`ZShellClient`]. */
 export function createPluginContext<TConfig extends Record<string, unknown>>(
   pluginId: string,
   client: ZShellClient,
@@ -333,49 +376,57 @@ export function createPluginContext<TConfig extends Record<string, unknown>>(
     config,
     ...(instance !== undefined ? { instance: Object.freeze({ ...instance }) } : {}),
     ...runtimeHooks,
-    ...(registerDisplayPowerProvider ? {
-      registerDisplayPowerProvider(handler: DisplayPowerHandler) {
-        if (approvedBusPermissions && approvedBusPermissions.displayPower !== true) {
-          return Promise.reject(new Error(`Display power provider is not approved: ${pluginId}`));
+    ...(registerDisplayPowerProvider
+      ? {
+          registerDisplayPowerProvider<E = never, R = never>(handler: EffectDisplayPowerHandler<E, R>) {
+            if (approvedBusPermissions && approvedBusPermissions.displayPower !== true) {
+              return Effect.fail(new PluginPermissionError({ message: `Display power provider is not approved: ${pluginId}` }));
+            }
+            return registerDisplayPowerProvider(handler);
+          },
         }
-        return registerDisplayPowerProvider(handler);
-      },
-    } : {}),
+      : {}),
     subscribe(topic, listenerOrOptions) {
-      return client.subscribe(topic, listenerOrOptions);
+      return subscribeScoped(client, topic, listenerOrOptions);
     },
     registerTopic(subtopic, initial) {
-      return client.registerTopic(pluginTopicName(pluginId, subtopic), initial, pluginId);
+      return Effect.try({
+        try: () => pluginTopicName(pluginId, subtopic),
+        catch: toBusError,
+      }).pipe(Effect.flatMap((topic) => registerTopicScoped(client, topic, initial, pluginId)));
     },
     publishTopic(subtopic, data) {
-      return client.publishTopic(pluginTopicName(pluginId, subtopic), data);
-    },
-    unregisterTopic(subtopic) {
-      return client.unregisterTopic(pluginTopicName(pluginId, subtopic));
+      return Effect.try({
+        try: () => pluginTopicName(pluginId, subtopic),
+        catch: toBusError,
+      }).pipe(Effect.flatMap((topic) => publishTopicEffect(client, topic, data)));
     },
     registerCommand(subcommand, description, handler) {
-      return client.registerCommand(
-        pluginCommandName(pluginId, subcommand),
-        description,
-        handler,
-        pluginId,
-      );
+      return Effect.try({
+        try: () => pluginCommandName(pluginId, subcommand),
+        catch: toBusError,
+      }).pipe(Effect.flatMap((name) => registerCommandScoped(client, name, description, handler, pluginId)));
     },
     registerLauncherProvider(entryName, handlers, prefix = "") {
-      const entryId = formatPluginEntryId(pluginId, entryName);
-      if (launcherEntries && !launcherEntries.has(entryId)) {
-        return Promise.reject(new Error(`Launcher provider is not approved: ${entryId}`));
-      }
-      return client.registerLauncherProvider(entryId, prefix, handlers);
+      return Effect.gen(function*() {
+        const entryId = yield* Effect.try({
+          try: () => formatPluginEntryId(pluginId, entryName),
+          catch: toBusError,
+        });
+        if (launcherEntries && !launcherEntries.has(entryId)) {
+          return yield* new PluginPermissionError({ message: `Launcher provider is not approved: ${entryId}` });
+        }
+        yield* registerLauncherProviderScoped(client, entryId, prefix, handlers);
+      });
     },
     invokeCommand(name, args, payload) {
-      return client.invokeCommand(name, args, payload);
+      return invokeCommandEffect(client, name, args, payload);
     },
     acquireInhibitor(scope, reason) {
-      return client.acquireInhibitor(scope, reason, pluginId);
+      return acquireInhibitorEffect(client, scope, reason, pluginId);
     },
     releaseInhibitor(cookie) {
-      return client.releaseInhibitor(cookie);
+      return releaseInhibitorEffect(client, cookie);
     },
   };
   return Object.freeze(ctxBase);

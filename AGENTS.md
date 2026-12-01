@@ -19,3 +19,11 @@ When editing `apps/shell/`, `plugins/*/src/`, design lints, or running local Way
 ### Coding standards
 
 Judgement-call review rules live in `CODING_STANDARDS.md` (mechanical rules are enforced by `bun run lint` and `bun run typecheck`).
+
+## Learning more about Effect
+
+This repository uses the Effect TypeScript library in non-UI service orchestration layers (see `docs/adr/0010-effect-service-layer-and-tsgo-toolchain.md`).
+
+Before writing any Effect code, first read `node_modules/effect/AGENTS.md` **completely**, and follow the links in the file when required.
+
+If you need to learn more about particular Effect APIs and concepts that the guide doesn't cover, search through the source code in `node_modules/effect/src`.

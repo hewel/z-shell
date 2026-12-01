@@ -26,16 +26,17 @@
     }
   },
   "dependencies": {
-    "@hewel/zgui": "0.1.4",
-    "@hewel/zgui-services": "0.1.4",
+    "@hewel/zgui": "0.1.6",
+    "@hewel/zgui-services": "0.1.6",
     "@stylexjs/stylex": "0.19.2",
     "@z-shell/plugin-api": "workspace:*",
     "@z-shell/sdk": "workspace:*",
+    "effect": "4.1.7",
     "solid-js": "2.0.1",
     "styleq": "0.2.1"
   },
   "devDependencies": {
-    "@hewel/zgui-build": "0.1.4",
+    "@hewel/zgui-build": "0.1.6",
     "@types/bun": "1.4.4"
   }
 }

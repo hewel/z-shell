@@ -1,4 +1,15 @@
-import { definePlugin, type PluginDefinition } from "@z-shell/plugin-api";
+import { definePlugin, type BusError, type PluginDefinition } from "@z-shell/plugin-api";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 
 export type AiUsageConfig = {
   refresh_seconds: number;
@@ -41,129 +52,202 @@ export interface AiUsageSnapshot {
   readonly backoffMs: number;
 }
 
-type Cancel = () => void;
-type Operation<T> = Promise<T> | { readonly promise: Promise<T>; readonly cancel: Cancel };
-type CommandResult = { readonly stdout: string; readonly status: number | null };
+export type CommandResult = { readonly stdout: string; readonly status: number | null };
 
-export interface AiUsageRuntime {
-  execCommand(cmd: string, args: readonly string[], timeoutMs: number): Operation<CommandResult | string>;
-  fetchJson(url: string, timeoutMs: number): Operation<unknown>;
-  now(): number;
-  /** Schedule a future turn. Cancellation must be idempotent. */
-  schedule(delayMs: number, cb: () => void): Cancel;
+export class AiUsageTimeoutError extends Data.TaggedError("AiUsageTimeoutError")<{
+  readonly source: PollSource;
+}> {}
+
+export class AiUsageInvalidResponseError extends Data.TaggedError("AiUsageInvalidResponseError")<{
+  readonly source: PollSource;
+}> {}
+
+export class AiUsageRequestError extends Data.TaggedError("AiUsageRequestError")<{
+  readonly source: PollSource;
+  readonly cause: unknown;
+}> {}
+
+export type AiUsagePollError =
+  | AiUsageTimeoutError
+  | AiUsageInvalidResponseError
+  | AiUsageRequestError;
+
+export interface AiUsageHostService {
+  readonly execCommand: (
+    cmd: string,
+    args: readonly string[],
+    timeoutMs: number,
+  ) => Effect.Effect<CommandResult | string, AiUsageRequestError>;
+  readonly fetchJson: (
+    url: string,
+    timeoutMs: number,
+  ) => Effect.Effect<unknown, AiUsageRequestError>;
 }
+
+export class AiUsageHost extends Context.Service<AiUsageHost, AiUsageHostService>()(
+  "z-shell/plugins/ai-usage/AiUsageHost",
+) {}
 
 interface ZguiHost {
   readonly __zguiServices?: {
-    spawnCommand(cmd: string, args: readonly string[]): Operation<CommandResult>;
+    spawnCommand(
+      cmd: string,
+      args: readonly string[],
+    ): { readonly promise: Promise<CommandResult>; readonly cancel: () => void };
   };
-  setTimeout?(cb: () => void, delayMs: number): unknown;
-  clearTimeout?(timer: unknown): void;
 }
 
 const host = globalThis as ZguiHost;
-const defaultRuntime: AiUsageRuntime = {
-  execCommand(cmd, args) {
-    if (!host.__zguiServices) throw new Error("zgui-js command service unavailable");
-    return host.__zguiServices.spawnCommand(cmd, args);
-  },
-  fetchJson() {
+export const defaultAiUsageHostLayer: Layer.Layer<AiUsageHost> = Layer.succeed(AiUsageHost, {
+  execCommand: (cmd, args) =>
+    Effect.callback((resume) => {
+      if (!host.__zguiServices) {
+        resume(Effect.fail(new AiUsageRequestError({ source: "command", cause: new Error("zgui-js command service unavailable") })));
+        return;
+      }
+      const request = host.__zguiServices.spawnCommand(cmd, args);
+      let cancelled = false;
+      void request.promise.then(
+        (result) => resume(Effect.succeed(result)),
+        (cause: unknown) => resume(Effect.fail(new AiUsageRequestError({ source: "command", cause }))),
+      );
+      return Effect.sync(() => {
+        if (cancelled) return;
+        cancelled = true;
+        request.cancel();
+      });
+    }),
+  fetchJson: () =>
     // zgui-js has no HTTP host service. A composition enabling the feed supplies an HTTP adapter.
-    throw new Error("HTTP adapter unavailable");
-  },
-  now: Date.now,
-  schedule(delayMs, cb) {
-    if (!host.setTimeout || !host.clearTimeout) throw new Error("zgui-js timer service unavailable");
-    const timer = host.setTimeout(cb, delayMs);
-    return () => host.clearTimeout?.(timer);
-  },
-};
+    Effect.fail(new AiUsageRequestError({ source: "network", cause: new Error("HTTP adapter unavailable") })),
+});
 
 const BACKOFF_CAP_MS = 3_600_000;
-const OFFLINE = Symbol("offline");
-const STOPPED = Symbol("stopped");
-const TIMEOUT = Symbol("timeout");
-const INVALID_RESPONSE = Symbol("invalid response");
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined;
+function nonEmptyText(value: unknown): string | null {
+  return Predicate.isString(value) && value.length > 0 ? value : null;
 }
 
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function percent(value: unknown): number | null {
-  const numeric = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
-  return typeof numeric === "number" && Number.isFinite(numeric)
+function clampPercent(value: unknown): number | null {
+  const numeric = Predicate.isString(value) && value.trim() !== "" ? Number(value) : value;
+  return Predicate.isNumber(numeric) && Number.isFinite(numeric)
     ? Math.max(0, Math.min(100, numeric))
     : null;
 }
 
-function parseQuotas(result: CommandResult | string): QuotaEntry[] {
-  if (typeof result !== "string" && result.status !== 0) throw new Error("nonzero command status");
-  let report: Record<string, unknown> | undefined;
-  try {
-    report = record(JSON.parse(typeof result === "string" ? result : result.stdout));
-  } catch {
-    throw INVALID_RESPONSE;
+const parseQuotas = Effect.fnUntraced(function*(
+  result: CommandResult | string,
+): Effect.fn.Return<QuotaEntry[], AiUsageInvalidResponseError | AiUsageRequestError> {
+  if (!Predicate.isString(result) && result.status !== 0) {
+    return yield* new AiUsageRequestError({
+      source: "command",
+      cause: new Error("nonzero command status"),
+    });
   }
-  if (report?.schema_version !== 1 || !Array.isArray(report.entries)) throw INVALID_RESPONSE;
+  const raw = yield* Effect.try({
+    try: () => JSON.parse(Predicate.isString(result) ? result : result.stdout) as unknown,
+    catch: () => new AiUsageInvalidResponseError({ source: "command" }),
+  });
+  if (!Predicate.isObject(raw) || raw.schema_version !== 1 || !Array.isArray(raw.entries)) {
+    return yield* new AiUsageInvalidResponseError({ source: "command" });
+  }
   const quotas: QuotaEntry[] = [];
-  for (const item of report.entries as unknown[]) {
-    const entry = record(item);
-    const provider = text(entry?.id);
-    if (!entry || !provider) throw INVALID_RESPONSE;
-    const status = text(entry.status) ?? "unknown";
-    if (entry.metrics !== undefined && !Array.isArray(entry.metrics)) throw INVALID_RESPONSE;
-    const metrics: readonly unknown[] = entry.metrics ?? [];
-    if (metrics.length === 0) {
-      quotas.push({ provider, label: text(entry.display_name) ?? provider, usedPercent: null,
-        remainingPercent: null, resetsAt: null, status });
+  for (const item of raw.entries as unknown[]) {
+    if (!Predicate.isObject(item)) return yield* new AiUsageInvalidResponseError({ source: "command" });
+    const provider = nonEmptyText(item.id);
+    if (!provider) return yield* new AiUsageInvalidResponseError({ source: "command" });
+    const status = nonEmptyText(item.status) ?? "unknown";
+    if (item.metrics !== undefined && !Array.isArray(item.metrics)) {
+      return yield* new AiUsageInvalidResponseError({ source: "command" });
     }
-    for (const item of metrics) {
-      const metric = record(item);
-      if (!metric) throw INVALID_RESPONSE;
-      const usedPercent = percent(metric.percent);
-      quotas.push({ provider, label: text(metric.label) ?? text(entry.display_name) ?? provider,
-        usedPercent, remainingPercent: usedPercent === null ? null : 100 - usedPercent,
-        resetsAt: text(metric.reset_at), status });
+    const metrics: readonly unknown[] = item.metrics ?? [];
+    if (metrics.length === 0) {
+      quotas.push({
+        provider,
+        label: nonEmptyText(item.display_name) ?? provider,
+        usedPercent: null,
+        remainingPercent: null,
+        resetsAt: null,
+        status,
+      });
+    }
+    for (const metricItem of metrics) {
+      if (!Predicate.isObject(metricItem)) return yield* new AiUsageInvalidResponseError({ source: "command" });
+      const usedPercent = clampPercent(metricItem.percent);
+      quotas.push({
+        provider,
+        label: nonEmptyText(metricItem.label) ?? nonEmptyText(item.display_name) ?? provider,
+        usedPercent,
+        remainingPercent: usedPercent === null ? null : 100 - usedPercent,
+        resetsAt: nonEmptyText(metricItem.reset_at),
+        status,
+      });
     }
   }
   return quotas;
-}
+});
 
-function resetEvent(value: unknown): CodexReset | null {
-  const event = record(value);
-  return event ? { kind: text(event.reset_type), announcedAt: text(event.announced_at),
-    scheduledFor: text(event.scheduled_for) } : null;
-}
-
-function parseResets(value: unknown): CodexResets {
-  const report = record(value);
-  const meta = record(report?.meta);
-  const data = record(report?.data);
-  if (meta?.api_version !== "v1" || !data) throw INVALID_RESPONSE;
+function parseResetEvent(value: unknown): CodexReset | null {
+  if (!Predicate.isObject(value)) return null;
   return {
-    latest: resetEvent(data.latest_reset),
-    scheduled: resetEvent(data.scheduled_reset),
-    forecastChancePercent: percent(record(data.active_watch)?.reset_chance_percent),
-    generatedAt: text(meta.generated_at),
+    kind: nonEmptyText(value.reset_type),
+    announcedAt: nonEmptyText(value.announced_at),
+    scheduledFor: nonEmptyText(value.scheduled_for),
   };
 }
 
-function pollError(source: PollSource, error: unknown): NonNullable<AiUsageSnapshot["lastError"]> {
-  const code = error === TIMEOUT ? "timeout" : error === INVALID_RESPONSE ? "invalid_response" : "failed";
-  const name = source === "command" ? "ai-usagebar" : "Codex Resets";
-  const detail = code === "timeout" ? "timed out" : code === "invalid_response" ? "returned invalid JSON data" : "request failed";
+const parseResets = Effect.fnUntraced(function*(
+  value: unknown,
+): Effect.fn.Return<CodexResets, AiUsageInvalidResponseError> {
+  if (!Predicate.isObject(value) || !Predicate.isObject(value.meta) || !Predicate.isObject(value.data)) {
+    return yield* new AiUsageInvalidResponseError({ source: "network" });
+  }
+  const { meta, data } = value;
+  if (meta.api_version !== "v1") return yield* new AiUsageInvalidResponseError({ source: "network" });
+  const activeWatch = Predicate.isObject(data.active_watch) ? data.active_watch : undefined;
+  return {
+    latest: parseResetEvent(data.latest_reset),
+    scheduled: parseResetEvent(data.scheduled_reset),
+    forecastChancePercent: clampPercent(activeWatch?.reset_chance_percent),
+    generatedAt: nonEmptyText(meta.generated_at),
+  };
+});
+
+function formatPollError(error: AiUsagePollError): NonNullable<AiUsageSnapshot["lastError"]> {
+  const code: ErrorCode =
+    error._tag === "AiUsageTimeoutError"
+      ? "timeout"
+      : error._tag === "AiUsageInvalidResponseError"
+        ? "invalid_response"
+        : "failed";
+  const name = error.source === "command" ? "ai-usagebar" : "Codex Resets";
+  const detail =
+    code === "timeout"
+      ? "timed out"
+      : code === "invalid_response"
+        ? "returned invalid JSON data"
+        : "request failed";
   // Command stderr, transport errors and the configured URL can contain credentials.
-  return { source, code, message: `${name} ${detail}` };
+  return { source: error.source, code, message: `${name} ${detail}` };
 }
 
-export function createAiUsagePlugin(runtime: AiUsageRuntime = defaultRuntime): PluginDefinition<AiUsageConfig> {
-  return definePlugin<AiUsageConfig>({
+function withSourceTimeout<A>(
+  source: PollSource,
+  timeoutMs: number,
+  effect: Effect.Effect<A, AiUsageRequestError>,
+): Effect.Effect<A, AiUsageRequestError | AiUsageTimeoutError> {
+  return effect.pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(timeoutMs),
+      orElse: () => Effect.fail(new AiUsageTimeoutError({ source })),
+    }),
+  );
+}
+
+export function createAiUsagePlugin(
+  hostLayer: Layer.Layer<AiUsageHost> = defaultAiUsageHostLayer,
+): PluginDefinition<AiUsageConfig, BusError> {
+  return definePlugin<AiUsageConfig, BusError>({
     manifest: {
       id: "z-shell/ai-usage",
       title: "AI Usage",
@@ -172,139 +256,172 @@ export function createAiUsagePlugin(runtime: AiUsageRuntime = defaultRuntime): P
       entries: [{ name: "service", kind: "service", title: "AI Usage Poller" }],
       defaults: { refresh_seconds: 300, codex_resets_url: "", timeout_ms: 5000 },
     },
-    async setup(ctx) {
-      const { refresh_seconds, timeout_ms, codex_resets_url } = ctx.config;
-      const interval = Math.min(3600, Math.max(30, refresh_seconds)) * 1000;
-      const timeout = Math.min(30_000, Math.max(500, timeout_ms));
-      const url = codex_resets_url.trim();
-      let offlineMode = true; // Fail closed until the subscription snapshot says otherwise.
-      let stopped = false;
-      let topicRegistered = false;
-      let snapshot: AiUsageSnapshot = {
-        quotas: [], codexResets: null, updatedAt: null, lastError: null,
-        stale: true, offlineBlocked: url !== "", backoffMs: 0,
-      };
-      let refreshInFlight: Promise<AiUsageSnapshot> | undefined;
-      let cancelTimer: Cancel | undefined;
-      let cancelOperation: ((reason: symbol) => void) | undefined;
-      let unsubStatus: (() => Promise<void>) | undefined;
-      let unregisterCommand: (() => Promise<void>) | undefined;
+    setup(ctx) {
+      return Effect.gen(function*() {
+        const aiHost = yield* AiUsageHost;
+        const scope = yield* Effect.scope;
+        const { refresh_seconds, timeout_ms, codex_resets_url } = ctx.config;
+        const interval = Math.min(3600, Math.max(30, refresh_seconds)) * 1000;
+        const timeout = Math.min(30_000, Math.max(500, timeout_ms));
+        const url = codex_resets_url.trim();
+        let offlineMode = true; // Fail closed until the subscription snapshot says otherwise.
+        let topicRegistered = false;
+        let snapshot: AiUsageSnapshot = {
+          quotas: [],
+          codexResets: null,
+          updatedAt: null,
+          lastError: null,
+          stale: true,
+          offlineBlocked: url !== "",
+          backoffMs: 0,
+        };
+        let activeRefresh: Deferred.Deferred<AiUsageSnapshot> | undefined;
+        let activeRemoteFiber: Fiber.Fiber<unknown, AiUsageRequestError | AiUsageTimeoutError> | undefined;
+        let interruptedForOffline = false;
+        let scheduledFiber: Fiber.Fiber<void> | undefined;
 
-      async function run<T>(start: () => Operation<T>): Promise<T> {
-        let cancelDeadline: Cancel | undefined;
-        let cancelRequest: Cancel | undefined;
-        let reason: symbol | undefined;
-        try {
-          return await new Promise<T>((resolve, reject) => {
-            cancelOperation = (why) => {
-              if (reason !== undefined) return;
-              reason = why;
-              reject(why);
-              cancelRequest?.();
-            };
-            cancelDeadline = runtime.schedule(timeout, () => cancelOperation?.(TIMEOUT));
-            const operation = start();
-            if ("promise" in operation) {
-              cancelRequest = () => operation.cancel();
-              if (reason !== undefined) cancelRequest();
-              void operation.promise.then(resolve, reject);
-            } else {
-              void operation.then(resolve, reject);
-            }
-          });
-        } finally {
-          cancelDeadline?.();
-          cancelOperation = undefined;
-        }
-      }
+        const cancelScheduledPoll = (): void => {
+          const fiber = scheduledFiber;
+          scheduledFiber = undefined;
+          fiber?.interruptUnsafe();
+        };
 
-      let fetchingRemote = false;
-      function applyPolicy(data: { readonly offline_mode?: boolean } | undefined): void {
-        offlineMode = data?.offline_mode !== false;
-        if (offlineMode && fetchingRemote) cancelOperation?.(OFFLINE);
-        const offlineBlocked = url !== "" && offlineMode;
-        if (snapshot.offlineBlocked === offlineBlocked || stopped) return;
-        snapshot = { ...snapshot, offlineBlocked };
-        if (topicRegistered) void ctx.publishTopic("quotas", snapshot).catch(() => undefined);
-      }
-
-      async function poll(): Promise<AiUsageSnapshot> {
-        if (stopped) return snapshot;
-        let source: PollSource = "command";
-        try {
-          const quotas = parseQuotas(await run(() => runtime.execCommand("ai-usagebar", ["usage", "--json"], timeout)));
-          if (stopped) return snapshot;
-          let codexResets = snapshot.codexResets;
-          if (url !== "" && !offlineMode) {
-            source = "network";
-            fetchingRemote = true;
-            try {
-              const data = await run(() => runtime.fetchJson(url, timeout));
-              if (!offlineMode) codexResets = parseResets(data);
-            } catch (error) {
-              if (error !== OFFLINE) throw error;
-            } finally {
-              fetchingRemote = false;
-            }
+        const applyPolicy = Effect.fnUntraced(function*(
+          data: { readonly offline_mode?: boolean } | undefined,
+        ) {
+          offlineMode = data?.offline_mode !== false;
+          if (offlineMode && activeRemoteFiber) {
+            interruptedForOffline = true;
+            activeRemoteFiber.interruptUnsafe();
           }
-          if (stopped) return snapshot;
-          snapshot = { ...snapshot, quotas, codexResets, updatedAt: runtime.now(), lastError: null,
-            stale: false, backoffMs: 0 };
-        } catch (error) {
-          if (stopped) return snapshot;
-          snapshot = { ...snapshot, lastError: pollError(source, error), stale: true,
-            backoffMs: Math.min(BACKOFF_CAP_MS, (snapshot.backoffMs || interval) * 2) };
-        }
-        await ctx.publishTopic("quotas", snapshot);
-        return snapshot;
-      }
-
-      function refresh(): Promise<AiUsageSnapshot> {
-        if (stopped) return Promise.resolve(snapshot);
-        if (refreshInFlight) return refreshInFlight;
-        cancelTimer?.();
-        cancelTimer = undefined;
-        refreshInFlight = Promise.resolve().then(poll).finally(() => {
-          refreshInFlight = undefined;
-          if (!stopped) {
-            cancelTimer = runtime.schedule(snapshot.backoffMs || interval, () => {
-              cancelTimer = undefined;
-              void refresh().catch(() => undefined);
-            });
+          const offlineBlocked = url !== "" && offlineMode;
+          if (snapshot.offlineBlocked === offlineBlocked) return;
+          snapshot = { ...snapshot, offlineBlocked };
+          if (topicRegistered) {
+            yield* ctx.publishTopic("quotas", snapshot).pipe(Effect.ignore);
           }
         });
-        return refreshInFlight;
-      }
 
-      async function cleanup(): Promise<void> {
-        if (stopped) return;
-        stopped = true;
-        cancelTimer?.();
-        cancelOperation?.(STOPPED);
-        await Promise.all([
-          unsubStatus?.(), unregisterCommand?.(), topicRegistered ? ctx.unregisterTopic("quotas") : undefined,
-        ]);
-      }
+        const fetchCodexResets = Effect.fnUntraced(function*() {
+          interruptedForOffline = false;
+          const remote = yield* Effect.forkChild(
+            withSourceTimeout("network", timeout, aiHost.fetchJson(url, timeout)),
+          );
+          activeRemoteFiber = remote;
+          const exit = yield* Fiber.await(remote).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (activeRemoteFiber === remote) activeRemoteFiber = undefined;
+              }),
+            ),
+          );
+          if (Exit.isSuccess(exit)) {
+            if (offlineMode) return snapshot.codexResets;
+            return yield* parseResets(exit.value);
+          }
+          if (interruptedForOffline && Cause.hasInterruptsOnly(exit.cause)) {
+            return snapshot.codexResets;
+          }
+          return yield* Effect.failCause(exit.cause);
+        });
 
-      try {
-        const status = await ctx.subscribe<{ readonly offline_mode?: boolean }>("daemon.status", {
+        const pollOnce = Effect.fnUntraced(function*() {
+          const outcome = yield* Effect.gen(function*() {
+            const commandOutput = yield* withSourceTimeout(
+              "command",
+              timeout,
+              aiHost.execCommand("ai-usagebar", ["usage", "--json"], timeout),
+            );
+            const quotas = yield* parseQuotas(commandOutput);
+
+            let codexResets = snapshot.codexResets;
+            if (url !== "" && !offlineMode) {
+              codexResets = yield* fetchCodexResets();
+            }
+
+            const updatedAt = yield* Clock.currentTimeMillis;
+            return {
+              ...snapshot,
+              quotas,
+              codexResets,
+              updatedAt,
+              lastError: null,
+              stale: false,
+              backoffMs: 0,
+            } satisfies AiUsageSnapshot;
+          }).pipe(Effect.result);
+
+          if (outcome._tag === "Success") {
+            snapshot = outcome.success;
+          } else {
+            snapshot = {
+              ...snapshot,
+              lastError: formatPollError(outcome.failure),
+              stale: true,
+              backoffMs: Math.min(BACKOFF_CAP_MS, (snapshot.backoffMs || interval) * 2),
+            };
+          }
+          yield* ctx.publishTopic("quotas", snapshot).pipe(Effect.ignore);
+          return snapshot;
+        });
+
+        const scheduleNextPoll = Effect.fnUntraced(function*() {
+          cancelScheduledPoll();
+          const delayMs = snapshot.backoffMs || interval;
+          const fiber: Fiber.Fiber<void> = yield* Effect.forkIn(
+            Effect.sleep(Duration.millis(delayMs)).pipe(
+              Effect.andThen(
+                Effect.suspend(() => {
+                  if (scheduledFiber === fiber) scheduledFiber = undefined;
+                  return refresh().pipe(Effect.asVoid);
+                }),
+              ),
+            ),
+            scope,
+          );
+          scheduledFiber = fiber;
+        });
+
+        const refresh = Effect.fnUntraced(function*(): Effect.fn.Return<AiUsageSnapshot> {
+          if (activeRefresh) return yield* Deferred.await(activeRefresh);
+          cancelScheduledPoll();
+          const deferred = Deferred.makeUnsafe<AiUsageSnapshot>();
+          activeRefresh = deferred;
+          yield* Effect.forkIn(
+            Effect.yieldNow.pipe(
+              Effect.andThen(pollOnce()),
+              Effect.tap((latest) => Deferred.succeed(deferred, latest)),
+              Effect.tap(() => scheduleNextPoll()),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  Deferred.doneUnsafe(deferred, Effect.succeed(snapshot));
+                  if (activeRefresh === deferred) activeRefresh = undefined;
+                }),
+              ),
+            ),
+            scope,
+          );
+          return yield* Deferred.await(deferred);
+        });
+
+        const status = yield* ctx.subscribe<{ readonly offline_mode?: boolean }>("daemon.status", {
           onUpdate: ({ data }) => applyPolicy(data),
           onRemoved: () => applyPolicy(undefined),
           onReset: () => applyPolicy(undefined),
         });
-        unsubStatus = status.unsubscribe;
-        applyPolicy(status.snapshot.data);
+        yield* applyPolicy(status.data);
         const initial = snapshot;
-        await ctx.registerTopic("quotas", initial);
+        yield* ctx.registerTopic("quotas", initial);
         topicRegistered = true;
-        if (snapshot !== initial) await ctx.publishTopic("quotas", snapshot);
-        unregisterCommand = await ctx.registerCommand("refresh", "Refresh AI quotas", async () => ({ data: await refresh() }));
-        void refresh().catch(() => undefined);
-        return cleanup;
-      } catch (error) {
-        await cleanup().catch(() => undefined);
-        throw error;
-      }
+        if (snapshot !== initial) {
+          yield* ctx.publishTopic("quotas", snapshot);
+        }
+        yield* ctx.registerCommand("refresh", "Refresh AI quotas", () =>
+          refresh().pipe(Effect.map((data) => ({ data }))),
+        );
+
+        yield* Effect.forkIn(refresh().pipe(Effect.asVoid), scope);
+      }).pipe(Effect.provide(hostLayer));
     },
   });
 }

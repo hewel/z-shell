@@ -1,6 +1,30 @@
 import { createTimeout, runWithOwner } from "@hewel/zgui";
-import { createPluginContext, type PluginCleanup, type PluginDefinition, type PluginKdlClient, type PluginRuntimeHooks } from "@z-shell/plugin-api";
-import { BusRpcError, type DisplayPowerHandler, type ZShellClient } from "@z-shell/sdk";
+import {
+  createPluginContext,
+  type PluginDefinition,
+  type PluginDisplayPowerHandler,
+  type PluginKdlClient,
+  type PluginRuntimeHooks,
+} from "@z-shell/plugin-api";
+import { BusRpcError, type ZShellClient } from "@z-shell/sdk";
+import {
+  BusTransportError,
+  createServiceRuntime,
+  invokeCommandEffect,
+  makeClockFromTimeout,
+  makeSerialQueue,
+  registerDisplayPowerProviderEffect,
+  runEffectInContext,
+  type BusError,
+} from "@z-shell/sdk/effect";
+import * as Cause from "effect/Cause";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import type { ComposedServiceDescriptor } from "./composed.ts";
 
 export interface ComposedServiceBundle {
@@ -22,112 +46,161 @@ export interface ComposedServiceController {
   dispose(): void;
 }
 
-type PluginServiceHost = {
+export interface PluginServiceHost {
   readonly hostClient: () => ZShellClient | undefined;
-} & Required<Pick<PluginRuntimeHooks, "dismissShellOverlay" | "registerOverviewHandler">>;
-
-interface ServiceSlot {
-  readonly service: ComposedServiceDescriptor;
-  queued: Readonly<Record<string, unknown>> | undefined;
-  run?: ServiceRun;
-  cleanup: PluginCleanup | undefined;
-  busy: boolean;
-}
-
-type ReleaseProvider = () => Promise<void>;
-
-interface ServiceRun {
-  readonly providers: Set<ReleaseProvider>;
-  stopping: boolean;
-  retired?: Promise<void>;
-}
-
-function retireProviders(run: ServiceRun): Promise<void> | undefined {
-  if (!run.stopping) {
-    run.stopping = true;
-    if (run.providers.size) run.retired = Promise.all([...run.providers].map(release => release())).then(() => {});
-  }
-  return run.retired;
-}
-
-function retryAfter(delay: number): Promise<void> {
-  // Retirement outlives the controller's Solid owner; the bundle targets ES2022.
-  return new Promise(resolve => { runWithOwner(null, () => createTimeout(resolve, delay)); });
+  dismissShellOverlay(): void;
+  registerOverviewHandler(handler: () => void | Promise<void>): () => void;
 }
 
 type HostClientListener = (client: ZShellClient | undefined) => void;
 type WatchHostClient = (listener: HostClientListener) => () => void;
 
-function registerDisplayPower(
+interface ServiceSlot {
+  readonly service: ComposedServiceDescriptor;
+  queued: Readonly<Record<string, unknown>> | undefined;
+  scope: Scope.Closeable | undefined;
+  busy: boolean;
+}
+
+class DisplayPowerConnectionStaleError extends Data.TaggedError("DisplayPowerConnectionStaleError")<{
+  readonly message: string;
+}> {}
+
+class InvalidPluginServiceError extends Data.TaggedError("InvalidPluginServiceError")<{
+  readonly entryId: string;
+  readonly message: string;
+}> {}
+
+/** Shared shell Effect runtime backed by detached `@hewel/zgui` host timers. */
+export const shellServiceRuntime = createServiceRuntime(
+  makeClockFromTimeout((callback, delayMs) => runWithOwner(null, () => createTimeout(callback, delayMs))),
+);
+
+const hostLeaseBackoff = Schedule.min([
+  Schedule.exponential(Duration.millis(20)),
+  Schedule.spaced(Duration.millis(250)),
+]);
+
+function isBusErrorCode(error: BusError, code: BusRpcError["code"]): boolean {
+  return error instanceof BusRpcError && error.code === code;
+}
+
+function registerDisplayPower<E, R>(
   service: ComposedServiceDescriptor,
   host: PluginServiceHost,
   watchHostClient: WatchHostClient,
   reportError: (error: unknown) => void,
-  run: ServiceRun,
-  handler: DisplayPowerHandler,
-): Promise<ReleaseProvider> {
-  if (run.stopping) return Promise.reject(new Error("Plugin service run is retiring"));
-  let desired: ZShellClient | undefined;
-  let registered: { client: ZShellClient; release: ReleaseProvider } | undefined;
-  let generation = 0;
-  let inFlight: Promise<void> | undefined;
+  handler: PluginDisplayPowerHandler<E, R>,
+): Effect.Effect<void, BusError, R | Scope.Scope> {
+  return Effect.gen(function*() {
+    const context = yield* Effect.context<R>();
+    let desired: ZShellClient | undefined;
+    let registered: { readonly client: ZShellClient; readonly release: Effect.Effect<void, BusError> } | undefined;
+    let generation = 0;
+    let pendingBind: Deferred.Deferred<void, BusError> | undefined;
+    const queue = makeSerialQueue();
 
-  function bind(client: ZShellClient | undefined): Promise<void> {
-    if (client === desired && (inFlight || registered?.client === client)) return inFlight ?? Promise.resolve();
-    desired = client;
-    const token = ++generation;
-    async function reconcile() {
-      let delay = 20;
-      while (registered && token === generation) {
-        try {
-          await registered.release();
-          registered = undefined;
-        } catch (error) {
-          // A different Host already owns the authority; this lease cannot receive work.
-          if (error instanceof BusRpcError && error.code === "permission_denied") {
-            registered = undefined;
-          } else if (token === generation) {
-            await retryAfter(delay);
-            delay = Math.min(delay * 2, 250);
-          }
-        }
+    const retireCurrent = Effect.fnUntraced(function*(token: number) {
+      if (!registered || token !== generation) return;
+      const current = registered;
+      yield* current.release.pipe(
+        Effect.tap(() => Effect.sync(() => { registered = undefined; })),
+        // A different Host already owns the authority; this lease cannot receive work.
+        Effect.catchIf(
+          (error) => isBusErrorCode(error, "permission_denied"),
+          () => Effect.sync(() => { registered = undefined; }),
+        ),
+        Effect.retry(
+          hostLeaseBackoff.pipe(
+            Schedule.while(() => registered !== undefined && token === generation),
+          ),
+        ),
+        Effect.catchIf(() => token !== generation, () => Effect.void),
+      );
+    });
+
+    const acquireLease = Effect.fnUntraced(function*(target: ZShellClient, token: number) {
+      const lease = yield* registerDisplayPowerProviderEffect<E | DisplayPowerConnectionStaleError, never>(
+        target,
+        service.pluginId,
+        service.contentDigest,
+        (mode) =>
+          token !== generation
+            ? Effect.fail(new DisplayPowerConnectionStaleError({
+                message: "Display power Host connection is no longer active",
+              }))
+            : Effect.provideContext(handler(mode), context),
+      ).pipe(
+        Effect.retry(($) =>
+          $(hostLeaseBackoff).pipe(
+            Schedule.upTo({ times: 7 }),
+            Schedule.while(
+              ({ input }) => token === generation && isBusErrorCode(input, "already_exists"),
+            ),
+          ),
+        ),
+      );
+      // A newer generation waits on the queue and must retire even a late registration.
+      registered = { client: target, release: lease.release };
+    });
+
+    const reconcile = Effect.fnUntraced(function*(client: ZShellClient | undefined, token: number) {
+      yield* queue.run(
+        Effect.gen(function*() {
+          yield* retireCurrent(token);
+          if (!client || token !== generation) return;
+          yield* acquireLease(client, token).pipe(
+            Effect.catchIf(() => token !== generation, () => Effect.void),
+          );
+        }),
+      );
+    });
+
+    const bind = Effect.fnUntraced(function*(client: ZShellClient | undefined): Effect.fn.Return<void, BusError> {
+      if (client === desired) {
+        if (pendingBind) return yield* Deferred.await(pendingBind);
+        if (registered?.client === client) return;
       }
-      if (!client || token !== generation) return;
-
-      delay = 20;
-      for (let attempt = 0; token === generation; attempt++) {
-        try {
-          const release = await client.registerDisplayPowerProvider(service.pluginId, service.contentDigest, mode => {
-            if (token !== generation) throw new Error("Display power Host connection is no longer active");
-            return handler(mode);
-          });
-          // A newer generation waits on this one and must retire even a late registration.
-          registered = { client, release };
-          return;
-        } catch (error) {
-          if (token !== generation) return;
-          if (!(error instanceof BusRpcError && error.code === "already_exists") || attempt === 7) throw error;
-          await retryAfter(delay);
-          delay = Math.min(delay * 2, 250);
-        }
+      desired = client;
+      const token = ++generation;
+      const done = Deferred.makeUnsafe<void, BusError>();
+      pendingBind = done;
+      const outcome = yield* reconcile(client, token).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (pendingBind === done) pendingBind = undefined;
+          }),
+        ),
+        Effect.result,
+      );
+      if (outcome._tag === "Success") {
+        Deferred.doneUnsafe(done, Effect.void);
+        return;
       }
-    }
-    const changed = inFlight ? inFlight.then(reconcile, reconcile) : reconcile();
-    inFlight = changed;
-    const clear = () => { if (inFlight === changed) inFlight = undefined; };
-    void changed.then(clear, clear);
-    return changed;
-  }
+      Deferred.doneUnsafe(done, Effect.fail(outcome.failure));
+      return yield* Effect.fail(outcome.failure);
+    });
 
-  const unwatch = watchHostClient(client => { void bind(client).catch(reportError); });
-  const release = () => {
-    unwatch();
-    return bind(undefined).then(() => { run.providers.delete(release); });
-  };
-  run.providers.add(release);
-  return bind(host.hostClient()).then(() => release, async error => {
-    await release();
-    throw error;
+    yield* Effect.acquireRelease(
+      Effect.gen(function*() {
+        const unwatch = watchHostClient((client) => {
+          shellServiceRuntime.fork(
+            bind(client).pipe(Effect.catch((error) => Effect.sync(() => reportError(error)))),
+          );
+        });
+        yield* bind(host.hostClient()).pipe(
+          Effect.onError(() =>
+            Effect.sync(unwatch).pipe(Effect.andThen(bind(undefined)), Effect.ignore),
+          ),
+        );
+        return unwatch;
+      }),
+      (unwatch) =>
+        Effect.sync(unwatch).pipe(
+          Effect.andThen(bind(undefined)),
+          Effect.catch((error) => Effect.sync(() => reportError(error))),
+        ),
+    );
   });
 }
 
@@ -135,46 +208,72 @@ function createServiceHooks(
   service: ComposedServiceDescriptor,
   host: PluginServiceHost,
   watchHostClient: WatchHostClient,
-  run: ServiceRun,
   reportError: (error: unknown) => void,
 ): PluginRuntimeHooks {
   const { pluginId, contentDigest, approvedBusPermissions } = service;
-  async function invokeKdl<T>(name: string, payload: Record<string, unknown>): Promise<T> {
-    const client = host.hostClient();
-    if (!client) throw new Error("Host bus is not connected");
-    const { data } = await client.invokeCommand(name, [], {
-      ...payload, plugin_id: pluginId, content_digest: contentDigest,
+  const invokeKdl = <T>(name: string, payload: Record<string, unknown>): Effect.Effect<T, BusError> =>
+    Effect.gen(function*() {
+      const client = host.hostClient();
+      if (!client) {
+        return yield* new BusTransportError({ message: "Host bus is not connected" });
+      }
+      const { data } = yield* invokeCommandEffect(client, name, [], {
+        ...payload,
+        plugin_id: pluginId,
+        content_digest: contentDigest,
+      });
+      return data as T;
     });
-    return data as T;
-  }
+
   const kdl: PluginKdlClient | undefined =
-    approvedBusPermissions.kdlRead?.length || approvedBusPermissions.kdlManage?.length ? {
-      read: target => invokeKdl("kdl.read", { target }),
-      stage: ({ target, fragment, content, expectedRevision }) => invokeKdl("kdl.dropin.stage", {
-        target, fragment, content,
-        ...(expectedRevision === undefined ? {} : { expected_revision: expectedRevision }),
-      }),
-      commit: ({ target, stageId }) => invokeKdl("kdl.dropin.commit", { target, stage_id: stageId }),
-      rollback: ({ target, commitId }) => invokeKdl("kdl.dropin.rollback", { target, commit_id: commitId }),
-    } : undefined;
+    approvedBusPermissions.kdlRead?.length || approvedBusPermissions.kdlManage?.length
+      ? {
+          read: (target) => invokeKdl("kdl.read", { target }),
+          stage: ({ target, fragment, content, expectedRevision }) =>
+            invokeKdl("kdl.dropin.stage", {
+              target,
+              fragment,
+              content,
+              ...(expectedRevision === undefined ? {} : { expected_revision: expectedRevision }),
+            }),
+          commit: ({ target, stageId }) =>
+            invokeKdl("kdl.dropin.commit", { target, stage_id: stageId }),
+          rollback: ({ target, commitId }) =>
+            invokeKdl("kdl.dropin.rollback", { target, commit_id: commitId }),
+        }
+      : undefined;
+
   return {
     approvedBusPermissions,
     ...(kdl ? { kdl } : {}),
-    ...(approvedBusPermissions.displayPower === true ? {
-      registerDisplayPowerProvider: (handler: DisplayPowerHandler) =>
-        registerDisplayPower(service, host, watchHostClient, reportError, run, handler),
-    } : {}),
-    dismissShellOverlay: host.dismissShellOverlay,
-    registerOverviewHandler: host.registerOverviewHandler,
-    async patchPluginSettings(settings) {
-      const client = host.hostClient();
-      if (!client) return false;
-      try {
-        await client.invokeCommand("settings.patch-plugin", [], { plugin_id: pluginId, settings });
-        return true;
-      } catch {
-        return false;
-      }
+    ...(approvedBusPermissions.displayPower === true
+      ? {
+          registerDisplayPowerProvider: <E = never, R = never>(handler: PluginDisplayPowerHandler<E, R>) =>
+            registerDisplayPower(service, host, watchHostClient, reportError, handler),
+        }
+      : {}),
+    dismissShellOverlay: () => Effect.sync(() => host.dismissShellOverlay()),
+    registerOverviewHandler<E = never, R = never>(handler: () => Effect.Effect<void, E, R>) {
+      return Effect.context<R>().pipe(
+        Effect.flatMap((services) =>
+          Effect.acquireRelease(
+            Effect.sync(() => host.registerOverviewHandler(() => runEffectInContext(services, handler()))),
+            (unregister) => Effect.sync(unregister),
+          ),
+        ),
+        Effect.asVoid,
+      );
+    },
+    patchPluginSettings(settings) {
+      return Effect.gen(function*() {
+        const client = host.hostClient();
+        if (!client) return false;
+        const result = yield* invokeCommandEffect(client, "settings.patch-plugin", [], {
+          plugin_id: pluginId,
+          settings,
+        }).pipe(Effect.result);
+        return result._tag === "Success";
+      });
     },
   };
 }
@@ -192,9 +291,11 @@ export function createComposedServiceController(
   let disposed = false;
   const slots = new Map<string, ServiceSlot>();
   const hostClientListeners = new Set<HostClientListener>();
-  const watchHostClient: WatchHostClient = listener => {
+  const watchHostClient: WatchHostClient = (listener) => {
     hostClientListeners.add(listener);
-    return () => { hostClientListeners.delete(listener); };
+    return () => {
+      hostClientListeners.delete(listener);
+    };
   };
 
   function reportServiceError(service: ComposedServiceDescriptor, error: unknown): void {
@@ -205,84 +306,77 @@ export function createComposedServiceController(
     }
   }
 
-  function settle(slot: ServiceSlot, cleanup?: PluginCleanup): void {
-    slot.cleanup = cleanup;
-    slot.busy = false;
-    advance(slot);
+  function hasPendingWork(slot: ServiceSlot): boolean {
+    return disposed ? slot.scope !== undefined : slot.queued !== undefined;
   }
 
-  function advance(slot: ServiceSlot): void {
-    if (slot.busy || (disposed ? !slot.run && !slot.cleanup : !slot.queued && !slot.run?.stopping)) return;
-    const { service, cleanup, run } = slot;
-    slot.busy = true;
-    slot.cleanup = undefined;
-    delete slot.run;
+  const closeScope = (scope: Scope.Closeable, report: (error: unknown) => void): Effect.Effect<void> =>
+    Scope.close(scope, Exit.void).pipe(
+      Effect.catchCause((cause) => Effect.sync(() => report(Cause.squash(cause)))),
+    );
 
-    // A queued restart may be replaced while either setup or cleanup is in flight.
-    // Never start another run on this connection until the previous leases are released.
-    const retiring = run && retireProviders(run);
-    let cleanupPending: void | Promise<void> = undefined;
-    try {
-      cleanupPending = cleanup?.();
-    } catch (error) {
-      reportServiceError(service, error);
-    }
-    const pending = retiring && cleanupPending
-      ? Promise.allSettled([retiring, cleanupPending]).then(results => {
-          for (const result of results) if (result.status === "rejected") reportServiceError(service, result.reason);
-        })
-      : retiring ?? cleanupPending;
-    if (pending) {
-      void pending.then(
-        () => settle(slot),
-        error => {
-          reportServiceError(service, error);
-          settle(slot);
-        },
-      );
-      return;
-    }
+  const runSlotLoop = Effect.fnUntraced(
+    function*(slot: ServiceSlot) {
+      while (hasPendingWork(slot)) {
+        const { service, scope } = slot;
+        const report = (error: unknown) => reportServiceError(service, error);
 
-    const pluginSettingsOverride = slot.queued;
-    slot.queued = undefined;
-    if (disposed || !pluginSettingsOverride) {
-      slot.busy = false;
-      return;
-    }
+        if (scope !== undefined) {
+          slot.scope = undefined;
+          // Never start another run on this connection until the previous scope's leases are released.
+          yield* closeScope(scope, report);
+          continue;
+        }
 
-    const nextRun: ServiceRun = { providers: new Set(), stopping: false };
-    slot.run = nextRun;
-    const failSetup = (error: unknown) => {
-      retireProviders(nextRun);
-      reportServiceError(service, error);
-      settle(slot);
-    };
-    try {
-      const definition = bundle.entryImports[service.importKey]?.default as PluginDefinition | undefined;
-      if (!definition || typeof definition.setup !== "function") {
-        throw new Error(`Plugin service entry ${service.entryId} must default-export a PluginDefinition`);
-      }
-      const defaults = definition.manifest?.defaults ?? {};
-      const overrides = { ...service.pluginSettings, ...pluginSettingsOverride, ...service.settings };
-      const hooks = host
-        ? createServiceHooks(service, host, watchHostClient, nextRun, error => reportServiceError(service, error))
-        : { approvedBusPermissions: service.approvedBusPermissions };
-      const result = definition.setup(createPluginContext(service.pluginId, client, defaults, overrides, undefined, hooks));
-      if (typeof result === "function" || !result) {
-        settle(slot, result || undefined);
-      } else {
-        void Promise.resolve(result).then(
-          cleanup => settle(slot, cleanup || undefined),
-          failSetup,
+        const pluginSettingsOverride = slot.queued;
+        slot.queued = undefined;
+        if (disposed || !pluginSettingsOverride) break;
+
+        const nextScope = Scope.makeUnsafe("sequential");
+        const setupExit = yield* Effect.exit(
+          Scope.provide(
+            Effect.suspend(() => {
+              const definition = bundle.entryImports[service.importKey]?.default as PluginDefinition | undefined;
+              if (!definition || typeof definition.setup !== "function") {
+                return Effect.fail(
+                  new InvalidPluginServiceError({
+                    entryId: service.entryId,
+                    message: `Plugin service entry ${service.entryId} must default-export a PluginDefinition`,
+                  }),
+                );
+              }
+              const defaults = definition.manifest?.defaults ?? {};
+              const overrides = { ...service.pluginSettings, ...pluginSettingsOverride, ...service.settings };
+              const hooks = host
+                ? createServiceHooks(service, host, watchHostClient, report)
+                : { approvedBusPermissions: service.approvedBusPermissions };
+              return definition.setup(
+                createPluginContext(service.pluginId, client, defaults, overrides, undefined, hooks),
+              );
+            }),
+            nextScope,
+          ),
         );
+
+        if (Exit.isSuccess(setupExit)) {
+          slot.scope = nextScope;
+        } else {
+          report(Cause.squash(setupExit.cause));
+          yield* closeScope(nextScope, report);
+        }
       }
-    } catch (error) {
-      failSetup(error);
-    }
+    },
+    (effect, slot) => Effect.ensuring(effect, Effect.sync(() => { slot.busy = false; })),
+  );
+
+  function advance(slot: ServiceSlot): void {
+    if (slot.busy || !hasPendingWork(slot)) return;
+    slot.busy = true;
+    shellServiceRuntime.fork(runSlotLoop(slot));
   }
 
   for (const service of bundle.services) {
-    const slot: ServiceSlot = { service, queued: {}, cleanup: undefined, busy: false };
+    const slot: ServiceSlot = { service, queued: {}, scope: undefined, busy: false };
     slots.set(service.entryId, slot);
     advance(slot);
   }
@@ -296,14 +390,13 @@ export function createComposedServiceController(
         slots.delete(service.entryId);
         slots.set(service.entryId, slot);
         slot.queued = pluginSettingsOverrides;
-        if (slot.busy && slot.run) retireProviders(slot.run);
         advance(slot);
       }
     },
     refreshHostClient() {
       if (disposed) return;
-      const client = host?.hostClient();
-      for (const listener of hostClientListeners) listener(client);
+      const current = host?.hostClient();
+      for (const listener of hostClientListeners) listener(current);
     },
     dispose() {
       if (disposed) return;
@@ -312,7 +405,6 @@ export function createComposedServiceController(
       slots.clear();
       for (const slot of entries) {
         slot.queued = undefined;
-        if (slot.busy && slot.run) retireProviders(slot.run);
         advance(slot);
       }
     },

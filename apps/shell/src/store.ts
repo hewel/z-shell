@@ -2,8 +2,17 @@ import { createContext, createDelay, createEffect, createMemo, createSignal, flu
 import { mountOwned } from "@hewel/zgui/renderer";
 import { getResolvedCapabilities, onControlMessage, type JsonValue } from "@hewel/zgui-services";
 import type { PluginEntryKind } from "@z-shell/plugin-api";
-import { ZShellClient, type BusHelloResult, type BusTransport, type CommandInvokeResult } from "@z-shell/sdk";
+import { ZShellClient, type BusHelloResult, type CommandInvokeResult } from "@z-shell/sdk";
+import {
+  connectClientScoped,
+  invokeCommandEffect,
+  type BusError,
+} from "@z-shell/sdk/effect";
 import { createZguiSocketTransport, getMountedShellLayerNamespaces, setGlobalMotionScheme, useTopic, type TopicState } from "@z-shell/sdk/zgui";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import { shellServiceRuntime } from "./plugins/services.ts";
 import type { ThemeTopicSnapshot } from "./theme.ts";
 import { formatSurfaceName, isSessionLockActive, resolveActiveMonitor, resolveBarLayout, resolveBarPopupAnchor, resolvePinnedOutput } from "./topics.ts";
 import type {
@@ -641,91 +650,92 @@ export function createShellStore(): ShellStore {
     return message;
   }
 
-  async function invoke(client: ZShellClient | undefined, name: string, payload?: unknown) {
-    try {
-      return await client?.invokeCommand(name, [], payload);
-    } catch (error) {
-      reportError(error);
-      return undefined;
-    }
+  function invoke(client: ZShellClient | undefined, name: string, payload?: unknown) {
+    if (!client) return Promise.resolve(undefined);
+    return shellServiceRuntime.runPromise(
+      invokeCommandEffect(client, name, [], payload).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            reportError(error);
+            return undefined;
+          }),
+        ),
+      ),
+    );
   }
 
-  function open(path: string | null, name: string, onConnected?: (client: ZShellClient) => Promise<void>) {
+  function open(path: string | null, name: string, onConnected?: (client: ZShellClient) => Effect.Effect<void, BusError>) {
     const [client, setClient] = createSignal<ZShellClient>();
     const [status, setStatus] = createSignal<SocketStatus>(path === null ? "disconnected" : "connecting");
     const hello = () => client()?.helloInfo;
     if (path === null) return { client, status, hello, close: undefined };
 
     const socketPath = path;
-    const reconnect = createDelay();
-    let retryDelay = 100;
+    let ownerClosed = false;
     let wasReady = false;
-    let closeConnection: (() => void) | undefined;
+    let retryDelay = 100;
     const onError = (error: unknown) => {
-      if (disposed) return;
+      if (disposed || ownerClosed) return;
       reportError(error);
       setStatus("error");
     };
-    function scheduleReconnect() {
-      if (disposed || !wasReady || reconnect.pending()) return;
-      reconnect.schedule(retryDelay, () => { void connect(); });
-      retryDelay = Math.min(retryDelay * 2, 5_000);
-    }
 
-    const close = () => {
-      reconnect.cancel();
-      closeConnection?.();
-    };
-
-    async function connect() {
-      let transport: BusTransport | undefined;
-      let connected: ZShellClient | undefined;
-      let stopWatchingClose: (() => void) | undefined;
-      let peerClosed = false;
-      let ready = false;
-      const closeAttempt = () => {
-        stopWatchingClose?.();
-        if (connected) connected.close();
-        else transport?.close();
-      };
-      closeConnection = closeAttempt;
-      try {
-        // Own the transport until bus.hello returns a client that can close it.
-        transport = runWithOwner(null, () => createZguiSocketTransport(socketPath, { onError }));
-        const connecting = ZShellClient.connect(transport, name, { onError });
-        stopWatchingClose = transport.onClose(() => {
-          peerClosed = true;
-          if (disposed) return;
-          setClient(undefined);
-          setStatus(previous => previous === "error" ? previous : "disconnected");
-          if (ready) scheduleReconnect();
-        });
-        connected = await connecting;
-        if (onConnected && !disposed && !peerClosed) await onConnected(connected);
-        if (disposed || peerClosed) {
-          closeAttempt();
-          scheduleReconnect();
-          return;
+    const connectAttempt = Effect.scoped(
+      Effect.gen(function*() {
+        let ready = false;
+        const { client: connected, closed } = yield* connectClientScoped(
+          () => runWithOwner(null, () => createZguiSocketTransport(socketPath, { onError })),
+          name,
+          { onError },
+        );
+        if (onConnected && !disposed && !ownerClosed && !Deferred.isDoneUnsafe(closed)) {
+          yield* onConnected(connected);
         }
+        if (disposed || ownerClosed || Deferred.isDoneUnsafe(closed)) return;
         ready = wasReady = true;
         retryDelay = 100;
         setClient(connected);
         setStatus("ready");
-      } catch (error) {
-        closeAttempt();
-        onError(error);
-        scheduleReconnect();
-      }
-    }
-    void connect();
+        yield* Deferred.await(closed).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (!ready || disposed || ownerClosed) return;
+              setClient(undefined);
+              setStatus(previous => previous === "error" ? previous : "disconnected");
+            }),
+          ),
+        );
+      }),
+    ).pipe(
+      Effect.catch((error) => Effect.sync(() => onError(error))),
+    );
+
+    const supervisor = shellServiceRuntime.fork(
+      Effect.gen(function*() {
+        while (!disposed && !ownerClosed) {
+          yield* connectAttempt;
+          if (disposed || ownerClosed || !wasReady) break;
+          const delayMs = retryDelay;
+          retryDelay = Math.min(retryDelay * 2, 5_000);
+          yield* Effect.sleep(Duration.millis(delayMs));
+        }
+      }),
+    );
+
+    const close = () => {
+      ownerClosed = true;
+      supervisor.interruptUnsafe();
+    };
     return { client, status, hello, close };
   }
 
   const { client: publicClient, status: publicStatus, hello: publicHello, close: closePublic } = open(publicSocket, "z-shell-ui");
-  const { client: hostClient, status: hostStatus, hello: hostHello, close: closeHost } = open(hostSocket, "z-shell-host", async connected => {
+  const { client: hostClient, status: hostStatus, hello: hostHello, close: closeHost } = open(hostSocket, "z-shell-host", connected =>
     // Complete Host session registration before services can use the connection.
-    await connected.invokeCommand("host.session-register", [], { ui_session_generation: getSessionGeneration() });
-  });
+    invokeCommandEffect(connected, "host.session-register", [], { ui_session_generation: getSessionGeneration() }).pipe(
+      Effect.asVoid,
+    ),
+  );
   let disposeTopics: (() => void) | undefined;
   onCleanup(() => {
     disposed = true;
@@ -889,14 +899,17 @@ export function createShellStore(): ShellStore {
     ...topics,
     invokePublic: (name, payload) => invoke(publicClient(), name, payload),
     invokeHost: (name, payload) => invoke(hostClient(), name, payload),
-    async invokeHostResult(name, payload) {
+    invokeHostResult(name, payload) {
       const client = hostClient();
-      if (!client) return { ok: false, error: "Host bus is not connected" };
-      try {
-        return { ok: true, result: await client.invokeCommand(name, [], payload) };
-      } catch (error) {
-        return { ok: false, error: reportError(error) };
-      }
+      if (!client) return Promise.resolve({ ok: false, error: "Host bus is not connected" });
+      return shellServiceRuntime.runPromise(
+        invokeCommandEffect(client, name, [], payload).pipe(
+          Effect.match({
+            onSuccess: (result) => ({ ok: true as const, result }),
+            onFailure: (error) => ({ ok: false as const, error: reportError(error) }),
+          }),
+        ),
+      );
     },
     activePanel,
     activePanelTarget,

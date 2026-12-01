@@ -33,6 +33,9 @@ function removeTempTree(target: string): void {
 import { createPluginContext } from "@z-shell/plugin-api";
 import { ZShellClient, type InhibitorEntry } from "@z-shell/sdk";
 import { connectUnixSocket } from "@z-shell/sdk/bun";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 
 import {
   DEFAULT_FIXTURE_BAR_SETTINGS,
@@ -43,6 +46,7 @@ import { createPreviewWorkspace, createVirtualTimeline, expectCleanPreview, read
 import {
   THEME_BRIDGES_DEFAULTS,
   createThemeBridgesPlugin,
+  makeThemeBridgesHostLayer,
   type ShojiWmThemeRequest,
   type ThemeBridgesStatus,
 } from "../../../plugins/theme-bridges/src/service.ts";
@@ -682,19 +686,29 @@ describe("First-party reference plugins end-to-end", () => {
 
       const ctx = createPluginContext("acme/sleep-stub", pluginClient, {});
       let heldCookie: number | null = null;
-      await ctx.registerTopic("state", { active: false });
-      await ctx.registerCommand("toggle", "Toggle stub inhibitor", async ({ args }) => {
-        const wantOn = args[0] !== "off";
-        if (wantOn && heldCookie === null) {
-          const acquired = await ctx.acquireInhibitor("sleep", "Stub sleep inhibit");
-          heldCookie = acquired.cookie;
-        } else if (!wantOn && heldCookie !== null) {
-          await ctx.releaseInhibitor(heldCookie);
-          heldCookie = null;
-        }
-        await ctx.publishTopic("state", { active: heldCookie !== null });
-        return { data: { cookieHeld: heldCookie !== null } };
-      });
+      const stubScope = Scope.makeUnsafe("sequential");
+      await Effect.runPromise(
+        Scope.provide(
+          Effect.gen(function*() {
+            yield* ctx.registerTopic("state", { active: false });
+            yield* ctx.registerCommand("toggle", "Toggle stub inhibitor", ({ args }) =>
+              Effect.gen(function*() {
+                const wantOn = args[0] !== "off";
+                if (wantOn && heldCookie === null) {
+                  const acquired = yield* ctx.acquireInhibitor("sleep", "Stub sleep inhibit");
+                  heldCookie = acquired.cookie;
+                } else if (!wantOn && heldCookie !== null) {
+                  yield* ctx.releaseInhibitor(heldCookie);
+                  heldCookie = null;
+                }
+                yield* ctx.publishTopic("state", { active: heldCookie !== null });
+                return { data: { cookieHeld: heldCookie !== null } };
+              }),
+            );
+          }),
+          stubScope,
+        ),
+      );
 
       const latestInhibitors: InhibitorEntry[][] = [];
       const sub = await observerClient.subscribe<InhibitorEntry[]>("inhibitors", (update) => {
@@ -744,18 +758,14 @@ describe("First-party reference plugins end-to-end", () => {
       // Verify z-shell/theme-bridges parses live z-shelld `theme` TopicSnapshot ({ scheme, dark })!
       const shojiSent: ShojiWmThemeRequest[] = [];
       const zenFiles = new Map<string, string>();
-      const themeBridges = createThemeBridgesPlugin({
-        sendShojiWmTheme: (_sock, payload) => {
-          shojiSent.push(payload);
-        },
-        readFile: (path) => zenFiles.get(path) ?? null,
-        writeFileAtomic: (path, content) => {
-          zenFiles.set(path, content);
-        },
-        removeFile: (path) => {
-          zenFiles.delete(path);
-        },
-      });
+      const themeBridges = createThemeBridgesPlugin(
+        makeThemeBridgesHostLayer({
+          sendShojiWmTheme: (_sock, payload) => Effect.sync(() => { shojiSent.push(payload); }),
+          readFile: (path) => Effect.sync(() => zenFiles.get(path) ?? null),
+          writeFileAtomic: (path, content) => Effect.sync(() => { zenFiles.set(path, content); }),
+          removeFile: (path) => Effect.sync(() => { zenFiles.delete(path); }),
+        }),
+      );
       const themeCtx = createPluginContext(
         "z-shell/theme-bridges",
         observerClient,
@@ -767,7 +777,8 @@ describe("First-party reference plugins end-to-end", () => {
           zen_chrome_dir: "/tmp/zen-live/chrome",
         },
       );
-      const cleanupThemeBridges = await themeBridges.setup(themeCtx);
+      const themeScope = Scope.makeUnsafe("sequential");
+      await Effect.runPromise(Scope.provide(themeBridges.setup(themeCtx), themeScope));
       expect(shojiSent.length).toBeGreaterThanOrEqual(1);
       expect(shojiSent[0]?.method).toBe("theme.set");
       expect(Object.keys(shojiSent[0]?.params.roles ?? {}).length).toBeGreaterThan(10);
@@ -777,7 +788,7 @@ describe("First-party reference plugins end-to-end", () => {
       const bridgeStatus = reapply.data as ThemeBridgesStatus;
       expect(bridgeStatus.shojiwm.state).toBe("applied");
       expect(bridgeStatus.zenBrowser.state).toBe("applied");
-      await cleanupThemeBridges?.();
+      await Effect.runPromise(Scope.close(themeScope, Exit.void));
 
       await sub.unsubscribe();
       await hostClient.invokeCommand("quit");
