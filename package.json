@@ -37,8 +37,9 @@
     "@z-shell/sdk": "workspace:*",
     "effect": "4.1.7",
     "eslint-plugin-solid": "0.20.1",
-    "oxlint": "1.94.0",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.95.0",
     "solid-js": "2.0.1",
-    "tsrs": "7.1.0-beta.tsrs2"
+    "tsrs": "7.1.0-beta.tsrs5"
   }
 }
