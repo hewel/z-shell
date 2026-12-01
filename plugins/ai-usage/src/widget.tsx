@@ -1,4 +1,11 @@
-import { Button, Show, createMemo, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
+import {
+  Button,
+  Show,
+  createMemo,
+  type Accessor,
+  type NativeChild,
+  type NativeNode,
+} from "@hewel/zgui";
 import type { ZShellClient } from "@z-shell/sdk";
 import { SPRING_EPSILON, createM3Spring, useGlobalMotionScheme, useTopic } from "@z-shell/sdk/zgui";
 import type { AiUsageSnapshot } from "./service.ts";
@@ -40,13 +47,20 @@ export default function Widget(props: {
   readonly vertical: boolean;
   readonly onOpenPanel?: (entryId?: string, anchor?: NativeNode) => void;
 }): NativeChild {
-  const { data: snapshot } = useTopic<AiUsageSnapshot>(() => props.client(), "plugin.z-shell.ai-usage.quotas");
+  const { data: snapshot } = useTopic<AiUsageSnapshot>(
+    () => props.client(),
+    "plugin.z-shell.ai-usage.quotas",
+  );
   const summary = createMemo(() => {
     const quota = snapshot()?.quotas[0];
     const remaining = quota?.remainingPercent ?? null;
     const percent = remaining == null ? "—" : `${Math.round(remaining)}%`;
     const reset = quota?.resetsAt;
-    return { remaining, percent, horizontal: reset ? `${percent} · ${compactReset(reset)}` : percent };
+    return {
+      remaining,
+      percent,
+      horizontal: reset ? `${percent} · ${compactReset(reset)}` : percent,
+    };
   });
   const scheme = useGlobalMotionScheme();
   const animatedPercent = createM3Spring(() => summary().remaining ?? 0, "defaultSpatial", {
@@ -61,15 +75,23 @@ export default function Widget(props: {
       data-vertical={props.vertical ? "true" : null}
       data-stale={snapshot()?.stale || snapshot()?.offlineBlocked ? "true" : null}
       class={styles.widgetButton}
-      onClick={event => {
+      onClick={(event) => {
         event.stopPropagation();
         if (props.onOpenPanel) props.onOpenPanel(undefined, event.currentTarget);
-        else void props.client()?.invokeCommand("plugin.z-shell.ai-usage.refresh").catch(() => undefined);
+        else
+          void props
+            .client()
+            ?.invokeCommand("plugin.z-shell.ai-usage.refresh")
+            .catch(() => undefined);
       }}
     >
       <row data-press-visual="compact" class={styles.widgetVisual}>
         <box ariaHidden class={styles.ringBox} data-vertical={props.vertical ? "true" : null}>
-          <vector svg={TRACK_RING_SVG} class={styles.ringTrack} data-vertical={props.vertical ? "true" : null} />
+          <vector
+            svg={TRACK_RING_SVG}
+            class={styles.ringTrack}
+            data-vertical={props.vertical ? "true" : null}
+          />
           <vector
             svg={buildQuotaArcSvg(summary().remaining == null ? null : animatedPercent())}
             class={styles.ringArc}

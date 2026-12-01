@@ -157,9 +157,7 @@ export class ZShellClient {
     listenerOrOptions: TopicListener<T> | SubscribeOptions<T>,
   ): Promise<{ readonly snapshot: TopicSnapshot<T>; readonly unsubscribe: () => Promise<void> }> {
     const opts: SubscribeOptions<T> =
-      typeof listenerOrOptions === "function"
-        ? { onUpdate: listenerOrOptions }
-        : listenerOrOptions;
+      typeof listenerOrOptions === "function" ? { onUpdate: listenerOrOptions } : listenerOrOptions;
 
     const snapshot = await this.request<TopicSnapshot<T>>(METHODS.TOPIC_SUBSCRIBE, { topic });
 
@@ -273,16 +271,20 @@ export class ZShellClient {
     handlers: LauncherProviderHandlers,
   ): Promise<() => Promise<void>> {
     const { data } = await this.invokeCommand("launcher.register-provider", [], { entry, prefix });
-    const providerId = data && typeof data === "object" && "provider_id" in data ? data.provider_id : undefined;
+    const providerId =
+      data && typeof data === "object" && "provider_id" in data ? data.provider_id : undefined;
     if (typeof providerId !== "string" || providerId === "") {
       throw new Error("launcher registration did not return a provider_id");
     }
     if (this.#closed) throw new Error("z-shell bus client is closed");
     this.#launcherProviders.set(providerId, handlers);
     let unregistered: Promise<void> | undefined;
-    return () => unregistered ??= this.#launcherProviders.delete(providerId)
-      ? this.invokeCommand("launcher.unregister-provider", [], { provider_id: providerId }).then(() => undefined)
-      : Promise.resolve();
+    return () =>
+      (unregistered ??= this.#launcherProviders.delete(providerId)
+        ? this.invokeCommand("launcher.unregister-provider", [], { provider_id: providerId }).then(
+            () => undefined,
+          )
+        : Promise.resolve());
   }
 
   /** Registers the all-output fallback on this Host control connection. */
@@ -294,9 +296,11 @@ export class ZShellClient {
     this.#displayPowerRegistrations++;
     try {
       const { data } = await this.invokeCommand("host.display-power.register", [], {
-        plugin_id: pluginId, content_digest: contentDigest,
+        plugin_id: pluginId,
+        content_digest: contentDigest,
       });
-      const leaseId = data && typeof data === "object" && "lease_id" in data ? data.lease_id : undefined;
+      const leaseId =
+        data && typeof data === "object" && "lease_id" in data ? data.lease_id : undefined;
       if (typeof leaseId !== "number" || !Number.isSafeInteger(leaseId) || leaseId <= 0) {
         throw new Error("display power registration did not return a valid lease_id");
       }
@@ -305,21 +309,26 @@ export class ZShellClient {
       this.#displayPowerProviders.set(leaseId, provider);
       // Dispatch can arrive before the command response that identifies its handler.
       for (const dispatch of this.#earlyDisplayPowerDispatches) {
-        if (dispatch.lease_id === leaseId) void this.#handleDisplayPowerDispatch(dispatch, provider);
+        if (dispatch.lease_id === leaseId)
+          void this.#handleDisplayPowerDispatch(dispatch, provider);
       }
       let unregistered: Promise<void> | undefined;
       return () => {
         if (unregistered) return unregistered;
         provider.retiring = true;
-        if (this.#closed) return unregistered = Promise.resolve();
-        unregistered = this.invokeCommand("host.display-power.unregister", [], { lease_id: leaseId })
-          .catch(error => {
+        if (this.#closed) return (unregistered = Promise.resolve());
+        unregistered = this.invokeCommand("host.display-power.unregister", [], {
+          lease_id: leaseId,
+        })
+          .catch((error) => {
             if (!this.#closed && !(error instanceof BusRpcError && error.code === "not_found")) {
               unregistered = undefined;
               throw error;
             }
           })
-          .then(() => { this.#displayPowerProviders.delete(leaseId); });
+          .then(() => {
+            this.#displayPowerProviders.delete(leaseId);
+          });
         return unregistered;
       };
     } finally {
@@ -477,11 +486,17 @@ export class ZShellClient {
       void this.#handleLauncherActivation(frame.params as LauncherProviderActivateNotification);
     } else if (frame.method === METHODS.HOST_DISPLAY_POWER_DISPATCH) {
       const dispatch = frame.params as DisplayPowerDispatchNotification | null;
-      if (!dispatch || !Number.isSafeInteger(dispatch.request_id) || !Number.isSafeInteger(dispatch.lease_id) ||
-          (dispatch.mode !== "on" && dispatch.mode !== "off")) return;
+      if (
+        !dispatch ||
+        !Number.isSafeInteger(dispatch.request_id) ||
+        !Number.isSafeInteger(dispatch.lease_id) ||
+        (dispatch.mode !== "on" && dispatch.mode !== "off")
+      )
+        return;
       const provider = this.#displayPowerProviders.get(dispatch.lease_id);
       if (provider) void this.#handleDisplayPowerDispatch(dispatch, provider);
-      else if (this.#displayPowerRegistrations > 0) this.#earlyDisplayPowerDispatches.push(dispatch);
+      else if (this.#displayPowerRegistrations > 0)
+        this.#earlyDisplayPowerDispatches.push(dispatch);
     }
   }
 
@@ -504,7 +519,8 @@ export class ZShellClient {
     try {
       await this.invokeCommand("host.display-power.reply", [], { request_id, lease_id, ...reply });
     } catch (error) {
-      if (!this.#closed && !(error instanceof BusRpcError && error.code === "not_found")) this.#reportError(error);
+      if (!this.#closed && !(error instanceof BusRpcError && error.code === "not_found"))
+        this.#reportError(error);
     }
   }
 
@@ -534,14 +550,18 @@ export class ZShellClient {
     if (!handlers) return;
     let activated = false;
     try {
-      activated = Boolean(await handlers.onActivate({
-        requestId: params.request_id,
-        queryId: params.query_id,
-        providerId: params.provider_id,
-        itemId: params.item_id,
-        actionId: params.action_id ?? null,
-        ...(typeof params.activation_token === "string" ? { activationToken: params.activation_token } : {}),
-      }));
+      activated = Boolean(
+        await handlers.onActivate({
+          requestId: params.request_id,
+          queryId: params.query_id,
+          providerId: params.provider_id,
+          itemId: params.item_id,
+          actionId: params.action_id ?? null,
+          ...(typeof params.activation_token === "string"
+            ? { activationToken: params.activation_token }
+            : {}),
+        }),
+      );
     } catch {
       // A failed handler is a declined activation, not a missing reply.
     }

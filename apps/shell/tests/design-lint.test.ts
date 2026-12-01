@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -28,7 +36,11 @@ const repoRoot = resolve(shellDir, "../..");
 const oxlintBin = join(repoRoot, "node_modules/.bin/oxlint");
 const pluginPath = join(repoRoot, "tools/oxlint-design-plugin.mjs");
 
-function lintSnippet(filename: string, code: string, rule: string): { status: number | null; output: string } {
+function lintSnippet(
+  filename: string,
+  code: string,
+  rule: string,
+): { status: number | null; output: string } {
   return lintSnippetWithCss(filename, code, null, rule);
 }
 
@@ -43,16 +55,23 @@ function lintSnippetWithCss(
     const configPath = join(dir, ".oxlintrc.json");
     const targetPath = join(dir, filename);
     mkdirSync(dirname(targetPath), { recursive: true });
-    writeFileSync(configPath, JSON.stringify({
-      plugins: ["eslint", "typescript", "oxc"],
-      jsPlugins: [pluginPath],
-      rules: { [rule]: "error" },
-    }));
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        plugins: ["eslint", "typescript", "oxc"],
+        jsPlugins: [pluginPath],
+        rules: { [rule]: "error" },
+      }),
+    );
     writeFileSync(targetPath, code);
     if (css !== null) {
-      const cssSpec = typeof css === "string"
-        ? { filename: filename.replace(/\.tsx?$/, ".module.css"), content: css }
-        : { filename: css.filename ?? filename.replace(/\.tsx?$/, ".module.css"), content: css.content };
+      const cssSpec =
+        typeof css === "string"
+          ? { filename: filename.replace(/\.tsx?$/, ".module.css"), content: css }
+          : {
+              filename: css.filename ?? filename.replace(/\.tsx?$/, ".module.css"),
+              content: css.content,
+            };
       const cssPath = join(dirname(targetPath), cssSpec.filename);
       mkdirSync(dirname(cssPath), { recursive: true });
       writeFileSync(cssPath, cssSpec.content);
@@ -99,212 +118,390 @@ describe("zshell oxlint design plugin", () => {
     ]) {
       const result = lintSnippet(shell, code, rule);
       expect(result.status).not.toBe(0);
-      expect(result.output).toMatch(/Use ShellLayerSurface|ShellLayerSurface requires an explicit namespace/);
+      expect(result.output).toMatch(
+        /Use ShellLayerSurface|ShellLayerSurface requires an explicit namespace/,
+      );
     }
-    const shellLayer = lintSnippet(shell, 'export const layer = <ShellLayerSurface name="wallpaper" namespace="z-shell-wallpaper" />;', rule);
+    const shellLayer = lintSnippet(
+      shell,
+      'export const layer = <ShellLayerSurface name="wallpaper" namespace="z-shell-wallpaper" />;',
+      rule,
+    );
     expect(shellLayer.status, shellLayer.output).toBe(0);
-    const pluginLayer = lintSnippet("plugins/example/src/Example.tsx", 'export const layer = <LayerSurface name="example" />;', rule);
+    const pluginLayer = lintSnippet(
+      "plugins/example/src/Example.tsx",
+      'export const layer = <LayerSurface name="example" />;',
+      rule,
+    );
     expect(pluginLayer.status, pluginLayer.output).toBe(0);
   });
 
   test("zshell/no-raw-colors rejects hex/rgba in UI styles and allows semantic tokens, color-mix, and elevation shadows", () => {
-    const badHex = lintSnippet("Bad.tsx", `export const a = { backgroundColor: "#254777" };`, "zshell/no-raw-colors");
+    const badHex = lintSnippet(
+      "Bad.tsx",
+      `export const a = { backgroundColor: "#254777" };`,
+      "zshell/no-raw-colors",
+    );
     expect(badHex.status).not.toBe(0);
 
-    const badRgba = lintSnippet("Bad.tsx", `export const a = { backgroundColor: "rgba(255, 255, 255, 0.08)" };`, "zshell/no-raw-colors");
+    const badRgba = lintSnippet(
+      "Bad.tsx",
+      `export const a = { backgroundColor: "rgba(255, 255, 255, 0.08)" };`,
+      "zshell/no-raw-colors",
+    );
     expect(badRgba.status).not.toBe(0);
 
-    const good = lintSnippet("Good.tsx", `
+    const good = lintSnippet(
+      "Good.tsx",
+      `
       export const a = {
         backgroundColor: "var(--color-surface-container)",
         border: "1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)",
         boxShadow: "0 14px 36px rgba(0, 0, 0, 0.50)",
       };
-    `, "zshell/no-raw-colors");
+    `,
+      "zshell/no-raw-colors",
+    );
     expect(good.status, good.output).toBe(0);
   });
 
   test("zshell/valid-color-roles rejects unknown color tokens and mismatched foreground/container pairs", () => {
-    const unknown = lintSnippet("Unknown.tsx", `export const a = { color: "var(--color-brand-blue)" };`, "zshell/valid-color-roles");
+    const unknown = lintSnippet(
+      "Unknown.tsx",
+      `export const a = { color: "var(--color-brand-blue)" };`,
+      "zshell/valid-color-roles",
+    );
     expect(unknown.status).not.toBe(0);
 
-    const badPair = lintSnippet("Pair.tsx", `
+    const badPair = lintSnippet(
+      "Pair.tsx",
+      `
       const bg = "var(--color-error-container)";
       const fg = "var(--color-error)";
       export const a = { backgroundColor: bg, color: fg };
-    `, "zshell/valid-color-roles");
+    `,
+      "zshell/valid-color-roles",
+    );
     expect(badPair.status).not.toBe(0);
 
-    const badTernaryPair = lintSnippet("Ternary.tsx", `
+    const badTernaryPair = lintSnippet(
+      "Ternary.tsx",
+      `
       const onSurface = "var(--color-on-surface)";
       const containerHigh = "var(--color-surface-container-high)";
       export const f = (danger: boolean) => ({
         backgroundColor: danger ? "var(--color-error-container)" : containerHigh,
         color: danger ? "var(--color-error)" : onSurface,
       });
-    `, "zshell/valid-color-roles");
+    `,
+      "zshell/valid-color-roles",
+    );
     expect(badTernaryPair.status).not.toBe(0);
 
-    const badChildIcon = lintSnippet("ChildIcon.tsx", `
+    const badChildIcon = lintSnippet(
+      "ChildIcon.tsx",
+      `
       export const x = (
         <row style={{ backgroundColor: "var(--color-primary-container)" }}>
           <ShellIcon name="wifi" color="var(--color-primary)" />
         </row>
       );
-    `, "zshell/valid-color-roles");
+    `,
+      "zshell/valid-color-roles",
+    );
     expect(badChildIcon.status).not.toBe(0);
 
-    const goodChildIcon = lintSnippet("GoodChildIcon.tsx", `
+    const goodChildIcon = lintSnippet(
+      "GoodChildIcon.tsx",
+      `
       export const x = (
         <row style={{ backgroundColor: "var(--color-primary-container)" }}>
           <ShellIcon name="wifi" color="var(--color-on-primary-container)" />
         </row>
       );
-    `, "zshell/valid-color-roles");
+    `,
+      "zshell/valid-color-roles",
+    );
     expect(goodChildIcon.status, goodChildIcon.output).toBe(0);
 
-    const goodPair = lintSnippet("Good.tsx", `
+    const goodPair = lintSnippet(
+      "Good.tsx",
+      `
       export const f = (danger: boolean) => ({
         backgroundColor: danger ? "var(--color-error-container)" : "var(--color-surface-container-high)",
         color: danger ? "var(--color-on-error-container)" : "var(--color-on-surface)",
       });
-    `, "zshell/valid-color-roles");
+    `,
+      "zshell/valid-color-roles",
+    );
     expect(goodPair.status, goodPair.output).toBe(0);
   });
 
   test("zshell/calm-active-surface rejects solid primary fill on large active surfaces and allows small indicators", () => {
-    const badTile = lintSnippet("Tile.tsx", `
+    const badTile = lintSnippet(
+      "Tile.tsx",
+      `
       const primary = "var(--color-primary)";
       export const x = <row data-qs-tile="true" style={{ height: "50px", backgroundColor: primary }} />;
-    `, "zshell/calm-active-surface");
+    `,
+      "zshell/calm-active-surface",
+    );
     expect(badTile.status).not.toBe(0);
 
-    const badCard = lintSnippet("Card.tsx", `
+    const badCard = lintSnippet(
+      "Card.tsx",
+      `
       export const s = { flexGrow: 1, height: "52px", backgroundColor: "var(--color-primary)" };
-    `, "zshell/calm-active-surface");
+    `,
+      "zshell/calm-active-surface",
+    );
     expect(badCard.status).not.toBe(0);
 
-    const goodTile = lintSnippet("Good.tsx", `
+    const goodTile = lintSnippet(
+      "Good.tsx",
+      `
       export const x = <row data-qs-tile="true" style={{ height: "50px", backgroundColor: "var(--color-primary-container)" }} />;
       export const badge = { width: "28px", height: "28px", backgroundColor: "var(--color-primary)" };
       export const progress = <box data-percent-fill="true" style={{ width: "68%", height: "100%", backgroundColor: "var(--color-primary)" }} />;
       export const playFab = { width: "52px", height: "52px", borderRadius: "999px", backgroundColor: "var(--color-primary)" };
-    `, "zshell/calm-active-surface");
+    `,
+      "zshell/calm-active-surface",
+    );
     expect(goodTile.status, goodTile.output).toBe(0);
   });
 
   test("zshell/no-system-ui-font rejects hardcoded system-ui and allows semantic font variables", () => {
-    const bad = lintSnippet("Bad.tsx", `export const s = { fontFamily: "system-ui" };`, "zshell/no-system-ui-font");
+    const bad = lintSnippet(
+      "Bad.tsx",
+      `export const s = { fontFamily: "system-ui" };`,
+      "zshell/no-system-ui-font",
+    );
     expect(bad.status).not.toBe(0);
 
-    const good = lintSnippet("Good.tsx", `export const a = { fontFamily: "var(--font-sans)" }; export const b = { fontFamily: "var(--font-mono)" };`, "zshell/no-system-ui-font");
+    const good = lintSnippet(
+      "Good.tsx",
+      `export const a = { fontFamily: "var(--font-sans)" }; export const b = { fontFamily: "var(--font-mono)" };`,
+      "zshell/no-system-ui-font",
+    );
     expect(good.status, good.output).toBe(0);
   });
 
   test("zshell/valid-radius-scale rejects off-scale radii and accepts DESIGN.md shape tokens", () => {
-    const bad = lintSnippet("Bad.tsx", `export const s = { borderRadius: "24px" };`, "zshell/valid-radius-scale");
+    const bad = lintSnippet(
+      "Bad.tsx",
+      `export const s = { borderRadius: "24px" };`,
+      "zshell/valid-radius-scale",
+    );
     expect(bad.status).not.toBe(0);
 
-    const good = lintSnippet("Good.tsx", `
+    const good = lintSnippet(
+      "Good.tsx",
+      `
       export const a = { borderRadius: "22px" };
       export const b = { borderRadius: "16px" };
       export const c = { borderRadius: "14px" };
       export const d = { borderRadius: "10px" };
       export const e = { borderRadius: "999px" };
       export const f = { borderRadius: "var(--radius-panel)" };
-    `, "zshell/valid-radius-scale");
+    `,
+      "zshell/valid-radius-scale",
+    );
     expect(good.status, good.output).toBe(0);
   });
 
   test("zshell/no-mobile-copy rejects 'Tap to' phrasing and allows desktop 'Click to'", () => {
-    const bad = lintSnippet("Bad.tsx", `export const x = <text>Tap to connect</text>;`, "zshell/no-mobile-copy");
+    const bad = lintSnippet(
+      "Bad.tsx",
+      `export const x = <text>Tap to connect</text>;`,
+      "zshell/no-mobile-copy",
+    );
     expect(bad.status).not.toBe(0);
 
-    const good = lintSnippet("Good.tsx", `export const x = <text>Click to connect</text>;`, "zshell/no-mobile-copy");
+    const good = lintSnippet(
+      "Good.tsx",
+      `export const x = <text>Click to connect</text>;`,
+      "zshell/no-mobile-copy",
+    );
     expect(good.status, good.output).toBe(0);
   });
 
   test("zshell/no-outline-none rejects removing focus outlines", () => {
-    const bad = lintSnippet("Bad.tsx", `export const s = { outline: "none" };`, "zshell/no-outline-none");
+    const bad = lintSnippet(
+      "Bad.tsx",
+      `export const s = { outline: "none" };`,
+      "zshell/no-outline-none",
+    );
     expect(bad.status).not.toBe(0);
 
-    const good = lintSnippet("Good.tsx", `export const s = { border: "1px solid var(--color-outline-variant)" };`, "zshell/no-outline-none");
+    const good = lintSnippet(
+      "Good.tsx",
+      `export const s = { border: "1px solid var(--color-outline-variant)" };`,
+      "zshell/no-outline-none",
+    );
     expect(good.status, good.output).toBe(0);
   });
 
   test("zshell/expressive-budget scopes wavy progress to MediaPanel and scalloped rosettes to brand mark & user avatars (not Launcher triggers)", () => {
-    const badWavy = lintSnippet("QuickSettingsPanel.tsx", `export const x = <WavyProgress />;`, "zshell/expressive-budget");
+    const badWavy = lintSnippet(
+      "QuickSettingsPanel.tsx",
+      `export const x = <WavyProgress />;`,
+      "zshell/expressive-budget",
+    );
     expect(badWavy.status).not.toBe(0);
 
-    const goodWavy = lintSnippet("MediaPanel.tsx", `export const x = <WavyProgress />;`, "zshell/expressive-budget");
+    const goodWavy = lintSnippet(
+      "MediaPanel.tsx",
+      `export const x = <WavyProgress />;`,
+      "zshell/expressive-budget",
+    );
     expect(goodWavy.status, goodWavy.output).toBe(0);
 
-    const badScallop = lintSnippet("CalendarPanel.tsx", `const scallopPath = "M0 0"; export const x = scallopPath;`, "zshell/expressive-budget");
+    const badScallop = lintSnippet(
+      "CalendarPanel.tsx",
+      `const scallopPath = "M0 0"; export const x = scallopPath;`,
+      "zshell/expressive-budget",
+    );
     expect(badScallop.status).not.toBe(0);
 
-    const badLauncherBar = lintSnippet("StatusBar.tsx", `export const x = <ShellIcon name="shellEmblem" size={20} />;`, "zshell/expressive-budget");
+    const badLauncherBar = lintSnippet(
+      "StatusBar.tsx",
+      `export const x = <ShellIcon name="shellEmblem" size={20} />;`,
+      "zshell/expressive-budget",
+    );
     expect(badLauncherBar.status).not.toBe(0);
 
-    const badLauncherDock = lintSnippet("DockSurface.tsx", `export const x = <ShellIcon name="shellEmblem" size={22} />;`, "zshell/expressive-budget");
+    const badLauncherDock = lintSnippet(
+      "DockSurface.tsx",
+      `export const x = <ShellIcon name="shellEmblem" size={22} />;`,
+      "zshell/expressive-budget",
+    );
     expect(badLauncherDock.status).not.toBe(0);
 
-    const badLauncherOverlay = lintSnippet("LauncherOverlay.tsx", `const rosette = "M0 0"; export const x = rosette;`, "zshell/expressive-budget");
+    const badLauncherOverlay = lintSnippet(
+      "LauncherOverlay.tsx",
+      `const rosette = "M0 0"; export const x = rosette;`,
+      "zshell/expressive-budget",
+    );
     expect(badLauncherOverlay.status).not.toBe(0);
 
-    const goodLauncherBar = lintSnippet("StatusBar.tsx", `export const x = <ShellIcon name="apps" size={20} />;`, "zshell/expressive-budget");
+    const goodLauncherBar = lintSnippet(
+      "StatusBar.tsx",
+      `export const x = <ShellIcon name="apps" size={20} />;`,
+      "zshell/expressive-budget",
+    );
     expect(goodLauncherBar.status, goodLauncherBar.output).toBe(0);
 
-    const goodScallopLock = lintSnippet("SessionLockOverlay.tsx", `const avatarScallop = "M0 0"; export const x = avatarScallop;`, "zshell/expressive-budget");
+    const goodScallopLock = lintSnippet(
+      "SessionLockOverlay.tsx",
+      `const avatarScallop = "M0 0"; export const x = avatarScallop;`,
+      "zshell/expressive-budget",
+    );
     expect(goodScallopLock.status, goodScallopLock.output).toBe(0);
 
-    const goodScallopQs = lintSnippet("QuickSettingsPanel.tsx", `const avatarRosette = "M0 0"; export const x = avatarRosette;`, "zshell/expressive-budget");
+    const goodScallopQs = lintSnippet(
+      "QuickSettingsPanel.tsx",
+      `const avatarRosette = "M0 0"; export const x = avatarRosette;`,
+      "zshell/expressive-budget",
+    );
     expect(goodScallopQs.status, goodScallopQs.output).toBe(0);
   });
 
   test("zshell/no-lint-suppression rejects inline oxlint/eslint disable comments", () => {
-    const bad = lintSnippet("Bad.tsx", `// oxlint-disable-next-line zshell/no-raw-colors\nexport const x = 1;`, "zshell/no-lint-suppression");
+    const bad = lintSnippet(
+      "Bad.tsx",
+      `// oxlint-disable-next-line zshell/no-raw-colors\nexport const x = 1;`,
+      "zshell/no-lint-suppression",
+    );
     expect(bad.status).not.toBe(0);
 
-    const good = lintSnippet("Good.tsx", `// Regular explanation comment.\nexport const x = 1;`, "zshell/no-lint-suppression");
+    const good = lintSnippet(
+      "Good.tsx",
+      `// Regular explanation comment.\nexport const x = 1;`,
+      "zshell/no-lint-suppression",
+    );
     expect(good.status, good.output).toBe(0);
   });
 
   test("zshell/no-hand-authored-expressive-paths rejects hand-coded Bezier expressive shapes outside shapes.ts", () => {
-    const badVar = lintSnippet("SessionLockOverlay.tsx", `export const avatarScallop = "M32 2C37-1 43 1 46 6Z";`, "zshell/no-hand-authored-expressive-paths");
+    const badVar = lintSnippet(
+      "SessionLockOverlay.tsx",
+      `export const avatarScallop = "M32 2C37-1 43 1 46 6Z";`,
+      "zshell/no-hand-authored-expressive-paths",
+    );
     expect(badVar.status).not.toBe(0);
 
-    const badObj = lintSnippet("icons.tsx", `export const ICONS = { shellEmblem: { d: "M32 4C36 4 38 7 41 8Z" } };`, "zshell/no-hand-authored-expressive-paths");
+    const badObj = lintSnippet(
+      "icons.tsx",
+      `export const ICONS = { shellEmblem: { d: "M32 4C36 4 38 7 41 8Z" } };`,
+      "zshell/no-hand-authored-expressive-paths",
+    );
     expect(badObj.status).not.toBe(0);
 
-    const goodRef = lintSnippet("icons.tsx", `import { SHELL_ROSETTE_PATH } from "./shapes.ts"; export const ICONS = { shellEmblem: { d: SHELL_ROSETTE_PATH } };`, "zshell/no-hand-authored-expressive-paths");
+    const goodRef = lintSnippet(
+      "icons.tsx",
+      `import { SHELL_ROSETTE_PATH } from "./shapes.ts"; export const ICONS = { shellEmblem: { d: SHELL_ROSETTE_PATH } };`,
+      "zshell/no-hand-authored-expressive-paths",
+    );
     expect(goodRef.status, goodRef.output).toBe(0);
   });
 
   test("zshell/material-icon-grid enforces 24x24 Material viewBox and bans ad-hoc inline vector paths in shell surfaces", () => {
-    const badIconGrid = lintSnippet("icons.tsx", `export const ICONS = { mediaEq: { viewBox: "0 0 16 16", d: "M0 0h16v16H0z" } };`, "zshell/material-icon-grid");
+    const badIconGrid = lintSnippet(
+      "icons.tsx",
+      `export const ICONS = { mediaEq: { viewBox: "0 0 16 16", d: "M0 0h16v16H0z" } };`,
+      "zshell/material-icon-grid",
+    );
     expect(badIconGrid.status).not.toBe(0);
 
-    const badVectorGrid = lintSnippet("Widget.tsx", `export const x = <vector d={path} viewBox="0 0 16 16" />;`, "zshell/material-icon-grid");
+    const badVectorGrid = lintSnippet(
+      "Widget.tsx",
+      `export const x = <vector d={path} viewBox="0 0 16 16" />;`,
+      "zshell/material-icon-grid",
+    );
     expect(badVectorGrid.status).not.toBe(0);
 
-    const goodIconGrid = lintSnippet("icons.tsx", `export const ICONS = { mediaEq: { viewBox: "0 0 24 24", d: "M7 18h2V6H7v12z" }, shellEmblem: { viewBox: "0 0 64 64", d: p } };`, "zshell/material-icon-grid");
+    const goodIconGrid = lintSnippet(
+      "icons.tsx",
+      `export const ICONS = { mediaEq: { viewBox: "0 0 24 24", d: "M7 18h2V6H7v12z" }, shellEmblem: { viewBox: "0 0 64 64", d: p } };`,
+      "zshell/material-icon-grid",
+    );
     expect(goodIconGrid.status, goodIconGrid.output).toBe(0);
 
-    const goodTelemetryChart = lintSnippet("TelemetryCharts.tsx", `export const x = <vector d={path} viewBox="0 0 30 30" />;`, "zshell/material-icon-grid");
+    const goodTelemetryChart = lintSnippet(
+      "TelemetryCharts.tsx",
+      `export const x = <vector d={path} viewBox="0 0 30 30" />;`,
+      "zshell/material-icon-grid",
+    );
     expect(goodTelemetryChart.status, goodTelemetryChart.output).toBe(0);
 
-    const badTelemetryChartOutside = lintSnippet("Widget.tsx", `export const x = <vector d={path} viewBox="0 0 30 30" />;`, "zshell/material-icon-grid");
+    const badTelemetryChartOutside = lintSnippet(
+      "Widget.tsx",
+      `export const x = <vector d={path} viewBox="0 0 30 30" />;`,
+      "zshell/material-icon-grid",
+    );
     expect(badTelemetryChartOutside.status).not.toBe(0);
 
-    const badTelemetryChartViewBox = lintSnippet("TelemetryCharts.tsx", `export const x = <vector d={path} viewBox="0 0 123 45" />;`, "zshell/material-icon-grid");
+    const badTelemetryChartViewBox = lintSnippet(
+      "TelemetryCharts.tsx",
+      `export const x = <vector d={path} viewBox="0 0 123 45" />;`,
+      "zshell/material-icon-grid",
+    );
     expect(badTelemetryChartViewBox.status).not.toBe(0);
   });
 
   test("SystemMonitorWindow is guarded as a flush solid Level 3 toplevel window (no boxShadow, no backdropFilter, no translucency)", () => {
-    const badShadow = lintSnippet("SystemMonitorWindow.tsx", `export const s = { boxShadow: "var(--shadow-level-2)" };`, "zshell/no-flush-surface-shadow");
+    const badShadow = lintSnippet(
+      "SystemMonitorWindow.tsx",
+      `export const s = { boxShadow: "var(--shadow-level-2)" };`,
+      "zshell/no-flush-surface-shadow",
+    );
     expect(badShadow.status).not.toBe(0);
 
-    const badBlur = lintSnippet("SystemMonitorWindow.tsx", `export const s = { backdropFilter: "blur(20px)" };`, "zshell/no-unblurred-translucent-surface");
+    const badBlur = lintSnippet(
+      "SystemMonitorWindow.tsx",
+      `export const s = { backdropFilter: "blur(20px)" };`,
+      "zshell/no-unblurred-translucent-surface",
+    );
     expect(badBlur.status).not.toBe(0);
 
     const badTranslucent = lintSnippet(
@@ -323,40 +520,80 @@ describe("zshell oxlint design plugin", () => {
   });
 
   test("zshell/single-owner-ia blocks Notifications/DND in QuickSettingsPanel and SystemTelemetryCards in CalendarPanel", () => {
-    const badQsDnd = lintSnippet("QuickSettingsPanel.tsx", `export const x = { cmd: "notifications.set-dnd", label: "Do Not Disturb" };`, "zshell/single-owner-ia");
+    const badQsDnd = lintSnippet(
+      "QuickSettingsPanel.tsx",
+      `export const x = { cmd: "notifications.set-dnd", label: "Do Not Disturb" };`,
+      "zshell/single-owner-ia",
+    );
     expect(badQsDnd.status).not.toBe(0);
 
-    const badCalTelemetry = lintSnippet("CalendarPanel.tsx", `export const x = <SystemTelemetryCards />;`, "zshell/single-owner-ia");
+    const badCalTelemetry = lintSnippet(
+      "CalendarPanel.tsx",
+      `export const x = <SystemTelemetryCards />;`,
+      "zshell/single-owner-ia",
+    );
     expect(badCalTelemetry.status).not.toBe(0);
 
-    const goodCal = lintSnippet("CalendarPanel.tsx", `export const x = { cmd: "notifications.set-dnd" };`, "zshell/single-owner-ia");
+    const goodCal = lintSnippet(
+      "CalendarPanel.tsx",
+      `export const x = { cmd: "notifications.set-dnd" };`,
+      "zshell/single-owner-ia",
+    );
     expect(goodCal.status, goodCal.output).toBe(0);
   });
 
   test("zshell/split-action-divider requires a vertical hairline divider on split QuickTiles", () => {
-    const badSplit = lintSnippet("QuickSettingsPanel.tsx", `export const x = <row data-qs-tile="true"><Button testId="qs-open-wifi" /></row>;`, "zshell/split-action-divider");
+    const badSplit = lintSnippet(
+      "QuickSettingsPanel.tsx",
+      `export const x = <row data-qs-tile="true"><Button testId="qs-open-wifi" /></row>;`,
+      "zshell/split-action-divider",
+    );
     expect(badSplit.status).not.toBe(0);
 
-    const goodSplit = lintSnippet("QuickSettingsPanel.tsx", `export const x = <row data-qs-tile="true"><box data-split-divider="true" /><Button testId="qs-open-wifi" /></row>;`, "zshell/split-action-divider");
+    const goodSplit = lintSnippet(
+      "QuickSettingsPanel.tsx",
+      `export const x = <row data-qs-tile="true"><box data-split-divider="true" /><Button testId="qs-open-wifi" /></row>;`,
+      "zshell/split-action-divider",
+    );
     expect(goodSplit.status, goodSplit.output).toBe(0);
   });
 
   test("zshell/tabular-readout enforces tabular-nums on monospace numeric readout slots (tagged or untagged)", () => {
-    const badReadout = lintSnippet("OsdOverlay.tsx", `export const x = <text data-tabular="true" style={{ fontFamily: "var(--font-mono)" }}>68%</text>;`, "zshell/tabular-readout");
+    const badReadout = lintSnippet(
+      "OsdOverlay.tsx",
+      `export const x = <text data-tabular="true" style={{ fontFamily: "var(--font-mono)" }}>68%</text>;`,
+      "zshell/tabular-readout",
+    );
     expect(badReadout.status).not.toBe(0);
 
-    const badUntaggedPercent = lintSnippet("BatteryPanel.tsx", `export const x = <text style={{ fontFamily: "var(--font-mono)" }}>{pct}%</text>;`, "zshell/tabular-readout");
+    const badUntaggedPercent = lintSnippet(
+      "BatteryPanel.tsx",
+      `export const x = <text style={{ fontFamily: "var(--font-mono)" }}>{pct}%</text>;`,
+      "zshell/tabular-readout",
+    );
     expect(badUntaggedPercent.status).not.toBe(0);
 
-    const goodReadout = lintSnippet("OsdOverlay.tsx", `export const x = <text style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>68%</text>;`, "zshell/tabular-readout");
+    const goodReadout = lintSnippet(
+      "OsdOverlay.tsx",
+      `export const x = <text style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>68%</text>;`,
+      "zshell/tabular-readout",
+    );
     expect(goodReadout.status, goodReadout.output).toBe(0);
   });
 
   test("zshell/bluetooth-safe-action forbids unguarded Remove button on connected Bluetooth rows", () => {
-    const badBt = lintSnippet("QuickSettingsSubpages.tsx", `export function BluetoothPage() { return <Action label="Remove" />; }`, "zshell/bluetooth-safe-action");
+    const badBt = lintSnippet(
+      "QuickSettingsSubpages.tsx",
+      `export function BluetoothPage() { return <Action label="Remove" />; }`,
+      "zshell/bluetooth-safe-action",
+    );
     expect(badBt.status).not.toBe(0);
 
-    const goodBt = lintSnippet("QuickSettingsSubpages.tsx", `export function BluetoothPage() { return <Show when={!dev().connected}><Action label="Remove" /></Show>; }`, "zshell/bluetooth-safe-action");
+    const goodBt = lintSnippet(
+      "QuickSettingsSubpages.tsx",
+      `export function BluetoothPage() { return <Show when={!dev().connected}><Action label="Remove" /></Show>; }`,
+      "zshell/bluetooth-safe-action",
+    );
     expect(goodBt.status, goodBt.output).toBe(0);
   });
 
@@ -1234,7 +1471,14 @@ function parseCubicPoints(d: string): { x: number; y: number }[] {
   return points;
 }
 
-function assertDihedralSymmetry(label: string, d: string, lobes: number, cx: number, cy: number, size: number) {
+function assertDihedralSymmetry(
+  label: string,
+  d: string,
+  lobes: number,
+  cx: number,
+  cy: number,
+  size: number,
+) {
   const points = parseCubicPoints(d);
   expect(points.length, `${label} point count`).toBeGreaterThan(0);
 
@@ -1249,7 +1493,7 @@ function assertDihedralSymmetry(label: string, d: string, lobes: number, cx: num
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const hasNear = (tx: number, ty: number) =>
-    points.some(candidate => Math.hypot(candidate.x - tx, candidate.y - ty) < 0.01);
+    points.some((candidate) => Math.hypot(candidate.x - tx, candidate.y - ty) < 0.01);
 
   for (const pt of points) {
     // Rotational symmetry by 2*pi / lobes around (cx, cy).
@@ -1257,11 +1501,17 @@ function assertDihedralSymmetry(label: string, d: string, lobes: number, cx: num
     const dy = pt.y - cy;
     const rx = cx + dx * cos - dy * sin;
     const ry = cy + dx * sin + dy * cos;
-    expect(hasNear(rx, ry), `${label} rotational symmetry for (${pt.x}, ${pt.y}) -> (${rx.toFixed(3)}, ${ry.toFixed(3)})`).toBe(true);
+    expect(
+      hasNear(rx, ry),
+      `${label} rotational symmetry for (${pt.x}, ${pt.y}) -> (${rx.toFixed(3)}, ${ry.toFixed(3)})`,
+    ).toBe(true);
 
     // Mirror symmetry across vertical axis x = cx.
     const mx = 2 * cx - pt.x;
-    expect(hasNear(mx, pt.y), `${label} mirror symmetry for (${pt.x}, ${pt.y}) -> (${mx.toFixed(3)}, ${pt.y})`).toBe(true);
+    expect(
+      hasNear(mx, pt.y),
+      `${label} mirror symmetry for (${pt.x}, ${pt.y}) -> (${mx.toFixed(3)}, ${pt.y})`,
+    ).toBe(true);
   }
 }
 
@@ -1289,18 +1539,34 @@ describe("Exact-Geometry Shape & Material-First Icon contracts", () => {
     expect(resolveIconStrokeWidthPx(18)).toBe("1.5px");
     expect(resolveIconStrokeWidthPx(24)).toBe("2px");
 
-    const entries = Object.entries(TABLER_ICON_PATHS) as [string, Record<string, unknown> & { readonly viewBox: string; readonly d: string }][];
+    const entries = Object.entries(TABLER_ICON_PATHS) as [
+      string,
+      Record<string, unknown> & { readonly viewBox: string; readonly d: string },
+    ][];
     expect(entries.length).toBe(80);
     const names = new Set(entries.map(([name]) => name));
-    for (const required of ["apps", "overview", "ethernet", "mediaEq", "gpu", "memory", "wifiLock", "keyboardCapslock"]) {
+    for (const required of [
+      "apps",
+      "overview",
+      "ethernet",
+      "mediaEq",
+      "gpu",
+      "memory",
+      "wifiLock",
+      "keyboardCapslock",
+    ]) {
       expect(names.has(required), `missing TABLER_ICON_PATHS.${required}`).toBe(true);
     }
     for (const [name, def] of entries) {
       expect(def.viewBox, `TABLER_ICON_PATHS.${name}`).toBe("0 0 24 24");
       expect(def.d.trim().length, `TABLER_ICON_PATHS.${name}.d`).toBeGreaterThan(0);
-      expect("filledD" in def, `TABLER_ICON_PATHS.${name} must remain pure outline (Col B)`).toBe(false);
+      expect("filledD" in def, `TABLER_ICON_PATHS.${name} must remain pure outline (Col B)`).toBe(
+        false,
+      );
     }
-    expect(TABLER_ICON_PATHS.wifiLock.d).toContain("M17 19a1 1 0 0 1 1 -1h3a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-2");
+    expect(TABLER_ICON_PATHS.wifiLock.d).toContain(
+      "M17 19a1 1 0 0 1 1 -1h3a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-2",
+    );
     const generated = readFileSync(join(shellDir, "src/tabler-icons.generated.ts"), "utf8");
     expect(generated).toBe(buildTablerIconsModule(repoRoot));
   });
@@ -1325,7 +1591,7 @@ describe("Exact-Geometry Shape & Material-First Icon contracts", () => {
         const y0 = Number(match![2]);
         const h = Number(match![3]);
         expect(x).toBe(expectedXs[index]);
-        expect(Math.abs((y0 + h / 2) - 12)).toBeLessThan(1e-2);
+        expect(Math.abs(y0 + h / 2 - 12)).toBeLessThan(1e-2);
         expect(h).toBeGreaterThanOrEqual(2);
         expect(h).toBeLessThanOrEqual(17.5);
       });
@@ -1334,15 +1600,37 @@ describe("Exact-Geometry Shape & Material-First Icon contracts", () => {
 });
 
 const VALID_COLOR_ROLES = new Set([
-  "surface", "surface-dim", "surface-bright",
-  "surface-container-lowest", "surface-container-low", "surface-container",
-  "surface-container-high", "surface-container-highest",
-  "on-surface", "on-surface-variant", "inverse-surface", "inverse-on-surface",
-  "outline", "outline-variant", "scrim",
-  "primary", "on-primary", "primary-container", "on-primary-container",
-  "secondary", "on-secondary", "secondary-container", "on-secondary-container",
-  "tertiary", "on-tertiary", "tertiary-container", "on-tertiary-container",
-  "error", "on-error", "error-container", "on-error-container",
+  "surface",
+  "surface-dim",
+  "surface-bright",
+  "surface-container-lowest",
+  "surface-container-low",
+  "surface-container",
+  "surface-container-high",
+  "surface-container-highest",
+  "on-surface",
+  "on-surface-variant",
+  "inverse-surface",
+  "inverse-on-surface",
+  "outline",
+  "outline-variant",
+  "scrim",
+  "primary",
+  "on-primary",
+  "primary-container",
+  "on-primary-container",
+  "secondary",
+  "on-secondary",
+  "secondary-container",
+  "on-secondary-container",
+  "tertiary",
+  "on-tertiary",
+  "tertiary-container",
+  "on-tertiary-container",
+  "error",
+  "on-error",
+  "error-container",
+  "on-error-container",
 ]);
 
 const SURFACE_FOREGROUND_ROLES = new Set([
@@ -1424,15 +1712,18 @@ function readComponentSources(relTsxPath: string): ComponentSources {
     cssPaths.add(siblingModule);
   }
   const css = [...cssPaths]
-    .filter(p => existsSync(p))
+    .filter((p) => existsSync(p))
     .sort()
-    .map(p => readFileSync(p, "utf8"))
+    .map((p) => readFileSync(p, "utf8"))
     .join("\n");
   return { tsx, css };
 }
 
 function hasWidthPx(unit: ComponentSources, px: number): boolean {
-  return unit.tsx.includes(`width: "${px}px"`) || new RegExp(`\\bwidth\\s*:\\s*${px}px\\b`).test(unit.css);
+  return (
+    unit.tsx.includes(`width: "${px}px"`) ||
+    new RegExp(`\\bwidth\\s*:\\s*${px}px\\b`).test(unit.css)
+  );
 }
 
 function hasRoundCornerBlock(unit: ComponentSources): boolean {
@@ -1492,7 +1783,7 @@ function splitTopLevel(input: string, isDelimiter: (ch: string) => boolean): str
 
 function extractDeclarations(text: string): CssDeclaration[] {
   const decls: CssDeclaration[] = [];
-  for (const stmt of splitTopLevel(text, ch => ch === ";")) {
+  for (const stmt of splitTopLevel(text, (ch) => ch === ";")) {
     const colon = stmt.indexOf(":");
     if (colon <= 0) continue;
     const prop = stmt.slice(0, colon).trim().toLowerCase();
@@ -1503,7 +1794,7 @@ function extractDeclarations(text: string): CssDeclaration[] {
 }
 
 function resolveNestedSelectors(parents: string[], rawSelector: string): string[] {
-  const children = splitTopLevel(rawSelector, ch => ch === ",");
+  const children = splitTopLevel(rawSelector, (ch) => ch === ",");
   if (parents.length === 0) return children;
   const resolved: string[] = [];
   for (const parent of parents) {
@@ -1515,7 +1806,10 @@ function resolveNestedSelectors(parents: string[], rawSelector: string): string[
 }
 
 function rightmostCompoundSelector(selector: string): string {
-  const parts = splitTopLevel(selector, ch => ch === ">" || ch === "+" || ch === "~" || /\s/.test(ch));
+  const parts = splitTopLevel(
+    selector,
+    (ch) => ch === ">" || ch === "+" || ch === "~" || /\s/.test(ch),
+  );
   return parts.at(-1) ?? "";
 }
 
@@ -1556,7 +1850,7 @@ function parseCssRuleBlocks(body: string, parentSelectors: string[] = []): CssRu
       const prelude = (semiIdx >= 0 ? inlineText.slice(semiIdx + 1) : inlineText).trim();
       const beforePrelude = semiIdx >= 0 ? inlineText.slice(0, semiIdx + 1) : "";
       if (parentSelectors.length > 0 && beforePrelude.trim().length > 0) {
-        const existing = blocks.find(b => b.selectors === parentSelectors);
+        const existing = blocks.find((b) => b.selectors === parentSelectors);
         const decls = extractDeclarations(beforePrelude);
         if (existing) existing.declarations.push(...decls);
         else blocks.push({ selectors: parentSelectors, declarations: decls });
@@ -1604,7 +1898,7 @@ function parseCssRuleBlocks(body: string, parentSelectors: string[] = []): CssRu
 
   if (parentSelectors.length > 0 && inlineText.trim().length > 0) {
     const decls = extractDeclarations(inlineText);
-    const existing = blocks.find(b => b.selectors === parentSelectors);
+    const existing = blocks.find((b) => b.selectors === parentSelectors);
     if (existing) existing.declarations.push(...decls);
     else if (decls.length > 0) blocks.push({ selectors: parentSelectors, declarations: decls });
   }
@@ -1632,7 +1926,9 @@ function validateDesignStylesheet(css: string, filePath: string): string[] {
   const isSolidToplevel =
     /(?:^|\/)(?:SettingsWindow|SystemMonitorWindow)\.module\.css$/.test(normPath) ||
     /\/surfaces\/settings\/[^/]+\.module\.css$/.test(normPath);
-  const isFlushToplevel = /(?:^|\/)(?:SettingsWindow|SystemMonitorWindow)\.module\.css$/.test(normPath);
+  const isFlushToplevel = /(?:^|\/)(?:SettingsWindow|SystemMonitorWindow)\.module\.css$/.test(
+    normPath,
+  );
 
   if (/\boutline\s*:\s*(?:none|0(?:px)?)\s*;/i.test(stripped)) {
     violations.push(`${filePath}: outline: none is forbidden`);
@@ -1661,11 +1957,13 @@ function validateDesignStylesheet(css: string, filePath: string): string[] {
     }
   }
   if (isSolidToplevel && /\bbackdrop-filter\s*:/i.test(stripped)) {
-    violations.push(`${filePath}: backdrop-filter is forbidden on solid Settings/SystemMonitor toplevel sheets`);
+    violations.push(
+      `${filePath}: backdrop-filter is forbidden on solid Settings/SystemMonitor toplevel sheets`,
+    );
   }
 
   for (const block of parseCssRuleBlocks(stripped)) {
-    const isRootRule = block.selectors.every(sel => sel.trim() === ":root");
+    const isRootRule = block.selectors.every((sel) => sel.trim() === ":root");
     let bgRole: string | null = null;
     let fgRole: string | null = null;
 
@@ -1694,7 +1992,7 @@ function validateDesignStylesheet(css: string, filePath: string): string[] {
         if (m) fgRole = m[1]!;
       }
       if (!isRootRule && prop === "transition-timing-function") {
-        for (const item of splitTopLevel(value, ch => ch === ",")) {
+        for (const item of splitTopLevel(value, (ch) => ch === ",")) {
           if (
             item !== "linear" &&
             !/^var\(--motion-easing-[a-z0-9-]+\)$/.test(item) &&
@@ -1704,13 +2002,19 @@ function validateDesignStylesheet(css: string, filePath: string): string[] {
           }
         }
       }
-      if (!isRootRule && prop === "font-family" && !/^(?:var\(--font-(?:sans|mono)\)|inherit)$/.test(value.trim())) {
+      if (
+        !isRootRule &&
+        prop === "font-family" &&
+        !/^(?:var\(--font-(?:sans|mono)\)|inherit)$/.test(value.trim())
+      ) {
         violations.push(`${filePath}: non-semantic font-family "${value}"`);
       }
       if (isFlushToplevel && prop === "box-shadow") {
         const trimmed = value.trim().toLowerCase();
         if (trimmed !== "none" && !/^inset\b/.test(trimmed)) {
-          violations.push(`${filePath}: flush prefer-no-csd toplevel window forbids outer box-shadow "${value}"`);
+          violations.push(
+            `${filePath}: flush prefer-no-csd toplevel window forbids outer box-shadow "${value}"`,
+          );
         }
       }
     }
@@ -1718,7 +2022,9 @@ function validateDesignStylesheet(css: string, filePath: string): string[] {
     if (bgRole && fgRole) {
       const allowed = ROLE_PAIRS.get(bgRole);
       if (allowed && !allowed.has(fgRole)) {
-        violations.push(`${filePath}: invalid color role pair --color-${fgRole} on --color-${bgRole}`);
+        violations.push(
+          `${filePath}: invalid color role pair --color-${fgRole} on --color-${bgRole}`,
+        );
       }
     }
   }
@@ -1734,8 +2040,12 @@ describe("DESIGN.md token and surface contract sync", () => {
 
     for (const [token, expectedHex] of Object.entries(frontmatter.colors ?? {})) {
       const schemeKey = token.replaceAll("-", "_") as keyof typeof SHELL_DEFAULT_SCHEME;
-      expect(SHELL_DEFAULT_SCHEME[schemeKey]?.toUpperCase(), `theme.ts ${schemeKey}`).toBe(expectedHex.toUpperCase());
-      expect(appCss, `app.css --color-${token}`).toContain(`--color-${token}: ${expectedHex};`);
+      expect(SHELL_DEFAULT_SCHEME[schemeKey]?.toUpperCase(), `theme.ts ${schemeKey}`).toBe(
+        expectedHex.toUpperCase(),
+      );
+      expect(appCss.toLowerCase(), `app.css --color-${token}`).toContain(
+        `--color-${token}: ${expectedHex.toLowerCase()};`,
+      );
     }
 
     // zgui-style UA :focus-visible reads --zgui-ring; both static app.css and dynamic theme sheet must wire it.
@@ -1762,7 +2072,7 @@ describe("DESIGN.md token and surface contract sync", () => {
       zgui?: { fonts?: { family: string; path: string }[] };
     };
     const fonts = pkg.zgui?.fonts ?? [];
-    expect(fonts.map(f => f.family)).toEqual(["Roboto Flex", "JetBrains Mono"]);
+    expect(fonts.map((f) => f.family)).toEqual(["Roboto Flex", "JetBrains Mono"]);
     for (const font of fonts) {
       expect(existsSync(join(shellDir, font.path)), `missing bundled font ${font.path}`).toBe(true);
     }
@@ -1791,7 +2101,9 @@ describe("DESIGN.md token and surface contract sync", () => {
 
     // QuickSettings Wi-Fi tile decouples visual active fill (wifiConnected) from toggle a11y checked (wifi.enabled).
     const qsPanel = readFileSync(join(shellDir, "src/panels/QuickSettingsPanel.tsx"), "utf8");
-    expect(qsPanel).toContain("active={wifiConnected()} checked={Boolean(wifi()?.enabled)} toggle");
+    expect(qsPanel.replace(/\s+/g, " ")).toContain(
+      "active={wifiConnected()} checked={Boolean(wifi()?.enabled)} toggle",
+    );
   });
 
   test("surface width tiers match DESIGN.md (Compact 360, Standard 396, Clipboard 560, Launcher 652, Overview 684)", () => {
@@ -1799,7 +2111,10 @@ describe("DESIGN.md token and surface contract sync", () => {
     const clipboardOverlay = readComponentSources("apps/shell/src/surfaces/ClipboardOverlay.tsx");
     const powerDialog = readFileSync(join(shellDir, "src/surfaces/PowerDialog.tsx"), "utf8");
     const polkitDialog = readFileSync(join(shellDir, "src/surfaces/PolkitDialog.tsx"), "utf8");
-    const primitivesCss = readFileSync(join(repoRoot, "packages/sdk/src/zgui-primitives.module.css"), "utf8");
+    const primitivesCss = readFileSync(
+      join(repoRoot, "packages/sdk/src/zgui-primitives.module.css"),
+      "utf8",
+    );
     const launcher = readComponentSources("apps/shell/src/surfaces/LauncherOverlay.tsx");
     const overview = readComponentSources("plugins/niri/src/layer.tsx");
     const builtinOverview = readComponentSources("apps/shell/src/surfaces/OverviewOverlay.tsx");
@@ -1821,11 +2136,15 @@ describe("DESIGN.md token and surface contract sync", () => {
   });
 
   test(".impeccable/design.json motion tokens match packages/sdk/src/motion.ts and app.css", () => {
-    const designJson = JSON.parse(readFileSync(join(repoRoot, ".impeccable/design.json"), "utf8")) as {
+    const designJson = JSON.parse(
+      readFileSync(join(repoRoot, ".impeccable/design.json"), "utf8"),
+    ) as {
       extensions?: { motion?: { name: string; value: string }[] };
     };
     const appCss = readFileSync(join(shellDir, "src/app.css"), "utf8");
-    const motionMap = new Map((designJson.extensions?.motion ?? []).map(item => [item.name, item.value]));
+    const motionMap = new Map(
+      (designJson.extensions?.motion ?? []).map((item) => [item.name, item.value]),
+    );
 
     const expectedSprings = [
       ["spring-standard-fast-spatial", M3_SPRINGS.standard.fastSpatial],
@@ -1844,9 +2163,17 @@ describe("DESIGN.md token and surface contract sync", () => {
       expect(motionMap.get(name), name).toBe(expected);
     }
 
-    expect(appCss).toContain(`--motion-easing-emphasized-decelerate: ${M3_EASINGS.emphasizedDecelerate};`);
-    expect(appCss).toContain(`--motion-easing-emphasized-accelerate: ${M3_EASINGS.emphasizedAccelerate};`);
-    expect(appCss).toContain(`--motion-easing-standard: ${M3_EASINGS.standard};`);
+    const normalizeEasing = (value: string) => value.replace(/\.0(?=[,)])/g, "");
+    const normalizedAppCss = normalizeEasing(appCss);
+    expect(normalizedAppCss).toContain(
+      `--motion-easing-emphasized-decelerate: ${normalizeEasing(M3_EASINGS.emphasizedDecelerate)};`,
+    );
+    expect(normalizedAppCss).toContain(
+      `--motion-easing-emphasized-accelerate: ${normalizeEasing(M3_EASINGS.emphasizedAccelerate)};`,
+    );
+    expect(normalizedAppCss).toContain(
+      `--motion-easing-standard: ${normalizeEasing(M3_EASINGS.standard)};`,
+    );
     expect(appCss).toContain(`--motion-duration-short2: 100ms;`);
   });
 
@@ -1891,12 +2218,24 @@ describe("DESIGN.md token and surface contract sync", () => {
 
     // 4-Tier Frosted Glass Ladder when ext_background_effect_v1 blur is supported:
     // Dock (42%/40%) < Floating Bar (56%/58%) < Transient Popover (78%).
-    expect(darkGlass).toContain("--surface-dock: color-mix(in srgb, var(--color-surface-container) 42%, transparent);");
-    expect(darkGlass).toContain("--surface-bar-floating: color-mix(in srgb, var(--color-surface-container) 56%, transparent);");
-    expect(darkGlass).toContain("--surface-popover: color-mix(in srgb, var(--color-surface-container) 78%, transparent);");
-    expect(lightGlass).toContain("--surface-dock: color-mix(in srgb, var(--color-surface) 40%, transparent);");
-    expect(lightGlass).toContain("--surface-bar-floating: color-mix(in srgb, var(--color-surface-container-low) 58%, transparent);");
-    expect(lightGlass).toContain("--surface-popover: color-mix(in srgb, var(--color-surface-container-low) 78%, transparent);");
+    expect(darkGlass).toContain(
+      "--surface-dock: color-mix(in srgb, var(--color-surface-container) 42%, transparent);",
+    );
+    expect(darkGlass).toContain(
+      "--surface-bar-floating: color-mix(in srgb, var(--color-surface-container) 56%, transparent);",
+    );
+    expect(darkGlass).toContain(
+      "--surface-popover: color-mix(in srgb, var(--color-surface-container) 78%, transparent);",
+    );
+    expect(lightGlass).toContain(
+      "--surface-dock: color-mix(in srgb, var(--color-surface) 40%, transparent);",
+    );
+    expect(lightGlass).toContain(
+      "--surface-bar-floating: color-mix(in srgb, var(--color-surface-container-low) 58%, transparent);",
+    );
+    expect(lightGlass).toContain(
+      "--surface-popover: color-mix(in srgb, var(--color-surface-container-low) 78%, transparent);",
+    );
 
     expect(darkSolid).toContain("--shadow-level-3: 0 20px 56px rgba(0, 0, 0, 0.60);");
     expect(lightSolid).toContain("--shadow-level-3: 0 18px 48px rgba(25, 28, 32, 0.16);");
@@ -1924,7 +2263,8 @@ describe("DESIGN.md token and surface contract sync", () => {
       "mismatched color-role pair in CSS Module",
     ).toBeGreaterThan(0);
     expect(
-      validateDesignStylesheet(`.tile { &:hover { transform: scale(1.02); } }`, "Tile.module.css").length,
+      validateDesignStylesheet(`.tile { &:hover { transform: scale(1.02); } }`, "Tile.module.css")
+        .length,
       "nested hover hit-target shift",
     ).toBeGreaterThan(0);
     expect(
@@ -1935,12 +2275,17 @@ describe("DESIGN.md token and surface contract sync", () => {
       "nested inner press visual transform is allowed",
     ).toEqual([]);
     expect(
-      validateDesignStylesheet(`.tile { transition-timing-function: ease-in-out; }`, "Tile.module.css").length,
+      validateDesignStylesheet(
+        `.tile { transition-timing-function: ease-in-out; }`,
+        "Tile.module.css",
+      ).length,
       "non-M3 timing curve in CSS Module",
     ).toBeGreaterThan(0);
     expect(
-      validateDesignStylesheet(`.win { backdrop-filter: blur(20px); }`, "apps/shell/src/surfaces/SettingsWindow.module.css")
-        .length,
+      validateDesignStylesheet(
+        `.win { backdrop-filter: blur(20px); }`,
+        "apps/shell/src/surfaces/SettingsWindow.module.css",
+      ).length,
       "backdrop-filter forbidden on solid SettingsWindow sheet",
     ).toBeGreaterThan(0);
     expect(
@@ -1954,17 +2299,22 @@ describe("DESIGN.md token and surface contract sync", () => {
 
   test("Universal Pointer Affordance & Tactile Activation contracts hold in app.css, zgui-primitives.module.css, and L1", () => {
     const appCss = readFileSync(join(shellDir, "src/app.css"), "utf8");
-    const primitivesCss = readFileSync(join(repoRoot, "packages/sdk/src/zgui-primitives.module.css"), "utf8");
+    const primitivesCss = readFileSync(
+      join(repoRoot, "packages/sdk/src/zgui-primitives.module.css"),
+      "utf8",
+    );
 
     // Global cursor: pointer for enabled controls + cursor: default for disabled & non-interactive progress indicators.
-    expect(appCss).toMatch(/control:not\(:disabled\):not\(\[data-progress="true"\]\)[\s\S]*?cursor:\s*pointer;/);
+    expect(appCss).toMatch(
+      /control:not\(:disabled\):not\(\[data-progress="true"\]\)[\s\S]*?cursor:\s*pointer;/,
+    );
     expect(appCss).toMatch(/:disabled[\s\S]*?cursor:\s*default;/);
     // Universal control:hover / control:active must explicitly exclude all non-inset & specialized roles (via both data-* for zgui-style and role).
     for (const pseudo of [":hover", ":active"] as const) {
       const ruleRegex = new RegExp(`control([^\\{]*)${pseudo}\\s*\\{[^}]*inset 0 0 0 240px`, "s");
       const match = appCss.match(ruleRegex);
       expect(match, `app.css universal control${pseudo} rule`).not.toBeNull();
-      const selectorTail = match?.[1] ?? "";
+      const selectorTail = (match?.[1] ?? "").replace(/\s+/g, "");
       for (const excluded of [
         ":not(:disabled)",
         ':not([data-switch-root="true"])',
@@ -1980,8 +2330,13 @@ describe("DESIGN.md token and surface contract sync", () => {
       }
     }
     // Universal inset hover/press state layer + bar island segment states + inner-visual press compression.
-    expect(appCss).toContain("box-shadow: inset 0 0 0 240px color-mix(in srgb, var(--color-on-surface) var(--state-hover), transparent);");
-    expect(appCss).toContain("box-shadow: inset 0 0 0 240px color-mix(in srgb, var(--color-on-surface) var(--state-dragged), transparent);");
+    const compactAppCss = appCss.replace(/\s+/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
+    expect(compactAppCss).toContain(
+      "box-shadow: inset 0 0 0 240px color-mix(in srgb, var(--color-on-surface) var(--state-hover), transparent);",
+    );
+    expect(compactAppCss).toContain(
+      "box-shadow: inset 0 0 0 240px color-mix(in srgb, var(--color-on-surface) var(--state-dragged), transparent);",
+    );
     expect(appCss).toContain(`[data-bar-segment="floating"]:not(:disabled):hover`);
     expect(appCss).toContain(`[data-bar-segment="docked"]:not(:disabled):hover`);
     expect(appCss).toMatch(/\[data-press-visual\]\s*\{[^}]*pointer-events:\s*none;/s);
@@ -1990,7 +2345,9 @@ describe("DESIGN.md token and surface contract sync", () => {
 
     // Shared M3 primitives enforce pointer cursor, disabled default cursor, and inner press compression.
     expect(primitivesCss).toMatch(/\.pressInner\s*\{[^}]*pointer-events:\s*none;/s);
-    expect(primitivesCss.match(/&:not\(:disabled\):active\s*>\s*\.pressInner/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+    expect(
+      primitivesCss.match(/&:not\(:disabled\):active\s*>\s*\.pressInner/g)?.length ?? 0,
+    ).toBeGreaterThanOrEqual(4);
     expect(primitivesCss.match(/cursor:\s*pointer;/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
     expect(primitivesCss.match(/cursor:\s*default;/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
 
@@ -2116,15 +2473,19 @@ export function mount() {
 
   test("Smooth Corner Shape Contract: superellipse(2.83) on rounded-rect containers and round inheritance blocks on pills/circles", () => {
     const appCss = readFileSync(join(shellDir, "src/app.css"), "utf8");
-    const primitivesCss = readFileSync(join(repoRoot, "packages/sdk/src/zgui-primitives.module.css"), "utf8");
+    const primitivesCss = readFileSync(
+      join(repoRoot, "packages/sdk/src/zgui-primitives.module.css"),
+      "utf8",
+    );
 
     expect(appCss, "app.css declares superellipse(2.83) on :root").toMatch(
       /:root\s*\{[^}]*--zgui-corner-shape:\s*superellipse\(2\.83\);/s,
     );
-    expect(appCss, "app.css resets floating bar capsules to round (--zgui-corner-shape: none)").toMatch(
-      /\[data-bar-segment="floating"\]\s*\{[^}]*--zgui-corner-shape:\s*none;/s,
-    );
-    expect(appCss, "app.css provides [data-corner-shape=\"round\"] escape hatch").toMatch(
+    expect(
+      appCss,
+      "app.css resets floating bar capsules to round (--zgui-corner-shape: none)",
+    ).toMatch(/\[data-bar-segment="floating"\]\s*\{[^}]*--zgui-corner-shape:\s*none;/s);
+    expect(appCss, 'app.css provides [data-corner-shape="round"] escape hatch').toMatch(
       /\[data-corner-shape="round"\]\s*\{[^}]*--zgui-corner-shape:\s*none;/s,
     );
 
@@ -2151,11 +2512,23 @@ export function mount() {
       ["apps/shell/src/surfaces/BarPopups.tsx", "Menu radio dot"],
       ["apps/shell/src/surfaces/NotificationToasts.tsx", "Toast circular dismiss button"],
       ["apps/shell/src/panels/QuickSettingsPanel.tsx", "QuickTile circular icon well"],
-      ["apps/shell/src/panels/MediaPanel.tsx", "Media Play/Pause pill & circular transport buttons"],
+      [
+        "apps/shell/src/panels/MediaPanel.tsx",
+        "Media Play/Pause pill & circular transport buttons",
+      ],
       ["apps/shell/src/panels/CalendarPanel.tsx", "Calendar unread count pill"],
-      ["apps/shell/src/panels/SystemMonitorPanel.tsx", "SystemMonitor popover cadence pill & memory bar"],
-      ["apps/shell/src/surfaces/SystemMonitorWindow.tsx", "SystemMonitor window status dot & progress bars"],
-      ["apps/shell/src/surfaces/settings/AppearancePane.tsx", "Settings circular color seed swatches"],
+      [
+        "apps/shell/src/panels/SystemMonitorPanel.tsx",
+        "SystemMonitor popover cadence pill & memory bar",
+      ],
+      [
+        "apps/shell/src/surfaces/SystemMonitorWindow.tsx",
+        "SystemMonitor window status dot & progress bars",
+      ],
+      [
+        "apps/shell/src/surfaces/settings/AppearancePane.tsx",
+        "Settings circular color seed swatches",
+      ],
     ] as const) {
       const unit = readComponentSources(relPath);
       expect(

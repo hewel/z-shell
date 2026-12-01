@@ -85,7 +85,7 @@ export function mintActivationToken(
     const tokenPromise =
       appId !== undefined ? requestActivationToken({ appId }) : requestActivationToken();
     return tokenPromise.then(
-      token => (typeof token === "string" && token.length > 0 ? token : undefined),
+      (token) => (typeof token === "string" && token.length > 0 ? token : undefined),
       () => undefined,
     );
   } catch {
@@ -122,7 +122,7 @@ export function invokeNotificationAction(
 ): Promise<void> {
   const notificationId = item.id;
   const tokenPromise = mintActivationToken(notificationActivationAppId(item));
-  return tokenPromise.then(token =>
+  return tokenPromise.then((token) =>
     invokePublic(
       "notifications.invoke-action",
       withActivationToken({ id: notificationId, action_key: actionKey }, token),
@@ -141,11 +141,10 @@ export function activateTrayItemWithFallback(
 ): void {
   const tokenPromise = mintActivationToken();
   void tokenPromise
-    .then(token => invokePublic("tray.activate", withActivationToken({ id: itemId }, token)))
-    .then(res => {
+    .then((token) => invokePublic("tray.activate", withActivationToken({ id: itemId }, token)))
+    .then((res) => {
       if (isTrayActivateMenuFallback(res)) {
         onMenuFallback();
       }
     });
 }
-

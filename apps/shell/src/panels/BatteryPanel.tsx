@@ -2,7 +2,13 @@ import { Button, For, Show, createMemo, cx, type NativeChild } from "@hewel/zgui
 import { M3IconButton, M3LinearProgress } from "@z-shell/sdk/primitives";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
 import { useShellStore } from "../store.ts";
-import { PANEL_MAX_HEIGHTS, formatBytesGiB, formatDurationSeconds, maxThermalCelsius, type BatteryState } from "../topics.ts";
+import {
+  PANEL_MAX_HEIGHTS,
+  formatBytesGiB,
+  formatDurationSeconds,
+  maxThermalCelsius,
+  type BatteryState,
+} from "../topics.ts";
 import styles from "./BatteryPanel.module.css";
 
 const primary = "var(--color-primary)";
@@ -11,10 +17,35 @@ const onSurface = "var(--color-on-surface)";
 const muted = "var(--color-on-surface-variant)";
 const defaultProfiles = ["performance", "balanced", "power-saver"] as const;
 
-export const POWER_PROFILE_META: Readonly<Record<string, { readonly label: string; readonly detail: string; readonly shortDetail: string; readonly icon: ShellIconName }>> = {
-  performance: { label: "Performance", detail: "Maximum CPU boost and fan headroom", shortDetail: "Max boost clocks", icon: "cpu" },
-  balanced: { label: "Balanced", detail: "Standard desktop responsiveness & thermals", shortDetail: "Recommended", icon: "battery" },
-  "power-saver": { label: "Power saver", detail: "Lower clocks & extended unplugged runtime", shortDetail: "Quiet & cool", icon: "batteryCharging" },
+export const POWER_PROFILE_META: Readonly<
+  Record<
+    string,
+    {
+      readonly label: string;
+      readonly detail: string;
+      readonly shortDetail: string;
+      readonly icon: ShellIconName;
+    }
+  >
+> = {
+  performance: {
+    label: "Performance",
+    detail: "Maximum CPU boost and fan headroom",
+    shortDetail: "Max boost clocks",
+    icon: "cpu",
+  },
+  balanced: {
+    label: "Balanced",
+    detail: "Standard desktop responsiveness & thermals",
+    shortDetail: "Recommended",
+    icon: "battery",
+  },
+  "power-saver": {
+    label: "Power saver",
+    detail: "Lower clocks & extended unplugged runtime",
+    shortDetail: "Quiet & cool",
+    icon: "batteryCharging",
+  },
 };
 const profileMeta = POWER_PROFILE_META;
 
@@ -31,7 +62,12 @@ function percent(value: number | null | undefined): string {
   return value == null ? "—" : `${Math.round(value)}%`;
 }
 
-function TelemetryCard(props: { icon: ShellIconName; label: string; value: string; detail?: string | undefined }) {
+function TelemetryCard(props: {
+  icon: ShellIconName;
+  label: string;
+  value: string;
+  detail?: string | undefined;
+}) {
   return (
     <column class={styles.telemetryCard}>
       <row class={styles.telemetryHeader}>
@@ -52,7 +88,12 @@ export function SystemTelemetryCards() {
   const { telemetry } = useShellStore();
   const memory = createMemo(() => {
     const sizes = telemetry.data()?.memory;
-    return sizes ? { used: formatBytesGiB(sizes.used_bytes), detail: `of ${formatBytesGiB(sizes.total_bytes)}` } : undefined;
+    return sizes
+      ? {
+          used: formatBytesGiB(sizes.used_bytes),
+          detail: `of ${formatBytesGiB(sizes.total_bytes)}`,
+        }
+      : undefined;
   });
   const heat = createMemo(() => {
     const max = maxThermalCelsius(telemetry.data()?.temperatures ?? []);
@@ -61,7 +102,12 @@ export function SystemTelemetryCards() {
   return (
     <row ariaLabel="System telemetry" class={styles.telemetryRow}>
       <TelemetryCard icon="cpu" label="CPU" value={percent(telemetry.data()?.cpu_usage_percent)} />
-      <TelemetryCard icon="memory" label="Memory" value={memory()?.used ?? "—"} detail={memory()?.detail} />
+      <TelemetryCard
+        icon="memory"
+        label="Memory"
+        value={memory()?.used ?? "—"}
+        detail={memory()?.detail}
+      />
       <TelemetryCard icon="thermometer" label="Heat" value={heat()} />
     </row>
   );
@@ -75,12 +121,17 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
   const { power, invokePublic, openSettingsWindow } = useShellStore();
   const battery = () => power.data()?.battery;
   const profiles = () => power.data()?.profiles;
-  const charging = () => battery()?.state === "charging" || battery()?.state === "pending_charge" || battery()?.state === "full";
+  const charging = () =>
+    battery()?.state === "charging" ||
+    battery()?.state === "pending_charge" ||
+    battery()?.state === "full";
   const pctValue = () => Math.max(0, Math.min(100, battery()?.percentage ?? 0));
-  const remaining = () => formatDurationSeconds(
-    charging() ? battery()?.time_to_full_seconds : battery()?.time_to_empty_seconds,
-  );
-  const watts = () => battery()?.energy_rate_watts != null ? `${battery()!.energy_rate_watts!.toFixed(1)} W` : null;
+  const remaining = () =>
+    formatDurationSeconds(
+      charging() ? battery()?.time_to_full_seconds : battery()?.time_to_empty_seconds,
+    );
+  const watts = () =>
+    battery()?.energy_rate_watts != null ? `${battery()!.energy_rate_watts!.toFixed(1)} W` : null;
   const healthSummary = createMemo(() => {
     const b = battery();
     const parts: string[] = [];
@@ -94,8 +145,13 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
     <column class={styles.content}>
       <row class={styles.headerRow}>
         <Show when={props.onBack} fallback={<box class={styles.hiddenSection} />}>
-          {onBack => (
-            <M3IconButton testId="qs-back" ariaLabel="Back" variant="filled-tonal" onClick={onBack()}>
+          {(onBack) => (
+            <M3IconButton
+              testId="qs-back"
+              ariaLabel="Back"
+              variant="filled-tonal"
+              onClick={onBack()}
+            >
               <ShellIcon name="arrowLeft" size={16} color={onSurface} />
             </M3IconButton>
           )}
@@ -103,7 +159,12 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
         <text role="heading" class={cx(styles.headerTitle, styles.clipped)}>
           Battery & power
         </text>
-        <M3IconButton testId="battery-open-settings" ariaLabel="Open power settings" variant="filled-tonal" onClick={() => openSettingsWindow("power")}>
+        <M3IconButton
+          testId="battery-open-settings"
+          ariaLabel="Open power settings"
+          variant="filled-tonal"
+          onClick={() => openSettingsWindow("power")}
+        >
           <ShellIcon name="settings" size={16} color={onSurface} />
         </M3IconButton>
       </row>
@@ -119,9 +180,13 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
             </text>
           </row>
           <Show when={watts()} fallback={<box class={styles.hiddenSection} />}>
-            {w => (
+            {(w) => (
               <row class={styles.wattsBadge}>
-                <ShellIcon name={charging() ? "batteryCharging" : "battery"} size={14} color={primary} />
+                <ShellIcon
+                  name={charging() ? "batteryCharging" : "battery"}
+                  size={14}
+                  color={primary}
+                />
                 <text data-tabular="true" class={styles.wattsText}>
                   {w()}
                 </text>
@@ -132,23 +197,37 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
         <M3LinearProgress value={pctValue()} ariaLabel="Battery level" />
         <row class={styles.spaceBetweenRow}>
           <text class={cx(styles.remainingText, styles.clipped)}>
-            {remaining() ? (charging() ? `${remaining()} until full` : `${remaining()} remaining`) : (power.data()?.on_ac ? "AC power online" : "On battery")}
+            {remaining()
+              ? charging()
+                ? `${remaining()} until full`
+                : `${remaining()} remaining`
+              : power.data()?.on_ac
+                ? "AC power online"
+                : "On battery"}
           </text>
           <Show when={power.data()?.on_ac !== null} fallback={<box class={styles.hiddenSection} />}>
-            <text class={styles.acLabel}>
-              {power.data()?.on_ac ? "AC" : "Battery"}
-            </text>
+            <text class={styles.acLabel}>{power.data()?.on_ac ? "AC" : "Battery"}</text>
           </Show>
         </row>
       </column>
 
       <column class={styles.card}>
-        <text role="heading" class={styles.sectionTitle}>Power profile</text>
+        <text role="heading" class={styles.sectionTitle}>
+          Power profile
+        </text>
         <column class={styles.profileList}>
-          <For each={profiles()?.profiles.length ? profiles()!.profiles : defaultProfiles} keyed={name => name}>
-            {name => {
+          <For
+            each={profiles()?.profiles.length ? profiles()!.profiles : defaultProfiles}
+            keyed={(name) => name}
+          >
+            {(name) => {
               const active = () => name() === profiles()?.active_profile;
-              const info = () => profileMeta[name()] ?? { label: name(), detail: "System power profile", icon: "battery" as const };
+              const info = () =>
+                profileMeta[name()] ?? {
+                  label: name(),
+                  detail: "System power profile",
+                  icon: "battery" as const,
+                };
               return (
                 <Button
                   testId={`battery-profile-${name()}`}
@@ -157,19 +236,36 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
                   class={styles.profileButton}
                   data-active={active() ? "true" : "false"}
                   data-unavailable={profiles()?.available === false ? "true" : "false"}
-                  onClick={() => { void invokePublic("power.set-profile", { profile: name() }); }}
+                  onClick={() => {
+                    void invokePublic("power.set-profile", { profile: name() });
+                  }}
                 >
-                  <box ariaHidden class={styles.profileIconWell} data-active={active() ? "true" : "false"}>
-                    <ShellIcon name={info().icon} size={16} color={active() ? onPrimaryContainer : muted} />
+                  <box
+                    ariaHidden
+                    class={styles.profileIconWell}
+                    data-active={active() ? "true" : "false"}
+                  >
+                    <ShellIcon
+                      name={info().icon}
+                      size={16}
+                      color={active() ? onPrimaryContainer : muted}
+                    />
                   </box>
                   <column class={styles.profileTextCol}>
                     <text class={cx(styles.profileName, styles.clipped)}>{info().label}</text>
-                    <text class={cx(styles.profileDetail, styles.clipped)} data-active={active() ? "true" : "false"}>
+                    <text
+                      class={cx(styles.profileDetail, styles.clipped)}
+                      data-active={active() ? "true" : "false"}
+                    >
                       {info().detail}
                     </text>
                   </column>
                   <Show when={active()} fallback={<box class={styles.hiddenSection} />}>
-                    <ShellIcon name="check" size={16} color={active() ? onPrimaryContainer : muted} />
+                    <ShellIcon
+                      name="check"
+                      size={16}
+                      color={active() ? onPrimaryContainer : muted}
+                    />
                   </Show>
                 </Button>
               );
@@ -190,7 +286,11 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
 
 export function BatteryPanel(): NativeChild {
   return (
-    <scroll testId="panel-battery" class={styles.panelScroll} style={{ maxHeight: `${PANEL_MAX_HEIGHTS.battery}px` }}>
+    <scroll
+      testId="panel-battery"
+      class={styles.panelScroll}
+      style={{ maxHeight: `${PANEL_MAX_HEIGHTS.battery}px` }}
+    >
       <column class={styles.panelBody}>
         <BatteryPowerContent />
       </column>

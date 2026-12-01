@@ -1,4 +1,14 @@
-import { Button, For, Image, Show, createEffect, createMemo, createSignal, type Accessor, type NativeChild } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Image,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  type Accessor,
+  type NativeChild,
+} from "@hewel/zgui";
 import { M3Button, M3SegmentedControl } from "@z-shell/sdk/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
@@ -22,11 +32,16 @@ function PreviewBlobImage(props: {
   readonly testId?: string;
 }): NativeChild {
   const { hostClient } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.media(), { fetchCommand: "plugins.catalog.fetch-blob" });
+  const { src } = useDaemonMedia(hostClient, () => props.media(), {
+    fetchCommand: "plugins.catalog.fetch-blob",
+  });
   return (
     <box testId={props.testId ?? null} class={styles.blobBox} data-variant={props.variant}>
-      <Show when={src()} fallback={<ShellIcon name="extension" size={20} color="var(--color-on-surface-variant)" />}>
-        {url => <Image ariaLabel={props.alt} src={url()} class={styles.blobImage} />}
+      <Show
+        when={src()}
+        fallback={<ShellIcon name="extension" size={20} color="var(--color-on-surface-variant)" />}
+      >
+        {(url) => <Image ariaLabel={props.alt} src={url()} class={styles.blobImage} />}
       </Show>
     </box>
   );
@@ -57,7 +72,10 @@ export function PluginDetailView(props: {
     if (catRes?.data) {
       const parsed = catRes.data as CatalogDetailResponse;
       setDetail(parsed);
-      if (!selectedSourceId() || !parsed.offerings.some(o => o.source_id === selectedSourceId())) {
+      if (
+        !selectedSourceId() ||
+        !parsed.offerings.some((o) => o.source_id === selectedSourceId())
+      ) {
         setSelectedSourceId(parsed.preferred_source_id || parsed.offerings[0]?.source_id || "");
       }
     } else {
@@ -71,21 +89,25 @@ export function PluginDetailView(props: {
     }
   };
 
-  createEffect(() => [publicClient(), props.pluginId, props.desiredRevision] as const, ([client]) => {
-    if (client) void reload();
-  });
+  createEffect(
+    () => [publicClient(), props.pluginId, props.desiredRevision] as const,
+    ([client]) => {
+      if (client) void reload();
+    },
+  );
 
   const activeOffering = createMemo(() => {
     const d = detail();
     if (!d) return null;
-    return d.offerings.find(o => o.source_id === selectedSourceId()) ?? d.offerings[0] ?? null;
+    return d.offerings.find((o) => o.source_id === selectedSourceId()) ?? d.offerings[0] ?? null;
   });
 
-  const title = () => detail()?.name ?? audit()?.plugin.name ?? props.topicEntry?.name ?? props.pluginId;
+  const title = () =>
+    detail()?.name ?? audit()?.plugin.name ?? props.topicEntry?.name ?? props.pluginId;
   const installed = () => audit()?.plugin ?? detail()?.installed ?? props.topicEntry ?? null;
   const hasMultipleOfferings = () => (detail()?.offerings.length ?? 0) > 1;
   const offeringOptions = createMemo(() =>
-    (detail()?.offerings ?? []).map(o => ({
+    (detail()?.offerings ?? []).map((o) => ({
       id: o.source_id,
       label: `${o.source_name} (${o.latest_version})`,
     })),
@@ -126,7 +148,10 @@ export function PluginDetailView(props: {
       return;
     }
     if (res.result.data) {
-      props.onRequestApproval({ kind: "staged-install", response: res.result.data as StagedInstallResponse });
+      props.onRequestApproval({
+        kind: "staged-install",
+        response: res.result.data as StagedInstallResponse,
+      });
     }
   };
 
@@ -144,7 +169,10 @@ export function PluginDetailView(props: {
       return;
     }
     if (res.result.data) {
-      props.onRequestApproval({ kind: "staged-upgrade", response: res.result.data as StagedUpgradeResponse });
+      props.onRequestApproval({
+        kind: "staged-upgrade",
+        response: res.result.data as StagedUpgradeResponse,
+      });
     }
   };
 
@@ -167,7 +195,9 @@ export function PluginDetailView(props: {
             variant="icon"
           />
           <column class={styles.titleColumn}>
-            <text role="heading" class={styles.titleText}>{title()}</text>
+            <text role="heading" class={styles.titleText}>
+              {title()}
+            </text>
             <text class={styles.subtitleMono}>
               {`${props.pluginId}${installed() ? ` · installed v${installed()!.version}` : ""}${activeOffering() ? ` · catalog v${activeOffering()!.latest_version}` : ""}`}
             </text>
@@ -179,17 +209,34 @@ export function PluginDetailView(props: {
         <row class={styles.trustBanner}>
           <ShellIcon name="shield" size={16} color="var(--color-on-primary-container)" />
           <text class={styles.trustBannerText}>
-            Enabled plugins compile directly into the host shell bundle (`bun run build:shell`). Review capabilities before approving.
+            Enabled plugins compile directly into the host shell bundle (`bun run build:shell`).
+            Review capabilities before approving.
           </text>
         </row>
 
         <row class={styles.actionsRow}>
           <Show when={!installed() && activeOffering()}>
-            <M3Button testId="plugin-detail-install" variant="filled" size="sm" disabled={busyAction() !== null} onClick={() => void stageInstall()}>
-              <text class={styles.onPrimaryText}>{busyAction() === "install" ? "Staging…" : "Install…"}</text>
+            <M3Button
+              testId="plugin-detail-install"
+              variant="filled"
+              size="sm"
+              disabled={busyAction() !== null}
+              onClick={() => void stageInstall()}
+            >
+              <text class={styles.onPrimaryText}>
+                {busyAction() === "install" ? "Staging…" : "Install…"}
+              </text>
             </M3Button>
           </Show>
-          <Show when={installed() && audit() && (!installed()!.approved || installed()!.revoked || installed()!.migration_reapproval_required)}>
+          <Show
+            when={
+              installed() &&
+              audit() &&
+              (!installed()!.approved ||
+                installed()!.revoked ||
+                installed()!.migration_reapproval_required)
+            }
+          >
             <M3Button
               testId="plugin-detail-approve"
               variant="filled"
@@ -206,18 +253,30 @@ export function PluginDetailView(props: {
               variant="accent-tonal"
               size="sm"
               disabled={busyAction() !== null}
-              onClick={() => void runHost(
-                "toggle",
-                installed()!.enabled ? "plugins.disable" : "plugins.enable",
-                { id: props.pluginId },
-              )}
+              onClick={() =>
+                void runHost(
+                  "toggle",
+                  installed()!.enabled ? "plugins.disable" : "plugins.enable",
+                  { id: props.pluginId },
+                )
+              }
             >
               <text>{installed()!.enabled ? "Disable" : "Enable"}</text>
             </M3Button>
           </Show>
           <Show when={updateAvailable()}>
-            <M3Button testId="plugin-detail-upgrade" variant="accent-tonal" size="sm" disabled={busyAction() !== null} onClick={() => void stageUpgrade()}>
-              <text>{busyAction() === "upgrade" ? "Staging upgrade…" : `Upgrade to v${activeOffering()!.latest_version}`}</text>
+            <M3Button
+              testId="plugin-detail-upgrade"
+              variant="accent-tonal"
+              size="sm"
+              disabled={busyAction() !== null}
+              onClick={() => void stageUpgrade()}
+            >
+              <text>
+                {busyAction() === "upgrade"
+                  ? "Staging upgrade…"
+                  : `Upgrade to v${activeOffering()!.latest_version}`}
+              </text>
             </M3Button>
           </Show>
           <Show when={installed() && !installed()!.revoked}>
@@ -248,7 +307,9 @@ export function PluginDetailView(props: {
               danger
               size="sm"
               disabled={busyAction() !== null}
-              onClick={() => void runHost("remove", "plugins.remove", { id: props.pluginId }, props.onBack)}
+              onClick={() =>
+                void runHost("remove", "plugins.remove", { id: props.pluginId }, props.onBack)
+              }
             >
               <text>Remove</text>
             </M3Button>
@@ -256,7 +317,7 @@ export function PluginDetailView(props: {
         </row>
 
         <Show when={errorMsg()}>
-          {err => (
+          {(err) => (
             <row class={styles.errorBanner}>
               <ShellIcon name="warning" size={16} color="var(--color-on-error-container)" />
               <text class={styles.errorBannerText}>{err()}</text>
@@ -266,11 +327,13 @@ export function PluginDetailView(props: {
 
         <Show when={runtimeErrors().length > 0}>
           <column testId="plugin-detail-runtime-error" class={styles.runtimeErrorsCard}>
-            <For each={runtimeErrors()} keyed={item => item.instanceId ?? item.entryId}>
-              {err => (
+            <For each={runtimeErrors()} keyed={(item) => item.instanceId ?? item.entryId}>
+              {(err) => (
                 <row class={styles.runtimeErrorRow}>
                   <ShellIcon name="warning" size={14} color="var(--color-on-error-container)" />
-                  <text class={styles.runtimeErrorText}>{`${err().entryId}: ${err().message}`}</text>
+                  <text
+                    class={styles.runtimeErrorText}
+                  >{`${err().entryId}: ${err().message}`}</text>
                 </row>
               )}
             </For>
@@ -292,8 +355,11 @@ export function PluginDetailView(props: {
 
         <Show when={activeOffering()?.screenshots.length}>
           <row testId="plugin-detail-screenshots" class={styles.screenshotsRow}>
-            <For each={activeOffering()?.screenshots ?? []} keyed={s => s.media.kind === "blob_handle" ? s.media.token : s.media.path}>
-              {shot => (
+            <For
+              each={activeOffering()?.screenshots ?? []}
+              keyed={(s) => (s.media.kind === "blob_handle" ? s.media.token : s.media.path)}
+            >
+              {(shot) => (
                 <column class={styles.screenshotItem}>
                   <PreviewBlobImage
                     testId="plugin-detail-screenshot-img"
@@ -302,7 +368,7 @@ export function PluginDetailView(props: {
                     variant="screenshot"
                   />
                   <Show when={shot().caption}>
-                    {cap => <text class={styles.screenshotCaption}>{cap()}</text>}
+                    {(cap) => <text class={styles.screenshotCaption}>{cap()}</text>}
                   </Show>
                 </column>
               )}
@@ -313,18 +379,17 @@ export function PluginDetailView(props: {
         <column class={styles.sectionCard}>
           <text class={styles.sectionTitle}>Details & provenance</text>
           <Show when={activeOffering()?.summary}>
-            {sum => <text class={styles.summaryText}>{sum()}</text>}
+            {(sum) => <text class={styles.summaryText}>{sum()}</text>}
           </Show>
           <Show when={installed()}>
-            {inst => (
+            {(inst) => (
               <>
-                <text class={styles.monoClipped}>
-                  {`Source: ${inst().source_identity}`}
-                </text>
-                <text class={styles.monoClipped}>
-                  {`Digest: ${inst().content_digest}`}
-                </text>
-                <text class={styles.runtimeNote} data-accent={!props.runtimeOverlaySupported ? "true" : "false"}>
+                <text class={styles.monoClipped}>{`Source: ${inst().source_identity}`}</text>
+                <text class={styles.monoClipped}>{`Digest: ${inst().content_digest}`}</text>
+                <text
+                  class={styles.runtimeNote}
+                  data-accent={!props.runtimeOverlaySupported ? "true" : "false"}
+                >
                   {!props.runtimeOverlaySupported
                     ? `Desired: ${inst().enabled ? "enabled" : "disabled"} (rev ${props.desiredRevision}) · Runtime: unknown (${props.appliedDesiredRevision == null ? "static build — run bun run build:shell" : `applied rev ${props.appliedDesiredRevision}`})`
                     : `Runtime: ${props.topicEntry?.runtime_state ?? "unknown"}`}
@@ -335,16 +400,22 @@ export function PluginDetailView(props: {
         </column>
 
         <Show when={audit()}>
-          {a => (
+          {(a) => (
             <column class={styles.auditCard}>
               <text class={styles.sectionTitle}>Capabilities & audit</text>
               <text class={styles.auditMono} data-error={!a().digest_matches ? "true" : "false"}>
-                {a().digest_matches ? "Bundle digest verified" : "WARNING: Bundle digest drift detected"}
+                {a().digest_matches
+                  ? "Bundle digest verified"
+                  : "WARNING: Bundle digest drift detected"}
               </text>
-              <Show when={describePluginHostCapabilities(a().net_added_host_capabilities).join(", ")}>
-                {added => <text class={styles.auditErrorMono}>
-                  {`Net added host permissions: ${added()}`}
-                </text>}
+              <Show
+                when={describePluginHostCapabilities(a().net_added_host_capabilities).join(", ")}
+              >
+                {(added) => (
+                  <text class={styles.auditErrorMono}>
+                    {`Net added host permissions: ${added()}`}
+                  </text>
+                )}
               </Show>
               <text class={styles.auditMutedMono}>
                 {`Host commands: ${a().requested_capabilities.host.commands.join(", ") || "none"} · Bus: ${describePluginBusPermissions(a().requested_capabilities.bus).join(", ") || "none"}`}

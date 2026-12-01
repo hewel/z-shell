@@ -1,7 +1,24 @@
-import { Button, For, Image, Show, createMemo, focus, type Accessor, type Monitor, type NativeChild, type NativeKeyEvent } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Image,
+  Show,
+  createMemo,
+  focus,
+  type Accessor,
+  type Monitor,
+  type NativeChild,
+  type NativeKeyEvent,
+} from "@hewel/zgui";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
-import { createRetainedPresence, dialogMotionStyle, scrimBackdrop, useMotionScheme, type M3Spring } from "../motion.ts";
+import {
+  createRetainedPresence,
+  dialogMotionStyle,
+  scrimBackdrop,
+  useMotionScheme,
+  type M3Spring,
+} from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import {
   filterWorkspacesForMonitor,
@@ -52,7 +69,7 @@ function MiniWindowTile(props: {
     <Button
       testId={`overview-window-${props.window.window_id}`}
       ariaLabel={`Focus ${props.window.title?.trim() || label()}`}
-      onClick={event => {
+      onClick={(event) => {
         event.stopPropagation();
         props.onActivate();
       }}
@@ -61,7 +78,10 @@ function MiniWindowTile(props: {
       class={styles.miniWindowTile}
     >
       <row class={styles.miniWindowHeader}>
-        <text data-active={focused() || props.urgent ? "true" : "false"} class={styles.miniWindowTitle}>
+        <text
+          data-active={focused() || props.urgent ? "true" : "false"}
+          class={styles.miniWindowTitle}
+        >
           {label()}
         </text>
         <Show when={focused()}>
@@ -122,7 +142,10 @@ function WorkspacePreviewCard(props: {
               {idxLabel()}
             </text>
           </box>
-          <text data-emphasized={active() || urgent() ? "true" : "false"} class={styles.workspaceTitle}>
+          <text
+            data-emphasized={active() || urgent() ? "true" : "false"}
+            class={styles.workspaceTitle}
+          >
             {title()}
           </text>
         </row>
@@ -138,18 +161,25 @@ function WorkspacePreviewCard(props: {
 
       <box data-empty={isEmpty() ? "true" : "false"} class={styles.previewCanvas}>
         <Show when={props.wallpaperSrc}>
-          {src => <Image ariaHidden src={src()} class={styles.previewWallpaper} />}
+          {(src) => <Image ariaHidden src={src()} class={styles.previewWallpaper} />}
         </Show>
-        <Show when={!isEmpty()} fallback={
-          <column class={styles.emptyWorkspace}>
-            <ShellIcon name="add" size={24} color={urgent() ? "var(--color-error)" : "var(--color-outline)"} />
-            <text data-urgent={urgent() ? "true" : "false"} class={styles.emptyWorkspaceText}>
-              {active() ? "Empty workspace" : urgent() ? "Attention requested" : "Open workspace"}
-            </text>
-          </column>
-        }>
-          <For each={visibleTiles()} keyed={win => win.window_id}>
-            {win => (
+        <Show
+          when={!isEmpty()}
+          fallback={
+            <column class={styles.emptyWorkspace}>
+              <ShellIcon
+                name="add"
+                size={24}
+                color={urgent() ? "var(--color-error)" : "var(--color-outline)"}
+              />
+              <text data-urgent={urgent() ? "true" : "false"} class={styles.emptyWorkspaceText}>
+                {active() ? "Empty workspace" : urgent() ? "Attention requested" : "Open workspace"}
+              </text>
+            </column>
+          }
+        >
+          <For each={visibleTiles()} keyed={(win) => win.window_id}>
+            {(win) => (
               <MiniWindowTile
                 window={win()}
                 app={resolveDesktopApp(props.catalog, win().app_id)}
@@ -177,35 +207,60 @@ function OverviewContent(props: {
   readonly spatial: M3Spring;
   readonly opacity: M3Spring;
 }): NativeChild {
-  const { hostClient, workspaces, windows, outputs, apps, wallpaper, theme, invokePublic, closePanels } = useShellStore();
+  const {
+    hostClient,
+    workspaces,
+    windows,
+    outputs,
+    apps,
+    wallpaper,
+    theme,
+    invokePublic,
+    closePanels,
+  } = useShellStore();
   const dark = () => theme.data()?.dark ?? true;
   const scheme = useMotionScheme();
   const monitorName = () => props.monitor()?.name ?? props.monitor()?.id ?? "Display";
-  const monitorWorkspaces = createMemo(() => filterWorkspacesForMonitor(workspaces.data(), outputs.data(), monitorName()));
+  const monitorWorkspaces = createMemo(() =>
+    filterWorkspacesForMonitor(workspaces.data(), outputs.data(), monitorName()),
+  );
   const monitorWindows = createMemo(() => {
-    const all = (windows.data()?.windows ?? []).filter(win => !win.minimized);
-    const output = outputs.data()?.outputs.find(candidate => candidate.name === monitorName());
+    const all = (windows.data()?.windows ?? []).filter((win) => !win.minimized);
+    const output = outputs.data()?.outputs.find((candidate) => candidate.name === monitorName());
     if (!output) return all;
-    const local = all.filter(win =>
-      win.output_instance_ids.length === 0 || win.output_instance_ids.includes(output.output_instance_id),
+    const local = all.filter(
+      (win) =>
+        win.output_instance_ids.length === 0 ||
+        win.output_instance_ids.includes(output.output_instance_id),
     );
     return local.length > 0 ? local : all;
   });
   const workspaceRows = createMemo(() => {
     const list = monitorWorkspaces();
-    const pairs: { readonly key: string; readonly items: readonly { readonly workspace: WaylandWorkspace; readonly index: number }[] }[] = [];
+    const pairs: {
+      readonly key: string;
+      readonly items: readonly { readonly workspace: WaylandWorkspace; readonly index: number }[];
+    }[] = [];
     for (let i = 0; i < list.length; i += 2) {
       const first = list[i]!;
       const second = list[i + 1];
       const items = second
-        ? [{ workspace: first, index: i }, { workspace: second, index: i + 1 }]
+        ? [
+            { workspace: first, index: i },
+            { workspace: second, index: i + 1 },
+          ]
         : [{ workspace: first, index: i }];
-      pairs.push({ key: second ? `${first.workspace_id}:${second.workspace_id}` : `${first.workspace_id}`, items });
+      pairs.push({
+        key: second ? `${first.workspace_id}:${second.workspace_id}` : `${first.workspace_id}`,
+        items,
+      });
     }
     return pairs;
   });
   const activeWallpaper = () => resolveMonitorWallpaper(wallpaper.data(), monitorName());
-  const { src: wallpaperSrc } = useDaemonMedia(hostClient, () => activeWallpaper()?.media, { fetchCommand: "wallpaper.fetch-blob" });
+  const { src: wallpaperSrc } = useDaemonMedia(hostClient, () => activeWallpaper()?.media, {
+    fetchCommand: "wallpaper.fetch-blob",
+  });
 
   function activateWorkspace(workspaceId: number): void {
     void invokePublic("wayland.workspace.activate", { workspace_id: workspaceId });
@@ -249,10 +304,17 @@ function OverviewContent(props: {
         role="dialog"
         ariaLabel="Workspace overview"
         ariaModal
-        onClick={event => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
         onKeyDown={handleKeyDown}
         class={styles.card}
-        style={{ ...dialogMotionStyle(props.spatial(), { opacity: props.opacity(), reduced: scheme() === "reduced", fromScale: 0.96, fromY: 8 }) }}
+        style={{
+          ...dialogMotionStyle(props.spatial(), {
+            opacity: props.opacity(),
+            reduced: scheme() === "reduced",
+            fromScale: 0.96,
+            fromY: 8,
+          }),
+        }}
       >
         <row class={styles.headerRow}>
           <box ariaHidden class={styles.headerBadge}>
@@ -269,7 +331,7 @@ function OverviewContent(props: {
           <Button
             testId="overview-close"
             ariaLabel="Close overview"
-            ref={node => focus(node)}
+            ref={(node) => focus(node)}
             onClick={closePanels}
             class={styles.closeButton}
           >
@@ -277,28 +339,31 @@ function OverviewContent(props: {
           </Button>
         </row>
 
-        <Show when={workspaceRows().length > 0} fallback={
-          <box class={styles.emptyWorkspaces}>
-            <ShellIcon name="overview" size={24} color="var(--color-outline)" />
-            <text class={styles.emptyWorkspacesText}>
-              No workspaces reported by compositor
-            </text>
-          </box>
-        }>
+        <Show
+          when={workspaceRows().length > 0}
+          fallback={
+            <box class={styles.emptyWorkspaces}>
+              <ShellIcon name="overview" size={24} color="var(--color-outline)" />
+              <text class={styles.emptyWorkspacesText}>No workspaces reported by compositor</text>
+            </box>
+          }
+        >
           <scroll class={styles.gridScroll}>
             <column class={styles.gridRows}>
-              <For each={workspaceRows()} keyed={row => row.key}>
-                {row => (
+              <For each={workspaceRows()} keyed={(row) => row.key}>
+                {(row) => (
                   <row class={styles.gridRow}>
-                    <For each={row().items} keyed={entry => entry.workspace.workspace_id}>
-                      {entry => (
+                    <For each={row().items} keyed={(entry) => entry.workspace.workspace_id}>
+                      {(entry) => (
                         <WorkspacePreviewCard
                           workspace={entry().workspace}
                           index={entry().index}
                           windows={monitorWindows()}
                           catalog={apps.data()?.apps}
                           wallpaperSrc={wallpaperSrc()}
-                          onActivateWorkspace={() => activateWorkspace(entry().workspace.workspace_id)}
+                          onActivateWorkspace={() =>
+                            activateWorkspace(entry().workspace.workspace_id)
+                          }
                           onActivateWindow={activateWindow}
                         />
                       )}
@@ -318,17 +383,20 @@ function OverviewContent(props: {
 }
 
 export function OverviewOverlay(): NativeChild {
-  const { activePanel, activePanelTarget, activeMonitor, monitors, outputs, windows, sessionLock } = useShellStore();
+  const { activePanel, activePanelTarget, activeMonitor, monitors, outputs, windows, sessionLock } =
+    useShellStore();
   const scheme = useMotionScheme();
   const lockActive = () => isSessionLockActive(sessionLock.data());
   const targetOutputId = () => {
     if (lockActive() || activePanel() !== "overview") return null;
-    return resolveActiveMonitor(monitors(), {
-      preferredMonitorId: activePanelTarget()?.monitorId,
-      windows: windows.data(),
-      outputs: outputs.data(),
-      lastMonitorId: activeMonitor()?.id,
-    })?.id ?? null;
+    return (
+      resolveActiveMonitor(monitors(), {
+        preferredMonitorId: activePanelTarget()?.monitorId,
+        windows: windows.data(),
+        outputs: outputs.data(),
+        lastMonitorId: activeMonitor()?.id,
+      })?.id ?? null
+    );
   };
   const presence = createRetainedPresence(targetOutputId, {
     scheme,
@@ -340,17 +408,32 @@ export function OverviewOverlay(): NativeChild {
 
   return (
     <Show when={presence.value()} keyed>
-      {output => {
-        const monitor = () => monitors().find(candidate => candidate.id === output);
+      {(output) => {
+        const monitor = () => monitors().find((candidate) => candidate.id === output);
         const size = () => {
           const current = monitor();
-          return current ? resolveMonitorLogicalSize(current, outputs.data()) : { width: 1280, height: 720 };
+          return current
+            ? resolveMonitorLogicalSize(current, outputs.data())
+            : { width: 1280, height: 720 };
         };
         return (
-          <ShellLayerSurface namespace="z-shell-overlay" name="overview-overlay" output={output} layer="overlay"
-            anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
-            exclusiveZone={-1} keyboard="exclusive">
-            <OverviewContent monitor={monitor} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
+          <ShellLayerSurface
+            namespace="z-shell-overlay"
+            name="overview-overlay"
+            output={output}
+            layer="overlay"
+            anchor={["top", "bottom", "left", "right"]}
+            width={size().width}
+            height={size().height}
+            exclusiveZone={-1}
+            keyboard="exclusive"
+          >
+            <OverviewContent
+              monitor={monitor}
+              inert={!presence.present()}
+              spatial={presence.progress}
+              opacity={presence.opacity}
+            />
           </ShellLayerSurface>
         );
       }}

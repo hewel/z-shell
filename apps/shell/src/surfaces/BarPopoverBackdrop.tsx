@@ -1,4 +1,12 @@
-import { For, createEffect, createMemo, cx, focus, type NativeChild, type NativeNode } from "@hewel/zgui";
+import {
+  For,
+  createEffect,
+  createMemo,
+  cx,
+  focus,
+  type NativeChild,
+  type NativeNode,
+} from "@hewel/zgui";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { useShellStore } from "../store.ts";
 import { formatSurfaceName, resolveMonitorLogicalSize } from "../topics.ts";
@@ -9,16 +17,17 @@ export function BarPopoverBackdrop(): NativeChild {
   const { monitors, outputs, ungrabbedBarPopupMonitorId, dismissOverlay } = useShellStore();
   const anyUngrabbed = createMemo(() => ungrabbedBarPopupMonitorId() !== null);
   return (
-    <For each={monitors()} keyed={monitor => monitor.id}>
-      {monitor => {
+    <For each={monitors()} keyed={(monitor) => monitor.id}>
+      {(monitor) => {
         let backdropNode: NativeNode | undefined;
         const isKeyboardOwner = createMemo(() => ungrabbedBarPopupMonitorId() === monitor().id);
         const size = createMemo(() => resolveMonitorLogicalSize(monitor(), outputs.data()));
-        createEffect(isKeyboardOwner, ownsKeyboard => {
+        createEffect(isKeyboardOwner, (ownsKeyboard) => {
           if (ownsKeyboard && backdropNode) focus(backdropNode);
         });
         return (
-          <ShellLayerSurface namespace="z-shell-backdrop"
+          <ShellLayerSurface
+            namespace="z-shell-backdrop"
             name={formatSurfaceName("bar-backdrop", monitor().id)}
             output={monitor().id}
             layer="top"
@@ -31,11 +40,13 @@ export function BarPopoverBackdrop(): NativeChild {
             keyboard={isKeyboardOwner() ? "exclusive" : "none"}
           >
             <box
-              ref={node => { backdropNode = node; }}
+              ref={(node) => {
+                backdropNode = node;
+              }}
               testId={`bar-popover-backdrop-${monitor().id}`}
               data-active={anyUngrabbed() ? "true" : null}
               tabIndex={isKeyboardOwner() ? 0 : -1}
-              onPointerDown={event => {
+              onPointerDown={(event) => {
                 if (!anyUngrabbed()) return;
                 event.preventDefault();
                 dismissOverlay();
@@ -43,7 +54,7 @@ export function BarPopoverBackdrop(): NativeChild {
               onClick={() => {
                 if (anyUngrabbed()) dismissOverlay();
               }}
-              onKeyDown={event => {
+              onKeyDown={(event) => {
                 if (anyUngrabbed() && event.key === "Escape") {
                   event.preventDefault();
                   event.stopPropagation();

@@ -15,7 +15,18 @@ import {
   type TopicResetNotification,
   type TopicUpdate,
 } from "../src/index.ts";
-import { ShellLayerSurface, createLinearProgress, createM3Spring, createPresence, createZguiSocketTransport, encodeFileUrlPath, getMountedShellLayerNamespaces, useDaemonMedia, useTopic, type ShellLayerNamespace } from "@z-shell/sdk/zgui";
+import {
+  ShellLayerSurface,
+  createLinearProgress,
+  createM3Spring,
+  createPresence,
+  createZguiSocketTransport,
+  encodeFileUrlPath,
+  getMountedShellLayerNamespaces,
+  useDaemonMedia,
+  useTopic,
+  type ShellLayerNamespace,
+} from "@z-shell/sdk/zgui";
 
 const solidPath = import.meta.resolve("solid-js", import.meta.resolve("@hewel/zgui"));
 if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
@@ -68,36 +79,68 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
     const open: unknown[] = [];
     const update: unknown[] = [];
     const close: unknown[] = [];
-    Object.defineProperty(globalThis, "__zguiShell", { configurable: true, value: {
-      openLayer(name: string, placement: unknown) {
-        return open.push({ name, placement });
+    Object.defineProperty(globalThis, "__zguiShell", {
+      configurable: true,
+      value: {
+        openLayer(name: string, placement: unknown) {
+          return open.push({ name, placement });
+        },
+        updateLayer(id: number, placement: unknown) {
+          update.push({ id, placement });
+        },
+        closeLayer(id: number) {
+          close.push(id);
+        },
       },
-      updateLayer(id: number, placement: unknown) { update.push({ id, placement }); },
-      closeLayer(id: number) { close.push(id); },
-    } });
+    });
     const [name, setName] = createSignal("wallpaper");
     const [output, setOutput] = createSignal<string>();
     const [namespace, setNamespace] = createSignal<ShellLayerNamespace>("z-shell-wallpaper");
     const [height, setHeight] = createSignal(5);
-    const layer = mount(() => ShellLayerSurface({
-      get name() { return name(); },
-      get output() { return output(); },
-      get namespace() { return namespace(); },
-      get height() { return height(); },
-    }));
+    const layer = mount(() =>
+      ShellLayerSurface({
+        get name() {
+          return name();
+        },
+        get output() {
+          return output();
+        },
+        get namespace() {
+          return namespace();
+        },
+        get height() {
+          return height();
+        },
+      }),
+    );
     flush();
     expect(getMountedShellLayerNamespaces()).toEqual([
       { name: "wallpaper", output: null, namespace: "z-shell-wallpaper" },
     ]);
-    expect(open[0]).toMatchObject({ name: "wallpaper", placement: { namespace: "z-shell-wallpaper", height: 5 } });
+    expect(open[0]).toMatchObject({
+      name: "wallpaper",
+      placement: { namespace: "z-shell-wallpaper", height: 5 },
+    });
 
-    flush(() => { setName("dock"); setOutput("DP-2"); setNamespace("z-shell-dock"); });
+    flush(() => {
+      setName("dock");
+      setOutput("DP-2");
+      setNamespace("z-shell-dock");
+    });
     expect(getMountedShellLayerNamespaces()).toEqual([
       { name: "dock", output: "DP-2", namespace: "z-shell-dock" },
     ]);
-    expect(open[1]).toMatchObject({ name: "dock", placement: { output: "DP-2", namespace: "z-shell-dock", height: 5 } });
-    flush(() => { setHeight(50); });
-    expect(update[0]).toMatchObject({ id: 2, placement: { output: "DP-2", namespace: "z-shell-dock", height: 50 } });
+    expect(open[1]).toMatchObject({
+      name: "dock",
+      placement: { output: "DP-2", namespace: "z-shell-dock", height: 5 },
+    });
+    flush(() => {
+      setHeight(50);
+    });
+    expect(update[0]).toMatchObject({
+      id: 2,
+      placement: { output: "DP-2", namespace: "z-shell-dock", height: 50 },
+    });
     layer.dispose();
     expect(getMountedShellLayerNamespaces()).toEqual([]);
     expect(close).toEqual([1, 2]);
@@ -106,14 +149,16 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
   async function connectFixture(respond: FixtureResponder, options?: FixtureOptions) {
     const fixture = new FixtureTransport((request) => {
       if (request.method !== METHODS.BUS_HELLO) return respond(request);
-      return { result: {
-        protocol_version: PROTOCOL_VERSION,
-        daemon_version: "fixture",
-        daemon_instance_id: "daemon-a",
-        client_id: 1,
-        role: "privileged_host",
-        media_dir: "/tmp/z-shell-media",
-      } };
+      return {
+        result: {
+          protocol_version: PROTOCOL_VERSION,
+          daemon_version: "fixture",
+          daemon_instance_id: "daemon-a",
+          client_id: 1,
+          role: "privileged_host",
+          media_dir: "/tmp/z-shell-media",
+        },
+      };
     }, options);
     return { fixture, client: await ZShellClient.connect(fixture) };
   }
@@ -128,7 +173,9 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         connectUnixSocket(path: string, options: UnixSocketOptions) {
           connections.push({ path, options });
           return {
-            send(line: string) { sent.push(line); },
+            send(line: string) {
+              sent.push(line);
+            },
             close() {
               closeCalls++;
               options.onClose?.(null);
@@ -137,7 +184,13 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         },
       },
     });
-    return { connections, sent, get closeCalls() { return closeCalls; } };
+    return {
+      connections,
+      sent,
+      get closeCalls() {
+        return closeCalls;
+      },
+    };
   }
 
   describe("createZguiSocketTransport", () => {
@@ -174,7 +227,9 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         },
       });
       bus.onLine((line) => order.push(line));
-      bus.onClose(() => { throw new Error("close observer failure"); });
+      bus.onClose(() => {
+        throw new Error("close observer failure");
+      });
       bus.onClose(() => order.push("closed"));
       const removed = bus.onClose(() => order.push("unsubscribed listener"));
       removed();
@@ -206,8 +261,9 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
   });
 
   test("file URLs escape reserved bytes, controls, and Unicode without changing separators", () => {
-    expect(encodeFileUrlPath("/tmp//a b/%2F?#\r\n\x00\x7f/犬.png"))
-      .toBe("file:///tmp//a%20b/%252F%3F%23%0D%0A%00%7F/%E7%8A%AC.png");
+    expect(encodeFileUrlPath("/tmp//a b/%2F?#\r\n\x00\x7f/犬.png")).toBe(
+      "file:///tmp//a%20b/%252F%3F%23%0D%0A%00%7F/%E7%8A%AC.png",
+    );
     expect(encodeFileUrlPath("/")).toBe("file:///");
   });
 
@@ -222,45 +278,63 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
   describe("useTopic", () => {
     test("distinguishes the snapshot, live and baseline updates, reset, and removal", async () => {
       let current = snapshot;
-      const { fixture, client } = await connectFixture((req) => req.method === METHODS.TOPIC_SUBSCRIBE
-        ? { result: current }
-        : topicResponder(req));
+      const { fixture, client } = await connectFixture((req) =>
+        req.method === METHODS.TOPIC_SUBSCRIBE ? { result: current } : topicResponder(req),
+      );
       const live: TopicUpdate<string>[] = [];
       const baseline: TopicUpdate<string>[] = [];
       const resets: TopicResetNotification[] = [];
       const removals: TopicRemovedNotification[] = [];
       const [topic, setTopic] = createSignal<string | undefined>(undefined);
-      const { state } = mount(() => useTopic(client, topic, {
-        initialData: "seed",
-        onLiveUpdate: (update) => live.push(update),
-        onBaselineUpdate: (update) => baseline.push(update),
-        onReset: (event) => resets.push(event),
-        onRemoved: (event) => removals.push(event),
-      }));
+      const { state } = mount(() =>
+        useTopic(client, topic, {
+          initialData: "seed",
+          onLiveUpdate: (update) => live.push(update),
+          onBaselineUpdate: (update) => baseline.push(update),
+          onReset: (event) => resets.push(event),
+          onRemoved: (event) => removals.push(event),
+        }),
+      );
       flush();
       expect(state.status()).toBe("idle");
       expect(state.data()).toBe("seed");
       flush(() => setTopic("settings"));
       expect(state.status()).toBe("loading");
       await settle();
-      expect([state.status(), state.data(), state.revision(), state.sourceBaseline()])
-        .toEqual(["ready", "snapshot", 2, false]);
+      expect([state.status(), state.data(), state.revision(), state.sourceBaseline()]).toEqual([
+        "ready",
+        "snapshot",
+        2,
+        false,
+      ]);
       expect([live, baseline]).toEqual([[], []]);
 
       const base = { ...topicIds, revision: 3, source_baseline: true, data: "baseline" };
       const update = { ...topicIds, revision: 4, source_baseline: false, data: "live" };
       flush(() => fixture.emitTopicUpdate(base));
-      expect([state.data(), state.revision(), state.sourceBaseline()]).toEqual(["baseline", 3, true]);
+      expect([state.data(), state.revision(), state.sourceBaseline()]).toEqual([
+        "baseline",
+        3,
+        true,
+      ]);
       flush(() => fixture.emitTopicUpdate(update));
       expect([state.data(), state.revision(), state.sourceBaseline()]).toEqual(["live", 4, false]);
       expect([live, baseline]).toEqual([[update], [base]]);
 
       current = { ...topicIds, revision: 6, data: "resubscribed" };
-      const reset = { daemon_instance_id: "daemon-a", reason: "slow consumer", topics: ["settings"] };
+      const reset = {
+        daemon_instance_id: "daemon-a",
+        reason: "slow consumer",
+        topics: ["settings"],
+      };
       flush(() => fixture.emitTopicReset(reset));
       expect(resets).toEqual([reset]);
       await settle();
-      expect([state.status(), state.data(), state.revision()]).toEqual(["ready", "resubscribed", 6]);
+      expect([state.status(), state.data(), state.revision()]).toEqual([
+        "ready",
+        "resubscribed",
+        6,
+      ]);
       const afterReset = { ...update, revision: 7 };
       flush(() => fixture.emitTopicUpdate(afterReset));
       expect(live).toEqual([update, afterReset]);
@@ -272,7 +346,9 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
 
     test("retains the snapshot on removal even when the removal arrives as it settles", async () => {
       const { client, fixture } = await connectFixture(topicResponder);
-      const { state } = mount(() => useTopic<string>(client, "settings", { resetOnRemoved: false }));
+      const { state } = mount(() =>
+        useTopic<string>(client, "settings", { resetOnRemoved: false }),
+      );
       flush();
       await Promise.resolve();
       fixture.emitTopicRemoved(topicIds);
@@ -293,14 +369,22 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
     test("unsubscribes an in-flight subscription on late completion after disposal", async () => {
       const { client, fixture } = await connectFixture(topicResponder, { asyncDispatch: true });
       const updates: TopicUpdate<string>[] = [];
-      const { dispose } = mount(() => useTopic(client, "settings", {
-        onLiveUpdate: (update: TopicUpdate<string>) => updates.push(update),
-      }));
+      const { dispose } = mount(() =>
+        useTopic(client, "settings", {
+          onLiveUpdate: (update: TopicUpdate<string>) => updates.push(update),
+        }),
+      );
       flush();
-      expect(fixture.sentFrames.map(({ method }) => method)).toEqual([METHODS.BUS_HELLO, METHODS.TOPIC_SUBSCRIBE]);
+      expect(fixture.sentFrames.map(({ method }) => method)).toEqual([
+        METHODS.BUS_HELLO,
+        METHODS.TOPIC_SUBSCRIBE,
+      ]);
       dispose();
       await settle();
-      expect(fixture.sentFrames.at(-1)).toMatchObject({ method: METHODS.TOPIC_UNSUBSCRIBE, params: { topic: "settings" } });
+      expect(fixture.sentFrames.at(-1)).toMatchObject({
+        method: METHODS.TOPIC_UNSUBSCRIBE,
+        params: { topic: "settings" },
+      });
       fixture.emitTopicUpdate({ ...topicIds, revision: 3, source_baseline: false, data: "late" });
       expect(updates).toEqual([]);
     });
@@ -314,22 +398,32 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
       expect(state.status()).toBe("idle");
       flush(() => setTopic("settings"));
       await settle();
-      expect(fixture.sentFrames.slice(1).map(({ method }) => method))
-        .toEqual([METHODS.TOPIC_SUBSCRIBE, METHODS.TOPIC_UNSUBSCRIBE, METHODS.TOPIC_SUBSCRIBE]);
+      expect(fixture.sentFrames.slice(1).map(({ method }) => method)).toEqual([
+        METHODS.TOPIC_SUBSCRIBE,
+        METHODS.TOPIC_UNSUBSCRIBE,
+        METHODS.TOPIC_SUBSCRIBE,
+      ]);
       expect([state.status(), state.data()]).toEqual(["ready", "snapshot"]);
     });
 
     test("exposes a rejected subscription and clears it on a new topic", async () => {
       const { client } = await connectFixture((req) => {
         const { params } = req;
-        if (typeof params === "object" && params !== null && "topic" in params && params.topic === "missing") {
+        if (
+          typeof params === "object" &&
+          params !== null &&
+          "topic" in params &&
+          params.topic === "missing"
+        ) {
           return { error: { code: "not_found", message: "unknown topic" } };
         }
         return topicResponder(req);
       });
       const errors: unknown[] = [];
       const [topic, setTopic] = createSignal("missing");
-      const { state } = mount(() => useTopic(client, topic, { onError: (error) => errors.push(error) }));
+      const { state } = mount(() =>
+        useTopic(client, topic, { onError: (error) => errors.push(error) }),
+      );
       await settle();
       expect(state.status()).toBe("error");
       expect(errors).toEqual([state.error()]);
@@ -341,7 +435,12 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
   });
 
   const fetchCommand = "notifications.fetch-blob";
-  const runtimeFile = { kind: "runtime_path", path: "/tmp/icon #1.png", mime: "image/png", revision: 1 } as const;
+  const runtimeFile = {
+    kind: "runtime_path",
+    path: "/tmp/icon #1.png",
+    mime: "image/png",
+    revision: 1,
+  } as const;
   const blob = { kind: "blob_handle", token: "first", mime: "image/png", byte_len: 3 } as const;
 
   function mockImages() {
@@ -353,7 +452,12 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         registerImageBytes(bytes: Uint8Array) {
           registered.push(bytes);
           const src = `zgui-blob://${registered.length}`;
-          return { src, release() { released.push(src); } };
+          return {
+            src,
+            release() {
+              released.push(src);
+            },
+          };
         },
       },
     });
@@ -366,8 +470,17 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
       const [revision, setRevision] = createSignal(1);
       const observed: (string | undefined)[] = [];
       const { state } = mount(() => {
-        const state = useDaemonMedia(null, () => ({ ...runtimeFile, path: path(), revision: revision() }), { fetchCommand });
-        createEffect(() => ({ src: state.src() }), ({ src }) => { observed.push(src); });
+        const state = useDaemonMedia(
+          null,
+          () => ({ ...runtimeFile, path: path(), revision: revision() }),
+          { fetchCommand },
+        );
+        createEffect(
+          () => ({ src: state.src() }),
+          ({ src }) => {
+            observed.push(src);
+          },
+        );
         return state;
       });
       flush();
@@ -381,7 +494,9 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
 
     test("fetches blob bytes and releases handles on both swap and disposal", async () => {
       const images = mockImages();
-      const { client, fixture } = await connectFixture(() => ({ result: { data: { bytes: [0, 27, 255] } } }));
+      const { client, fixture } = await connectFixture(() => ({
+        result: { data: { bytes: [0, 27, 255] } },
+      }));
       const [ref, setRef] = createSignal<MediaRef | null>(blob);
       const { state, dispose } = mount(() => useDaemonMedia(client, ref, { fetchCommand }));
       flush();
@@ -392,7 +507,11 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         params: { name: fetchCommand, args: [], payload: { token: "first" } },
       });
       expect(images.registered).toEqual([new Uint8Array([0, 27, 255])]);
-      expect([state.src(), state.loading(), state.error()]).toEqual(["zgui-blob://1", false, undefined]);
+      expect([state.src(), state.loading(), state.error()]).toEqual([
+        "zgui-blob://1",
+        false,
+        undefined,
+      ]);
 
       flush(() => setRef(runtimeFile));
       expect(images.released).toEqual(["zgui-blob://1"]);
@@ -408,16 +527,19 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
 
     test("never registers bytes from a fetch superseded before it resolves", async () => {
       const images = mockImages();
-      const { client, fixture } = await connectFixture(({ params }) => {
-        if (typeof params !== "object" || params === null || !("payload" in params)) {
-          throw new Error("missing payload");
-        }
-        const { payload } = params;
-        if (typeof payload !== "object" || payload === null || !("token" in payload)) {
-          throw new Error("missing token");
-        }
-        return { result: { data: { bytes: payload.token === "first" ? [1, 2, 3] : [4, 5, 6] } } };
-      }, { asyncDispatch: true });
+      const { client, fixture } = await connectFixture(
+        ({ params }) => {
+          if (typeof params !== "object" || params === null || !("payload" in params)) {
+            throw new Error("missing payload");
+          }
+          const { payload } = params;
+          if (typeof payload !== "object" || payload === null || !("token" in payload)) {
+            throw new Error("missing token");
+          }
+          return { result: { data: { bytes: payload.token === "first" ? [1, 2, 3] : [4, 5, 6] } } };
+        },
+        { asyncDispatch: true },
+      );
       const [ref, setRef] = createSignal<MediaRef>(blob);
       const { state } = mount(() => useDaemonMedia(client, ref, { fetchCommand }));
       flush();
@@ -430,7 +552,10 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
 
     test("never registers bytes when disposed mid-fetch", async () => {
       const images = mockImages();
-      const { client, fixture } = await connectFixture(() => ({ result: { data: { bytes: [1] } } }), { asyncDispatch: true });
+      const { client, fixture } = await connectFixture(
+        () => ({ result: { data: { bytes: [1] } } }),
+        { asyncDispatch: true },
+      );
       const { dispose } = mount(() => useDaemonMedia(client, blob, { fetchCommand }));
       flush();
       expect(fixture.sentFrames.at(-1)?.method).toBe(METHODS.COMMAND_INVOKE);
@@ -445,7 +570,9 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         const images = mockImages();
         const { client } = await connectFixture(() => ({ result: { data } }));
         const errors: unknown[] = [];
-        const { state } = mount(() => useDaemonMedia(client, blob, { fetchCommand, onError: (error) => errors.push(error) }));
+        const { state } = mount(() =>
+          useDaemonMedia(client, blob, { fetchCommand, onError: (error) => errors.push(error) }),
+        );
         await settle();
         expect([state.src(), state.loading()]).toEqual([undefined, false]);
         expect(errors).toEqual([state.error()]);
@@ -456,10 +583,12 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
   });
 
   describe("createM3Spring, createPresence & createLinearProgress", () => {
-    function withMotionTestHost<T>(fn: (controls: {
-      stepFrames: (count: number, dtMs?: number) => void;
-      setHostReduced: (next: boolean) => void;
-    }) => T): T {
+    function withMotionTestHost<T>(
+      fn: (controls: {
+        stepFrames: (count: number, dtMs?: number) => void;
+        setHostReduced: (next: boolean) => void;
+      }) => T,
+    ): T {
       let clock = 0;
       let nextFrameId = 1;
       let hostReduced = false;
@@ -469,13 +598,18 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
       const origCancel = Object.getOwnPropertyDescriptor(globalThis, "cancelAnimationFrame");
       const origPerf = Object.getOwnPropertyDescriptor(globalThis, "performance");
       const origZgui = Object.getOwnPropertyDescriptor(globalThis, "__zgui");
-      Object.defineProperty(globalThis, "performance", { value: { now: () => clock }, configurable: true });
+      Object.defineProperty(globalThis, "performance", {
+        value: { now: () => clock },
+        configurable: true,
+      });
       Object.defineProperty(globalThis, "__zgui", {
         value: {
           getReducedMotion: () => hostReduced,
           subscribeReducedMotion: (cb: (value: boolean) => void) => {
             reducedListeners.add(cb);
-            return () => { reducedListeners.delete(cb); };
+            return () => {
+              reducedListeners.delete(cb);
+            };
           },
         },
         configurable: true,
@@ -489,7 +623,9 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         configurable: true,
       });
       Object.defineProperty(globalThis, "cancelAnimationFrame", {
-        value: (id: number) => { frames.delete(id); },
+        value: (id: number) => {
+          frames.delete(id);
+        },
         configurable: true,
       });
       const stepFrames = (count: number, dtMs = 16) => {
@@ -576,12 +712,14 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
       withMotionTestHost(({ stepFrames }) => {
         const [visible, setVisible] = createSignal(false);
         const [instant, setInstant] = createSignal(false);
-        const mountedRoot = mount(() => createPresence(visible, {
-          scheme: () => "standard",
-          enterRole: "defaultSpatial",
-          exitRole: "fastEffects",
-          instantExit: instant,
-        }));
+        const mountedRoot = mount(() =>
+          createPresence(visible, {
+            scheme: () => "standard",
+            enterRole: "defaultSpatial",
+            exitRole: "fastEffects",
+            instantExit: instant,
+          }),
+        );
         try {
           const { state } = mountedRoot;
           flush();
@@ -640,11 +778,21 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
     });
 
     test("createLinearProgress jumps to 1 immediately under reduced motion or zero duration", () => {
-      const { state: reduced } = mount(() => createLinearProgress(() => 5000, () => "reduced"));
+      const { state: reduced } = mount(() =>
+        createLinearProgress(
+          () => 5000,
+          () => "reduced",
+        ),
+      );
       flush();
       expect(reduced()).toBe(1);
 
-      const { state: zero } = mount(() => createLinearProgress(() => 0, () => "standard"));
+      const { state: zero } = mount(() =>
+        createLinearProgress(
+          () => 0,
+          () => "standard",
+        ),
+      );
       flush();
       expect(zero()).toBe(1);
     });

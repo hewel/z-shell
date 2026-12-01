@@ -39,14 +39,20 @@ export class NiriModel {
 
   apply(event: NiriEvent): void {
     switch (event.type) {
-      case "OutputsChanged": this.outputs = event.outputs; break;
-      case "WorkspacesChanged": this.workspaces = event.workspaces; break;
+      case "OutputsChanged":
+        this.outputs = event.outputs;
+        break;
+      case "WorkspacesChanged":
+        this.workspaces = event.workspaces;
+        break;
       case "WorkspaceActivated": {
-        const target = this.workspaces.find(ws => ws.id === event.id);
-        if (target) this.workspaces = this.workspaces.map(ws => ({ ...ws,
-          active: ws.output === target.output ? ws.id === target.id : ws.active,
-          focused: event.focused ? ws.id === target.id : ws.focused,
-        }));
+        const target = this.workspaces.find((ws) => ws.id === event.id);
+        if (target)
+          this.workspaces = this.workspaces.map((ws) => ({
+            ...ws,
+            active: ws.output === target.output ? ws.id === target.id : ws.active,
+            focused: event.focused ? ws.id === target.id : ws.focused,
+          }));
         break;
       }
       case "WindowsChanged":
@@ -57,8 +63,12 @@ export class NiriModel {
         if (event.window.focused) this.focus(event.window.id);
         this.windows.set(event.window.id, event.window);
         break;
-      case "WindowClosed": this.windows.delete(event.id); break;
-      case "WindowFocusChanged": this.focus(event.id); break;
+      case "WindowClosed":
+        this.windows.delete(event.id);
+        break;
+      case "WindowFocusChanged":
+        this.focus(event.id);
+        break;
       case "WindowLayoutsChanged":
         for (const [id, layout] of event.changes) {
           const window = this.windows.get(id);
@@ -70,11 +80,16 @@ export class NiriModel {
         if (window) this.windows.set(event.id, { ...window, urgent: event.urgent });
         break;
       }
-      case "KeyboardLayoutsChanged": this.keyboardLayouts = event.layouts; break;
-      case "KeyboardLayoutSwitched":
-        if (this.keyboardLayouts) this.keyboardLayouts = { ...this.keyboardLayouts, currentIndex: event.index };
+      case "KeyboardLayoutsChanged":
+        this.keyboardLayouts = event.layouts;
         break;
-      case "OverviewOpenedOrClosed": this.nativeOverviewOpen = event.open; break;
+      case "KeyboardLayoutSwitched":
+        if (this.keyboardLayouts)
+          this.keyboardLayouts = { ...this.keyboardLayouts, currentIndex: event.index };
+        break;
+      case "OverviewOpenedOrClosed":
+        this.nativeOverviewOpen = event.open;
+        break;
     }
   }
 
@@ -84,12 +99,13 @@ export class NiriModel {
   }
 
   windowWorkspace(window: NiriWindow | undefined): NiriState["workspaces"][number] | undefined {
-    return this.workspaces.find(workspace => workspace.id === window?.workspaceId);
+    return this.workspaces.find((workspace) => workspace.id === window?.workspaceId);
   }
 
   private focus(id: number | null): void {
     for (const [key, window] of this.windows) {
-      if (window.focused !== (key === id)) this.windows.set(key, { ...window, focused: key === id });
+      if (window.focused !== (key === id))
+        this.windows.set(key, { ...window, focused: key === id });
     }
   }
 
@@ -107,21 +123,42 @@ export class NiriModel {
     for (const output of this.outputs) {
       const size = output.logical;
       if (!size || size.width <= 0 || size.height <= 0) continue;
-      const group = this.workspaces.filter(ws => ws.output === output.name).sort((a, b) => a.index - b.index);
+      const group = this.workspaces
+        .filter((ws) => ws.output === output.name)
+        .sort((a, b) => a.index - b.index);
       const height = zoom / group.length;
       for (const [row, workspace] of group.entries()) {
         const y = (row + inset) / group.length;
         const tiles = windows.get(workspace.id) ?? [];
         tiles.sort((a, b) => Number(a.floating) - Number(b.floating) || a.id - b.id);
-        layouts.push({ output: output.name, workspaceId: workspace.id, index: workspace.index, name: workspace.name,
-          active: workspace.active, focused: workspace.focused, x: inset, y, width: zoom, height,
+        layouts.push({
+          output: output.name,
+          workspaceId: workspace.id,
+          index: workspace.index,
+          name: workspace.name,
+          active: workspace.active,
+          focused: workspace.focused,
+          x: inset,
+          y,
+          width: zoom,
+          height,
           windows: tiles.map(({ id, title, appId, floating, focused, urgent, geometry }) => {
             const left = geometry ? unit(geometry.x / size.width) : 0;
             const top = geometry ? unit(geometry.y / size.height) : 0;
             const right = geometry ? unit((geometry.x + geometry.width) / size.width) : left;
             const bottom = geometry ? unit((geometry.y + geometry.height) / size.height) : top;
-            return { id, ...(title === undefined ? {} : { title }), ...(appId === undefined ? {} : { appId }), floating, focused, urgent,
-              x: inset + left * zoom, y: y + top * height, width: Math.max(0, right - left) * zoom, height: Math.max(0, bottom - top) * height };
+            return {
+              id,
+              ...(title === undefined ? {} : { title }),
+              ...(appId === undefined ? {} : { appId }),
+              floating,
+              focused,
+              urgent,
+              x: inset + left * zoom,
+              y: y + top * height,
+              width: Math.max(0, right - left) * zoom,
+              height: Math.max(0, bottom - top) * height,
+            };
           }),
         });
       }

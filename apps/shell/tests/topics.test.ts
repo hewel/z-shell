@@ -97,27 +97,57 @@ import {
 } from "../src/topics.ts";
 
 test("Bus capability copy distinguishes KDL reads, managed writes, and launcher entries", () => {
-  const base = { topicsRead: ["settings"], topicsPublish: [], commandsRegister: [], inhibitors: false };
+  const base = {
+    topicsRead: ["settings"],
+    topicsPublish: [],
+    commandsRegister: [],
+    inhibitors: false,
+  };
   expect(describePluginBusPermissions(base)).toEqual(["read:settings"]);
-  expect(describePluginBusPermissions({
-    ...base, kdlRead: ["niri"], kdlManage: ["niri"], launcherProviders: ["example/tools:search"],
-  })).toEqual([
-    "read:settings", "Read KDL: niri", "Manage KDL drop-ins: niri", "Launcher provider: example/tools:search",
+  expect(
+    describePluginBusPermissions({
+      ...base,
+      kdlRead: ["niri"],
+      kdlManage: ["niri"],
+      launcherProviders: ["example/tools:search"],
+    }),
+  ).toEqual([
+    "read:settings",
+    "Read KDL: niri",
+    "Manage KDL drop-ins: niri",
+    "Launcher provider: example/tools:search",
   ]);
 });
 
 test("Host capability copy exposes sensitive grants even without commands or sockets", () => {
-  const base = { commands: [], imagePrefixes: [], unixSockets: [], namedSockets: [], shellSurfaces: false, controlChannel: false };
-  expect(describePluginHostCapabilities({ ...base, clipboard: { readOutsideGesture: false } })).toEqual([]);
-  expect(describePluginHostCapabilities({
-    ...base,
-    clipboard: { readOutsideGesture: true },
-    files: { directories: ["/home/user/Documents"] },
-    sqlite: { databases: ["notes"] },
-    networkOrigins: [{ origin: "https://example.test" }, { origin: "http://localhost:8080", allowInsecureHttp: true, allowPrivateNetworks: true }],
-  })).toEqual([
-    "Read clipboard outside a gesture", "Files: /home/user/Documents", "SQLite: notes",
-    "Network: https://example.test", "Network: http://localhost:8080 (insecure HTTP, private networks)",
+  const base = {
+    commands: [],
+    imagePrefixes: [],
+    unixSockets: [],
+    namedSockets: [],
+    shellSurfaces: false,
+    controlChannel: false,
+  };
+  expect(
+    describePluginHostCapabilities({ ...base, clipboard: { readOutsideGesture: false } }),
+  ).toEqual([]);
+  expect(
+    describePluginHostCapabilities({
+      ...base,
+      clipboard: { readOutsideGesture: true },
+      files: { directories: ["/home/user/Documents"] },
+      sqlite: { databases: ["notes"] },
+      networkOrigins: [
+        { origin: "https://example.test" },
+        { origin: "http://localhost:8080", allowInsecureHttp: true, allowPrivateNetworks: true },
+      ],
+    }),
+  ).toEqual([
+    "Read clipboard outside a gesture",
+    "Files: /home/user/Documents",
+    "SQLite: notes",
+    "Network: https://example.test",
+    "Network: http://localhost:8080 (insecure HTTP, private networks)",
   ]);
 });
 
@@ -263,7 +293,7 @@ function makeMedia(
     available: players.length > 0,
     players,
     selected_player_id: selectedPlayerId,
-    any_playing: players.some(player => player.playback_status === "playing"),
+    any_playing: players.some((player) => player.playback_status === "playing"),
     cover: null,
   };
 }
@@ -315,7 +345,12 @@ describe("resolveBarLayout", () => {
   });
 
   test("resolves docked top (38px flush) and docked left (44px flush) bars with zero outer margin and zero shadow bleed", () => {
-    expect(resolveBarLayout({ ...makeBarSettings("top", 14), style: "docked" }, { width: 1440, height: 900 })).toEqual({
+    expect(
+      resolveBarLayout(
+        { ...makeBarSettings("top", 14), style: "docked" },
+        { width: 1440, height: 900 },
+      ),
+    ).toEqual({
       position: "top",
       style: "docked",
       isVertical: false,
@@ -326,7 +361,12 @@ describe("resolveBarLayout", () => {
       height: DOCKED_TOP_BAR_HEIGHT,
       exclusiveZone: 38,
     });
-    expect(resolveBarLayout({ ...makeBarSettings("left", 14), style: "docked" }, { width: 1440, height: 900 })).toEqual({
+    expect(
+      resolveBarLayout(
+        { ...makeBarSettings("left", 14), style: "docked" },
+        { width: 1440, height: 900 },
+      ),
+    ).toEqual({
       position: "left",
       style: "docked",
       isVertical: true,
@@ -340,10 +380,10 @@ describe("resolveBarLayout", () => {
   });
 
   test("applies non-null edge overrides and falls back to gaps for null edges", () => {
-    const layout = resolveBarLayout(
-      makeBarSettings("top", 14, { top: 3, bottom: 9 }),
-      { width: 1280, height: 720 },
-    );
+    const layout = resolveBarLayout(makeBarSettings("top", 14, { top: 3, bottom: 9 }), {
+      width: 1280,
+      height: 720,
+    });
 
     expect(layout.margin).toEqual({ top: 0, right: 0, bottom: 9, left: 0 });
     expect(layout.shadowBleed).toEqual({ top: 3, right: 14, bottom: 22, left: 14 });
@@ -393,17 +433,20 @@ describe("filterWorkspacesForMonitor", () => {
   test("selects visible workspaces from every group assigned to the output", () => {
     const dpOnly = makeWorkspace(1, 1, [0]);
     const shared = makeWorkspace(2, 3, [1]);
-    const workspaces = makeWorkspaces([
-      makeWorkspace(3, 2, [0]),
-      shared,
-      makeWorkspace(4, 1, [2], true),
-      makeWorkspace(5, null, [0]),
-      dpOnly,
-    ], [
-      { group_id: 1, output_instance_ids: [11] },
-      { group_id: 2, output_instance_ids: [22] },
-      { group_id: 3, output_instance_ids: [11, 22] },
-    ]);
+    const workspaces = makeWorkspaces(
+      [
+        makeWorkspace(3, 2, [0]),
+        shared,
+        makeWorkspace(4, 1, [2], true),
+        makeWorkspace(5, null, [0]),
+        dpOnly,
+      ],
+      [
+        { group_id: 1, output_instance_ids: [11] },
+        { group_id: 2, output_instance_ids: [22] },
+        { group_id: 3, output_instance_ids: [11, 22] },
+      ],
+    );
 
     expect(filterWorkspacesForMonitor(workspaces, outputs, "DP-1")).toEqual([dpOnly, shared]);
   });
@@ -419,19 +462,22 @@ describe("filterWorkspacesForMonitor", () => {
     ]);
 
     expect(
-      filterWorkspacesForMonitor(workspaces, outputs, "unknown").map(workspace => workspace.workspace_id),
+      filterWorkspacesForMonitor(workspaces, outputs, "unknown").map(
+        (workspace) => workspace.workspace_id,
+      ),
     ).toEqual([4, 5, 6, 8, 7, 9]);
   });
 
   test("falls back to all visible workspaces when the output is unmatched", () => {
-    const workspaces = makeWorkspaces([
-      makeWorkspace(1, 1, [1]),
-      makeWorkspace(2, null, [0]),
-      makeWorkspace(3, 2, [2], true),
-    ], [{ group_id: 1, output_instance_ids: [11] }]);
+    const workspaces = makeWorkspaces(
+      [makeWorkspace(1, 1, [1]), makeWorkspace(2, null, [0]), makeWorkspace(3, 2, [2], true)],
+      [{ group_id: 1, output_instance_ids: [11] }],
+    );
 
     expect(
-      filterWorkspacesForMonitor(workspaces, outputs, "DP-9").map(workspace => workspace.workspace_id),
+      filterWorkspacesForMonitor(workspaces, outputs, "DP-9").map(
+        (workspace) => workspace.workspace_id,
+      ),
     ).toEqual([2, 1]);
   });
 
@@ -448,8 +494,9 @@ describe("findActiveWindowForMonitor", () => {
     const onMonitor = makeWindow(2, true, [11]);
     const inactive = makeWindow(3, false, [11]);
 
-    expect(findActiveWindowForMonitor(makeWindows(elsewhere, inactive, onMonitor), outputs, "DP-1"))
-      .toBe(onMonitor);
+    expect(
+      findActiveWindowForMonitor(makeWindows(elsewhere, inactive, onMonitor), outputs, "DP-1"),
+    ).toBe(onMonitor);
   });
 
   test("falls back to the first globally activated window", () => {
@@ -460,8 +507,9 @@ describe("findActiveWindowForMonitor", () => {
   });
 
   test("returns null when no window is active", () => {
-    expect(findActiveWindowForMonitor(makeWindows(makeWindow(1, false, [11])), outputs, "DP-1"))
-      .toBeNull();
+    expect(
+      findActiveWindowForMonitor(makeWindows(makeWindow(1, false, [11])), outputs, "DP-1"),
+    ).toBeNull();
     expect(findActiveWindowForMonitor(undefined, outputs, "DP-1")).toBeNull();
   });
 });
@@ -479,8 +527,9 @@ describe("selectActiveMediaPlayer", () => {
     const firstPlaying = makePlayer("first-playing", "playing");
     const secondPlaying = makePlayer("second-playing", "playing");
 
-    expect(selectActiveMediaPlayer(makeMedia([paused, firstPlaying, secondPlaying], "missing")))
-      .toBe(firstPlaying);
+    expect(
+      selectActiveMediaPlayer(makeMedia([paused, firstPlaying, secondPlaying], "missing")),
+    ).toBe(firstPlaying);
   });
 
   test("falls back to the first player, then null", () => {
@@ -494,16 +543,28 @@ describe("selectActiveMediaPlayer", () => {
 });
 
 describe("isMediaPlayerAudible", () => {
-  function makeAudio(
-    overrides: Partial<SystemAudioSnapshot> = {},
-  ): SystemAudioSnapshot {
+  function makeAudio(overrides: Partial<SystemAudioSnapshot> = {}): SystemAudioSnapshot {
     return {
       availability: "available",
       default_sink: "speakers",
       default_source: null,
       sinks: [
-        { index: 1, name: "speakers", description: "Speakers", channels: 2, volume: 0.65, muted: false },
-        { index: 2, name: "headphones", description: "Headphones", channels: 2, volume: 0, muted: true },
+        {
+          index: 1,
+          name: "speakers",
+          description: "Speakers",
+          channels: 2,
+          volume: 0.65,
+          muted: false,
+        },
+        {
+          index: 2,
+          name: "headphones",
+          description: "Headphones",
+          channels: 2,
+          volume: 0,
+          muted: true,
+        },
       ],
       sources: [],
       sink_inputs: [],
@@ -528,21 +589,63 @@ describe("isMediaPlayerAudible", () => {
 
   test("returns false when the default sink is muted or at zero volume", () => {
     const playing = makePlayer("spotify", "playing");
-    expect(isMediaPlayerAudible(playing, makeAudio({
-      sinks: [{ index: 1, name: "speakers", description: "Speakers", channels: 2, volume: 0.5, muted: true }],
-    }))).toBe(false);
-    expect(isMediaPlayerAudible(playing, makeAudio({
-      sinks: [{ index: 1, name: "speakers", description: "Speakers", channels: 2, volume: 0, muted: false }],
-    }))).toBe(false);
+    expect(
+      isMediaPlayerAudible(
+        playing,
+        makeAudio({
+          sinks: [
+            {
+              index: 1,
+              name: "speakers",
+              description: "Speakers",
+              channels: 2,
+              volume: 0.5,
+              muted: true,
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isMediaPlayerAudible(
+        playing,
+        makeAudio({
+          sinks: [
+            {
+              index: 1,
+              name: "speakers",
+              description: "Speakers",
+              channels: 2,
+              volume: 0,
+              muted: false,
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
   });
 
   test("does not suppress playback motion when audio telemetry is missing or unavailable", () => {
     const playing = makePlayer("spotify", "playing");
     expect(isMediaPlayerAudible(playing, undefined)).toBe(true);
-    expect(isMediaPlayerAudible(playing, makeAudio({
-      availability: "unavailable",
-      sinks: [{ index: 1, name: "speakers", description: "Speakers", channels: 2, volume: 0, muted: true }],
-    }))).toBe(true);
+    expect(
+      isMediaPlayerAudible(
+        playing,
+        makeAudio({
+          availability: "unavailable",
+          sinks: [
+            {
+              index: 1,
+              name: "speakers",
+              description: "Speakers",
+              channels: 2,
+              volume: 0,
+              muted: true,
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
     expect(isMediaPlayerAudible(playing, makeAudio({ default_sink: null }))).toBe(true);
     expect(isMediaPlayerAudible(playing, makeAudio({ default_sink: "missing" }))).toBe(true);
   });
@@ -553,13 +656,15 @@ describe("buildDockItems", () => {
     const window = { ...makeWindow(1, false, []), app_id: "firefox" };
 
     expect(buildDockItems(["FIREFOX.DESKTOP"], [window])).toEqual({
-      pinned: [{
-        appId: "FIREFOX.DESKTOP",
-        title: "FIREFOX.DESKTOP",
-        pinned: true,
-        windows: [window],
-        focused: false,
-      }],
+      pinned: [
+        {
+          appId: "FIREFOX.DESKTOP",
+          title: "FIREFOX.DESKTOP",
+          pinned: true,
+          windows: [window],
+          focused: false,
+        },
+      ],
       runningOnly: [],
     });
   });
@@ -569,13 +674,15 @@ describe("buildDockItems", () => {
     const second = { ...makeWindow(2, true, []), app_id: "firefox.desktop" };
 
     expect(buildDockItems(["firefox"], [first, second])).toEqual({
-      pinned: [{
-        appId: "firefox",
-        title: "firefox",
-        pinned: true,
-        windows: [first, second],
-        focused: true,
-      }],
+      pinned: [
+        {
+          appId: "firefox",
+          title: "firefox",
+          pinned: true,
+          windows: [first, second],
+          focused: true,
+        },
+      ],
       runningOnly: [],
     });
   });
@@ -588,7 +695,7 @@ describe("buildDockItems", () => {
 
     const result = buildDockItems(["Zed", "Firefox"], [gamma, firefox, alpha, zed]);
 
-    expect(result.pinned.map(item => item.appId)).toEqual(["Zed", "Firefox"]);
+    expect(result.pinned.map((item) => item.appId)).toEqual(["Zed", "Firefox"]);
     expect(result.runningOnly).toEqual([
       {
         appId: "Gamma.desktop",
@@ -656,27 +763,32 @@ describe("formatBarClock", () => {
   });
 
   test("formats a 24-hour clock with seconds", () => {
-    expect(formatBarClock(morning, { clock24h: true, clockSeconds: true }).horizontal)
-      .toBe("Sun 7 Jan · 09:08:06");
+    expect(formatBarClock(morning, { clock24h: true, clockSeconds: true }).horizontal).toBe(
+      "Sun 7 Jan · 09:08:06",
+    );
   });
 
   test("formats 12-hour AM and PM clocks", () => {
     const afternoon = new Date(2024, 0, 7, 15, 8, 6).getTime();
 
-    expect(formatBarClock(morning, { clock24h: false, clockSeconds: false }).horizontal)
-      .toBe("Sun 7 Jan · 9:08 AM");
-    expect(formatBarClock(afternoon, { clock24h: false, clockSeconds: true }).horizontal)
-      .toBe("Sun 7 Jan · 3:08:06 PM");
+    expect(formatBarClock(morning, { clock24h: false, clockSeconds: false }).horizontal).toBe(
+      "Sun 7 Jan · 9:08 AM",
+    );
+    expect(formatBarClock(afternoon, { clock24h: false, clockSeconds: true }).horizontal).toBe(
+      "Sun 7 Jan · 3:08:06 PM",
+    );
   });
 
   test("uses 12 for midnight and noon in 12-hour mode", () => {
     const midnight = new Date(2024, 0, 7, 0, 8, 6).getTime();
     const noon = new Date(2024, 0, 7, 12, 8, 6).getTime();
 
-    expect(formatBarClock(midnight, { clock24h: false, clockSeconds: false }).horizontal)
-      .toBe("Sun 7 Jan · 12:08 AM");
-    expect(formatBarClock(noon, { clock24h: false, clockSeconds: false }).horizontal)
-      .toBe("Sun 7 Jan · 12:08 PM");
+    expect(formatBarClock(midnight, { clock24h: false, clockSeconds: false }).horizontal).toBe(
+      "Sun 7 Jan · 12:08 AM",
+    );
+    expect(formatBarClock(noon, { clock24h: false, clockSeconds: false }).horizontal).toBe(
+      "Sun 7 Jan · 12:08 PM",
+    );
   });
 
   test("keeps padded numeric parts for vertical clock layouts", () => {
@@ -696,15 +808,15 @@ describe("buildMonthCalendarGrid", () => {
 
     expect(grid).toHaveLength(42);
     expect(grid[0]).toEqual({ year: 2024, month: 8, day: 26, inMonth: false, isToday: false });
-    expect(grid.slice(0, 7).map(cell => cell.day)).toEqual([26, 27, 28, 29, 30, 31, 1]);
+    expect(grid.slice(0, 7).map((cell) => cell.day)).toEqual([26, 27, 28, 29, 30, 31, 1]);
     expect(grid[6]).toEqual({ year: 2024, month: 9, day: 1, inMonth: true, isToday: false });
-    expect(grid.filter(cell => cell.inMonth)).toHaveLength(30);
+    expect(grid.filter((cell) => cell.inMonth)).toHaveLength(30);
     expect(grid[41]).toEqual({ year: 2024, month: 10, day: 6, inMonth: false, isToday: false });
   });
 
   test("includes all 29 days of February in a leap year", () => {
     const grid = buildMonthCalendarGrid(2024, 1, { year: 2024, month: 1, day: 1 });
-    const februaryDays = grid.filter(cell => cell.inMonth).map(cell => cell.day);
+    const februaryDays = grid.filter((cell) => cell.inMonth).map((cell) => cell.day);
 
     expect(grid[0]).toMatchObject({ year: 2024, month: 1, day: 29, inMonth: false });
     expect(februaryDays).toEqual(Array.from({ length: 29 }, (_, index) => index + 1));
@@ -715,7 +827,7 @@ describe("buildMonthCalendarGrid", () => {
   test("marks only today's cell, including when it belongs to an adjacent month", () => {
     const grid = buildMonthCalendarGrid(2024, 2, { year: 2024, month: 2, day: 29 });
 
-    expect(grid.filter(cell => cell.isToday)).toEqual([
+    expect(grid.filter((cell) => cell.isToday)).toEqual([
       { year: 2024, month: 2, day: 29, inMonth: false, isToday: true },
     ]);
   });
@@ -790,11 +902,13 @@ describe("maxThermalCelsius", () => {
   });
 
   test("returns the rounded maximum temperature in Celsius", () => {
-    expect(maxThermalCelsius([
-      { zone: 0, kind: "x86_pkg_temp", temperature_millicelsius: 46_000 },
-      { zone: 1, kind: "nvme", temperature_millicelsius: 72_500 },
-      { zone: 2, kind: "gpu", temperature_millicelsius: 71_000 },
-    ])).toBe(73);
+    expect(
+      maxThermalCelsius([
+        { zone: 0, kind: "x86_pkg_temp", temperature_millicelsius: 46_000 },
+        { zone: 1, kind: "nvme", temperature_millicelsius: 72_500 },
+        { zone: 2, kind: "gpu", temperature_millicelsius: 71_000 },
+      ]),
+    ).toBe(73);
   });
 });
 
@@ -833,7 +947,14 @@ describe("resolveMonitorLogicalSize", () => {
   });
 
   test("falls back to host monitor logicalWidth/logicalHeight, then raw width/height", () => {
-    const scaled = { id: "DP-1", name: "DP-1", width: 3840, height: 2160, logicalWidth: 2194, logicalHeight: 1234 };
+    const scaled = {
+      id: "DP-1",
+      name: "DP-1",
+      width: 3840,
+      height: 2160,
+      logicalWidth: 2194,
+      logicalHeight: 1234,
+    };
     expect(resolveMonitorLogicalSize(scaled, undefined)).toEqual({ width: 2194, height: 1234 });
 
     const monitor = { id: "DP-1", name: "DP-1", width: 1440, height: 900 };
@@ -847,33 +968,76 @@ describe("resolveMonitorLogicalSize", () => {
 
 describe("resolveActiveMonitor", () => {
   const monitors = [
-    { id: "DP-1", name: "DP-1", x: 0, y: 0, width: 3840, height: 2160, logicalWidth: 2194, logicalHeight: 1234, scale: 2, refreshRateMilliHz: 60000 },
-    { id: "DP-2", name: "DP-2", x: 0, y: 1235, width: 3840, height: 2160, logicalWidth: 2194, logicalHeight: 1234, scale: 2, refreshRateMilliHz: 60000 },
-    { id: "HDMI-A-2", name: "HDMI-A-2", x: 2195, y: 1235, width: 1440, height: 2160, logicalWidth: 823, logicalHeight: 1234, scale: 2, refreshRateMilliHz: 60000 },
+    {
+      id: "DP-1",
+      name: "DP-1",
+      x: 0,
+      y: 0,
+      width: 3840,
+      height: 2160,
+      logicalWidth: 2194,
+      logicalHeight: 1234,
+      scale: 2,
+      refreshRateMilliHz: 60000,
+    },
+    {
+      id: "DP-2",
+      name: "DP-2",
+      x: 0,
+      y: 1235,
+      width: 3840,
+      height: 2160,
+      logicalWidth: 2194,
+      logicalHeight: 1234,
+      scale: 2,
+      refreshRateMilliHz: 60000,
+    },
+    {
+      id: "HDMI-A-2",
+      name: "HDMI-A-2",
+      x: 2195,
+      y: 1235,
+      width: 1440,
+      height: 2160,
+      logicalWidth: 823,
+      logicalHeight: 1234,
+      scale: 2,
+      refreshRateMilliHz: 60000,
+    },
   ] as const;
-  const outputs = makeOutputs(makeOutput(11, "DP-1"), makeOutput(22, "DP-2"), makeOutput(33, "HDMI-A-2"));
+  const outputs = makeOutputs(
+    makeOutput(11, "DP-1"),
+    makeOutput(22, "DP-2"),
+    makeOutput(33, "HDMI-A-2"),
+  );
 
   test("prefers explicit monitor, then focused window output, then last interaction, then first output", () => {
     const focusedOnDp2 = makeWindows(makeWindow(1, false, [11]), makeWindow(2, true, [22]));
 
-    expect(resolveActiveMonitor(monitors, {
-      preferredMonitorId: "HDMI-A-2",
-      windows: focusedOnDp2,
-      outputs,
-      lastMonitorId: "DP-1",
-    })?.id).toBe("HDMI-A-2");
+    expect(
+      resolveActiveMonitor(monitors, {
+        preferredMonitorId: "HDMI-A-2",
+        windows: focusedOnDp2,
+        outputs,
+        lastMonitorId: "DP-1",
+      })?.id,
+    ).toBe("HDMI-A-2");
 
-    expect(resolveActiveMonitor(monitors, {
-      windows: focusedOnDp2,
-      outputs,
-      lastMonitorId: "DP-1",
-    })?.id).toBe("DP-2");
+    expect(
+      resolveActiveMonitor(monitors, {
+        windows: focusedOnDp2,
+        outputs,
+        lastMonitorId: "DP-1",
+      })?.id,
+    ).toBe("DP-2");
 
-    expect(resolveActiveMonitor(monitors, {
-      windows: makeWindows(makeWindow(1, false, [11])),
-      outputs,
-      lastMonitorId: "HDMI-A-2",
-    })?.id).toBe("HDMI-A-2");
+    expect(
+      resolveActiveMonitor(monitors, {
+        windows: makeWindows(makeWindow(1, false, [11])),
+        outputs,
+        lastMonitorId: "HDMI-A-2",
+      })?.id,
+    ).toBe("HDMI-A-2");
 
     expect(resolveActiveMonitor(monitors)?.id).toBe("DP-1");
   });
@@ -919,28 +1083,36 @@ describe("resolvePinnedOutput", () => {
 describe("resolveBarPopupAnchor", () => {
   test("spans full top-bar height and aligns end/center/target cleanly", () => {
     const layout = { isVertical: false, width: 1412, height: TOP_BAR_HEIGHT };
-    expect(resolveBarPopupAnchor(layout, {
-      align: "end",
-      targetRect: { x: 1288, y: 15, width: 16, height: 18 },
-    })).toEqual({ x: 1411, y: 0, width: 1, height: TOP_BAR_HEIGHT });
+    expect(
+      resolveBarPopupAnchor(layout, {
+        align: "end",
+        targetRect: { x: 1288, y: 15, width: 16, height: 18 },
+      }),
+    ).toEqual({ x: 1411, y: 0, width: 1, height: TOP_BAR_HEIGHT });
 
-    expect(resolveBarPopupAnchor(layout, {
-      align: "center",
-      targetRect: { x: 616, y: 8, width: 178, height: 32 },
-    })).toEqual({ x: 616, y: 0, width: 178, height: TOP_BAR_HEIGHT });
+    expect(
+      resolveBarPopupAnchor(layout, {
+        align: "center",
+        targetRect: { x: 616, y: 8, width: 178, height: 32 },
+      }),
+    ).toEqual({ x: 616, y: 0, width: 178, height: TOP_BAR_HEIGHT });
 
-    expect(resolveBarPopupAnchor(layout, {
-      align: "target",
-      targetRect: { x: 1020, y: 8, width: 156, height: 32 },
-    })).toEqual({ x: 1020, y: 0, width: 156, height: TOP_BAR_HEIGHT });
+    expect(
+      resolveBarPopupAnchor(layout, {
+        align: "target",
+        targetRect: { x: 1020, y: 8, width: 156, height: 32 },
+      }),
+    ).toEqual({ x: 1020, y: 0, width: 156, height: TOP_BAR_HEIGHT });
   });
 
   test("spans full vertical-bar width along cross axis", () => {
     const layout = { isVertical: true, width: VERTICAL_BAR_WIDTH, height: 900 };
-    expect(resolveBarPopupAnchor(layout, {
-      align: "end",
-      targetRect: { x: 8, y: 780, width: 36, height: 26 },
-    })).toEqual({ x: 0, y: 780, width: VERTICAL_BAR_WIDTH, height: 26 });
+    expect(
+      resolveBarPopupAnchor(layout, {
+        align: "end",
+        targetRect: { x: 8, y: 780, width: 36, height: 26 },
+      }),
+    ).toEqual({ x: 0, y: 780, width: VERTICAL_BAR_WIDTH, height: 26 });
   });
 
   test("anchors popups to visual island bounds rather than transparent shadow bleed", () => {
@@ -960,13 +1132,23 @@ describe("resolveDesktopApp and buildDockItems with catalog", () => {
       id: "Alacritty.desktop",
       title: "Alacritty",
       startup_wm_class: "Alacritty",
-      icon: { kind: "runtime_path", path: "/run/user/1000/z-shell/media/alacritty.svg", mime: "image/svg+xml", revision: 1 },
+      icon: {
+        kind: "runtime_path",
+        path: "/run/user/1000/z-shell/media/alacritty.svg",
+        mime: "image/svg+xml",
+        revision: 1,
+      },
     },
     {
       id: "app.zen_browser.zen.desktop",
       title: "Zen Browser",
       startup_wm_class: "zen",
-      icon: { kind: "runtime_path", path: "/run/user/1000/z-shell/media/zen.png", mime: "image/png", revision: 2 },
+      icon: {
+        kind: "runtime_path",
+        path: "/run/user/1000/z-shell/media/zen.png",
+        mime: "image/png",
+        revision: 2,
+      },
     },
   ];
 
@@ -1050,7 +1232,9 @@ describe("isImeTrayItem", () => {
   test("matches Fcitx5/IBus SNI tray items without hiding ordinary apps", () => {
     expect(isImeTrayItem({ ...baseTray, app_id: "Fcitx", icon_name: "input-keyboard" })).toBe(true);
     expect(isImeTrayItem({ ...baseTray, icon_name: "fcitx-rime" })).toBe(true);
-    expect(isImeTrayItem({ ...baseTray, category: "SystemServices", title: "Input Method" })).toBe(true);
+    expect(isImeTrayItem({ ...baseTray, category: "SystemServices", title: "Input Method" })).toBe(
+      true,
+    );
     expect(isImeTrayItem({ ...baseTray, category: "SystemServices", title: "输入法" })).toBe(true);
     expect(isImeTrayItem({ ...baseTray, app_id: "discord", title: "Discord" })).toBe(false);
     expect(isImeTrayItem({ ...baseTray, title: "Polychromatic" })).toBe(false);
@@ -1069,7 +1253,10 @@ describe("resolveClipboardSelection", () => {
 
     // Deleting the selected item smoothly falls back to the adjacent index (clamped when deleting the last row).
     const deletedMiddle = [{ id: 10 }, { id: 30 }];
-    expect(resolveClipboardSelection(deletedMiddle, 20, 1)).toEqual({ index: 1, entry: { id: 30 } });
+    expect(resolveClipboardSelection(deletedMiddle, 20, 1)).toEqual({
+      index: 1,
+      entry: { id: 30 },
+    });
     const deletedLast = [{ id: 10 }, { id: 20 }];
     expect(resolveClipboardSelection(deletedLast, 30, 2)).toEqual({ index: 1, entry: { id: 20 } });
     expect(resolveClipboardSelection([], 10, 0)).toEqual({ index: -1, entry: null });
@@ -1077,7 +1264,12 @@ describe("resolveClipboardSelection", () => {
 });
 
 describe("resolveNotificationMediaLayout (12B)", () => {
-  const discordIcon = { kind: "runtime_path", path: "/media/discord.png", mime: "image/png", revision: 1 } as const;
+  const discordIcon = {
+    kind: "runtime_path",
+    path: "/media/discord.png",
+    mime: "image/png",
+    revision: 1,
+  } as const;
   const avatar128 = {
     kind: "blob_handle",
     token: "avatar-128",
@@ -1136,7 +1328,9 @@ describe("resolveNotificationMediaLayout (12B)", () => {
       previewFit: "contain",
       fallbackKind: "image",
     });
-    expect(resolveNotificationMediaLayout({ icon: discordIcon, attachment: tallStripShot })).toEqual({
+    expect(
+      resolveNotificationMediaLayout({ icon: discordIcon, attachment: tallStripShot }),
+    ).toEqual({
       leadingMedia: discordIcon,
       leadingKind: "app-icon",
       appBadge: null,
@@ -1168,8 +1362,12 @@ describe("resolveNotificationMediaLayout (12B)", () => {
 
 describe("formatNotificationBody", () => {
   test("normalizes line endings, collapses consecutive blank lines, trims edges, and preserves single newlines", () => {
-    expect(formatNotificationBody("chat.example.com\n\nDeploy finished")).toBe("chat.example.com\nDeploy finished");
-    expect(formatNotificationBody("  line 1\r\n\r\n  \t \rline 2\nline 3  \n\n")).toBe("line 1\nline 2\nline 3");
+    expect(formatNotificationBody("chat.example.com\n\nDeploy finished")).toBe(
+      "chat.example.com\nDeploy finished",
+    );
+    expect(formatNotificationBody("  line 1\r\n\r\n  \t \rline 2\nline 3  \n\n")).toBe(
+      "line 1\nline 2\nline 3",
+    );
     expect(formatNotificationBody("first\nsecond\nthird")).toBe("first\nsecond\nthird");
     expect(formatNotificationBody("   \n\t\n  ")).toBe("");
     expect(formatNotificationBody("https://example.com/very/long/unbroken/path/segment")).toBe(
@@ -1356,7 +1554,10 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
         leadingValue: null,
       });
       const nullXs = extractPathXs(nullLeading.strokePath);
-      expect(nullXs[0], `${v.label}: leading null starts cleanly at paddingX`).toBeCloseTo(v.paddingX, 1);
+      expect(nullXs[0], `${v.label}: leading null starts cleanly at paddingX`).toBeCloseTo(
+        v.paddingX,
+        1,
+      );
     }
 
     // Partial series right-aligns to the right edge (slot 59 = width - paddingX).
@@ -1424,53 +1625,105 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
   });
 
   test("classifyHistoryTransition animates only on proven deltaBuckets === 1 and preserves in_place on delta === 0", () => {
-    const snapA = { latestBucketId: 100, resetKey: "60s", seriesLength: 60, firstValue: 22, secondaryFirstValue: 11 };
-    const snapB = { latestBucketId: 101, resetKey: "60s", seriesLength: 60, firstValue: 25, secondaryFirstValue: 13 };
+    const snapA = {
+      latestBucketId: 100,
+      resetKey: "60s",
+      seriesLength: 60,
+      firstValue: 22,
+      secondaryFirstValue: 11,
+    };
+    const snapB = {
+      latestBucketId: 101,
+      resetKey: "60s",
+      seriesLength: 60,
+      firstValue: 25,
+      secondaryFirstValue: 13,
+    };
 
-    expect(classifyHistoryTransition({ previous: null, next: snapA, slotCount: 60 })).toEqual({ kind: "snap" });
-    expect(classifyHistoryTransition({ previous: snapA, next: snapB, slotCount: 60, revision: 2, previousRevision: 1 }))
-      .toEqual({ kind: "advance", exitingValue: 22, secondaryExitingValue: 11 });
+    expect(classifyHistoryTransition({ previous: null, next: snapA, slotCount: 60 })).toEqual({
+      kind: "snap",
+    });
+    expect(
+      classifyHistoryTransition({
+        previous: snapA,
+        next: snapB,
+        slotCount: 60,
+        revision: 2,
+        previousRevision: 1,
+      }),
+    ).toEqual({ kind: "advance", exitingValue: 22, secondaryExitingValue: 11 });
 
     // Partial buffer (< 60) advances without an exiting slot -1 value.
-    expect(classifyHistoryTransition({
-      previous: { latestBucketId: 10, resetKey: "60s", seriesLength: 11, firstValue: 22, secondaryFirstValue: 11 },
-      next: { latestBucketId: 11, resetKey: "60s", seriesLength: 12, firstValue: 22, secondaryFirstValue: 11 },
-      slotCount: 60,
-    })).toEqual({ kind: "advance", exitingValue: null, secondaryExitingValue: null });
+    expect(
+      classifyHistoryTransition({
+        previous: {
+          latestBucketId: 10,
+          resetKey: "60s",
+          seriesLength: 11,
+          firstValue: 22,
+          secondaryFirstValue: 11,
+        },
+        next: {
+          latestBucketId: 11,
+          resetKey: "60s",
+          seriesLength: 12,
+          firstValue: 22,
+          secondaryFirstValue: 11,
+        },
+        slotCount: 60,
+      }),
+    ).toEqual({ kind: "advance", exitingValue: null, secondaryExitingValue: null });
 
     // delta === 0 (e.g. 5m/15m mid-bucket live tick) preserves any active scroll in place.
-    expect(classifyHistoryTransition({ previous: snapB, next: snapB, slotCount: 60, revision: 3, previousRevision: 2 }))
-      .toEqual({ kind: "in_place" });
+    expect(
+      classifyHistoryTransition({
+        previous: snapB,
+        next: snapB,
+        slotCount: 60,
+        revision: 3,
+        previousRevision: 2,
+      }),
+    ).toEqual({ kind: "in_place" });
 
     // Multi-bucket jump, missing metadata (legacy daemon), sourceBaseline, resetKey change, or reconnect revision reset all snap.
-    expect(classifyHistoryTransition({
-      previous: snapA,
-      next: { ...snapB, latestBucketId: 103 },
-      slotCount: 60,
-    })).toEqual({ kind: "snap" });
-    expect(classifyHistoryTransition({
-      previous: { ...snapA, latestBucketId: undefined },
-      next: { ...snapB, latestBucketId: undefined },
-      slotCount: 60,
-    })).toEqual({ kind: "snap" });
-    expect(classifyHistoryTransition({
-      previous: snapA,
-      next: snapB,
-      slotCount: 60,
-      sourceBaseline: true,
-    })).toEqual({ kind: "snap" });
-    expect(classifyHistoryTransition({
-      previous: snapA,
-      next: { ...snapB, resetKey: "5m" },
-      slotCount: 60,
-    })).toEqual({ kind: "snap" });
-    expect(classifyHistoryTransition({
-      previous: snapA,
-      next: snapB,
-      slotCount: 60,
-      revision: 1,
-      previousRevision: 5,
-    })).toEqual({ kind: "snap" });
+    expect(
+      classifyHistoryTransition({
+        previous: snapA,
+        next: { ...snapB, latestBucketId: 103 },
+        slotCount: 60,
+      }),
+    ).toEqual({ kind: "snap" });
+    expect(
+      classifyHistoryTransition({
+        previous: { ...snapA, latestBucketId: undefined },
+        next: { ...snapB, latestBucketId: undefined },
+        slotCount: 60,
+      }),
+    ).toEqual({ kind: "snap" });
+    expect(
+      classifyHistoryTransition({
+        previous: snapA,
+        next: snapB,
+        slotCount: 60,
+        sourceBaseline: true,
+      }),
+    ).toEqual({ kind: "snap" });
+    expect(
+      classifyHistoryTransition({
+        previous: snapA,
+        next: { ...snapB, resetKey: "5m" },
+        slotCount: 60,
+      }),
+    ).toEqual({ kind: "snap" });
+    expect(
+      classifyHistoryTransition({
+        previous: snapA,
+        next: snapB,
+        slotCount: 60,
+        revision: 1,
+        previousRevision: 5,
+      }),
+    ).toEqual({ kind: "snap" });
   });
 
   test("selectNetworkDisplay handles two active NICs truthfully in both mixed-version directions", () => {
@@ -1486,8 +1739,22 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
       session_rx_bytes: 1_200_000_000,
       session_tx_bytes: 180_000_000,
       interfaces: [
-        { name: "enp4s0", up: true, rx_bytes_per_sec: 3_100_000, tx_bytes_per_sec: 520_000, session_rx_bytes: 1_200_000_000, session_tx_bytes: 180_000_000 },
-        { name: "wlan0", up: true, rx_bytes_per_sec: 2_000_000, tx_bytes_per_sec: 300_000, session_rx_bytes: 800_000_000, session_tx_bytes: 100_000_000 },
+        {
+          name: "enp4s0",
+          up: true,
+          rx_bytes_per_sec: 3_100_000,
+          tx_bytes_per_sec: 520_000,
+          session_rx_bytes: 1_200_000_000,
+          session_tx_bytes: 180_000_000,
+        },
+        {
+          name: "wlan0",
+          up: true,
+          rx_bytes_per_sec: 2_000_000,
+          tx_bytes_per_sec: 300_000,
+          session_rx_bytes: 800_000_000,
+          session_tx_bytes: 100_000_000,
+        },
       ],
     };
     const legacySel = selectNetworkDisplay(oldDaemonNet, legacyHistory)!;
@@ -1523,30 +1790,36 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
     expect(aggSel.rxHistory).toEqual([5_000_000, 5_100_000]);
 
     // Single active NIC and all-down (0 active) labels under aggregate daemon.
-    const oneActive = selectNetworkDisplay({
-      ...oldDaemonNet,
-      aggregate: {
-        active_interface_count: 1,
-        active_interfaces: ["enp4s0"],
-        rx_bytes_per_sec: 3_100_000,
-        tx_bytes_per_sec: 520_000,
-        session_rx_bytes: 1_200_000_000,
-        session_tx_bytes: 180_000_000,
+    const oneActive = selectNetworkDisplay(
+      {
+        ...oldDaemonNet,
+        aggregate: {
+          active_interface_count: 1,
+          active_interfaces: ["enp4s0"],
+          rx_bytes_per_sec: 3_100_000,
+          tx_bytes_per_sec: 520_000,
+          session_rx_bytes: 1_200_000_000,
+          session_tx_bytes: 180_000_000,
+        },
       },
-    }, newHistory)!;
+      newHistory,
+    )!;
     expect(oneActive.label).toBe("enp4s0");
 
-    const zeroActive = selectNetworkDisplay({
-      ...oldDaemonNet,
-      aggregate: {
-        active_interface_count: 0,
-        active_interfaces: [],
-        rx_bytes_per_sec: 0,
-        tx_bytes_per_sec: 0,
-        session_rx_bytes: 2_000_000_000,
-        session_tx_bytes: 280_000_000,
+    const zeroActive = selectNetworkDisplay(
+      {
+        ...oldDaemonNet,
+        aggregate: {
+          active_interface_count: 0,
+          active_interfaces: [],
+          rx_bytes_per_sec: 0,
+          tx_bytes_per_sec: 0,
+          session_rx_bytes: 2_000_000_000,
+          session_tx_bytes: 280_000_000,
+        },
       },
-    }, newHistory)!;
+      newHistory,
+    )!;
     expect(zeroActive.label).toBeNull();
     expect(zeroActive.rxBytesPerSec).toBe(0);
   });
@@ -1561,12 +1834,12 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
     };
     const origRaf = g.requestAnimationFrame;
     const origCaf = g.cancelAnimationFrame;
-    g.requestAnimationFrame = cb => {
+    g.requestAnimationFrame = (cb) => {
       const id = nextRafId++;
       pendingFrames.set(id, cb);
       return id;
     };
-    g.cancelAnimationFrame = id => {
+    g.cancelAnimationFrame = (id) => {
       pendingFrames.delete(id);
     };
 
@@ -1585,16 +1858,30 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
       const ctrl = createChartScrollController({
         slotCount: 60,
         nowMs: () => clockMs,
-        onChange: frame => observedShifts.push(frame.shiftSlots),
+        onChange: (frame) => observedShifts.push(frame.shiftSlots),
       });
 
       // Initial render snaps with zero tickers.
-      ctrl.update({ primary: s1, latestBucketId: 100, bucketSeconds: 1, resetKey: "60s", revision: 1, reducedMotion: false });
+      ctrl.update({
+        primary: s1,
+        latestBucketId: 100,
+        bucketSeconds: 1,
+        resetKey: "60s",
+        revision: 1,
+        reducedMotion: false,
+      });
       expect(activeMotionTickerCount()).toBe(0);
       expect(ctrl.state().shiftSlots).toBe(0);
 
       // Proven delta === 1 starts scroll ticker and captures exitingValue (1).
-      ctrl.update({ primary: s2, latestBucketId: 101, bucketSeconds: 1, resetKey: "60s", revision: 2, reducedMotion: false });
+      ctrl.update({
+        primary: s2,
+        latestBucketId: 101,
+        bucketSeconds: 1,
+        resetKey: "60s",
+        revision: 2,
+        reducedMotion: false,
+      });
       expect(activeMotionTickerCount()).toBe(1);
       expect(ctrl.state().shiftSlots).toBe(1);
       expect(ctrl.state().exitingPrimary).toBe(1);
@@ -1604,7 +1891,14 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
       expect(activeMotionTickerCount()).toBe(1);
 
       // delta === 0 in-place update must NOT restart the active scroll back to 1.
-      ctrl.update({ primary: s2, latestBucketId: 101, bucketSeconds: 1, resetKey: "60s", revision: 3, reducedMotion: false });
+      ctrl.update({
+        primary: s2,
+        latestBucketId: 101,
+        bucketSeconds: 1,
+        resetKey: "60s",
+        revision: 3,
+        reducedMotion: false,
+      });
       expect(ctrl.state().shiftSlots).toBeCloseTo(0.6, 4);
       expect(activeMotionTickerCount()).toBe(1);
 
@@ -1617,7 +1911,14 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
 
       // Unmount (dispose) while mid-flight unregisters cleanly.
       const s3 = Array.from({ length: 60 }, (_, i) => i + 3);
-      ctrl.update({ primary: s3, latestBucketId: 102, bucketSeconds: 1, resetKey: "60s", revision: 4, reducedMotion: false });
+      ctrl.update({
+        primary: s3,
+        latestBucketId: 102,
+        bucketSeconds: 1,
+        resetKey: "60s",
+        revision: 4,
+        reducedMotion: false,
+      });
       expect(activeMotionTickerCount()).toBe(1);
       ctrl.dispose();
       expect(activeMotionTickerCount()).toBe(0);
@@ -1628,8 +1929,22 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
         nowMs: () => clockMs,
         onChange: () => {},
       });
-      reducedCtrl.update({ primary: s1, latestBucketId: 100, bucketSeconds: 1, resetKey: "60s", revision: 1, reducedMotion: true });
-      reducedCtrl.update({ primary: s2, latestBucketId: 101, bucketSeconds: 1, resetKey: "60s", revision: 2, reducedMotion: true });
+      reducedCtrl.update({
+        primary: s1,
+        latestBucketId: 100,
+        bucketSeconds: 1,
+        resetKey: "60s",
+        revision: 1,
+        reducedMotion: true,
+      });
+      reducedCtrl.update({
+        primary: s2,
+        latestBucketId: 101,
+        bucketSeconds: 1,
+        resetKey: "60s",
+        revision: 2,
+        reducedMotion: true,
+      });
       expect(reducedCtrl.state().shiftSlots).toBe(0);
       expect(activeMotionTickerCount()).toBe(0);
       reducedCtrl.dispose();
@@ -1653,9 +1968,16 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
       menu: null,
       ...overrides,
     });
-    const nm = mkTray(":1.42/org/ayatana/NotificationItem/nm_applet", { app_id: "nm-applet", title: "Network" });
+    const nm = mkTray(":1.42/org/ayatana/NotificationItem/nm_applet", {
+      app_id: "nm-applet",
+      title: "Network",
+    });
     const iconOnly = mkTray(":1.50/StatusNotifierItem", { icon_name: "dropboxstatus-idle" });
-    const transient = mkTray(":1.99/StatusNotifierItem", { app_id: "  ", icon_name: "", title: null });
+    const transient = mkTray(":1.99/StatusNotifierItem", {
+      app_id: "  ",
+      icon_name: "",
+      title: null,
+    });
 
     expect(trayRuleKey(nm)).toBe("nm-applet");
     expect(trayRuleKey(iconOnly)).toBe("dropboxstatus-idle");
@@ -1679,9 +2001,9 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
         steam: "hide",
       },
     });
-    expect(partitioned.visible.map(i => i.id)).toEqual([nm.id]);
-    expect(partitioned.collapsed.map(i => i.id)).toEqual([iconOnly.id, transient.id]);
-    expect(partitioned.hidden.map(i => i.id)).toEqual([hiddenItem.id]);
+    expect(partitioned.visible.map((i) => i.id)).toEqual([nm.id]);
+    expect(partitioned.collapsed.map((i) => i.id)).toEqual([iconOnly.id, transient.id]);
+    expect(partitioned.hidden.map((i) => i.id)).toEqual([hiddenItem.id]);
   });
 
   test("supportsTimedKeepAwake, supportsOsSleepBlock, and formatKeepAwakeRemaining handle mixed daemon versions", () => {
@@ -1712,14 +2034,18 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
     expect(supportsOsSleepBlock(baseline168f8bf)).toBe(false);
 
     // Current daemon snapshot with OS sleep_block_status.
-    expect(supportsOsSleepBlock({
-      ...baseline168f8bf,
-      sleep_block_status: { status: "held" },
-    })).toBe(true);
-    expect(supportsOsSleepBlock({
-      ...baseline168f8bf,
-      sleep_block_status: { status: "unavailable", reason: "logind denied" },
-    })).toBe(true);
+    expect(
+      supportsOsSleepBlock({
+        ...baseline168f8bf,
+        sleep_block_status: { status: "held" },
+      }),
+    ).toBe(true);
+    expect(
+      supportsOsSleepBlock({
+        ...baseline168f8bf,
+        sleep_block_status: { status: "unavailable", reason: "logind denied" },
+      }),
+    ).toBe(true);
 
     expect(formatKeepAwakeRemaining(null, 1_000)).toBe("Always on");
     expect(formatKeepAwakeRemaining(1_000 + 42 * 60_000, 1_000)).toBe("42m left");
@@ -1752,12 +2078,12 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
     expect(notificationGroupKey(mkNotif(9, "   "))).toBe("unnamed:9");
     const grouped = groupNotificationPopups(popups, 3);
     expect(grouped.groups.length).toBe(3);
-    expect(grouped.groups.map(g => g.appKey)).toEqual([
+    expect(grouped.groups.map((g) => g.appKey)).toEqual([
       "desktop:slack-work",
       "desktop:slack-personal",
       "desktop:discord",
     ]);
-    expect(grouped.groups[0]!.items.map(i => i.id)).toEqual([1, 5]);
+    expect(grouped.groups[0]!.items.map((i) => i.id)).toEqual([1, 5]);
     expect(grouped.overflowCount).toBe(1);
   });
 
@@ -1789,23 +2115,65 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
       hidden: false,
       capabilities: ["activate"] as const,
     }));
-    expect(niriUnnamed.map((ws, idx) => resolveWorkspaceLabel(ws, true, idx))).toEqual(["1", "2", "3", "4"]);
-    expect(niriUnnamed.map((ws, idx) => resolveWorkspaceLabel(ws, false, idx))).toEqual(["", "", "", ""]);
+    expect(niriUnnamed.map((ws, idx) => resolveWorkspaceLabel(ws, true, idx))).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+    ]);
+    expect(niriUnnamed.map((ws, idx) => resolveWorkspaceLabel(ws, false, idx))).toEqual([
+      "",
+      "",
+      "",
+      "",
+    ]);
     expect(resolveWorkspaceLabel({ ...niriUnnamed[2]!, name: "work" }, false, 2)).toBe("work");
 
     const slots = [
-      { id: "ai-default", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "default", outputId: "DP-1" },
-      { id: "ai-primary", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "primary", outputId: "DP-1", scopedOutputId: "DP-1" },
-      { id: "ai-hdmi", entryId: "z-shell/ai-usage:bar-quota", instanceSlug: "secondary", outputId: "HDMI-A-1", scopedOutputId: "HDMI-A-1" },
-      { id: "weather", entryId: "acme/weather:bar-temp", instanceSlug: "default", outputId: "DP-1" },
-      { id: "clock-extra", entryId: "acme/extra:widget", instanceSlug: "default", outputId: "DP-1" },
+      {
+        id: "ai-default",
+        entryId: "z-shell/ai-usage:bar-quota",
+        instanceSlug: "default",
+        outputId: "DP-1",
+      },
+      {
+        id: "ai-primary",
+        entryId: "z-shell/ai-usage:bar-quota",
+        instanceSlug: "primary",
+        outputId: "DP-1",
+        scopedOutputId: "DP-1",
+      },
+      {
+        id: "ai-hdmi",
+        entryId: "z-shell/ai-usage:bar-quota",
+        instanceSlug: "secondary",
+        outputId: "HDMI-A-1",
+        scopedOutputId: "HDMI-A-1",
+      },
+      {
+        id: "weather",
+        entryId: "acme/weather:bar-temp",
+        instanceSlug: "default",
+        outputId: "DP-1",
+      },
+      {
+        id: "clock-extra",
+        entryId: "acme/extra:widget",
+        instanceSlug: "default",
+        outputId: "DP-1",
+      },
     ] as const;
 
     // Default (no [bar.plugins]): non-hidden widgets fall back to right zone in registration order.
     const defaultZones = partitionPluginBarWidgets(slots, undefined, { id: "DP-1", name: "DP-1" });
     expect(defaultZones.left).toEqual([]);
     expect(defaultZones.center).toEqual([]);
-    expect(defaultZones.right.map(s => s.id)).toEqual(["ai-default", "ai-primary", "weather", "clock-extra"]);
+    expect(defaultZones.right.map((s) => s.id)).toEqual([
+      "ai-default",
+      "ai-primary",
+      "weather",
+      "clock-extra",
+    ]);
 
     // Configured [bar.plugins]: explicit left/center/right/hidden + output matching, unassigned falls back to right.
     const configured = partitionPluginBarWidgets(
@@ -1818,18 +2186,36 @@ describe("System Monitor telemetry helpers, chart paths & backwards compatibilit
       },
       { id: "dp-1", name: "DP-1" },
     );
-    expect(configured.left.map(s => s.id)).toEqual(["ai-default"]);
-    expect(configured.center.map(s => s.id)).toEqual(["ai-primary"]);
-    expect(configured.right.map(s => s.id)).toEqual(["clock-extra"]);
+    expect(configured.left.map((s) => s.id)).toEqual(["ai-default"]);
+    expect(configured.center.map((s) => s.id)).toEqual(["ai-primary"]);
+    expect(configured.right.map((s) => s.id)).toEqual(["clock-extra"]);
   });
 });
 
 test("plugin bar widget edits keep logical instances distinct and match live bar order", () => {
   const monitor = { id: "dp-1", name: "DP-1" };
   const registrations = [
-    { id: "weather", entryId: "acme/weather:widget", instanceSlug: "default", title: "Weather", outputId: "dp-1" },
-    { id: "weather", entryId: "acme/weather:widget", instanceSlug: "default", title: "Weather", outputId: "hdmi-1" },
-    { id: "weather-dp-1", entryId: "acme/weather:widget", instanceSlug: "default", outputId: "dp-1", scopedOutputId: "dp-1" },
+    {
+      id: "weather",
+      entryId: "acme/weather:widget",
+      instanceSlug: "default",
+      title: "Weather",
+      outputId: "dp-1",
+    },
+    {
+      id: "weather",
+      entryId: "acme/weather:widget",
+      instanceSlug: "default",
+      title: "Weather",
+      outputId: "hdmi-1",
+    },
+    {
+      id: "weather-dp-1",
+      entryId: "acme/weather:widget",
+      instanceSlug: "default",
+      outputId: "dp-1",
+      scopedOutputId: "dp-1",
+    },
     { id: "cpu", entryId: "acme/meters:cpu", instanceSlug: "default", outputId: "dp-1" },
   ];
   const scoped = { entry: "acme/weather:widget", instance: "default", output: "DP-1" };
@@ -1837,9 +2223,14 @@ test("plugin bar widget edits keep logical instances distinct and match live bar
   const rows = buildPluginBarWidgetRows(registrations, config, [monitor]);
   expect(rows.left[0]).toMatchObject({ entry: "acme/missing:widget", mounted: false, saved: true });
   expect(rows.center[0]).toMatchObject({
-    entry: "acme/weather:widget", instance: "default", explicitInstance: true, output: "DP-1", mounted: true, saved: true,
+    entry: "acme/weather:widget",
+    instance: "default",
+    explicitInstance: true,
+    output: "DP-1",
+    mounted: true,
+    saved: true,
   });
-  expect(rows.right.map(row => [row.entry, row.title, row.output, row.saved])).toEqual([
+  expect(rows.right.map((row) => [row.entry, row.title, row.output, row.saved])).toEqual([
     ["acme/weather:widget", "Weather", undefined, false],
     ["acme/meters:cpu", undefined, undefined, false],
   ]);
@@ -1847,51 +2238,78 @@ test("plugin bar widget edits keep logical instances distinct and match live bar
   const reordered = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "reorder", by: -1 });
   expect(reordered).toEqual({ right: ["acme/meters:cpu", "acme/weather:widget"] });
   const live = partitionPluginBarWidgets(registrations, { ...config, ...reordered }, monitor);
-  expect(live.right.map(slot => slot.id)).toEqual(["cpu", "weather"]);
-  expect(live.center.map(slot => slot.id)).toEqual(["weather-dp-1"]);
+  expect(live.right.map((slot) => slot.id)).toEqual(["cpu", "weather"]);
+  expect(live.center.map((slot) => slot.id)).toEqual(["weather-dp-1"]);
 
   const hide = patchPluginBarWidgetLayout(rows, rows.center[0]!, { kind: "move", zone: "hidden" });
   expect(hide).toEqual({ center: [], hidden: [scoped] });
   const hidden = partitionPluginBarWidgets(registrations, { ...config, ...hide }, monitor);
   expect(hidden.center).toEqual([]);
-  expect(hidden.right.map(slot => slot.id)).toEqual(["weather", "cpu"]);
+  expect(hidden.right.map((slot) => slot.id)).toEqual(["weather", "cpu"]);
 
   expect(patchPluginBarWidgetLayout(rows, rows.left[0]!, { kind: "reset" })).toEqual({ left: [] });
 });
 
 test("connector and ID selectors also match registrations scoped by connector name", () => {
   const monitor = { id: "dp-1", name: "DP-1" };
-  const slot = { id: "weather", entryId: "acme/weather:widget", instanceSlug: "default", outputId: "dp-1", scopedOutputId: "DP-1" };
-  const config = { left: [{ entry: slot.entryId, instance: "default", output: "dp-1" }], center: [], right: [], hidden: [] };
+  const slot = {
+    id: "weather",
+    entryId: "acme/weather:widget",
+    instanceSlug: "default",
+    outputId: "dp-1",
+    scopedOutputId: "DP-1",
+  };
+  const config = {
+    left: [{ entry: slot.entryId, instance: "default", output: "dp-1" }],
+    center: [],
+    right: [],
+    hidden: [],
+  };
   const rows = buildPluginBarWidgetRows([slot], config, [monitor]);
   expect(rows.left[0]).toMatchObject({ output: "dp-1", mounted: true });
   expect(rows.right).toEqual([]);
   expect(partitionPluginBarWidgets([slot], config, monitor).left).toEqual([slot]);
-  expect(partitionPluginBarWidgets([slot], config, { id: "hdmi-1", name: "HDMI-A-1" }).left).toEqual([]);
+  expect(
+    partitionPluginBarWidgets([slot], config, { id: "hdmi-1", name: "HDMI-A-1" }).left,
+  ).toEqual([]);
 });
 
 test("instances without slugs use their composed IDs and deduplicate only monitor clones", () => {
   const entry = "acme/weather:widget";
   const first = { id: "w1", entryId: entry, outputId: "dp-1" };
   const second = { id: "w2", entryId: entry, outputId: "dp-1" };
-  const slots = [first, second, { ...first, outputId: "hdmi-1" }, { ...second, outputId: "hdmi-1" }];
+  const slots = [
+    first,
+    second,
+    { ...first, outputId: "hdmi-1" },
+    { ...second, outputId: "hdmi-1" },
+  ];
   const config = { left: [], center: [], right: [], hidden: [] };
   const rows = buildPluginBarWidgetRows(slots, config);
-  expect(rows.right.map(row => row.instance)).toEqual(["w1", "w2"]);
+  expect(rows.right.map((row) => row.instance)).toEqual(["w1", "w2"]);
   const patch = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "move", zone: "center" });
   expect(patch).toEqual({ center: [{ entry, instance: "w2" }] });
   for (const id of ["dp-1", "hdmi-1"]) {
     const bar = partitionPluginBarWidgets(slots, { ...config, ...patch }, { id });
-    expect(bar.center.map(slot => slot.id)).toEqual(["w2"]);
-    expect(bar.right.map(slot => slot.id)).toEqual(["w1"]);
+    expect(bar.center.map((slot) => slot.id)).toEqual(["w2"]);
+    expect(bar.right.map((slot) => slot.id)).toEqual(["w1"]);
   }
 });
 
 test("reorder writes only the saved rules and any implicit prefix needed to preserve live order", () => {
   const monitor = { id: "dp-1" };
-  const [a, b, c, d, e] = ["acme/meters:a", "acme/meters:b", "acme/meters:c", "acme/meters:d", "acme/meters:e"] as const;
-  const slots = [a, b, c, d, e].map(entryId => ({
-    id: entryId.slice(-1), entryId, instanceSlug: "default", outputId: monitor.id,
+  const [a, b, c, d, e] = [
+    "acme/meters:a",
+    "acme/meters:b",
+    "acme/meters:c",
+    "acme/meters:d",
+    "acme/meters:e",
+  ] as const;
+  const slots = [a, b, c, d, e].map((entryId) => ({
+    id: entryId.slice(-1),
+    entryId,
+    instanceSlug: "default",
+    outputId: monitor.id,
   }));
   const explicit = { entry: a, instance: "default" };
   const config = { left: [], center: [], right: [explicit, b], hidden: [] };
@@ -1900,15 +2318,27 @@ test("reorder writes only the saved rules and any implicit prefix needed to pres
   const savedSwap = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "reorder", by: -1 });
   expect(savedSwap).toEqual({ right: [b, explicit] });
 
-  const crossesBoundary = patchPluginBarWidgetLayout(rows, rows.right[1]!, { kind: "reorder", by: 1 });
+  const crossesBoundary = patchPluginBarWidgetLayout(rows, rows.right[1]!, {
+    kind: "reorder",
+    by: 1,
+  });
   expect(crossesBoundary).toEqual({ right: [explicit, c, b] });
-  expect(partitionPluginBarWidgets(slots, { ...config, ...crossesBoundary }, monitor).right.map(slot => slot.id))
-    .toEqual(["a", "c", "b", "d", "e"]);
+  expect(
+    partitionPluginBarWidgets(slots, { ...config, ...crossesBoundary }, monitor).right.map(
+      (slot) => slot.id,
+    ),
+  ).toEqual(["a", "c", "b", "d", "e"]);
 
-  const implicitSwap = patchPluginBarWidgetLayout(rows, rows.right[3]!, { kind: "reorder", by: -1 });
+  const implicitSwap = patchPluginBarWidgetLayout(rows, rows.right[3]!, {
+    kind: "reorder",
+    by: -1,
+  });
   expect(implicitSwap).toEqual({ right: [explicit, b, d, c] });
-  expect(partitionPluginBarWidgets(slots, { ...config, ...implicitSwap }, monitor).right.map(slot => slot.id))
-    .toEqual(["a", "b", "d", "c", "e"]);
+  expect(
+    partitionPluginBarWidgets(slots, { ...config, ...implicitSwap }, monitor).right.map(
+      (slot) => slot.id,
+    ),
+  ).toEqual(["a", "b", "d", "c", "e"]);
 });
 
 describe("isSessionLockActive & buildDockItems desktopId", () => {
@@ -1935,14 +2365,16 @@ describe("isSessionLockActive & buildDockItems desktopId", () => {
       { id: "org.mozilla.firefox.desktop", title: "Firefox", startup_wm_class: "firefox" },
     ];
     const dock = buildDockItems(["firefox"], [], catalog);
-    expect(dock.pinned).toEqual([{
-      appId: "firefox",
-      desktopId: "org.mozilla.firefox.desktop",
-      title: "Firefox",
-      pinned: true,
-      windows: [],
-      focused: false,
-    }]);
+    expect(dock.pinned).toEqual([
+      {
+        appId: "firefox",
+        desktopId: "org.mozilla.firefox.desktop",
+        title: "Firefox",
+        pinned: true,
+        windows: [],
+        focused: false,
+      },
+    ]);
   });
 
   test("hasTrayMenu and isTraySubmenuNode support lazy SNI menus and empty submenu descriptors", () => {

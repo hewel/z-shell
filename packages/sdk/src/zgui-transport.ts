@@ -15,41 +15,43 @@ export function createZguiSocketTransport(
   let closed = false;
 
   // Own the cleanup here so closing explicitly and then disposing the owner only closes once.
-  const socket = runWithOwner(null, () => connectUnixSocket(path, {
-    framing: "line",
-    onMessage(line) {
-      if (closed) return;
-      for (const listener of [...lineListeners]) {
-        try {
-          listener(line);
-        } catch {
-          // One listener must not interrupt delivery to the others.
+  const socket = runWithOwner(null, () =>
+    connectUnixSocket(path, {
+      framing: "line",
+      onMessage(line) {
+        if (closed) return;
+        for (const listener of [...lineListeners]) {
+          try {
+            listener(line);
+          } catch {
+            // One listener must not interrupt delivery to the others.
+          }
+          if (closed) break;
         }
-        if (closed) break;
-      }
-    },
-    onClose(error) {
-      if (closed) return;
-      closed = true;
-      const listeners = [...closeListeners];
-      lineListeners.clear();
-      closeListeners.clear();
-      if (error !== null) {
-        try {
-          options?.onError?.(error);
-        } catch {
-          // The error hook must not prevent close notification.
+      },
+      onClose(error) {
+        if (closed) return;
+        closed = true;
+        const listeners = [...closeListeners];
+        lineListeners.clear();
+        closeListeners.clear();
+        if (error !== null) {
+          try {
+            options?.onError?.(error);
+          } catch {
+            // The error hook must not prevent close notification.
+          }
         }
-      }
-      for (const listener of listeners) {
-        try {
-          listener();
-        } catch {
-          // Deliver close to all listeners even if one fails.
+        for (const listener of listeners) {
+          try {
+            listener();
+          } catch {
+            // Deliver close to all listeners even if one fails.
+          }
         }
-      }
-    },
-  }));
+      },
+    }),
+  );
 
   function close(): void {
     if (closed) return;
@@ -73,11 +75,15 @@ export function createZguiSocketTransport(
     },
     onLine(listener: (line: string) => void): Unsubscribe {
       if (!closed) lineListeners.add(listener);
-      return () => { lineListeners.delete(listener); };
+      return () => {
+        lineListeners.delete(listener);
+      };
     },
     onClose(listener: () => void): Unsubscribe {
       if (!closed) closeListeners.add(listener);
-      return () => { closeListeners.delete(listener); };
+      return () => {
+        closeListeners.delete(listener);
+      };
     },
     close,
   };

@@ -1,10 +1,31 @@
-import { Show, createEffect, createMemo, createSignal, focus, registerDismissLayer, type Accessor, type NativeChild, type NativeNode } from "@hewel/zgui";
+import {
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  focus,
+  registerDismissLayer,
+  type Accessor,
+  type NativeChild,
+  type NativeNode,
+} from "@hewel/zgui";
 import { M3Button, M3DialogShell } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
-import { createRetainedPresence, dialogMotionStyle, scrimBackdrop, useMotionScheme, type M3Spring } from "../motion.ts";
+import {
+  createRetainedPresence,
+  dialogMotionStyle,
+  scrimBackdrop,
+  useMotionScheme,
+  type M3Spring,
+} from "../motion.ts";
 import { useShellStore } from "../store.ts";
-import { POWER_DIALOG_COPY, isSessionLockActive, resolveMonitorLogicalSize, type PowerConfirmAction } from "../topics.ts";
+import {
+  POWER_DIALOG_COPY,
+  isSessionLockActive,
+  resolveMonitorLogicalSize,
+  type PowerConfirmAction,
+} from "../topics.ts";
 import styles from "./PowerDialog.module.css";
 
 function PowerDialogContent(props: {
@@ -19,20 +40,33 @@ function PowerDialogContent(props: {
 
   function confirm(): void {
     switch (props.action()) {
-      case "lock": void invokePublic("lock.request", {}); break;
-      case "suspend": void invokeHost("host.suspend", {}); break;
-      case "reboot": void invokeHost("power.reboot"); break;
-      case "poweroff": void invokeHost("power.poweroff"); break;
-      case "logout": void invokeHost("power.logout"); break;
+      case "lock":
+        void invokePublic("lock.request", {});
+        break;
+      case "suspend":
+        void invokeHost("host.suspend", {});
+        break;
+      case "reboot":
+        void invokeHost("power.reboot");
+        break;
+      case "poweroff":
+        void invokeHost("power.poweroff");
+        break;
+      case "logout":
+        void invokeHost("power.logout");
+        break;
     }
     closePowerDialog();
   }
 
   const scheme = useMotionScheme();
   const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
-  createEffect(cardNode, node => {
+  createEffect(cardNode, (node) => {
     if (!node) return;
-    const handle = registerDismissLayer(node, closePowerDialog, { layer: "modal", dismissOnOutsidePress: false });
+    const handle = registerDismissLayer(node, closePowerDialog, {
+      layer: "modal",
+      dismissOnOutsidePress: false,
+    });
     return () => handle.dispose();
   });
 
@@ -55,25 +89,46 @@ function PowerDialogContent(props: {
             <ShellIcon
               name={copy().icon}
               size={22}
-              color={copy().destructive ? "var(--color-on-error-container)" : "var(--color-on-primary-container)"}
+              color={
+                copy().destructive
+                  ? "var(--color-on-error-container)"
+                  : "var(--color-on-primary-container)"
+              }
             />
           ),
         }}
         style={{
           padding: "24px",
           gap: "14px",
-          ...dialogMotionStyle(props.spatial(), { opacity: props.opacity(), reduced: scheme() === "reduced", fromScale: 0.92, fromY: 0 }),
+          ...dialogMotionStyle(props.spatial(), {
+            opacity: props.opacity(),
+            reduced: scheme() === "reduced",
+            fromScale: 0.92,
+            fromY: 0,
+          }),
         }}
       >
-        <text testId="power-dialog-title" role="heading" class={styles.title}>{copy().title}</text>
+        <text testId="power-dialog-title" role="heading" class={styles.title}>
+          {copy().title}
+        </text>
         <text testId="power-dialog-desc" class={styles.description}>
           {copy().description}
         </text>
         <row class={styles.actions}>
-          <M3Button testId="power-dialog-cancel" variant="outlined" neutral onClick={closePowerDialog} ref={node => focus(node)}>
+          <M3Button
+            testId="power-dialog-cancel"
+            variant="outlined"
+            neutral
+            onClick={closePowerDialog}
+            ref={(node) => focus(node)}
+          >
             Cancel
           </M3Button>
-          <M3Button testId="power-dialog-confirm" variant={copy().destructive ? "destructive" : "filled"} onClick={confirm}>
+          <M3Button
+            testId="power-dialog-confirm"
+            variant={copy().destructive ? "destructive" : "filled"}
+            onClick={confirm}
+          >
             {copy().confirmLabel}
           </M3Button>
         </row>
@@ -83,7 +138,8 @@ function PowerDialogContent(props: {
 }
 
 export function PowerDialog(): NativeChild {
-  const { monitors, outputs, pendingPowerAction, powerDialogMonitor, sessionLock } = useShellStore();
+  const { monitors, outputs, pendingPowerAction, powerDialogMonitor, sessionLock } =
+    useShellStore();
   const scheme = useMotionScheme();
   const locked = () => isSessionLockActive(sessionLock.data());
   const target = createMemo(() => {
@@ -102,18 +158,33 @@ export function PowerDialog(): NativeChild {
 
   return (
     <Show when={presence.value()?.output} keyed>
-      {output => {
+      {(output) => {
         const size = createMemo(() => {
-          const monitor = monitors().find(candidate => candidate.id === output);
-          return monitor ? resolveMonitorLogicalSize(monitor, outputs.data()) : { width: 1280, height: 720 };
+          const monitor = monitors().find((candidate) => candidate.id === output);
+          return monitor
+            ? resolveMonitorLogicalSize(monitor, outputs.data())
+            : { width: 1280, height: 720 };
         });
         return (
           <Show when={presence.value()}>
-            {entry => (
-              <ShellLayerSurface namespace="z-shell-overlay" name="power-dialog" output={output} layer="overlay"
-                anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
-                exclusiveZone={-1} keyboard="exclusive">
-                <PowerDialogContent action={() => entry().action} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
+            {(entry) => (
+              <ShellLayerSurface
+                namespace="z-shell-overlay"
+                name="power-dialog"
+                output={output}
+                layer="overlay"
+                anchor={["top", "bottom", "left", "right"]}
+                width={size().width}
+                height={size().height}
+                exclusiveZone={-1}
+                keyboard="exclusive"
+              >
+                <PowerDialogContent
+                  action={() => entry().action}
+                  inert={!presence.present()}
+                  spatial={presence.progress}
+                  opacity={presence.opacity}
+                />
               </ShellLayerSurface>
             )}
           </Show>

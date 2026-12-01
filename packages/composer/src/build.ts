@@ -21,7 +21,9 @@ export interface BuildShellOptions {
   readonly development?: boolean;
 }
 
-export async function buildShellApplication(options: BuildShellOptions): Promise<PublishedApplication> {
+export async function buildShellApplication(
+  options: BuildShellOptions,
+): Promise<PublishedApplication> {
   const extra = options.extraCapabilities;
   if (extra !== undefined && ("sessionLock" in extra || "session_lock" in extra)) {
     throw new Error("sessionLock is never grantable through plugin composition");
@@ -29,12 +31,18 @@ export async function buildShellApplication(options: BuildShellOptions): Promise
   const buildOptions: BuildApplicationOptions = {
     appDirectory: options.appDirectory,
     ...(options.root === undefined ? {} : { root: options.root }),
-    ...(options.capabilitiesFile === undefined ? {} : { capabilitiesFile: options.capabilitiesFile }),
-    ...(extra === undefined ? {} : {
-      // Normalization returns fresh arrays; expose the mutable view required by zgui-build.
-      extraCapabilities: normalizeHostCapabilities(extra) as Capabilities,
-    }),
-    ...(options.cssModuleInclude === undefined ? {} : { cssModuleInclude: options.cssModuleInclude }),
+    ...(options.capabilitiesFile === undefined
+      ? {}
+      : { capabilitiesFile: options.capabilitiesFile }),
+    ...(extra === undefined
+      ? {}
+      : {
+          // Normalization returns fresh arrays; expose the mutable view required by zgui-build.
+          extraCapabilities: normalizeHostCapabilities(extra) as Capabilities,
+        }),
+    ...(options.cssModuleInclude === undefined
+      ? {}
+      : { cssModuleInclude: options.cssModuleInclude }),
     ...(options.development === undefined ? {} : { development: options.development }),
   };
   return buildApplication(options.app ?? "shell", buildOptions);
@@ -53,14 +61,18 @@ export interface ComposeAndBuildResult {
   readonly published: PublishedApplication;
 }
 
-export async function composeAndBuildShell(options: ComposeAndBuildOptions): Promise<ComposeAndBuildResult> {
+export async function composeAndBuildShell(
+  options: ComposeAndBuildOptions,
+): Promise<ComposeAndBuildResult> {
   const compose = composePlugins(options);
   const published = await buildShellApplication({
     ...(options.app === undefined ? {} : { app: options.app }),
     appDirectory: options.appDirectory,
     ...(options.root === undefined ? {} : { root: options.root }),
     capabilitiesFile: join(options.outDir, "manifest-capabilities.json"),
-    ...(options.cssModuleInclude === undefined ? {} : { cssModuleInclude: options.cssModuleInclude }),
+    ...(options.cssModuleInclude === undefined
+      ? {}
+      : { cssModuleInclude: options.cssModuleInclude }),
     ...(options.development === undefined ? {} : { development: options.development }),
   });
   return { compose, published };

@@ -24,12 +24,18 @@ function PluginWidgetRow(props: {
 }): NativeChild {
   const scope = createMemo(() => {
     const { output, instance, explicitInstance } = props.widget;
-    return [output, explicitInstance || instance !== "default" ? instance : undefined].filter(Boolean).join(" · ");
+    return [output, explicitInstance || instance !== "default" ? instance : undefined]
+      .filter(Boolean)
+      .join(" · ");
   });
   const title = () => props.widget.title ?? props.widget.entry;
-  const label = () => scope() ? `${title()} (${scope()})` : title();
-  const canReorder = () => props.widget.zone !== "hidden" && props.mountedIndex >= 0 && props.mountedCount > 1;
-  const zoneLabel = () => props.widget.zone === "hidden" ? "Hidden" : props.options.find(option => option.id === props.widget.zone)?.label;
+  const label = () => (scope() ? `${title()} (${scope()})` : title());
+  const canReorder = () =>
+    props.widget.zone !== "hidden" && props.mountedIndex >= 0 && props.mountedCount > 1;
+  const zoneLabel = () =>
+    props.widget.zone === "hidden"
+      ? "Hidden"
+      : props.options.find((option) => option.id === props.widget.zone)?.label;
   return (
     <row testId={`bar-plugins-row-${props.widget.key}`} class={styles.widgetRow}>
       <column class={styles.identity}>
@@ -38,39 +44,55 @@ function PluginWidgetRow(props: {
           <text class={styles.entryId}>{props.widget.entry}</text>
         </Show>
         <row class={styles.badges}>
-          <box class={styles.badge}><text class={styles.hint}>{zoneLabel()}</text></box>
+          <box class={styles.badge}>
+            <text class={styles.hint}>{zoneLabel()}</text>
+          </box>
           <Show when={scope()}>
-            {value => <box class={styles.badge}><text class={styles.hint}>{value()}</text></box>}
+            {(value) => (
+              <box class={styles.badge}>
+                <text class={styles.hint}>{value()}</text>
+              </box>
+            )}
           </Show>
         </row>
       </column>
       <row class={styles.actions}>
-        <Show when={props.widget.mounted} fallback={
-          <box class={styles.badge}><text class={styles.hint}>Not mounted</text></box>
-        }>
+        <Show
+          when={props.widget.mounted}
+          fallback={
+            <box class={styles.badge}>
+              <text class={styles.hint}>Not mounted</text>
+            </box>
+          }
+        >
           <box class={styles.zones}>
             <M3SegmentedControl
               compact
               ariaLabel={`Placement for ${label()}`}
-              options={props.options.map(option => ({
+              options={props.options.map((option) => ({
                 ...option,
                 testId: `bar-plugins-set-${props.widget.key}-${option.id}`,
               }))}
               value={props.widget.zone}
-              onChange={zone => props.onEdit({ kind: "move", zone })}
+              onChange={(zone) => props.onEdit({ kind: "move", zone })}
             />
           </box>
           <row class={styles.orderActions}>
             <Show when={canReorder()}>
               <M3IconButton
-                size="sm" variant="standard" testId={`bar-plugins-up-${props.widget.key}`}
-                ariaLabel={`Move ${label()} up`} disabled={props.disabled || props.mountedIndex === 0}
+                size="sm"
+                variant="standard"
+                testId={`bar-plugins-up-${props.widget.key}`}
+                ariaLabel={`Move ${label()} up`}
+                disabled={props.disabled || props.mountedIndex === 0}
                 onClick={() => props.onEdit({ kind: "reorder", by: -1 })}
               >
                 <ShellIcon name="expandLess" size={16} />
               </M3IconButton>
               <M3IconButton
-                size="sm" variant="standard" testId={`bar-plugins-down-${props.widget.key}`}
+                size="sm"
+                variant="standard"
+                testId={`bar-plugins-down-${props.widget.key}`}
                 ariaLabel={`Move ${label()} down`}
                 disabled={props.disabled || props.mountedIndex === props.mountedCount - 1}
                 onClick={() => props.onEdit({ kind: "reorder", by: 1 })}
@@ -83,8 +105,11 @@ function PluginWidgetRow(props: {
         <box class={styles.removeSlot}>
           <Show when={props.widget.saved}>
             <M3Button
-              size="sm" variant="text" testId={`bar-plugins-reset-${props.widget.key}`}
-              ariaLabel={`Remove saved rule for ${label()}`} disabled={props.disabled}
+              size="sm"
+              variant="text"
+              testId={`bar-plugins-reset-${props.widget.key}`}
+              ariaLabel={`Remove saved rule for ${label()}`}
+              disabled={props.disabled}
               onClick={() => props.onEdit({ kind: "reset" })}
             >
               <text>Remove saved rule</text>
@@ -98,17 +123,22 @@ function PluginWidgetRow(props: {
 
 export function PluginWidgetsView(props: { readonly onBack: () => void }): NativeChild {
   const { settings, monitors, pluginBarWidgets, invokeHostResult } = useShellStore();
-  const rows = createMemo(() => buildPluginBarWidgetRows(pluginBarWidgets(), settings.data()?.bar.plugins, monitors()));
-  const flatRows = createMemo(() => BAR_PLUGIN_ZONES.flatMap(zone => rows()[zone]));
-  const mountedByZone = createMemo(() => new Map(
-    BAR_PLUGIN_ZONES.map(zone => [zone, rows()[zone].filter(widget => widget.mounted)]),
-  ));
+  const rows = createMemo(() =>
+    buildPluginBarWidgetRows(pluginBarWidgets(), settings.data()?.bar.plugins, monitors()),
+  );
+  const flatRows = createMemo(() => BAR_PLUGIN_ZONES.flatMap((zone) => rows()[zone]));
+  const mountedByZone = createMemo(
+    () =>
+      new Map(
+        BAR_PLUGIN_ZONES.map((zone) => [zone, rows()[zone].filter((widget) => widget.mounted)]),
+      ),
+  );
   const options = createMemo(() => barPluginZoneOptions(settings.data()?.bar.position ?? "top"));
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let writePending = false;
   const disabled = () => saving() || settings.data() === undefined;
-  const hasSavedRules = () => flatRows().some(widget => widget.saved);
+  const hasSavedRules = () => flatRows().some((widget) => widget.saved);
 
   const patchBar = async (plugins: Partial<BarPluginsSettings> | null) => {
     // The radio can select on both focus and click before reactive disabled state takes effect.
@@ -125,12 +155,19 @@ export function PluginWidgetsView(props: { readonly onBack: () => void }): Nativ
   return (
     <column testId="settings-bar-plugins-view" class={styles.view}>
       <row class={styles.header}>
-        <M3IconButton size="sm" testId="settings-bar-plugins-back" ariaLabel="Back to Bar and layout" onClick={props.onBack}>
+        <M3IconButton
+          size="sm"
+          testId="settings-bar-plugins-back"
+          ariaLabel="Back to Bar and layout"
+          onClick={props.onBack}
+        >
           <ShellIcon name="arrowLeft" size={16} />
         </M3IconButton>
         <column>
           <row class={styles.headingRow}>
-            <text role="heading" class={styles.heading}>Plugin widgets</text>
+            <text role="heading" class={styles.heading}>
+              Plugin widgets
+            </text>
             <text class={styles.entryId}>[bar.plugins]</text>
           </row>
           <text class={styles.hint}>Move, reorder, or hide widgets on the bar.</text>
@@ -138,25 +175,36 @@ export function PluginWidgetsView(props: { readonly onBack: () => void }): Nativ
       </row>
 
       <Show when={error()}>
-        {message => <text role="alert" class={styles.error}>{message()}</text>}
+        {(message) => (
+          <text role="alert" class={styles.error}>
+            {message()}
+          </text>
+        )}
       </Show>
 
       <scroll class={styles.scrollArea}>
-        <Show when={settings.data() !== undefined} fallback={<text class={styles.hint}>Loading…</text>}>
+        <Show
+          when={settings.data() !== undefined}
+          fallback={<text class={styles.hint}>Loading…</text>}
+        >
           <column class={styles.rulesCard}>
-            <For each={flatRows()} keyed={widget => widget.key} fallback={
-              <text class={styles.empty}>No plugin widgets or saved rules.</text>
-            }>
-              {widget => {
+            <For
+              each={flatRows()}
+              keyed={(widget) => widget.key}
+              fallback={<text class={styles.empty}>No plugin widgets or saved rules.</text>}
+            >
+              {(widget) => {
                 const mounted = () => mountedByZone().get(widget().zone)!;
                 return (
                   <PluginWidgetRow
                     widget={widget()}
                     options={options()}
-                    mountedIndex={mounted().findIndex(candidate => candidate.key === widget().key)}
+                    mountedIndex={mounted().findIndex(
+                      (candidate) => candidate.key === widget().key,
+                    )}
                     mountedCount={mounted().length}
                     disabled={disabled()}
-                    onEdit={change => {
+                    onEdit={(change) => {
                       const patch = patchPluginBarWidgetLayout(rows(), widget(), change);
                       if (patch !== undefined) void patchBar(patch);
                     }}
@@ -174,8 +222,12 @@ export function PluginWidgetsView(props: { readonly onBack: () => void }): Nativ
           <text class={styles.hint}>Removing a rule also removes its instance settings.</text>
         </column>
         <M3Button
-          size="sm" variant="text" testId="bar-plugins-reset-all" ariaLabel="Clear saved rules"
-          disabled={disabled() || !hasSavedRules()} onClick={() => void patchBar(null)}
+          size="sm"
+          variant="text"
+          testId="bar-plugins-reset-all"
+          ariaLabel="Clear saved rules"
+          disabled={disabled() || !hasSavedRules()}
+          onClick={() => void patchBar(null)}
         >
           <text>Clear saved rules</text>
         </M3Button>

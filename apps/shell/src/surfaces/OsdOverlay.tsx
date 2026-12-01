@@ -1,4 +1,17 @@
-import { For, Show, createDelay, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, type Monitor, type NativeChild, type NativeNode } from "@hewel/zgui";
+import {
+  For,
+  Show,
+  createDelay,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+  type Accessor,
+  type Monitor,
+  type NativeChild,
+  type NativeNode,
+} from "@hewel/zgui";
 import { M3Slider } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
@@ -9,7 +22,12 @@ import {
   type M3Spring,
 } from "../motion.ts";
 import { usePinnedOutput, useShellStore } from "../store.ts";
-import { formatSurfaceName, resolveMonitorLogicalSize, type OsdPayload, type WarningFade } from "../topics.ts";
+import {
+  formatSurfaceName,
+  resolveMonitorLogicalSize,
+  type OsdPayload,
+  type WarningFade,
+} from "../topics.ts";
 import styles from "./OsdOverlay.module.css";
 
 function OsdPill(props: {
@@ -22,38 +40,50 @@ function OsdPill(props: {
   const value = () => Math.max(0, Math.min(100, props.osd().value ?? 0));
   const icon = () => {
     const { kind, muted } = props.osd();
-    return kind === "brightness" ? "brightness" : kind === "ime" ? "terminal" : muted ? "volumeMute" : "volumeHigh";
+    return kind === "brightness"
+      ? "brightness"
+      : kind === "ime"
+        ? "terminal"
+        : muted
+          ? "volumeMute"
+          : "volumeHigh";
   };
   onCleanup(() => props.pillRef?.(null));
 
   return (
     <row
-      ref={node => props.pillRef?.(node)}
+      ref={(node) => props.pillRef?.(node)}
       testId="osd-pill"
       role="status"
       ariaLabel={props.osd().label}
       class={styles.osdPill}
       style={{
         opacity: Math.max(0, Math.min(1, props.opacity())),
-        transform: scheme() === "reduced"
-          ? "none"
-          : `translateY(${((1 - props.spatial()) * 12).toFixed(2)}px) scale(${(0.94 + props.spatial() * 0.06).toFixed(4)})`,
+        transform:
+          scheme() === "reduced"
+            ? "none"
+            : `translateY(${((1 - props.spatial()) * 12).toFixed(2)}px) scale(${(0.94 + props.spatial() * 0.06).toFixed(4)})`,
       }}
     >
       <box class={styles.iconWell}>
         <ShellIcon name={icon()} size={18} color="var(--color-on-primary-container)" />
       </box>
-      <Show when={props.osd().kind === "ime"} fallback={
-        <>
-          <M3Slider label={props.osd().label} value={value()} readOnly compact />
-          <row class={styles.valueRow}>
-            <text testId="osd-value" data-tabular="true" class={styles.valueText}>
-              {value()}%
-            </text>
-          </row>
-        </>
-      }>
-        <text testId="osd-label" class={styles.imeLabel}>{props.osd().label}</text>
+      <Show
+        when={props.osd().kind === "ime"}
+        fallback={
+          <>
+            <M3Slider label={props.osd().label} value={value()} readOnly compact />
+            <row class={styles.valueRow}>
+              <text testId="osd-value" data-tabular="true" class={styles.valueText}>
+                {value()}%
+              </text>
+            </row>
+          </>
+        }
+      >
+        <text testId="osd-label" class={styles.imeLabel}>
+          {props.osd().label}
+        </text>
         <text class={styles.imeSubtitle}>Input Method</text>
       </Show>
     </row>
@@ -80,7 +110,10 @@ function IdleScrim(props: {
   );
 }
 
-function IdleWarning(props: { warning: Accessor<WarningFade>; monitors: Accessor<readonly Monitor[]> }): NativeChild {
+function IdleWarning(props: {
+  warning: Accessor<WarningFade>;
+  monitors: Accessor<readonly Monitor[]>;
+}): NativeChild {
   const { outputs } = useShellStore();
   const [seconds, setSeconds] = createSignal(untrack(() => props.warning().fade_seconds));
   // Unrelated idle snapshots can repeat a token; don't restart its countdown.
@@ -101,13 +134,22 @@ function IdleWarning(props: { warning: Accessor<WarningFade>; monitors: Accessor
   });
 
   return (
-    <For each={props.monitors()} keyed={monitor => monitor.id}>
-      {monitor => {
+    <For each={props.monitors()} keyed={(monitor) => monitor.id}>
+      {(monitor) => {
         const size = createMemo(() => resolveMonitorLogicalSize(monitor(), outputs.data()));
         return (
-          <ShellLayerSurface namespace="z-shell-backdrop" name={formatSurfaceName("idle-fade", monitor().id)} output={monitor().id} layer="overlay"
-            anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
-            exclusiveZone={-1} keyboard="none" inputRegion="empty">
+          <ShellLayerSurface
+            namespace="z-shell-backdrop"
+            name={formatSurfaceName("idle-fade", monitor().id)}
+            output={monitor().id}
+            layer="overlay"
+            anchor={["top", "bottom", "left", "right"]}
+            width={size().width}
+            height={size().height}
+            exclusiveZone={-1}
+            keyboard="none"
+            inputRegion="empty"
+          >
             <IdleScrim monitorId={monitor().id} warning={props.warning} seconds={seconds} />
           </ShellLayerSurface>
         );
@@ -134,19 +176,39 @@ export function OsdOverlay(): NativeChild {
   return (
     <>
       <Show when={osdPresence.value()?.output} keyed>
-        {output => {
+        {(output) => {
           const [pillNode, setPillNode] = createSignal<NativeNode | null>(null);
           let disposed = false;
-          onCleanup(() => { disposed = true; });
+          onCleanup(() => {
+            disposed = true;
+          });
           const bindPillRef = (node: NativeNode | null) => {
             if (!disposed) setPillNode(node);
           };
           return (
-            <ShellLayerSurface namespace="z-shell-osd" name="osd-overlay" output={output} layer="overlay" anchor={["bottom"]}
-              margin={{ bottom: 52 }} width={344} height={108} keyboard="none" inputRegion="empty" blurRegion={pillNode() ? [pillNode()!] : "none"}>
+            <ShellLayerSurface
+              namespace="z-shell-osd"
+              name="osd-overlay"
+              output={output}
+              layer="overlay"
+              anchor={["bottom"]}
+              margin={{ bottom: 52 }}
+              width={344}
+              height={108}
+              keyboard="none"
+              inputRegion="empty"
+              blurRegion={pillNode() ? [pillNode()!] : "none"}
+            >
               <box class={styles.osdContainer}>
                 <Show when={osdPresence.value()}>
-                  {entry => <OsdPill osd={() => entry().payload} spatial={osdPresence.progress} opacity={osdPresence.opacity} pillRef={bindPillRef} />}
+                  {(entry) => (
+                    <OsdPill
+                      osd={() => entry().payload}
+                      spatial={osdPresence.progress}
+                      opacity={osdPresence.opacity}
+                      pillRef={bindPillRef}
+                    />
+                  )}
                 </Show>
               </box>
             </ShellLayerSurface>
@@ -154,7 +216,7 @@ export function OsdOverlay(): NativeChild {
         }}
       </Show>
       <Show when={idle.data()?.warning}>
-        {warning => <IdleWarning warning={warning} monitors={monitors} />}
+        {(warning) => <IdleWarning warning={warning} monitors={monitors} />}
       </Show>
     </>
   );

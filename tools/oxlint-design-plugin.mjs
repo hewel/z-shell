@@ -68,7 +68,8 @@ const ROLE_PAIRS = new Map([
 // DESIGN.md rounded tokens (6/8/10/12/14/16/22/999px) plus micro track/dot radii (1-4px) and 0/50%.
 const ALLOWED_RADIUS_PX = new Set([0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 22, 999]);
 
-const RAW_COLOR_TOKEN_RE = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\b(?:rgba?|hsla?)\s*\([^)]*\)/gi;
+const RAW_COLOR_TOKEN_RE =
+  /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\b(?:rgba?|hsla?)\s*\([^)]*\)/gi;
 const SHADOW_BLACK_RGBA_RE = /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0?\.\d+\s*\)$/i;
 const COLOR_VAR_RE = /var\(\s*--color-([a-z0-9-]+)\s*(?:,[^)]*)?\)/g;
 const MOBILE_COPY_RE = /\b(?:tap\s+to|long[- ]press)\b/i;
@@ -84,7 +85,8 @@ const SCALLOP_ALLOWED_FILES = new Set([
   "icons.tsx",
   "shapes.ts",
 ]);
-const EXPRESSIVE_PATH_NAME_RE = /(?:scallop|rosette|shellEmblem|cookie[46]|clover4|flower5|morphShape|passwordShape)/i;
+const EXPRESSIVE_PATH_NAME_RE =
+  /(?:scallop|rosette|shellEmblem|cookie[46]|clover4|flower5|morphShape|passwordShape)/i;
 const SVG_BEZIER_PATH_RE = /^\s*M\s*-?\d[\d.,\s-]*[CcQqSsTt]/;
 const ALLOWED_VECTOR_VIEWBOXES = new Set(["0 0 24 24", "0 0 64 64"]);
 const TELEMETRY_CHART_FILES = new Set(["TelemetryCharts.tsx"]);
@@ -132,7 +134,9 @@ function collectStringAliases(program) {
 
 function resolveStaticText(node, aliases) {
   if (!node) return null;
-  return staticString(node) ?? (node.type === "Identifier" ? aliases.get(node.name) ?? null : null);
+  return (
+    staticString(node) ?? (node.type === "Identifier" ? (aliases.get(node.name) ?? null) : null)
+  );
 }
 
 function resolveColorRole(node, aliases) {
@@ -158,7 +162,9 @@ function isInShadowProperty(node) {
   while (cur) {
     if (cur.type === "Property") {
       const key = propertyName(cur);
-      return key === "boxShadow" || key === "box-shadow" || key === "textShadow" || key === "text-shadow";
+      return (
+        key === "boxShadow" || key === "box-shadow" || key === "textShadow" || key === "text-shadow"
+      );
     }
     if (cur.type === "ObjectExpression" || cur.type === "JSXElement") return false;
     cur = cur.parent;
@@ -170,7 +176,7 @@ function hasDisallowedRawColor(text, allowShadowBlack) {
   const matches = text.match(RAW_COLOR_TOKEN_RE);
   if (!matches) return false;
   if (!allowShadowBlack) return true;
-  return matches.some(token => !SHADOW_BLACK_RGBA_RE.test(token.trim()));
+  return matches.some((token) => !SHADOW_BLACK_RGBA_RE.test(token.trim()));
 }
 
 function checkRadiusValue(value) {
@@ -222,10 +228,17 @@ function isEnclosingJsxElementWithAttr(node, attrName) {
   while (cur) {
     if (cur.type === "JSXOpeningElement") {
       return cur.attributes.some(
-        attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === attrName,
+        (attr) =>
+          attr.type === "JSXAttribute" &&
+          attr.name?.type === "JSXIdentifier" &&
+          attr.name.name === attrName,
       );
     }
-    if (cur.type === "FunctionDeclaration" || cur.type === "ArrowFunctionExpression" || cur.type === "FunctionExpression") {
+    if (
+      cur.type === "FunctionDeclaration" ||
+      cur.type === "ArrowFunctionExpression" ||
+      cur.type === "FunctionExpression"
+    ) {
       return false;
     }
     cur = cur.parent;
@@ -235,7 +248,10 @@ function isEnclosingJsxElementWithAttr(node, attrName) {
 
 function getAttr(opening, name) {
   return (opening?.attributes ?? []).find(
-    attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === name,
+    (attr) =>
+      attr.type === "JSXAttribute" &&
+      attr.name?.type === "JSXIdentifier" &&
+      attr.name.name === name,
   );
 }
 
@@ -265,16 +281,23 @@ function resolveColorRoleFromText(text) {
 
 function parseSpacingEdges(text) {
   if (typeof text !== "string") return null;
-  const parts = text.trim().split(/\s+/).map(part => {
-    if (part === "0") return 0;
-    const m = /^(-?\d+(?:\.\d+)?)px$/i.exec(part);
-    return m ? Number(m[1]) : null;
-  });
-  if (parts.length === 0 || parts.some(v => v === null)) return null;
-  if (parts.length === 1) return { top: parts[0], right: parts[0], bottom: parts[0], left: parts[0] };
-  if (parts.length === 2) return { top: parts[0], right: parts[1], bottom: parts[0], left: parts[1] };
-  if (parts.length === 3) return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[1] };
-  if (parts.length === 4) return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[3] };
+  const parts = text
+    .trim()
+    .split(/\s+/)
+    .map((part) => {
+      if (part === "0") return 0;
+      const m = /^(-?\d+(?:\.\d+)?)px$/i.exec(part);
+      return m ? Number(m[1]) : null;
+    });
+  if (parts.length === 0 || parts.some((v) => v === null)) return null;
+  if (parts.length === 1)
+    return { top: parts[0], right: parts[0], bottom: parts[0], left: parts[0] };
+  if (parts.length === 2)
+    return { top: parts[0], right: parts[1], bottom: parts[0], left: parts[1] };
+  if (parts.length === 3)
+    return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[1] };
+  if (parts.length === 4)
+    return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[3] };
   return null;
 }
 
@@ -349,7 +372,7 @@ function splitTopLevel(input, isDelimiter) {
 
 function extractCssDeclarations(text) {
   const decls = [];
-  for (const stmt of splitTopLevel(text, ch => ch === ";")) {
+  for (const stmt of splitTopLevel(text, (ch) => ch === ";")) {
     const colon = stmt.indexOf(":");
     if (colon <= 0) continue;
     const prop = stmt.slice(0, colon).trim().toLowerCase();
@@ -360,7 +383,7 @@ function extractCssDeclarations(text) {
 }
 
 function resolveNestedSelectors(parents, rawSelector) {
-  const children = splitTopLevel(rawSelector, ch => ch === ",");
+  const children = splitTopLevel(rawSelector, (ch) => ch === ",");
   if (parents.length === 0) return children;
   const resolved = [];
   for (const parent of parents) {
@@ -372,7 +395,10 @@ function resolveNestedSelectors(parents, rawSelector) {
 }
 
 function rightmostCompoundSelector(selector) {
-  const parts = splitTopLevel(selector, ch => ch === ">" || ch === "+" || ch === "~" || /\s/.test(ch));
+  const parts = splitTopLevel(
+    selector,
+    (ch) => ch === ">" || ch === "+" || ch === "~" || /\s/.test(ch),
+  );
   return parts.at(-1) ?? "";
 }
 
@@ -415,10 +441,22 @@ function extractSubjectClasses(compoundSelector) {
       quote = ch;
       continue;
     }
-    if (ch === "(") { parenDepth++; continue; }
-    if (ch === ")" && parenDepth > 0) { parenDepth--; continue; }
-    if (ch === "[") { bracketDepth++; continue; }
-    if (ch === "]" && bracketDepth > 0) { bracketDepth--; continue; }
+    if (ch === "(") {
+      parenDepth++;
+      continue;
+    }
+    if (ch === ")" && parenDepth > 0) {
+      parenDepth--;
+      continue;
+    }
+    if (ch === "[") {
+      bracketDepth++;
+      continue;
+    }
+    if (ch === "]" && bracketDepth > 0) {
+      bracketDepth--;
+      continue;
+    }
     if (parenDepth === 0 && bracketDepth === 0 && ch === ".") {
       const match = /^\.([A-Za-z_-][A-Za-z0-9_-]*)/.exec(compoundSelector.slice(i));
       if (match) {
@@ -437,20 +475,35 @@ function extractAttrMatchers(compoundSelector) {
   for (let i = 0; i < compoundSelector.length; i++) {
     const ch = compoundSelector[i];
     if (quote) {
-      if (ch === "\\" && i + 1 < compoundSelector.length) { i++; continue; }
+      if (ch === "\\" && i + 1 < compoundSelector.length) {
+        i++;
+        continue;
+      }
       if (ch === quote) quote = null;
       continue;
     }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === "(") { parenDepth++; continue; }
-    if (ch === ")" && parenDepth > 0) { parenDepth--; continue; }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(") {
+      parenDepth++;
+      continue;
+    }
+    if (ch === ")" && parenDepth > 0) {
+      parenDepth--;
+      continue;
+    }
     if (parenDepth === 0 && ch === "[") {
       let end = i + 1;
       let innerQuote = null;
       while (end < compoundSelector.length) {
         const c = compoundSelector[end];
         if (innerQuote) {
-          if (c === "\\" && end + 1 < compoundSelector.length) { end += 2; continue; }
+          if (c === "\\" && end + 1 < compoundSelector.length) {
+            end += 2;
+            continue;
+          }
           if (c === innerQuote) innerQuote = null;
         } else if (c === '"' || c === "'") {
           innerQuote = c;
@@ -464,8 +517,14 @@ function extractAttrMatchers(compoundSelector) {
       if (eq === -1) {
         if (raw) matchers.push({ name: raw, value: null });
       } else {
-        const name = raw.slice(0, eq).replace(/[~|^$*]$/, "").trim();
-        const val = raw.slice(eq + 1).trim().replace(/^(['"])(.*)\1$/, "$2");
+        const name = raw
+          .slice(0, eq)
+          .replace(/[~|^$*]$/, "")
+          .trim();
+        const val = raw
+          .slice(eq + 1)
+          .trim()
+          .replace(/^(['"])(.*)\1$/, "$2");
         if (name) matchers.push({ name, value: val });
       }
       i = end;
@@ -511,7 +570,7 @@ function parseCssRuleBlocks(body, parentSelectors = [], outKeyframesDecls = []) 
       const prelude = (semiIdx >= 0 ? inlineText.slice(semiIdx + 1) : inlineText).trim();
       const beforePrelude = semiIdx >= 0 ? inlineText.slice(0, semiIdx + 1) : "";
       if (parentSelectors.length > 0 && beforePrelude.trim().length > 0) {
-        const existing = blocks.find(b => b.selectors === parentSelectors);
+        const existing = blocks.find((b) => b.selectors === parentSelectors);
         const decls = extractCssDeclarations(beforePrelude);
         if (existing) existing.declarations.push(...decls);
         else blocks.push({ selectors: parentSelectors, declarations: decls });
@@ -562,7 +621,7 @@ function parseCssRuleBlocks(body, parentSelectors = [], outKeyframesDecls = []) 
 
   if (parentSelectors.length > 0 && inlineText.trim().length > 0) {
     const decls = extractCssDeclarations(inlineText);
-    const existing = blocks.find(b => b.selectors === parentSelectors);
+    const existing = blocks.find((b) => b.selectors === parentSelectors);
     if (existing) existing.declarations.push(...decls);
     else if (decls.length > 0) blocks.push({ selectors: parentSelectors, declarations: decls });
   }
@@ -579,8 +638,8 @@ function parseCssModule(cssText) {
   const classBlocks = new Map();
 
   for (const block of blocks) {
-    block.isRootRule = block.selectors.every(sel => sel.trim() === ":root");
-    block.parsedSelectors = block.selectors.map(selector => {
+    block.isRootRule = block.selectors.every((sel) => sel.trim() === ":root");
+    block.parsedSelectors = block.selectors.map((selector) => {
       const rightmost = rightmostCompoundSelector(selector);
       const subjectClean = stripNotPseudo(rightmost);
       const subjectClasses = extractSubjectClasses(rightmost);
@@ -588,7 +647,10 @@ function parseCssModule(cssText) {
       const allAttrMatchers = extractAttrMatchers(selector);
       const isHoverOrActive = /:(?:hover|active)\b/i.test(subjectClean);
       const isDisabled = /:disabled\b/i.test(subjectClean);
-      const isInteractivePseudo = isHoverOrActive || isDisabled || /:(?:focus|focus-visible|focus-within)\b/i.test(subjectClean);
+      const isInteractivePseudo =
+        isHoverOrActive ||
+        isDisabled ||
+        /:(?:focus|focus-visible|focus-within)\b/i.test(subjectClean);
       return {
         selector,
         rightmost,
@@ -636,7 +698,10 @@ function loadImportedCssModules(program, contextFilename) {
           const mod = { importNode: stmt, cssPath, basename: path.basename(cssPath), parsed };
           modules.push(mod);
           for (const spec of stmt.specifiers ?? []) {
-            if (spec.type === "ImportDefaultSpecifier" || spec.type === "ImportNamespaceSpecifier") {
+            if (
+              spec.type === "ImportDefaultSpecifier" ||
+              spec.type === "ImportNamespaceSpecifier"
+            ) {
               identToModule.set(spec.local.name, mod);
             }
           }
@@ -661,9 +726,12 @@ function resolveCssModuleMember(expr, identToModule) {
   if (!node || node.type !== "MemberExpression" || node.object?.type !== "Identifier") return null;
   const mod = identToModule.get(node.object.name);
   if (!mod) return null;
-  const className = !node.computed && node.property?.type === "Identifier"
-    ? node.property.name
-    : (node.computed ? staticString(node.property) : null);
+  const className =
+    !node.computed && node.property?.type === "Identifier"
+      ? node.property.name
+      : node.computed
+        ? staticString(node.property)
+        : null;
   return className ? { mod, className } : null;
 }
 
@@ -711,7 +779,13 @@ function evalConditionForBranches(testExpr, branches) {
   return null;
 }
 
-function extractCssModuleClassRefs(expr, identToModule, classConsts, branches = null, visited = new Set()) {
+function extractCssModuleClassRefs(
+  expr,
+  identToModule,
+  classConsts,
+  branches = null,
+  visited = new Set(),
+) {
   const node = unwrapTs(expr);
   if (!node) return [];
   const direct = resolveCssModuleMember(node, identToModule);
@@ -732,7 +806,15 @@ function extractCssModuleClassRefs(expr, identToModule, classConsts, branches = 
       node.callee.property?.type === "Identifier" &&
       node.callee.property.name === "join"
     ) {
-      out.push(...extractCssModuleClassRefs(node.callee.object, identToModule, classConsts, branches, visited));
+      out.push(
+        ...extractCssModuleClassRefs(
+          node.callee.object,
+          identToModule,
+          classConsts,
+          branches,
+          visited,
+        ),
+      );
     }
     for (const arg of node.arguments ?? []) {
       if (arg.type !== "SpreadElement") {
@@ -770,8 +852,22 @@ function extractCssModuleClassRefs(expr, identToModule, classConsts, branches = 
   }
   if (node.type === "ConditionalExpression") {
     const cond = evalConditionForBranches(node.test, branches);
-    if (cond === true) return extractCssModuleClassRefs(node.consequent, identToModule, classConsts, branches, visited);
-    if (cond === false) return extractCssModuleClassRefs(node.alternate, identToModule, classConsts, branches, visited);
+    if (cond === true)
+      return extractCssModuleClassRefs(
+        node.consequent,
+        identToModule,
+        classConsts,
+        branches,
+        visited,
+      );
+    if (cond === false)
+      return extractCssModuleClassRefs(
+        node.alternate,
+        identToModule,
+        classConsts,
+        branches,
+        visited,
+      );
     return [
       ...extractCssModuleClassRefs(node.consequent, identToModule, classConsts, branches, visited),
       ...extractCssModuleClassRefs(node.alternate, identToModule, classConsts, branches, visited),
@@ -809,7 +905,7 @@ function getStaticAttrValue(opening, name, aliases) {
 }
 
 function selectorMatchesOpening(selMeta, opening, aliases, branches = null) {
-  const hasSpread = (opening?.attributes ?? []).some(a => a.type === "JSXSpreadAttribute");
+  const hasSpread = (opening?.attributes ?? []).some((a) => a.type === "JSXSpreadAttribute");
   const matchers = branches ? selMeta.allAttrMatchers : selMeta.attrMatchers;
   for (const { name, value } of matchers) {
     if (branches && (name === "data-vertical" || name === "data-docked")) {
@@ -894,7 +990,7 @@ function collectStaticStringTokens(expr, aliases, classConsts, visited = new Set
   if (node.type === "ConditionalExpression") {
     const left = new Set(collectStaticStringTokens(node.consequent, aliases, classConsts, visited));
     const right = collectStaticStringTokens(node.alternate, aliases, classConsts, visited);
-    return right.filter(t => left.has(t));
+    return right.filter((t) => left.has(t));
   }
   return [];
 }
@@ -903,7 +999,10 @@ const rules = {
   "no-raw-colors": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow hardcoded hex/rgb/rgba/hsl color literals in UI files (DESIGN.md Strict Role-Pairing Rule)" },
+      docs: {
+        description:
+          "Disallow hardcoded hex/rgb/rgba/hsl color literals in UI files (DESIGN.md Strict Role-Pairing Rule)",
+      },
       schema: [],
     },
     create(context) {
@@ -921,7 +1020,10 @@ const rules = {
         Program(program) {
           const { modules } = loadImportedCssModules(program, context.filename);
           for (const mod of modules) {
-            const allDecls = [...mod.parsed.blocks.flatMap(b => b.declarations), ...mod.parsed.keyframesDecls];
+            const allDecls = [
+              ...mod.parsed.blocks.flatMap((b) => b.declarations),
+              ...mod.parsed.keyframesDecls,
+            ];
             for (const decl of allDecls) {
               const allowShadowBlack = decl.prop === "box-shadow" || decl.prop === "text-shadow";
               if (hasDisallowedRawColor(decl.value, allowShadowBlack)) {
@@ -937,7 +1039,7 @@ const rules = {
           if (typeof node.value === "string") checkText(node, node.value, isInShadowProperty(node));
         },
         TemplateLiteral(node) {
-          const joined = node.quasis.map(q => q.value.raw).join("");
+          const joined = node.quasis.map((q) => q.value.raw).join("");
           checkText(node, joined, isInShadowProperty(node));
         },
       };
@@ -947,7 +1049,10 @@ const rules = {
   "valid-color-roles": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce valid 31-role Material 3 color variables and strict foreground/container pairing" },
+      docs: {
+        description:
+          "Enforce valid 31-role Material 3 color variables and strict foreground/container pairing",
+      },
       schema: [],
     },
     create(context) {
@@ -975,7 +1080,7 @@ const rules = {
         if (allowed && !allowed.has(fgRole)) {
           context.report({
             node,
-            message: `${prefix}Invalid color role pair: foreground "--color-${fgRole}" on background "--color-${bgRole}". Expected one of: ${[...allowed].map(r => `--color-${r}`).join(", ")}.`,
+            message: `${prefix}Invalid color role pair: foreground "--color-${fgRole}" on background "--color-${bgRole}". Expected one of: ${[...allowed].map((r) => `--color-${r}`).join(", ")}.`,
           });
         }
       };
@@ -986,8 +1091,16 @@ const rules = {
           fgNode.type === "ConditionalExpression" &&
           sameAstCondition(bgNode.test, fgNode.test, context.sourceCode)
         ) {
-          checkPair(fgNode.consequent, resolveColorRole(bgNode.consequent, aliases), resolveColorRole(fgNode.consequent, aliases));
-          checkPair(fgNode.alternate, resolveColorRole(bgNode.alternate, aliases), resolveColorRole(fgNode.alternate, aliases));
+          checkPair(
+            fgNode.consequent,
+            resolveColorRole(bgNode.consequent, aliases),
+            resolveColorRole(fgNode.consequent, aliases),
+          );
+          checkPair(
+            fgNode.alternate,
+            resolveColorRole(bgNode.alternate, aliases),
+            resolveColorRole(fgNode.alternate, aliases),
+          );
           return;
         }
         if (bgNode.type === "ConditionalExpression") {
@@ -1013,7 +1126,7 @@ const rules = {
         }
       };
 
-      const extractLastBgRoleFromEntries = entries => {
+      const extractLastBgRoleFromEntries = (entries) => {
         let lastRole = null;
         let hasAnyBgDecl = false;
         for (const entry of entries) {
@@ -1027,16 +1140,22 @@ const rules = {
         return { lastRole, hasAnyBgDecl };
       };
 
-      const extractAttrConditionTest = attrExpr => {
+      const extractAttrConditionTest = (attrExpr) => {
         const node = unwrapTs(attrExpr);
         if (!node) return null;
         if (node.type === "ConditionalExpression") return node.test;
-        if (node.type === "LogicalExpression" && (node.operator === "&&" || node.operator === "||")) return node.left;
+        if (node.type === "LogicalExpression" && (node.operator === "&&" || node.operator === "||"))
+          return node.left;
         return null;
       };
 
       const checkShellIconAgainstCssAncestor = (opening, fgNode) => {
-        const entries = getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases);
+        const entries = getMatchingClassEntries(
+          opening,
+          cssEnv.identToModule,
+          cssEnv.classConsts,
+          aliases,
+        );
         if (entries.length === 0) return false;
         const { hasAnyBgDecl } = extractLastBgRoleFromEntries(entries);
         if (!hasAnyBgDecl) return false;
@@ -1050,16 +1169,16 @@ const rules = {
             }
           }
         }
-        const uniqueRoles = [...new Set(roleCandidates.map(r => r.role))];
+        const uniqueRoles = [...new Set(roleCandidates.map((r) => r.role))];
         if (uniqueRoles.length === 0) return true;
 
         const classExpr = unwrapTs(getElementClassExpr(opening));
         const hasConditionalClassOrAttr =
-          entries.some(e => e.selMeta.attrMatchers.length > 0) ||
+          entries.some((e) => e.selMeta.attrMatchers.length > 0) ||
           (classExpr && classExpr.type !== "MemberExpression");
 
         if (uniqueRoles.length === 1 && !hasConditionalClassOrAttr) {
-          visitValueBranches(fgNode, branch => {
+          visitValueBranches(fgNode, (branch) => {
             checkPair(branch, uniqueRoles[0], resolveColorRole(branch, aliases));
           });
           return true;
@@ -1075,39 +1194,86 @@ const rules = {
 
         const fgExpr = unwrapTs(fgNode);
         if (fgExpr?.type === "ConditionalExpression") {
-          if (classExpr?.type === "ConditionalExpression" && sameAstCondition(classExpr.test, fgExpr.test, context.sourceCode)) {
-            const conRefs = extractCssModuleClassRefs(classExpr.consequent, cssEnv.identToModule, cssEnv.classConsts);
-            const altRefs = extractCssModuleClassRefs(classExpr.alternate, cssEnv.identToModule, cssEnv.classConsts);
-            const conRoles = entries.filter(e => conRefs.some(r => r.className === e.ref.className));
-            const altRoles = entries.filter(e => altRefs.some(r => r.className === e.ref.className));
-            checkPair(fgExpr.consequent, extractLastBgRoleFromEntries(conRoles).lastRole, resolveColorRole(fgExpr.consequent, aliases));
-            checkPair(fgExpr.alternate, extractLastBgRoleFromEntries(altRoles).lastRole, resolveColorRole(fgExpr.alternate, aliases));
+          if (
+            classExpr?.type === "ConditionalExpression" &&
+            sameAstCondition(classExpr.test, fgExpr.test, context.sourceCode)
+          ) {
+            const conRefs = extractCssModuleClassRefs(
+              classExpr.consequent,
+              cssEnv.identToModule,
+              cssEnv.classConsts,
+            );
+            const altRefs = extractCssModuleClassRefs(
+              classExpr.alternate,
+              cssEnv.identToModule,
+              cssEnv.classConsts,
+            );
+            const conRoles = entries.filter((e) =>
+              conRefs.some((r) => r.className === e.ref.className),
+            );
+            const altRoles = entries.filter((e) =>
+              altRefs.some((r) => r.className === e.ref.className),
+            );
+            checkPair(
+              fgExpr.consequent,
+              extractLastBgRoleFromEntries(conRoles).lastRole,
+              resolveColorRole(fgExpr.consequent, aliases),
+            );
+            checkPair(
+              fgExpr.alternate,
+              extractLastBgRoleFromEntries(altRoles).lastRole,
+              resolveColorRole(fgExpr.alternate, aliases),
+            );
             return true;
           }
           if (classExpr?.type === "CallExpression") {
             for (const arg of classExpr.arguments ?? []) {
               const argNode = unwrapTs(arg);
-              if (argNode?.type === "LogicalExpression" && argNode.operator === "&&" && sameAstCondition(argNode.left, fgExpr.test, context.sourceCode)) {
-                const condRefs = extractCssModuleClassRefs(argNode.right, cssEnv.identToModule, cssEnv.classConsts);
-                const condSet = new Set(condRefs.map(r => r.className));
-                const baseEntries = entries.filter(e => !condSet.has(e.ref.className));
-                checkPair(fgExpr.consequent, extractLastBgRoleFromEntries(entries).lastRole, resolveColorRole(fgExpr.consequent, aliases));
-                checkPair(fgExpr.alternate, extractLastBgRoleFromEntries(baseEntries).lastRole, resolveColorRole(fgExpr.alternate, aliases));
+              if (
+                argNode?.type === "LogicalExpression" &&
+                argNode.operator === "&&" &&
+                sameAstCondition(argNode.left, fgExpr.test, context.sourceCode)
+              ) {
+                const condRefs = extractCssModuleClassRefs(
+                  argNode.right,
+                  cssEnv.identToModule,
+                  cssEnv.classConsts,
+                );
+                const condSet = new Set(condRefs.map((r) => r.className));
+                const baseEntries = entries.filter((e) => !condSet.has(e.ref.className));
+                checkPair(
+                  fgExpr.consequent,
+                  extractLastBgRoleFromEntries(entries).lastRole,
+                  resolveColorRole(fgExpr.consequent, aliases),
+                );
+                checkPair(
+                  fgExpr.alternate,
+                  extractLastBgRoleFromEntries(baseEntries).lastRole,
+                  resolveColorRole(fgExpr.alternate, aliases),
+                );
                 return true;
               }
             }
           }
           for (const attr of opening.attributes ?? []) {
-            if (attr.type !== "JSXAttribute" || attr.name?.type !== "JSXIdentifier" || !attr.name.name.startsWith("data-")) continue;
-            const attrExpr = attr.value?.type === "JSXExpressionContainer" ? attr.value.expression : null;
+            if (
+              attr.type !== "JSXAttribute" ||
+              attr.name?.type !== "JSXIdentifier" ||
+              !attr.name.name.startsWith("data-")
+            )
+              continue;
+            const attrExpr =
+              attr.value?.type === "JSXExpressionContainer" ? attr.value.expression : null;
             const attrTest = extractAttrConditionTest(attrExpr);
             if (attrTest && sameAstCondition(attrTest, fgExpr.test, context.sourceCode)) {
               const attrName = attr.name.name;
-              const trueEntries = entries.filter(e => {
-                const m = e.selMeta.attrMatchers.find(x => x.name === attrName);
+              const trueEntries = entries.filter((e) => {
+                const m = e.selMeta.attrMatchers.find((x) => x.name === attrName);
                 return !m || m.value === null || m.value === "true";
               });
-              const falseEntries = entries.filter(e => !e.selMeta.attrMatchers.some(x => x.name === attrName));
+              const falseEntries = entries.filter(
+                (e) => !e.selMeta.attrMatchers.some((x) => x.name === attrName),
+              );
               const conBg = extractLastBgRoleFromEntries(trueEntries).lastRole;
               const altBg = extractLastBgRoleFromEntries(falseEntries).lastRole;
               checkPair(fgExpr.consequent, conBg, resolveColorRole(fgExpr.consequent, aliases));
@@ -1138,7 +1304,12 @@ const rules = {
                 }
               }
               if (bgRole && fgRole) {
-                checkPair(mod.importNode, bgRole, fgRole, `${mod.basename} (${block.selectors.join(", ")}): `);
+                checkPair(
+                  mod.importNode,
+                  bgRole,
+                  fgRole,
+                  `${mod.basename} (${block.selectors.join(", ")}): `,
+                );
               }
             }
           }
@@ -1153,7 +1324,8 @@ const rules = {
         },
         ObjectExpression(node) {
           const { map } = getStyleProps(node);
-          const bgNode = map.get("backgroundColor") ?? map.get("background-color") ?? map.get("background");
+          const bgNode =
+            map.get("backgroundColor") ?? map.get("background-color") ?? map.get("background");
           const fgNode = map.get("color");
           if (!bgNode || !fgNode) return;
           checkBgFgPair(bgNode, fgNode);
@@ -1161,7 +1333,10 @@ const rules = {
         JSXOpeningElement(node) {
           if (node.name?.type !== "JSXIdentifier" || node.name.name !== "ShellIcon") return;
           const colorAttr = (node.attributes ?? []).find(
-            attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === "color",
+            (attr) =>
+              attr.type === "JSXAttribute" &&
+              attr.name?.type === "JSXIdentifier" &&
+              attr.name.name === "color",
           );
           if (!colorAttr?.value) return;
           const fgNode =
@@ -1179,19 +1354,28 @@ const rules = {
           while (cur) {
             if (cur.type === "JSXElement") {
               const hasVectorBackdrop = (cur.children ?? []).some(
-                child =>
+                (child) =>
                   child.type === "JSXElement" &&
                   child.openingElement?.name?.type === "JSXIdentifier" &&
                   child.openingElement.name.name === "vector",
               );
               if (hasVectorBackdrop) break;
               const styleAttr = (cur.openingElement?.attributes ?? []).find(
-                attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === "style",
+                (attr) =>
+                  attr.type === "JSXAttribute" &&
+                  attr.name?.type === "JSXIdentifier" &&
+                  attr.name.name === "style",
               );
-              const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
+              const styleExpr =
+                styleAttr?.value?.type === "JSXExpressionContainer"
+                  ? styleAttr.value.expression
+                  : null;
               if (styleExpr?.type === "ObjectExpression") {
                 const { map } = getStyleProps(styleExpr);
-                const candidate = map.get("backgroundColor") ?? map.get("background-color") ?? map.get("background");
+                const candidate =
+                  map.get("backgroundColor") ??
+                  map.get("background-color") ??
+                  map.get("background");
                 if (candidate) {
                   bgNode = candidate;
                   break;
@@ -1213,12 +1397,15 @@ const rules = {
   "calm-active-surface": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce The Calm Active Surface Rule: disallow high-saturation primary fill on large active containers" },
+      docs: {
+        description:
+          "Enforce The Calm Active Surface Rule: disallow high-saturation primary fill on large active containers",
+      },
       schema: [],
     },
     create(context) {
       let aliases = new Map();
-      const checkCssModuleCalmSurface = mod => {
+      const checkCssModuleCalmSurface = (mod) => {
         const declsByClass = new Map();
         for (const [cls, entries] of mod.parsed.classBlocks) {
           const merged = new Map();
@@ -1233,12 +1420,15 @@ const rules = {
         for (const block of mod.parsed.blocks) {
           let bgPrimary = false;
           for (const decl of block.declarations) {
-            if ((decl.prop === "background-color" || decl.prop === "background") && resolveColorRoleFromText(decl.value) === "primary") {
+            if (
+              (decl.prop === "background-color" || decl.prop === "background") &&
+              resolveColorRoleFromText(decl.value) === "primary"
+            ) {
               bgPrimary = true;
             }
           }
           if (!bgPrimary) continue;
-          if (block.selectors.some(sel => sel.includes("data-percent-fill"))) continue;
+          if (block.selectors.some((sel) => sel.includes("data-percent-fill"))) continue;
 
           const combined = new Map();
           for (const selMeta of block.parsedSelectors) {
@@ -1251,7 +1441,9 @@ const rules = {
           }
           for (const decl of block.declarations) combined.set(decl.prop, decl.value);
 
-          const isQsTile = block.selectors.some(sel => sel.includes("data-qs-tile") || /qsTile/i.test(sel));
+          const isQsTile = block.selectors.some(
+            (sel) => sel.includes("data-qs-tile") || /qsTile/i.test(sel),
+          );
           const height = parseCssPx(combined.get("height") ?? combined.get("min-height"));
           const width = parseCssPx(combined.get("width") ?? combined.get("min-width"));
           const flexGrowRaw = combined.get("flex-grow");
@@ -1259,16 +1451,19 @@ const rules = {
           const radius = combined.get("border-radius")?.trim() ?? null;
           const isCompactFab =
             !grows &&
-            width !== null && height !== null && width <= 72 && height <= 56 &&
+            width !== null &&
+            height !== null &&
+            width <= 72 &&
+            height <= 56 &&
             (radius === "999px" || radius === "var(--radius-pill)");
           const isLargeContainer =
             isQsTile ||
-            (!isCompactFab && ((height !== null && height >= 44) || (width !== null && width >= 44) || grows));
+            (!isCompactFab &&
+              ((height !== null && height >= 44) || (width !== null && width >= 44) || grows));
           if (isLargeContainer) {
             context.report({
               node: mod.importNode,
-              message:
-                `${mod.basename} (${block.selectors.join(", ")}): Calm Active Surface Rule: do not fill large active containers with solid var(--color-primary); use var(--color-primary-container) + var(--color-on-primary-container).`,
+              message: `${mod.basename} (${block.selectors.join(", ")}): Calm Active Surface Rule: do not fill large active containers with solid var(--color-primary); use var(--color-primary-container) + var(--color-on-primary-container).`,
             });
           }
         }
@@ -1282,11 +1477,12 @@ const rules = {
         },
         ObjectExpression(node) {
           const { map, spreadsGrow } = getStyleProps(node);
-          const bgNode = map.get("backgroundColor") ?? map.get("background-color") ?? map.get("background");
+          const bgNode =
+            map.get("backgroundColor") ?? map.get("background-color") ?? map.get("background");
           if (!bgNode) return;
 
           let usesPrimary = false;
-          visitValueBranches(bgNode, branch => {
+          visitValueBranches(bgNode, (branch) => {
             if (resolveColorRole(branch, aliases) === "primary") usesPrimary = true;
           });
           if (!usesPrimary) return;
@@ -1294,8 +1490,14 @@ const rules = {
           if (isEnclosingJsxElementWithAttr(node, "data-percent-fill")) return;
 
           const isQsTile = isEnclosingJsxElementWithAttr(node, "data-qs-tile");
-          const height = parsePx(map.get("height") ?? map.get("minHeight") ?? map.get("min-height"), aliases);
-          const width = parsePx(map.get("width") ?? map.get("minWidth") ?? map.get("min-width"), aliases);
+          const height = parsePx(
+            map.get("height") ?? map.get("minHeight") ?? map.get("min-height"),
+            aliases,
+          );
+          const width = parsePx(
+            map.get("width") ?? map.get("minWidth") ?? map.get("min-width"),
+            aliases,
+          );
           const flexGrow = map.get("flexGrow") ?? map.get("flex-grow");
           const grows = spreadsGrow || (flexGrow?.type === "Literal" && Number(flexGrow.value) > 0);
           const radius = staticString(map.get("borderRadius") ?? map.get("border-radius"));
@@ -1303,12 +1505,16 @@ const rules = {
           // Exempt compact pill/circular FABs such as the 72x56 media play/pause button.
           const isCompactFab =
             !grows &&
-            width !== null && height !== null && width <= 72 && height <= 56 &&
+            width !== null &&
+            height !== null &&
+            width <= 72 &&
+            height <= 56 &&
             (radius === "999px" || radius === "var(--radius-pill)");
 
           const isLargeContainer =
             isQsTile ||
-            (!isCompactFab && ((height !== null && height >= 44) || (width !== null && width >= 44) || grows));
+            (!isCompactFab &&
+              ((height !== null && height >= 44) || (width !== null && width >= 44) || grows));
 
           if (isLargeContainer) {
             context.report({
@@ -1325,7 +1531,10 @@ const rules = {
   "no-system-ui-font": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow hardcoded system-ui fontFamily; use var(--font-sans) or var(--font-mono)" },
+      docs: {
+        description:
+          "Disallow hardcoded system-ui fontFamily; use var(--font-sans) or var(--font-mono)",
+      },
       schema: [],
     },
     create(context) {
@@ -1350,7 +1559,7 @@ const rules = {
         Property(node) {
           const key = propertyName(node);
           if (key !== "fontFamily" && key !== "font-family") return;
-          visitValueBranches(node.value, branch => {
+          visitValueBranches(node.value, (branch) => {
             const val = staticString(branch);
             if (val !== null && !FONT_TOKEN_RE.test(val.trim())) {
               context.report({
@@ -1367,7 +1576,10 @@ const rules = {
   "valid-radius-scale": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce DESIGN.md desktop shape scale (6/8/10/14/16/22/999px or --radius-* tokens)" },
+      docs: {
+        description:
+          "Enforce DESIGN.md desktop shape scale (6/8/10/14/16/22/999px or --radius-* tokens)",
+      },
       schema: [],
     },
     create(context) {
@@ -1406,7 +1618,7 @@ const rules = {
         Property(node) {
           const key = propertyName(node);
           if (!RADIUS_JS_PROPS.has(key)) return;
-          visitValueBranches(node.value, branch => {
+          visitValueBranches(node.value, (branch) => {
             const val = staticString(branch);
             if (val !== null && !checkRadiusValue(val)) {
               context.report({
@@ -1423,7 +1635,10 @@ const rules = {
   "no-mobile-copy": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow mobile interaction phrasing ('Tap to', 'Long press') in desktop shell UI" },
+      docs: {
+        description:
+          "Disallow mobile interaction phrasing ('Tap to', 'Long press') in desktop shell UI",
+      },
       schema: [],
     },
     create(context) {
@@ -1441,7 +1656,8 @@ const rules = {
         },
         JSXAttribute(node) {
           if (node.name?.type !== "JSXIdentifier") return;
-          if (!["ariaLabel", "placeholder", "title", "label", "detail"].includes(node.name.name)) return;
+          if (!["ariaLabel", "placeholder", "title", "label", "detail"].includes(node.name.name))
+            return;
           if (node.value?.type === "Literal" && typeof node.value.value === "string") {
             check(node.value, node.value.value);
           } else if (node.value?.type === "JSXExpressionContainer") {
@@ -1455,7 +1671,10 @@ const rules = {
   "no-outline-none": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow stripping keyboard focus outlines without an accessible replacement (WCAG 2.2 SC 2.4.7)" },
+      docs: {
+        description:
+          "Disallow stripping keyboard focus outlines without an accessible replacement (WCAG 2.2 SC 2.4.7)",
+      },
       schema: [],
     },
     create(context) {
@@ -1479,12 +1698,16 @@ const rules = {
         Property(node) {
           const key = propertyName(node);
           if (key !== "outline" && key !== "outlineWidth" && key !== "outline-width") return;
-          visitValueBranches(node.value, branch => {
+          visitValueBranches(node.value, (branch) => {
             const val = staticString(branch);
-            if ((val !== null && OUTLINE_NONE_RE.test(val.trim())) || (branch.type === "Literal" && branch.value === 0)) {
+            if (
+              (val !== null && OUTLINE_NONE_RE.test(val.trim())) ||
+              (branch.type === "Literal" && branch.value === 0)
+            ) {
               context.report({
                 node: branch,
-                message: "Do not strip focus rings with outline: none/0 (WCAG 2.2 SC 2.4.7 / 2.4.13).",
+                message:
+                  "Do not strip focus rings with outline: none/0 (WCAG 2.2 SC 2.4.7 / 2.4.13).",
               });
             }
           });
@@ -1496,7 +1719,10 @@ const rules = {
   "expressive-budget": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce The Expressive-Budget Rule: restrict wavy progress to MediaPanel and scalloped rosettes to brand mark and user avatar badges" },
+      docs: {
+        description:
+          "Enforce The Expressive-Budget Rule: restrict wavy progress to MediaPanel and scalloped rosettes to brand mark and user avatar badges",
+      },
       schema: [],
     },
     create(context) {
@@ -1504,7 +1730,7 @@ const rules = {
       const allowWavy = WAVY_ALLOWED_FILES.has(basename);
       const allowScallop = SCALLOP_ALLOWED_FILES.has(basename);
 
-      const reportScallop = node => {
+      const reportScallop = (node) => {
         context.report({
           node,
           message:
@@ -1516,7 +1742,8 @@ const rules = {
         if (!allowWavy && /wavy(?:progress|slider|bar)/i.test(name)) {
           context.report({
             node,
-            message: "Expressive-Budget Rule: wavy progress bars are reserved strictly for MediaPanel.tsx.",
+            message:
+              "Expressive-Budget Rule: wavy progress bars are reserved strictly for MediaPanel.tsx.",
           });
         }
         if (!allowScallop && /(?:scallop|rosette|shellEmblem)/i.test(name)) {
@@ -1552,7 +1779,10 @@ const rules = {
   "no-hand-authored-expressive-paths": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce The Exact-Geometry Shape Rule: disallow hand-estimated SVG Bezier literals for M3 Expressive shapes" },
+      docs: {
+        description:
+          "Enforce The Exact-Geometry Shape Rule: disallow hand-estimated SVG Bezier literals for M3 Expressive shapes",
+      },
       schema: [],
     },
     create(context) {
@@ -1564,8 +1794,7 @@ const rules = {
         if (text && SVG_BEZIER_PATH_RE.test(text)) {
           context.report({
             node: valueNode,
-            message:
-              `Exact-Geometry Shape Rule: do not hand-author Bezier path "${name}". Generate symmetric expressive shapes analytically via apps/shell/src/shapes.ts.`,
+            message: `Exact-Geometry Shape Rule: do not hand-author Bezier path "${name}". Generate symmetric expressive shapes analytically via apps/shell/src/shapes.ts.`,
           });
         }
       };
@@ -1592,7 +1821,10 @@ const rules = {
   "material-icon-grid": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce The Tabler-First System UI Icon Rule: 24x24 viewBox for system UI glyphs and centralized ShellIcon usage" },
+      docs: {
+        description:
+          "Enforce The Tabler-First System UI Icon Rule: 24x24 viewBox for system UI glyphs and centralized ShellIcon usage",
+      },
       schema: [],
     },
     create(context) {
@@ -1614,7 +1846,10 @@ const rules = {
           if (!value) return;
           if (iconName === "shellEmblem") {
             if (value !== "0 0 64 64" && value !== "0 0 24 24") {
-              context.report({ node: node.value, message: `Expressive mark viewBox must be "0 0 64 64" or "0 0 24 24", got "${value}".` });
+              context.report({
+                node: node.value,
+                message: `Expressive mark viewBox must be "0 0 64 64" or "0 0 24 24", got "${value}".`,
+              });
             }
             return;
           }
@@ -1631,7 +1866,9 @@ const rules = {
             if (attr.type !== "JSXAttribute" || attr.name?.type !== "JSXIdentifier") continue;
             const attrValue =
               attr.value?.type === "Literal"
-                ? (typeof attr.value.value === "string" ? attr.value.value : null)
+                ? typeof attr.value.value === "string"
+                  ? attr.value.value
+                  : null
                 : attr.value?.type === "JSXExpressionContainer"
                   ? staticString(attr.value.expression)
                   : null;
@@ -1640,7 +1877,10 @@ const rules = {
               attrValue !== null &&
               !ALLOWED_VECTOR_VIEWBOXES.has(attrValue.trim()) &&
               !(WAVY_ALLOWED_FILES.has(basename) && attrValue.trim() === "0 0 328 28") &&
-              !(TELEMETRY_CHART_FILES.has(basename) && TELEMETRY_CHART_VIEWBOXES.has(attrValue.trim()))
+              !(
+                TELEMETRY_CHART_FILES.has(basename) &&
+                TELEMETRY_CHART_VIEWBOXES.has(attrValue.trim())
+              )
             ) {
               context.report({
                 node: attr.value,
@@ -1663,7 +1903,10 @@ const rules = {
   "single-owner-ia": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce The Single-Owner IA Rule: Notifications & DND belong to Calendar, not Control Center; telemetry cards do not belong in Calendar" },
+      docs: {
+        description:
+          "Enforce The Single-Owner IA Rule: Notifications & DND belong to Calendar, not Control Center; telemetry cards do not belong in Calendar",
+      },
       schema: [],
     },
     create(context) {
@@ -1672,7 +1915,10 @@ const rules = {
       return {
         Literal(node) {
           if (typeof node.value !== "string") return;
-          if (basename === "QuickSettingsPanel.tsx" && /^(?:notifications\.(?:clear|dismiss|set-dnd)|Do Not Disturb)$/.test(node.value)) {
+          if (
+            basename === "QuickSettingsPanel.tsx" &&
+            /^(?:notifications\.(?:clear|dismiss|set-dnd)|Do Not Disturb)$/.test(node.value)
+          ) {
             context.report({
               node,
               message: `Single-Owner IA Rule: "${node.value}" belongs exclusively to CalendarPanel.tsx, not QuickSettingsPanel.tsx.`,
@@ -1683,13 +1929,15 @@ const rules = {
           if (basename === "QuickSettingsPanel.tsx" && node.name === "RecentNotifications") {
             context.report({
               node,
-              message: "Single-Owner IA Rule: Notifications history belongs exclusively to CalendarPanel.tsx.",
+              message:
+                "Single-Owner IA Rule: Notifications history belongs exclusively to CalendarPanel.tsx.",
             });
           }
           if (basename === "CalendarPanel.tsx" && node.name === "SystemTelemetryCards") {
             context.report({
               node,
-              message: "Single-Owner IA Rule: System telemetry belongs to BatteryPanel / Settings Window, not CalendarPanel.tsx.",
+              message:
+                "Single-Owner IA Rule: System telemetry belongs to BatteryPanel / Settings Window, not CalendarPanel.tsx.",
             });
           }
         },
@@ -1697,13 +1945,15 @@ const rules = {
           if (basename === "QuickSettingsPanel.tsx" && node.name === "RecentNotifications") {
             context.report({
               node,
-              message: "Single-Owner IA Rule: Notifications history belongs exclusively to CalendarPanel.tsx.",
+              message:
+                "Single-Owner IA Rule: Notifications history belongs exclusively to CalendarPanel.tsx.",
             });
           }
           if (basename === "CalendarPanel.tsx" && node.name === "SystemTelemetryCards") {
             context.report({
               node,
-              message: "Single-Owner IA Rule: System telemetry belongs to BatteryPanel / Settings Window, not CalendarPanel.tsx.",
+              message:
+                "Single-Owner IA Rule: System telemetry belongs to BatteryPanel / Settings Window, not CalendarPanel.tsx.",
             });
           }
         },
@@ -1714,7 +1964,10 @@ const rules = {
   "split-action-divider": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce The Split-Action Guardrail: split QuickTile controls must include a vertical hairline divider before the chevron" },
+      docs: {
+        description:
+          "Enforce The Split-Action Guardrail: split QuickTile controls must include a vertical hairline divider before the chevron",
+      },
       schema: [],
     },
     create(context) {
@@ -1724,7 +1977,10 @@ const rules = {
         JSXElement(node) {
           const opening = node.openingElement;
           const isQsTile = opening?.attributes?.some(
-            attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === "data-qs-tile",
+            (attr) =>
+              attr.type === "JSXAttribute" &&
+              attr.name?.type === "JSXIdentifier" &&
+              attr.name.name === "data-qs-tile",
           );
           if (!isQsTile) return;
           const text = context.sourceCode?.getText?.(node) ?? "";
@@ -1732,7 +1988,7 @@ const rules = {
             context.report({
               node: opening,
               message:
-                "Split-Action Guardrail: QuickTile with sub-panel chevron must separate its primary toggle from the chevron with a 1px vertical hairline (mark with data-split-divider=\"true\").",
+                'Split-Action Guardrail: QuickTile with sub-panel chevron must separate its primary toggle from the chevron with a 1px vertical hairline (mark with data-split-divider="true").',
             });
           }
         },
@@ -1743,21 +1999,26 @@ const rules = {
   "tabular-readout": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce The Tabular Readout Rule: live monospace numeric readout slots must specify fontVariantNumeric: 'tabular-nums'" },
+      docs: {
+        description:
+          "Enforce The Tabular Readout Rule: live monospace numeric readout slots must specify fontVariantNumeric: 'tabular-nums'",
+      },
       schema: [],
     },
     create(context) {
-      const NUMERIC_READOUT_RE = /(?:%|\bseconds\(\)|\b(?:formatTrackTimeUs|formatDurationSeconds|formatBytesGiB|Math\.round|toFixed|percentage|charge_cycles|strength|battery|timeout_seconds)\b)/;
+      const NUMERIC_READOUT_RE =
+        /(?:%|\bseconds\(\)|\b(?:formatTrackTimeUs|formatDurationSeconds|formatBytesGiB|Math\.round|toFixed|percentage|charge_cycles|strength|battery|timeout_seconds)\b)/;
       let aliases = new Map();
       let cssEnv = { modules: [], identToModule: new Map(), classConsts: new Map() };
-      const enclosingTextElement = node => {
+      const enclosingTextElement = (node) => {
         let cur = node.parent;
         while (cur) {
           if (cur.type === "JSXElement") {
             const name = cur.openingElement?.name;
             return name?.type === "JSXIdentifier" && name.name === "text" ? cur : null;
           }
-          if (cur.type === "FunctionDeclaration" || cur.type === "ArrowFunctionExpression") return null;
+          if (cur.type === "FunctionDeclaration" || cur.type === "ArrowFunctionExpression")
+            return null;
           cur = cur.parent;
         }
         return null;
@@ -1771,12 +2032,21 @@ const rules = {
           const opening = node.openingElement;
           if (opening?.name?.type !== "JSXIdentifier" || opening.name.name !== "text") return;
           const styleAttr = getAttr(opening, "style");
-          const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? unwrapTs(styleAttr.value.expression) : null;
-          const styleMap = styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
+          const styleExpr =
+            styleAttr?.value?.type === "JSXExpressionContainer"
+              ? unwrapTs(styleAttr.value.expression)
+              : null;
+          const styleMap =
+            styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
 
           let cssFontFamily = null;
           let cssFvn = null;
-          for (const entry of getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases)) {
+          for (const entry of getMatchingClassEntries(
+            opening,
+            cssEnv.identToModule,
+            cssEnv.classConsts,
+            aliases,
+          )) {
             for (const decl of entry.block.declarations) {
               if (decl.prop === "font-family") cssFontFamily = decl.value.trim();
               else if (decl.prop === "font-variant-numeric") cssFvn = decl.value.trim();
@@ -1784,10 +2054,16 @@ const rules = {
           }
 
           const inlineFontFamily = styleMap
-            ? resolveStaticText(styleMap.get("fontFamily") ?? styleMap.get("font-family"), aliases)?.trim() ?? null
+            ? (resolveStaticText(
+                styleMap.get("fontFamily") ?? styleMap.get("font-family"),
+                aliases,
+              )?.trim() ?? null)
             : null;
           const inlineFvn = styleMap
-            ? resolveStaticText(styleMap.get("fontVariantNumeric") ?? styleMap.get("font-variant-numeric"), aliases)?.trim() ?? null
+            ? (resolveStaticText(
+                styleMap.get("fontVariantNumeric") ?? styleMap.get("font-variant-numeric"),
+                aliases,
+              )?.trim() ?? null)
             : null;
 
           const fontFamily = inlineFontFamily ?? cssFontFamily;
@@ -1796,11 +2072,14 @@ const rules = {
           if (fvn === "tabular-nums") return;
 
           const isTabularSlot = Boolean(getAttr(opening, "data-tabular"));
-          const childrenText = (node.children ?? []).map(child => context.sourceCode?.getText?.(child) ?? "").join(" ");
+          const childrenText = (node.children ?? [])
+            .map((child) => context.sourceCode?.getText?.(child) ?? "")
+            .join(" ");
           if (isTabularSlot || NUMERIC_READOUT_RE.test(childrenText)) {
             context.report({
               node: styleAttr ?? getAttr(opening, "class") ?? opening,
-              message: "Tabular Readout Rule: numeric readout slots using var(--font-mono) must declare fontVariantNumeric: \"tabular-nums\".",
+              message:
+                'Tabular Readout Rule: numeric readout slots using var(--font-mono) must declare fontVariantNumeric: "tabular-nums".',
             });
           }
         },
@@ -1809,13 +2088,16 @@ const rules = {
           const { map } = getStyleProps(node);
           const fontFamily = staticString(map.get("fontFamily") ?? map.get("font-family"));
           if (fontFamily !== "var(--font-mono)") return;
-          const fvn = staticString(map.get("fontVariantNumeric") ?? map.get("font-variant-numeric"));
+          const fvn = staticString(
+            map.get("fontVariantNumeric") ?? map.get("font-variant-numeric"),
+          );
           if (fvn === "tabular-nums") return;
 
           if (isEnclosingJsxElementWithAttr(node, "data-tabular")) {
             context.report({
               node,
-              message: "Tabular Readout Rule: numeric readout slots using var(--font-mono) must declare fontVariantNumeric: \"tabular-nums\".",
+              message:
+                'Tabular Readout Rule: numeric readout slots using var(--font-mono) must declare fontVariantNumeric: "tabular-nums".',
             });
           }
         },
@@ -1826,7 +2108,10 @@ const rules = {
   "bluetooth-safe-action": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce DESIGN.md Device List safety: do not render a destructive Remove/Forget action directly on a connected Bluetooth device row" },
+      docs: {
+        description:
+          "Enforce DESIGN.md Device List safety: do not render a destructive Remove/Forget action directly on a connected Bluetooth device row",
+      },
       schema: [],
     },
     create(context) {
@@ -1851,19 +2136,34 @@ const rules = {
   "composite-input-focus": {
     meta: {
       type: "problem",
-      docs: { description: "Composite input rows (<row> containing icons/controls + <TextField>) must delegate focus ring styling to the outer rounded container via data-composite-input + shell-composite-field + onFocus/onBlur" },
+      docs: {
+        description:
+          "Composite input rows (<row> containing icons/controls + <TextField>) must delegate focus ring styling to the outer rounded container via data-composite-input + shell-composite-field + onFocus/onBlur",
+      },
       schema: [],
     },
     create(context) {
       let aliases = new Map();
       let cssEnv = { classConsts: new Map() };
       const hasAttr = (opening, name) =>
-        (opening?.attributes ?? []).some(attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === name);
+        (opening?.attributes ?? []).some(
+          (attr) =>
+            attr.type === "JSXAttribute" &&
+            attr.name?.type === "JSXIdentifier" &&
+            attr.name.name === name,
+        );
       const getStringAttr = (opening, name) => {
         for (const attr of opening?.attributes ?? []) {
-          if (attr.type !== "JSXAttribute" || attr.name?.type !== "JSXIdentifier" || attr.name.name !== name) continue;
-          if (attr.value?.type === "Literal" && typeof attr.value.value === "string") return attr.value.value;
-          if (attr.value?.type === "JSXExpressionContainer") return staticString(attr.value.expression);
+          if (
+            attr.type !== "JSXAttribute" ||
+            attr.name?.type !== "JSXIdentifier" ||
+            attr.name.name !== name
+          )
+            continue;
+          if (attr.value?.type === "Literal" && typeof attr.value.value === "string")
+            return attr.value.value;
+          if (attr.value?.type === "JSXExpressionContainer")
+            return staticString(attr.value.expression);
         }
         return null;
       };
@@ -1873,27 +2173,35 @@ const rules = {
           cssEnv = loadImportedCssModules(program, context.filename);
         },
         JSXOpeningElement(node) {
-          if (node.name?.type !== "JSXIdentifier" || (node.name.name !== "TextField" && node.name.name !== "Input")) return;
+          if (
+            node.name?.type !== "JSXIdentifier" ||
+            (node.name.name !== "TextField" && node.name.name !== "Input")
+          )
+            return;
           const jsxElement = node.parent;
           const parentElement = jsxElement?.parent;
           if (!parentElement || parentElement.type !== "JSXElement") return;
           const parentName = parentElement.openingElement?.name;
-          if (!parentName || parentName.type !== "JSXIdentifier" || parentName.name !== "row") return;
+          if (!parentName || parentName.type !== "JSXIdentifier" || parentName.name !== "row")
+            return;
           const elementSiblings = (parentElement.children ?? []).filter(
-            child => child !== jsxElement && child.type === "JSXElement",
+            (child) => child !== jsxElement && child.type === "JSXElement",
           );
           if (elementSiblings.length === 0) return;
 
-          const wrapperMarked = getStringAttr(parentElement.openingElement, "data-composite-input") === "true";
+          const wrapperMarked =
+            getStringAttr(parentElement.openingElement, "data-composite-input") === "true";
           const classExpr = getElementClassExpr(node);
-          const classTokens = classExpr ? collectStaticStringTokens(classExpr, aliases, cssEnv.classConsts) : [];
+          const classTokens = classExpr
+            ? collectStaticStringTokens(classExpr, aliases, cssEnv.classConsts)
+            : [];
           const hasCompositeClass = classTokens.includes("shell-composite-field");
           const handlesFocus = hasAttr(node, "onFocus") && hasAttr(node, "onBlur");
           if (!wrapperMarked || !hasCompositeClass || !handlesFocus) {
             context.report({
               node,
               message:
-                "Composite Input Focus Rule: <TextField> inside a <row> with sibling icons/controls must delegate focus to the outer rounded container (data-composite-input=\"true\" on <row>, class=\"... shell-composite-field\" + onFocus/onBlur on <TextField>).",
+                'Composite Input Focus Rule: <TextField> inside a <row> with sibling icons/controls must delegate focus to the outer rounded container (data-composite-input="true" on <row>, class="... shell-composite-field" + onFocus/onBlur on <TextField>).',
             });
           }
         },
@@ -1904,12 +2212,16 @@ const rules = {
   "no-hover-hit-target-shift": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow geometric CSS transform directly on :hover/:active subject selectors so hover/press animations never shift pointer hit-testing and cause oscillation" },
+      docs: {
+        description:
+          "Disallow geometric CSS transform directly on :hover/:active subject selectors so hover/press animations never shift pointer hit-testing and cause oscillation",
+      },
       schema: [],
     },
     create(context) {
       const CSS_RULE_RE = /([^{}]+)\{([^{}]*)\}/g;
-      const GEOMETRIC_TRANSFORM_RE = /\btransform\s*:\s*[^;]*(?:translate|scale|rotate|skew|matrix)/i;
+      const GEOMETRIC_TRANSFORM_RE =
+        /\btransform\s*:\s*[^;]*(?:translate|scale|rotate|skew|matrix)/i;
       const GEOMETRIC_TRANSFORM_VALUE_RE = /\b(?:translate|scale|rotate|skew|matrix)/i;
       const SUBJECT_INTERACTIVE_PSEUDO_RE = /:(?:hover|active)(?::[a-z-]+)*\s*$/i;
       let aliases = new Map();
@@ -1938,10 +2250,10 @@ const rules = {
         }
       };
 
-      const checkCssModuleTransforms = mod => {
+      const checkCssModuleTransforms = (mod) => {
         for (const block of mod.parsed.blocks) {
           const hasGeomTransform = block.declarations.some(
-            decl => decl.prop === "transform" && GEOMETRIC_TRANSFORM_VALUE_RE.test(decl.value),
+            (decl) => decl.prop === "transform" && GEOMETRIC_TRANSFORM_VALUE_RE.test(decl.value),
           );
           if (!hasGeomTransform) continue;
           for (const selMeta of block.parsedSelectors) {
@@ -1971,15 +2283,27 @@ const rules = {
         },
         JSXOpeningElement(node) {
           const attrs = node.attributes ?? [];
-          const findAttr = name =>
-            attrs.find(attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === name);
+          const findAttr = (name) =>
+            attrs.find(
+              (attr) =>
+                attr.type === "JSXAttribute" &&
+                attr.name?.type === "JSXIdentifier" &&
+                attr.name.name === name,
+            );
           const styleAttr = findAttr("style");
-          const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? unwrapTs(styleAttr.value.expression) : null;
-          const styleMap = styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
+          const styleExpr =
+            styleAttr?.value?.type === "JSXExpressionContainer"
+              ? unwrapTs(styleAttr.value.expression)
+              : null;
+          const styleMap =
+            styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
           const classRefs = getElementClassRefs(node, cssEnv.identToModule, cssEnv.classConsts);
-          const matchingEntries = classRefs.length > 0
-            ? getMatchingClassEntries(node, cssEnv.identToModule, cssEnv.classConsts, aliases, { includeHover: true })
-            : [];
+          const matchingEntries =
+            classRefs.length > 0
+              ? getMatchingClassEntries(node, cssEnv.identToModule, cssEnv.classConsts, aliases, {
+                  includeHover: true,
+                })
+              : [];
 
           let cssPe = null;
           for (const entry of matchingEntries) {
@@ -1990,29 +2314,39 @@ const rules = {
           }
 
           if (findAttr("data-dock-visual") && (styleMap || classRefs.length > 0)) {
-            const inlinePe = styleMap ? staticString(styleMap.get("pointerEvents") ?? styleMap.get("pointer-events")) : null;
+            const inlinePe = styleMap
+              ? staticString(styleMap.get("pointerEvents") ?? styleMap.get("pointer-events"))
+              : null;
             const pe = inlinePe ?? cssPe;
             if (pe !== "none") {
               context.report({
                 node,
-                message: "Hover Hit-Target Stability Rule: transformed visual child [data-dock-visual] must set pointerEvents: \"none\" so it never alters hit-testing.",
+                message:
+                  'Hover Hit-Target Stability Rule: transformed visual child [data-dock-visual] must set pointerEvents: "none" so it never alters hit-testing.',
               });
             }
           }
 
           if (findAttr("data-press-visual") && (styleMap || classRefs.length > 0)) {
-            const peNode = styleMap ? (styleMap.get("pointerEvents") ?? styleMap.get("pointer-events")) : null;
+            const peNode = styleMap
+              ? (styleMap.get("pointerEvents") ?? styleMap.get("pointer-events"))
+              : null;
             const inlinePe = peNode ? staticString(peNode) : null;
             const pe = inlinePe ?? cssPe;
             if ((peNode || cssPe !== null) && pe !== "none") {
               context.report({
                 node,
-                message: "Hover Hit-Target Stability Rule: [data-press-visual] must preserve pointerEvents: \"none\" so press compression never shifts hit-testing.",
+                message:
+                  'Hover Hit-Target Stability Rule: [data-press-visual] must preserve pointerEvents: "none" so press compression never shifts hit-testing.',
               });
             }
           }
 
-          if (node.name?.type === "JSXIdentifier" && node.name.name === "Button" && (styleMap || classRefs.length > 0)) {
+          if (
+            node.name?.type === "JSXIdentifier" &&
+            node.name.name === "Button" &&
+            (styleMap || classRefs.length > 0)
+          ) {
             const disabledAttr = findAttr("disabled");
             const staticallyDisabled =
               disabledAttr &&
@@ -2055,23 +2389,37 @@ const rules = {
       schema: [],
     },
     create(context) {
-      if (!/(?:^|\/)apps\/shell\/src\//.test((context.filename ?? "").replace(/\\/g, "/"))) return {};
+      if (!/(?:^|\/)apps\/shell\/src\//.test((context.filename ?? "").replace(/\\/g, "/")))
+        return {};
       return {
         ImportDeclaration(node) {
           if (node.source.value !== "@hewel/zgui") return;
           for (const specifier of node.specifiers) {
-            if (specifier.type === "ImportSpecifier" && specifier.imported.name === "LayerSurface" &&
-                specifier.local.name !== "LayerSurface") {
-              context.report({ node: specifier, message: "Use ShellLayerSurface from @z-shell/sdk/zgui in the shell." });
+            if (
+              specifier.type === "ImportSpecifier" &&
+              specifier.imported.name === "LayerSurface" &&
+              specifier.local.name !== "LayerSurface"
+            ) {
+              context.report({
+                node: specifier,
+                message: "Use ShellLayerSurface from @z-shell/sdk/zgui in the shell.",
+              });
             }
           }
         },
         JSXOpeningElement(node) {
-          const name = node.name.type === "JSXMemberExpression" ? node.name.property.name : node.name.name;
+          const name =
+            node.name.type === "JSXMemberExpression" ? node.name.property.name : node.name.name;
           if (name === "LayerSurface") {
-            context.report({ node, message: "Use ShellLayerSurface with an explicit namespace in the shell." });
+            context.report({
+              node,
+              message: "Use ShellLayerSurface with an explicit namespace in the shell.",
+            });
           } else if (name === "ShellLayerSurface" && !getAttr(node, "namespace")?.value) {
-            context.report({ node, message: "ShellLayerSurface requires an explicit namespace prop." });
+            context.report({
+              node,
+              message: "ShellLayerSurface requires an explicit namespace prop.",
+            });
           }
         },
       };
@@ -2081,14 +2429,24 @@ const rules = {
   "no-flush-surface-shadow": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow CSS boxShadow on flush WindowSurface (prefer-no-csd) or PopupSurface containers lacking geometryInsets bleed" },
+      docs: {
+        description:
+          "Disallow CSS boxShadow on flush WindowSurface (prefer-no-csd) or PopupSurface containers lacking geometryInsets bleed",
+      },
       schema: [],
     },
     create(context) {
-      const FLUSH_FILES = new Set(["ShellPanels.tsx", "PluginHost.tsx", "SettingsWindow.tsx", "SystemMonitorWindow.tsx", "BarPopups.tsx"]);
+      const FLUSH_FILES = new Set([
+        "ShellPanels.tsx",
+        "PluginHost.tsx",
+        "SettingsWindow.tsx",
+        "SystemMonitorWindow.tsx",
+        "BarPopups.tsx",
+      ]);
       const basename = path.basename(context.filename ?? "");
       if (!FLUSH_FILES.has(basename)) return {};
-      const isToplevelWindow = basename === "SettingsWindow.tsx" || basename === "SystemMonitorWindow.tsx";
+      const isToplevelWindow =
+        basename === "SettingsWindow.tsx" || basename === "SystemMonitorWindow.tsx";
       let hasGeometryInsets = false;
       const shadowNodes = [];
       let cssModules = [];
@@ -2100,7 +2458,10 @@ const rules = {
           if (node.name?.type !== "JSXIdentifier" || node.name.name !== "PopupSurface") return;
           if (
             (node.attributes ?? []).some(
-              attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === "geometryInsets",
+              (attr) =>
+                attr.type === "JSXAttribute" &&
+                attr.name?.type === "JSXIdentifier" &&
+                attr.name.name === "geometryInsets",
             )
           ) {
             hasGeometryInsets = true;
@@ -2142,7 +2503,10 @@ const rules = {
   "no-core-plugin-id-branching": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce ADR-0005: core shell UI must never branch on hardcoded first-party plugin IDs" },
+      docs: {
+        description:
+          "Enforce ADR-0005: core shell UI must never branch on hardcoded first-party plugin IDs",
+      },
       schema: [],
     },
     create(context) {
@@ -2167,7 +2531,10 @@ const rules = {
   "m3-motion-tokens": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce M3 Motion tokens: ban ad-hoc spring literals outside motion.ts, non-M3 CSS timing curves, and outline-width transitions" },
+      docs: {
+        description:
+          "Enforce M3 Motion tokens: ban ad-hoc spring literals outside motion.ts, non-M3 CSS timing curves, and outline-width transitions",
+      },
       schema: [],
     },
     create(context) {
@@ -2186,15 +2553,16 @@ const rules = {
         "0.3,0,1,1",
       ]);
 
-      const normalizeBezier = raw =>
+      const normalizeBezier = (raw) =>
         raw
           .split(",")
-          .map(part => String(Number(part.trim())))
+          .map((part) => String(Number(part.trim())))
           .join(",");
 
       const checkTimingValue = (node, value) => {
         const trimmed = value.trim();
-        if (!trimmed || trimmed === "linear" || /^var\(--motion-easing-[a-z0-9-]+\)$/.test(trimmed)) return;
+        if (!trimmed || trimmed === "linear" || /^var\(--motion-easing-[a-z0-9-]+\)$/.test(trimmed))
+          return;
         const bezierMatch = /^cubic-bezier\(([^)]+)\)$/i.exec(trimmed);
         if (bezierMatch && ALLOWED_M3_BEZIERS.has(normalizeBezier(bezierMatch[1]))) return;
         context.report({
@@ -2214,17 +2582,18 @@ const rules = {
         if (outlineWidthRe.test(text)) {
           context.report({
             node,
-            message: "M3 Motion Rule: never animate outline-width (docs/design/motion.md §5.8); fade focus ring color/opacity instead.",
+            message:
+              "M3 Motion Rule: never animate outline-width (docs/design/motion.md §5.8); fade focus ring color/opacity instead.",
           });
         }
       };
 
-      const checkCssModuleMotion = mod => {
+      const checkCssModuleMotion = (mod) => {
         for (const block of mod.parsed.blocks) {
           if (block.isRootRule) continue;
           for (const decl of block.declarations) {
             if (decl.prop === "transition-timing-function") {
-              for (const item of splitTopLevel(decl.value, ch => ch === ",")) {
+              for (const item of splitTopLevel(decl.value, (ch) => ch === ",")) {
                 checkTimingValue(mod.importNode, item);
               }
             } else if (decl.prop === "transition-property" || decl.prop === "transition") {
@@ -2235,10 +2604,11 @@ const rules = {
                 });
               }
               if (decl.prop === "transition") {
-                for (const item of splitTopLevel(decl.value, ch => ch === ",")) {
+                for (const item of splitTopLevel(decl.value, (ch) => ch === ",")) {
                   const bezier = /cubic-bezier\([^)]+\)/i.exec(item);
                   if (bezier) checkTimingValue(mod.importNode, bezier[0]);
-                  const keyword = /(?:^|\s)(ease(?:-in|-out|-in-out)?|step-(?:start|end))(?:\s|$)/i.exec(item);
+                  const keyword =
+                    /(?:^|\s)(ease(?:-in|-out|-in-out)?|step-(?:start|end))(?:\s|$)/i.exec(item);
                   if (keyword) checkTimingValue(mod.importNode, keyword[1]);
                 }
               }
@@ -2258,7 +2628,8 @@ const rules = {
           if (map.has("stiffness") && (map.has("damping") || map.has("dampingRatio"))) {
             context.report({
               node,
-              message: "M3 Motion Rule: do not inline ad-hoc { stiffness, damping } spring configs; use M3 spring roles from motion.ts / @z-shell/sdk/zgui.",
+              message:
+                "M3 Motion Rule: do not inline ad-hoc { stiffness, damping } spring configs; use M3 spring roles from motion.ts / @z-shell/sdk/zgui.",
             });
           }
         },
@@ -2267,12 +2638,17 @@ const rules = {
           if (key === "transitionTimingFunction" || key === "transition-timing-function") {
             const val = staticString(node.value);
             if (val !== null) checkTimingValue(node.value, val);
-          } else if (key === "transitionProperty" || key === "transition-property" || key === "transition") {
+          } else if (
+            key === "transitionProperty" ||
+            key === "transition-property" ||
+            key === "transition"
+          ) {
             const val = staticString(node.value);
             if (val !== null && /\boutline-width\b/i.test(val)) {
               context.report({
                 node: node.value,
-                message: "M3 Motion Rule: never animate outline-width (docs/design/motion.md §5.8); fade focus ring color/opacity instead.",
+                message:
+                  "M3 Motion Rule: never animate outline-width (docs/design/motion.md §5.8); fade focus ring color/opacity instead.",
               });
             }
           }
@@ -2292,12 +2668,18 @@ const rules = {
   "no-direct-raf-loop": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce single shared frame scheduler: ban direct requestAnimationFrame calls outside packages/sdk/src/motion.ts" },
+      docs: {
+        description:
+          "Enforce single shared frame scheduler: ban direct requestAnimationFrame calls outside packages/sdk/src/motion.ts",
+      },
       schema: [],
     },
     create(context) {
       const filename = (context.filename ?? "").replace(/\\/g, "/");
-      if (filename.endsWith("/packages/sdk/src/motion.ts") || filename.endsWith("packages/sdk/src/motion.ts")) {
+      if (
+        filename.endsWith("/packages/sdk/src/motion.ts") ||
+        filename.endsWith("packages/sdk/src/motion.ts")
+      ) {
         return {};
       }
       return {
@@ -2312,7 +2694,8 @@ const rules = {
           if (isRaf) {
             context.report({
               node,
-              message: "Single Frame Scheduler Rule: do not call requestAnimationFrame directly; use createM3Spring / createPhaseLoop / registerFrameTicker from @z-shell/sdk/zgui.",
+              message:
+                "Single Frame Scheduler Rule: do not call requestAnimationFrame directly; use createM3Spring / createPhaseLoop / registerFrameTicker from @z-shell/sdk/zgui.",
             });
           }
         },
@@ -2323,7 +2706,10 @@ const rules = {
   "solid-show-keyed-callback": {
     meta: {
       type: "problem",
-      docs: { description: "Require a parameter on <Show keyed> render callbacks so Solid 2 rebuilds children when the key changes between truthy values" },
+      docs: {
+        description:
+          "Require a parameter on <Show keyed> render callbacks so Solid 2 rebuilds children when the key changes between truthy values",
+      },
       schema: [],
     },
     create(context) {
@@ -2332,7 +2718,10 @@ const rules = {
           const opening = node.openingElement;
           if (opening?.name?.type !== "JSXIdentifier" || opening.name.name !== "Show") return;
           const isKeyed = (opening.attributes ?? []).some(
-            attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === "keyed",
+            (attr) =>
+              attr.type === "JSXAttribute" &&
+              attr.name?.type === "JSXIdentifier" &&
+              attr.name.name === "keyed",
           );
           if (!isKeyed) return;
           for (const child of node.children ?? []) {
@@ -2357,12 +2746,22 @@ const rules = {
   "min-hit-target-size": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce WCAG 2.2 SC 2.5.8 minimum 24x24px interactive hit target size on static Button/control styles" },
+      docs: {
+        description:
+          "Enforce WCAG 2.2 SC 2.5.8 minimum 24x24px interactive hit target size on static Button/control styles",
+      },
       schema: [],
     },
     create(context) {
       const PX_RE = /^(\d+(?:\.\d+)?)px$/;
-      const HIT_DIM_JS_PROPS = new Set(["width", "height", "minWidth", "minHeight", "min-width", "min-height"]);
+      const HIT_DIM_JS_PROPS = new Set([
+        "width",
+        "height",
+        "minWidth",
+        "minHeight",
+        "min-width",
+        "min-height",
+      ]);
       const HIT_DIM_CSS_PROPS = new Set(["width", "height", "min-width", "min-height"]);
       let aliases = new Map();
       let cssEnv = { modules: [], identToModule: new Map(), classConsts: new Map() };
@@ -2378,7 +2777,7 @@ const rules = {
           });
         }
       };
-      const inspectStyleExpr = expr => {
+      const inspectStyleExpr = (expr) => {
         if (!expr) return;
         const node = unwrapTs(expr);
         if (node?.type === "ObjectExpression") {
@@ -2404,19 +2803,38 @@ const rules = {
           cssEnv = loadImportedCssModules(program, context.filename);
         },
         JSXOpeningElement(node) {
-          if (node.name?.type !== "JSXIdentifier" || (node.name.name !== "Button" && node.name.name !== "control")) return;
+          if (
+            node.name?.type !== "JSXIdentifier" ||
+            (node.name.name !== "Button" && node.name.name !== "control")
+          )
+            return;
           for (const attr of node.attributes ?? []) {
-            if (attr.type !== "JSXAttribute" || attr.name?.type !== "JSXIdentifier" || attr.name.name !== "style") continue;
+            if (
+              attr.type !== "JSXAttribute" ||
+              attr.name?.type !== "JSXIdentifier" ||
+              attr.name.name !== "style"
+            )
+              continue;
             if (attr.value?.type === "JSXExpressionContainer") {
               inspectStyleExpr(attr.value.expression);
             }
           }
           const classAttr = getAttr(node, "class");
           if (classAttr) {
-            for (const entry of getMatchingClassEntries(node, cssEnv.identToModule, cssEnv.classConsts, aliases)) {
+            for (const entry of getMatchingClassEntries(
+              node,
+              cssEnv.identToModule,
+              cssEnv.classConsts,
+              aliases,
+            )) {
               for (const decl of entry.block.declarations) {
                 if (HIT_DIM_CSS_PROPS.has(decl.prop)) {
-                  checkDim(classAttr, decl.prop, decl.value, `${entry.ref.mod.basename} (${entry.selMeta.selector}): `);
+                  checkDim(
+                    classAttr,
+                    decl.prop,
+                    decl.value,
+                    `${entry.ref.mod.basename} (${entry.selMeta.selector}): `,
+                  );
                 }
               }
             }
@@ -2429,7 +2847,10 @@ const rules = {
   "no-pill-action-button": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce desktop button radius (10px md / 8px sm): disallow 999px pill radius on rectangular text action Buttons" },
+      docs: {
+        description:
+          "Enforce desktop button radius (10px md / 8px sm): disallow 999px pill radius on rectangular text action Buttons",
+      },
       schema: [],
     },
     create(context) {
@@ -2439,9 +2860,12 @@ const rules = {
       let cssEnv = { modules: [], identToModule: new Map(), classConsts: new Map() };
       const hasAttr = (opening, name) =>
         (opening?.attributes ?? []).some(
-          attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === name,
+          (attr) =>
+            attr.type === "JSXAttribute" &&
+            attr.name?.type === "JSXIdentifier" &&
+            attr.name.name === name,
         );
-      const hasTextContent = jsxEl => {
+      const hasTextContent = (jsxEl) => {
         for (const child of jsxEl.children ?? []) {
           if (child.type === "JSXText" && child.value.trim().length > 0) return true;
           if (child.type === "JSXElement") {
@@ -2451,7 +2875,7 @@ const rules = {
         }
         return false;
       };
-      const isPillRadius = val => val === "999px" || val === "var(--radius-pill)";
+      const isPillRadius = (val) => val === "999px" || val === "var(--radius-pill)";
       return {
         Program(program) {
           aliases = collectStringAliases(program);
@@ -2464,8 +2888,12 @@ const rules = {
           if (!hasTextContent(node)) return;
 
           const styleAttr = getAttr(opening, "style");
-          const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? unwrapTs(styleAttr.value.expression) : null;
-          const styleMap = styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
+          const styleExpr =
+            styleAttr?.value?.type === "JSXExpressionContainer"
+              ? unwrapTs(styleAttr.value.expression)
+              : null;
+          const styleMap =
+            styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
           const classAttr = getAttr(opening, "class");
           const classEntries = classAttr
             ? getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases)
@@ -2491,9 +2919,11 @@ const rules = {
           // Square circular icon/swatch/avatar badges (e.g. 24x24, 36x36) are allowed.
           if (width !== null && height !== null && width === height) return;
 
-          const radiusNode = styleMap ? (styleMap.get("borderRadius") ?? styleMap.get("border-radius")) : null;
+          const radiusNode = styleMap
+            ? (styleMap.get("borderRadius") ?? styleMap.get("border-radius"))
+            : null;
           if (radiusNode) {
-            visitValueBranches(radiusNode, branch => {
+            visitValueBranches(radiusNode, (branch) => {
               const val = resolveStaticText(branch, aliases)?.trim();
               if (isPillRadius(val)) {
                 context.report({
@@ -2506,8 +2936,7 @@ const rules = {
           } else if (cssPillHits.length > 0 && classAttr) {
             context.report({
               node: classAttr,
-              message:
-                `${cssPillHits[0]}: Desktop Action Button Rule: do not use pill border-radius (999px) on rectangular text action buttons; use M3Button (10px md / 8px sm) or M3FilterChip (8px).`,
+              message: `${cssPillHits[0]}: Desktop Action Button Rule: do not use pill border-radius (999px) on rectangular text action buttons; use M3Button (10px md / 8px sm) or M3FilterChip (8px).`,
             });
           }
         },
@@ -2518,7 +2947,10 @@ const rules = {
   "semantic-elevation-tokens": {
     meta: {
       type: "problem",
-      docs: { description: "Require semantic var(--shadow-level-1/2/3) tokens for boxShadow instead of hardcoded dark-only rgba() shadows" },
+      docs: {
+        description:
+          "Require semantic var(--shadow-level-1/2/3) tokens for boxShadow instead of hardcoded dark-only rgba() shadows",
+      },
       schema: [],
     },
     create(context) {
@@ -2530,8 +2962,7 @@ const rules = {
           RAW_COLOR_TOKEN_RE.lastIndex = 0;
           context.report({
             node,
-            message:
-              `${prefix}Semantic Elevation Rule: do not hardcode rgba()/hex boxShadow values (breaks Light Mode); use var(--shadow-level-1), var(--shadow-level-2), or var(--shadow-level-3).`,
+            message: `${prefix}Semantic Elevation Rule: do not hardcode rgba()/hex boxShadow values (breaks Light Mode); use var(--shadow-level-1), var(--shadow-level-2), or var(--shadow-level-3).`,
           });
         }
       };
@@ -2542,7 +2973,11 @@ const rules = {
             for (const block of mod.parsed.blocks) {
               for (const decl of block.declarations) {
                 if (decl.prop === "box-shadow") {
-                  checkShadowValue(mod.importNode, decl.value, `${mod.basename} (${block.selectors.join(", ")}): `);
+                  checkShadowValue(
+                    mod.importNode,
+                    decl.value,
+                    `${mod.basename} (${block.selectors.join(", ")}): `,
+                  );
                 }
               }
             }
@@ -2551,7 +2986,7 @@ const rules = {
         Property(node) {
           const key = propertyName(node);
           if (key !== "boxShadow" && key !== "box-shadow") return;
-          visitValueBranches(node.value, branch => {
+          visitValueBranches(node.value, (branch) => {
             checkShadowValue(branch, staticString(branch));
           });
         },
@@ -2562,7 +2997,10 @@ const rules = {
   "no-unblurred-translucent-surface": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce 4-Tier Frosted Glass vs. Solid Material Ladder & Wayland Graceful Solid Fallback: disallow unblurred translucent surfaces across all glass tiers and disallow backdropFilter on always-solid Settings surfaces" },
+      docs: {
+        description:
+          "Enforce 4-Tier Frosted Glass vs. Solid Material Ladder & Wayland Graceful Solid Fallback: disallow unblurred translucent surfaces across all glass tiers and disallow backdropFilter on always-solid Settings surfaces",
+      },
       schema: [],
     },
     create(context) {
@@ -2575,8 +3013,9 @@ const rules = {
         basename === "SystemMonitorWindow.tsx" ||
         filename.includes("/apps/shell/src/surfaces/settings/") ||
         filename.startsWith("apps/shell/src/surfaces/settings/");
-      const TRANSLUCENT_SURFACE_RE = /color-mix\(\s*in\s+srgb\s*,\s*var\(--color-(?:surface(?:-container(?:-(?:lowest|low|high|highest))?|-dim|-bright)?|primary-container)\)\s+(\d+(?:\.\d+)?)%\s*,\s*transparent\s*\)/i;
-      const checkCssModuleSurface = mod => {
+      const TRANSLUCENT_SURFACE_RE =
+        /color-mix\(\s*in\s+srgb\s*,\s*var\(--color-(?:surface(?:-container(?:-(?:lowest|low|high|highest))?|-dim|-bright)?|primary-container)\)\s+(\d+(?:\.\d+)?)%\s*,\s*transparent\s*\)/i;
+      const checkCssModuleSurface = (mod) => {
         const classHasBlur = new Set();
         for (const [cls, entries] of mod.parsed.classBlocks) {
           for (const { block, selMeta } of entries) {
@@ -2601,7 +3040,9 @@ const rules = {
               }
             }
           }
-          const subjectHasBlur = blockHasBlur || block.parsedSelectors.some(s => s.subjectClasses.some(c => classHasBlur.has(c)));
+          const subjectHasBlur =
+            blockHasBlur ||
+            block.parsedSelectors.some((s) => s.subjectClasses.some((c) => classHasBlur.has(c)));
           for (const decl of block.declarations) {
             if (decl.prop !== "background-color" && decl.prop !== "background") continue;
             if (subjectHasBlur && !isAlwaysSolidSurface) continue;
@@ -2636,10 +3077,11 @@ const rules = {
               });
             }
           }
-          const bgNode = map.get("backgroundColor") ?? map.get("background-color") ?? map.get("background");
+          const bgNode =
+            map.get("backgroundColor") ?? map.get("background-color") ?? map.get("background");
           if (!bgNode) return;
           if (blurNode && !isAlwaysSolidSurface) return;
-          visitValueBranches(bgNode, branch => {
+          visitValueBranches(bgNode, (branch) => {
             const val = staticString(branch);
             if (!val) return;
             const match = TRANSLUCENT_SURFACE_RE.exec(val);
@@ -2660,19 +3102,29 @@ const rules = {
   "concentric-geometry": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce Concentric Shape Scale & Geometry Contract on Floating Dock (R=22px outer, 10-12px inner tiles), Quick Tile icon wells (circular 999px or concentric <=6px), and nested bar badge/IME pills" },
+      docs: {
+        description:
+          "Enforce Concentric Shape Scale & Geometry Contract on Floating Dock (R=22px outer, 10-12px inner tiles), Quick Tile icon wells (circular 999px or concentric <=6px), and nested bar badge/IME pills",
+      },
       schema: [],
     },
     create(context) {
       const basename = path.basename(context.filename ?? "");
-      if (basename !== "DockSurface.tsx" && basename !== "QuickSettingsPanel.tsx" && basename !== "StatusBar.tsx") return {};
+      if (
+        basename !== "DockSurface.tsx" &&
+        basename !== "QuickSettingsPanel.tsx" &&
+        basename !== "StatusBar.tsx"
+      )
+        return {};
       let aliases = new Map();
       let cssEnv = { modules: [], identToModule: new Map(), classConsts: new Map() };
       const getStringAttr = (opening, name) => {
         const attr = getAttr(opening, name);
         if (!attr?.value) return null;
-        if (attr.value.type === "Literal" && typeof attr.value.value === "string") return attr.value.value;
-        if (attr.value.type === "JSXExpressionContainer") return staticString(attr.value.expression);
+        if (attr.value.type === "Literal" && typeof attr.value.value === "string")
+          return attr.value.value;
+        if (attr.value.type === "JSXExpressionContainer")
+          return staticString(attr.value.expression);
         return null;
       };
       return {
@@ -2682,8 +3134,8 @@ const rules = {
           if (basename === "DockSurface.tsx") {
             for (const mod of cssEnv.modules) {
               for (const block of mod.parsed.blocks) {
-                const isCapsuleBlock = block.parsedSelectors.some(s =>
-                  s.subjectClasses.some(c => /^capsule$/i.test(c) || /dockCapsule/i.test(c)),
+                const isCapsuleBlock = block.parsedSelectors.some((s) =>
+                  s.subjectClasses.some((c) => /^capsule$/i.test(c) || /dockCapsule/i.test(c)),
                 );
                 if (!isCapsuleBlock) continue;
                 for (const decl of block.declarations) {
@@ -2701,7 +3153,12 @@ const rules = {
           }
         },
         VariableDeclarator(node) {
-          if (basename !== "DockSurface.tsx" || node.id?.type !== "Identifier" || node.id.name !== "capsule") return;
+          if (
+            basename !== "DockSurface.tsx" ||
+            node.id?.type !== "Identifier" ||
+            node.id.name !== "capsule"
+          )
+            return;
           const init = unwrapTs(node.init);
           if (!init || init.type !== "ObjectExpression") return;
           const { map } = getStyleProps(init);
@@ -2716,15 +3173,21 @@ const rules = {
         },
         JSXOpeningElement(node) {
           const styleAttr = getAttr(node, "style");
-          const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? unwrapTs(styleAttr.value.expression) : null;
-          const styleMap = styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
+          const styleExpr =
+            styleAttr?.value?.type === "JSXExpressionContainer"
+              ? unwrapTs(styleAttr.value.expression)
+              : null;
+          const styleMap =
+            styleExpr?.type === "ObjectExpression" ? getStyleProps(styleExpr).map : null;
           const classAttr = getAttr(node, "class");
           const classEntries = classAttr
             ? getMatchingClassEntries(node, cssEnv.identToModule, cssEnv.classConsts, aliases)
             : [];
           if (!styleMap && classEntries.length === 0) return;
 
-          const radiusNode = styleMap ? (styleMap.get("borderRadius") ?? styleMap.get("border-radius")) : null;
+          const radiusNode = styleMap
+            ? (styleMap.get("borderRadius") ?? styleMap.get("border-radius"))
+            : null;
           let cssRadius = null;
           for (const entry of classEntries) {
             for (const decl of entry.block.declarations) {
@@ -2736,7 +3199,11 @@ const rules = {
             const testId = getStringAttr(node, "testId");
             const isDockVisual = Boolean(getAttr(node, "data-dock-visual"));
             if (testId === "dock-launcher" || isDockVisual) {
-              const px = radiusNode ? parsePx(radiusNode, aliases) : (cssRadius ? parseCssPx(cssRadius) : null);
+              const px = radiusNode
+                ? parsePx(radiusNode, aliases)
+                : cssRadius
+                  ? parseCssPx(cssRadius)
+                  : null;
               if (px !== null && (px < 10 || px > 12)) {
                 context.report({
                   node: radiusNode ?? classAttr ?? node,
@@ -2750,8 +3217,13 @@ const rules = {
             const isTileIconWell = Boolean(getAttr(node, "data-qs-tile-icon"));
             if (!isTileIconWell) return;
             const val = radiusNode ? resolveStaticText(radiusNode, aliases)?.trim() : cssRadius;
-            const px = radiusNode ? parsePx(radiusNode, aliases) : (cssRadius ? parseCssPx(cssRadius) : null);
-            const isValid = val === "999px" || val === "var(--radius-pill)" || (px !== null && px <= 6);
+            const px = radiusNode
+              ? parsePx(radiusNode, aliases)
+              : cssRadius
+                ? parseCssPx(cssRadius)
+                : null;
+            const isValid =
+              val === "999px" || val === "var(--radius-pill)" || (px !== null && px <= 6);
             if (!isValid) {
               context.report({
                 node: radiusNode ?? classAttr ?? node,
@@ -2766,10 +3238,15 @@ const rules = {
             if (testId === "bar-notifications-badge" || testId === "bar-ime") {
               const inlineText = styleExpr ? (context.sourceCode?.getText?.(styleExpr) ?? "") : "";
               const classText = classAttr ? (context.sourceCode?.getText?.(classAttr) ?? "") : "";
-              const hasInlineVerticalMaxWidth = inlineText.includes("vertical") && inlineText.includes("maxWidth");
-              const hasCssVerticalMaxWidth = classEntries.some(entry =>
-                (/vertical/i.test(entry.selMeta.selector) || /vertical/i.test(entry.ref.className)) &&
-                entry.block.declarations.some(d => d.prop === "max-width" || d.prop === "max-inline-size"),
+              const hasInlineVerticalMaxWidth =
+                inlineText.includes("vertical") && inlineText.includes("maxWidth");
+              const hasCssVerticalMaxWidth = classEntries.some(
+                (entry) =>
+                  (/vertical/i.test(entry.selMeta.selector) ||
+                    /vertical/i.test(entry.ref.className)) &&
+                  entry.block.declarations.some(
+                    (d) => d.prop === "max-width" || d.prop === "max-inline-size",
+                  ),
               );
               if (!hasInlineVerticalMaxWidth && !hasCssVerticalMaxWidth) {
                 context.report({
@@ -2778,7 +3255,9 @@ const rules = {
                 });
               }
 
-              const bgNode = styleMap ? (styleMap.get("backgroundColor") ?? styleMap.get("background-color")) : null;
+              const bgNode = styleMap
+                ? (styleMap.get("backgroundColor") ?? styleMap.get("background-color"))
+                : null;
               if (bgNode) {
                 const staticBgRole = resolveColorRole(bgNode, aliases);
                 if (staticBgRole === "primary-container") {
@@ -2794,7 +3273,10 @@ const rules = {
                   for (const decl of entry.block.declarations) {
                     if (decl.prop === "background-color" || decl.prop === "background") {
                       cssBgs.push({ value: decl.value.trim(), entry });
-                      if (/active/i.test(entry.selMeta.selector) || /active/i.test(entry.ref.className)) {
+                      if (
+                        /active/i.test(entry.selMeta.selector) ||
+                        /active/i.test(entry.ref.className)
+                      ) {
                         hasActiveCssBgOverride = true;
                       }
                     }
@@ -2803,8 +3285,13 @@ const rules = {
                 const onlyFlatPrimaryContainer =
                   cssBgs.length > 0 &&
                   !hasActiveCssBgOverride &&
-                  cssBgs.every(item => resolveColorRoleFromText(item.value) === "primary-container");
-                const hasNeitherInlineNorCssBg = cssBgs.length === 0 && !inlineText.includes("onActiveContainer") && !classText.includes("Active");
+                  cssBgs.every(
+                    (item) => resolveColorRoleFromText(item.value) === "primary-container",
+                  );
+                const hasNeitherInlineNorCssBg =
+                  cssBgs.length === 0 &&
+                  !inlineText.includes("onActiveContainer") &&
+                  !classText.includes("Active");
                 if (onlyFlatPrimaryContainer || hasNeitherInlineNorCssBg) {
                   context.report({
                     node: styleExpr ?? classAttr ?? node,
@@ -2822,7 +3309,10 @@ const rules = {
   "scoped-dismiss-instant": {
     meta: {
       type: "problem",
-      docs: { description: "Restrict dismissInstant() strictly to compositor-forced PopupSurface onDismiss handlers so programmatic/Esc dismisses play fast asymmetric exits" },
+      docs: {
+        description:
+          "Restrict dismissInstant() strictly to compositor-forced PopupSurface onDismiss handlers so programmatic/Esc dismisses play fast asymmetric exits",
+      },
       schema: [],
     },
     create(context) {
@@ -2839,7 +3329,7 @@ const rules = {
       const functionRefs = new Map();
       const popupDismissRefs = new Set();
 
-      const enclosingNamedHelper = node => {
+      const enclosingNamedHelper = (node) => {
         let cur = node.parent;
         while (cur) {
           if (cur.type === "JSXAttribute") {
@@ -2878,7 +3368,8 @@ const rules = {
           if (!parent) return;
           if (parent.type === "VariableDeclarator" && parent.id === node) return;
           if (parent.type === "FunctionDeclaration" && parent.id === node) return;
-          if (parent.type === "MemberExpression" && !parent.computed && parent.property === node) return;
+          if (parent.type === "MemberExpression" && !parent.computed && parent.property === node)
+            return;
           if (parent.type === "Property" && !parent.computed && parent.key === node) return;
 
           const count = functionRefs.get(node.name) ?? 0;
@@ -2921,7 +3412,10 @@ const rules = {
   "no-duplicate-primitives": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce shared M3 desktop primitives: ban hand-rolled switches and slider thumbs outside packages/sdk/src/zgui-primitives.tsx" },
+      docs: {
+        description:
+          "Enforce shared M3 desktop primitives: ban hand-rolled switches and slider thumbs outside packages/sdk/src/zgui-primitives.tsx",
+      },
       schema: [],
     },
     create(context) {
@@ -2952,7 +3446,10 @@ const rules = {
   "interactive-hover-radius": {
     meta: {
       type: "problem",
-      docs: { description: "Require explicit borderRadius on inline-styled interactive <Button>/<control> elements so universal M3 :hover/:active state layers never paint sharp-cornered rectangles" },
+      docs: {
+        description:
+          "Require explicit borderRadius on inline-styled interactive <Button>/<control> elements so universal M3 :hover/:active state layers never paint sharp-cornered rectangles",
+      },
       schema: [],
     },
     create(context) {
@@ -2963,7 +3460,7 @@ const rules = {
       let aliases = new Map();
       let cssEnv = { modules: [], identToModule: new Map(), classConsts: new Map() };
 
-      const exprDefinesRadius = expr => {
+      const exprDefinesRadius = (expr) => {
         if (!expr) return false;
         const unwrapped = unwrapTs(expr);
         if (unwrapped.type === "ObjectExpression") {
@@ -2971,7 +3468,11 @@ const rules = {
           if (map.has("borderRadius") || map.has("border-radius")) return true;
           for (const prop of unwrapped.properties ?? []) {
             if (prop.type === "SpreadElement") {
-              if (prop.argument?.type === "Identifier" && roundedStyleConsts.has(prop.argument.name)) return true;
+              if (
+                prop.argument?.type === "Identifier" &&
+                roundedStyleConsts.has(prop.argument.name)
+              )
+                return true;
               if (
                 prop.argument?.type === "CallExpression" &&
                 prop.argument.callee?.type === "Identifier" &&
@@ -2998,14 +3499,14 @@ const rules = {
         return entries.some(({ block, selMeta }) => {
           if (selMeta.isHoverOrActive || selMeta.isDisabled) return false;
           if (!selectorMatchesOpening(selMeta, opening, aliases)) return false;
-          return block.declarations.some(d => d.prop === "border-radius");
+          return block.declarations.some((d) => d.prop === "border-radius");
         });
       };
 
-      const checkRoleExempt = roleAttr => {
+      const checkRoleExempt = (roleAttr) => {
         if (!roleAttr?.value) return false;
         const exemptRoles = new Set(["slider", "progressIndicator", "progressBar"]);
-        const isExemptNode = expr => {
+        const isExemptNode = (expr) => {
           const val = staticString(expr);
           if (val !== null) return exemptRoles.has(val);
           if (expr?.type === "ConditionalExpression") {
@@ -3014,7 +3515,8 @@ const rules = {
           return false;
         };
         if (roleAttr.value.type === "Literal") return exemptRoles.has(roleAttr.value.value);
-        if (roleAttr.value.type === "JSXExpressionContainer") return isExemptNode(roleAttr.value.expression);
+        if (roleAttr.value.type === "JSXExpressionContainer")
+          return isExemptNode(roleAttr.value.expression);
         return false;
       };
 
@@ -3022,7 +3524,7 @@ const rules = {
         Program(program) {
           aliases = collectStringAliases(program);
           cssEnv = loadImportedCssModules(program, context.filename);
-          const scanStatements = stmts => {
+          const scanStatements = (stmts) => {
             for (const stmt of stmts ?? []) {
               const decl = stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt;
               if (!decl) continue;
@@ -3030,9 +3532,15 @@ const rules = {
                 for (const item of decl.declarations ?? []) {
                   if (item.id?.type !== "Identifier" || !item.init) continue;
                   const init = item.init;
-                  if (init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression") {
+                  if (
+                    init.type === "ArrowFunctionExpression" ||
+                    init.type === "FunctionExpression"
+                  ) {
                     const bodyText = context.sourceCode?.getText?.(init) ?? "";
-                    if (bodyText.includes("borderRadius") || [...roundedStyleConsts].some(id => bodyText.includes(id))) {
+                    if (
+                      bodyText.includes("borderRadius") ||
+                      [...roundedStyleConsts].some((id) => bodyText.includes(id))
+                    ) {
                       roundedStyleFns.add(item.id.name);
                     }
                   } else if (exprDefinesRadius(init)) {
@@ -3041,7 +3549,10 @@ const rules = {
                 }
               } else if (decl.type === "FunctionDeclaration" && decl.id?.type === "Identifier") {
                 const bodyText = context.sourceCode?.getText?.(decl) ?? "";
-                if (bodyText.includes("borderRadius") || [...roundedStyleConsts].some(id => bodyText.includes(id))) {
+                if (
+                  bodyText.includes("borderRadius") ||
+                  [...roundedStyleConsts].some((id) => bodyText.includes(id))
+                ) {
                   roundedStyleFns.add(decl.id.name);
                 }
               }
@@ -3051,9 +3562,15 @@ const rules = {
         },
         VariableDeclarator(node) {
           if (node.id?.type !== "Identifier" || !node.init) return;
-          if (node.init.type === "ArrowFunctionExpression" || node.init.type === "FunctionExpression") {
+          if (
+            node.init.type === "ArrowFunctionExpression" ||
+            node.init.type === "FunctionExpression"
+          ) {
             const bodyText = context.sourceCode?.getText?.(node.init) ?? "";
-            if (bodyText.includes("borderRadius") || [...roundedStyleConsts].some(id => bodyText.includes(id))) {
+            if (
+              bodyText.includes("borderRadius") ||
+              [...roundedStyleConsts].some((id) => bodyText.includes(id))
+            ) {
               roundedStyleFns.add(node.id.name);
             }
           } else if (exprDefinesRadius(node.init)) {
@@ -3065,8 +3582,13 @@ const rules = {
           const tag = node.name.name;
           if (tag !== "Button" && tag !== "control") return;
           const attrs = node.attributes ?? [];
-          const findAttr = name =>
-            attrs.find(attr => attr.type === "JSXAttribute" && attr.name?.type === "JSXIdentifier" && attr.name.name === name);
+          const findAttr = (name) =>
+            attrs.find(
+              (attr) =>
+                attr.type === "JSXAttribute" &&
+                attr.name?.type === "JSXIdentifier" &&
+                attr.name.name === name,
+            );
           if (
             findAttr("data-switch-root") ||
             findAttr("data-dock-item") ||
@@ -3076,13 +3598,18 @@ const rules = {
             return;
           }
           const styleAttr = findAttr("style");
-          const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
+          const styleExpr =
+            styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
           const hasInlineRadius = Boolean(styleExpr && exprDefinesRadius(styleExpr));
           const classAttr = findAttr("class");
-          const classRefs = classAttr ? getElementClassRefs(node, cssEnv.identToModule, cssEnv.classConsts) : [];
+          const classRefs = classAttr
+            ? getElementClassRefs(node, cssEnv.identToModule, cssEnv.classConsts)
+            : [];
 
           if (classRefs.length > 0) {
-            const hasCssRadius = classRefs.some(ref => classHasBorderRadius(ref.mod, ref.className, node));
+            const hasCssRadius = classRefs.some((ref) =>
+              classHasBorderRadius(ref.mod, ref.className, node),
+            );
             if (!hasCssRadius && !hasInlineRadius) {
               context.report({
                 node: styleAttr ?? classAttr,
@@ -3107,7 +3634,10 @@ const rules = {
   "centered-text-badge": {
     meta: {
       type: "problem",
-      docs: { description: "Require flex vertical centering and explicit small-text lineHeight on styled <box>/<row> badges wrapping <text> so keycaps and status pills never drift off-center" },
+      docs: {
+        description:
+          "Require flex vertical centering and explicit small-text lineHeight on styled <box>/<row> badges wrapping <text> so keycaps and status pills never drift off-center",
+      },
       schema: [],
     },
     create(context) {
@@ -3127,9 +3657,12 @@ const rules = {
       const applyCssDeclToMeta = (meta, prop, strVal) => {
         const val = strVal?.trim();
         if (prop === "display" && val === "flex") meta.hasFlex = true;
-        if ((prop === "alignItems" || prop === "align-items") && val === "center") meta.hasAlignCenter = true;
-        if ((prop === "justifyContent" || prop === "justify-content") && val === "center") meta.hasJustifyCenter = true;
-        if ((prop === "flexDirection" || prop === "flex-direction") && val === "column") meta.isColumn = true;
+        if ((prop === "alignItems" || prop === "align-items") && val === "center")
+          meta.hasAlignCenter = true;
+        if ((prop === "justifyContent" || prop === "justify-content") && val === "center")
+          meta.hasJustifyCenter = true;
+        if ((prop === "flexDirection" || prop === "flex-direction") && val === "column")
+          meta.isColumn = true;
         if (prop === "lineHeight" || prop === "line-height") meta.hasLineHeight = true;
         if (
           prop === "borderRadius" ||
@@ -3151,7 +3684,7 @@ const rules = {
         target.hasLineHeight ||= src.hasLineHeight;
       };
 
-      const analyzeStyleExpr = expr => {
+      const analyzeStyleExpr = (expr) => {
         const result = emptyMeta();
         const node = unwrapTs(expr);
         if (!node) return result;
@@ -3179,9 +3712,14 @@ const rules = {
         return result;
       };
 
-      const analyzeOpeningCssMeta = opening => {
+      const analyzeOpeningCssMeta = (opening) => {
         const result = emptyMeta();
-        for (const entry of getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases)) {
+        for (const entry of getMatchingClassEntries(
+          opening,
+          cssEnv.identToModule,
+          cssEnv.classConsts,
+          aliases,
+        )) {
           for (const decl of entry.block.declarations) {
             applyCssDeclToMeta(result, decl.prop, decl.value);
           }
@@ -3189,7 +3727,7 @@ const rules = {
         return result;
       };
 
-      const recordStyleConst = item => {
+      const recordStyleConst = (item) => {
         if (item.id?.type !== "Identifier" || !item.init) return;
         const init = unwrapTs(item.init);
         if (init?.type === "ObjectExpression") {
@@ -3219,9 +3757,12 @@ const rules = {
           const tag = opening.name.name;
           if (tag !== "box" && tag !== "row") return;
           const styleAttr = getAttr(opening, "style");
-          const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
+          const styleExpr =
+            styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
           const classAttr = getAttr(opening, "class");
-          const hasCssRefs = classAttr ? getElementClassRefs(opening, cssEnv.identToModule, cssEnv.classConsts).length > 0 : false;
+          const hasCssRefs = classAttr
+            ? getElementClassRefs(opening, cssEnv.identToModule, cssEnv.classConsts).length > 0
+            : false;
           if (!styleExpr && !hasCssRefs) return;
 
           const directElements = [];
@@ -3233,11 +3774,14 @@ const rules = {
               return;
             }
             if (child.type !== "JSXElement") return;
-            const childTag = child.openingElement?.name?.type === "JSXIdentifier" ? child.openingElement.name.name : null;
+            const childTag =
+              child.openingElement?.name?.type === "JSXIdentifier"
+                ? child.openingElement.name.name
+                : null;
             if (!childTag || !LEAF_BADGE_TAGS.has(childTag)) return;
             directElements.push({ child, tag: childTag });
           }
-          const textChildren = directElements.filter(entry => entry.tag === "text");
+          const textChildren = directElements.filter((entry) => entry.tag === "text");
           if (textChildren.length === 0) return;
 
           const meta = emptyMeta();
@@ -3257,10 +3801,18 @@ const rules = {
           for (const { child } of textChildren) {
             const childOpening = child.openingElement;
             const textStyleAttr = getAttr(childOpening, "style");
-            const textStyleExpr = textStyleAttr?.value?.type === "JSXExpressionContainer" ? unwrapTs(textStyleAttr.value.expression) : null;
+            const textStyleExpr =
+              textStyleAttr?.value?.type === "JSXExpressionContainer"
+                ? unwrapTs(textStyleAttr.value.expression)
+                : null;
             const textClassAttr = getAttr(childOpening, "class");
             const textClassEntries = textClassAttr
-              ? getMatchingClassEntries(childOpening, cssEnv.identToModule, cssEnv.classConsts, aliases)
+              ? getMatchingClassEntries(
+                  childOpening,
+                  cssEnv.identToModule,
+                  cssEnv.classConsts,
+                  aliases,
+                )
               : [];
 
             let cssFontSizePx = null;
@@ -3282,7 +3834,13 @@ const rules = {
             }
 
             const fontSizePx = inlineFontSizePx ?? cssFontSizePx;
-            if (fontSizePx !== null && fontSizePx <= 12 && !inlineLineHeight && !cssLineHeight && !meta.hasLineHeight) {
+            if (
+              fontSizePx !== null &&
+              fontSizePx <= 12 &&
+              !inlineLineHeight &&
+              !cssLineHeight &&
+              !meta.hasLineHeight
+            ) {
               context.report({
                 node: textStyleAttr ?? textClassAttr ?? childOpening,
                 message: `Centered Text Badge Rule: compact badge <text> (fontSize ${fontSizePx}px <= 12px) must declare an explicit lineHeight (on <text> or its badge container) so inherited body line-height never shifts the glyph off vertical center.`,
@@ -3297,7 +3855,10 @@ const rules = {
   "no-partial-card-hover": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow negative margins on <Button>/<control> elements used to expand hover hit targets inside cards" },
+      docs: {
+        description:
+          "Disallow negative margins on <Button>/<control> elements used to expand hover hit targets inside cards",
+      },
       schema: [],
     },
     create(context) {
@@ -3328,7 +3889,7 @@ const rules = {
         "margin-block-end",
       ]);
 
-      const findNegativeMarginValue = expr => {
+      const findNegativeMarginValue = (expr) => {
         const node = unwrapTs(expr);
         if (!node) return null;
         if (node.type === "UnaryExpression" && node.operator === "-") {
@@ -3342,19 +3903,23 @@ const rules = {
           return JSON.stringify(text);
         }
         if (node.type === "ConditionalExpression") {
-          return findNegativeMarginValue(node.consequent) ?? findNegativeMarginValue(node.alternate);
+          return (
+            findNegativeMarginValue(node.consequent) ?? findNegativeMarginValue(node.alternate)
+          );
         }
         return null;
       };
 
-      const findNegativeMarginInStyle = expr => {
+      const findNegativeMarginInStyle = (expr) => {
         const node = unwrapTs(expr);
         if (!node) return null;
         if (node.type === "Identifier") {
           return negativeMarginConsts.get(node.name) ?? null;
         }
         if (node.type === "ConditionalExpression") {
-          return findNegativeMarginInStyle(node.consequent) ?? findNegativeMarginInStyle(node.alternate);
+          return (
+            findNegativeMarginInStyle(node.consequent) ?? findNegativeMarginInStyle(node.alternate)
+          );
         }
         if (node.type !== "ObjectExpression") return null;
 
@@ -3372,7 +3937,7 @@ const rules = {
         return null;
       };
 
-      const recordStyleConst = item => {
+      const recordStyleConst = (item) => {
         if (item.id?.type !== "Identifier" || !item.init) return;
         const hit = findNegativeMarginInStyle(item.init);
         if (hit) negativeMarginConsts.set(item.id.name, hit);
@@ -3397,7 +3962,8 @@ const rules = {
           const tag = node.name.name;
           if (tag !== "Button" && tag !== "control") return;
           const styleAttr = getAttr(node, "style");
-          const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
+          const styleExpr =
+            styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
           if (styleExpr) {
             const hit = findNegativeMarginInStyle(styleExpr);
             if (hit) {
@@ -3409,7 +3975,12 @@ const rules = {
           }
           const classAttr = getAttr(node, "class");
           if (classAttr) {
-            for (const entry of getMatchingClassEntries(node, cssEnv.identToModule, cssEnv.classConsts, aliases)) {
+            for (const entry of getMatchingClassEntries(
+              node,
+              cssEnv.identToModule,
+              cssEnv.classConsts,
+              aliases,
+            )) {
               for (const decl of entry.block.declarations) {
                 if (!MARGIN_KEYS.has(decl.prop)) continue;
                 if (/(?:^|\s)-\d/.test(decl.value.trim())) {
@@ -3429,7 +4000,10 @@ const rules = {
   "consistent-active-hover-shape": {
     meta: {
       type: "problem",
-      docs: { description: "Enforce identical outer contour between [data-active] / [data-active-indicator] active chrome and interactive hover <Button> hit boxes" },
+      docs: {
+        description:
+          "Enforce identical outer contour between [data-active] / [data-active-indicator] active chrome and interactive hover <Button> hit boxes",
+      },
       schema: [],
     },
     create(context) {
@@ -3439,19 +4013,32 @@ const rules = {
       let cssEnv = { modules: [], identToModule: new Map(), classConsts: new Map() };
       const functionMap = new Map();
 
-      const hasNonZeroPaddingInExpr = styleExpr => {
+      const hasNonZeroPaddingInExpr = (styleExpr) => {
         let hit = false;
-        visitValueBranches(unwrapTs(styleExpr), branch => {
+        visitValueBranches(unwrapTs(styleExpr), (branch) => {
           const obj = unwrapTs(branch);
           if (!obj || obj.type !== "ObjectExpression") return;
           const { map } = getStyleProps(obj);
-          for (const key of ["padding", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "padding-top", "padding-right", "padding-bottom", "padding-left"]) {
+          for (const key of [
+            "padding",
+            "paddingTop",
+            "paddingRight",
+            "paddingBottom",
+            "paddingLeft",
+            "padding-top",
+            "padding-right",
+            "padding-bottom",
+            "padding-left",
+          ]) {
             const val = map.get(key);
             if (!val) continue;
-            visitValueBranches(val, leaf => {
+            visitValueBranches(val, (leaf) => {
               const str = resolveStaticText(unwrapTs(leaf), aliases);
               const edges = str !== null ? parseSpacingEdges(str) : null;
-              if (edges && (edges.top > 0 || edges.right > 0 || edges.bottom > 0 || edges.left > 0)) {
+              if (
+                edges &&
+                (edges.top > 0 || edges.right > 0 || edges.bottom > 0 || edges.left > 0)
+              ) {
                 hit = true;
               }
             });
@@ -3460,10 +4047,15 @@ const rules = {
         return hit;
       };
 
-      const hasNonZeroPadding = opening => {
+      const hasNonZeroPadding = (opening) => {
         const styleExpr = findPropExpr(opening, "style");
         if (styleExpr && hasNonZeroPaddingInExpr(styleExpr)) return true;
-        for (const entry of getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases)) {
+        for (const entry of getMatchingClassEntries(
+          opening,
+          cssEnv.identToModule,
+          cssEnv.classConsts,
+          aliases,
+        )) {
           for (const decl of entry.block.declarations) {
             if (
               decl.prop === "padding" ||
@@ -3475,7 +4067,10 @@ const rules = {
               decl.prop === "padding-block"
             ) {
               const edges = parseSpacingEdges(decl.value);
-              if (edges && (edges.top > 0 || edges.right > 0 || edges.bottom > 0 || edges.left > 0)) {
+              if (
+                edges &&
+                (edges.top > 0 || edges.right > 0 || edges.bottom > 0 || edges.left > 0)
+              ) {
                 return true;
               }
             }
@@ -3485,13 +4080,13 @@ const rules = {
       };
 
       const collectRadiusStringsFromExpr = (styleExpr, out = []) => {
-        visitValueBranches(unwrapTs(styleExpr), branch => {
+        visitValueBranches(unwrapTs(styleExpr), (branch) => {
           const obj = unwrapTs(branch);
           if (!obj || obj.type !== "ObjectExpression") return;
           const { map } = getStyleProps(obj);
           const radius = map.get("borderRadius") ?? map.get("border-radius");
           if (!radius) return;
-          visitValueBranches(radius, leaf => {
+          visitValueBranches(radius, (leaf) => {
             const str = resolveStaticText(unwrapTs(leaf), aliases);
             if (str !== null) out.push(str.trim());
           });
@@ -3499,11 +4094,16 @@ const rules = {
         return out;
       };
 
-      const collectRadiusStrings = opening => {
+      const collectRadiusStrings = (opening) => {
         const out = [];
         const styleExpr = findPropExpr(opening, "style");
         if (styleExpr) collectRadiusStringsFromExpr(styleExpr, out);
-        for (const entry of getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases)) {
+        for (const entry of getMatchingClassEntries(
+          opening,
+          cssEnv.identToModule,
+          cssEnv.classConsts,
+          aliases,
+        )) {
           for (const decl of entry.block.declarations) {
             if (decl.prop === "border-radius") out.push(decl.value.trim());
           }
@@ -3512,7 +4112,7 @@ const rules = {
       };
 
       const collectJsxElements = (root, cb) => {
-        const walk = node => {
+        const walk = (node) => {
           if (!node || typeof node !== "object") return;
           if (node.type === "JSXElement") {
             cb(node);
@@ -3539,10 +4139,12 @@ const rules = {
 
       const findPropExpr = (opening, name) => {
         const attr = getAttr(opening, name);
-        return attr?.value?.type === "JSXExpressionContainer" ? attr.value.expression : attr?.value ?? null;
+        return attr?.value?.type === "JSXExpressionContainer"
+          ? attr.value.expression
+          : (attr?.value ?? null);
       };
 
-      const hasStyleOrCss = opening =>
+      const hasStyleOrCss = (opening) =>
         Boolean(findPropExpr(opening, "style")) ||
         getElementClassRefs(opening, cssEnv.identToModule, cssEnv.classConsts).length > 0;
 
@@ -3557,27 +4159,32 @@ const rules = {
           }
         },
         CallExpression(callNode) {
-          if (callNode.callee?.type !== "Identifier" || callNode.callee.name !== "registerPluginBarWidget") return;
+          if (
+            callNode.callee?.type !== "Identifier" ||
+            callNode.callee.name !== "registerPluginBarWidget"
+          )
+            return;
           const arg = callNode.arguments?.[0];
           if (!arg || arg.type !== "ObjectExpression") return;
-          const renderProp = arg.properties.find(p => propertyName(p) === "render");
+          const renderProp = arg.properties.find((p) => propertyName(p) === "render");
           if (!renderProp || renderProp.type !== "Property") return;
-          collectJsxElements(renderProp.value, desc => {
+          collectJsxElements(renderProp.value, (desc) => {
             const descOpening = desc.openingElement;
             const descTag = descOpening?.name?.name;
             if (descTag !== "box" && descTag !== "row" && descTag !== "column") return;
-            const wrapsChildElement = (desc.children ?? []).some(ch => ch.type === "JSXElement");
+            const wrapsChildElement = (desc.children ?? []).some((ch) => ch.type === "JSXElement");
             if (!wrapsChildElement) return;
             const descStyle = findPropExpr(descOpening, "style");
             const descClass = findPropExpr(descOpening, "class");
             if (hasNonZeroPadding(descOpening)) {
               context.report({
                 node: descStyle ?? descClass ?? descOpening,
-                message: "Consistent Active/Hover Shape Rule: registerPluginBarWidget wrapper must use zero padding so plugin hover fills the full host slot.",
+                message:
+                  "Consistent Active/Hover Shape Rule: registerPluginBarWidget wrapper must use zero padding so plugin hover fills the full host slot.",
               });
             }
             const radii = collectRadiusStrings(descOpening);
-            if (radii.length === 0 || radii.some(r => r !== "inherit")) {
+            if (radii.length === 0 || radii.some((r) => r !== "inherit")) {
               context.report({
                 node: descStyle ?? descClass ?? descOpening,
                 message: `Consistent Active/Hover Shape Rule: registerPluginBarWidget wrapper <${descTag}> must use borderRadius: "inherit" so plugin widgets inherit the host slot contour (found ${radii.length > 0 ? radii.join(", ") : "none"}).`,
@@ -3594,7 +4201,7 @@ const rules = {
 
           if (isPluginWidget && (tag === "Button" || tag === "control")) {
             const radii = collectRadiusStrings(opening);
-            if (radii.length === 0 || radii.some(r => r !== "inherit")) {
+            if (radii.length === 0 || radii.some((r) => r !== "inherit")) {
               context.report({
                 node: styleExpr ?? classExpr ?? opening,
                 message: `Consistent Active/Hover Shape Rule: plugin widget root <${tag}> must use borderRadius: "inherit" so its hover highlight matches the host slot active capsule (found ${radii.length > 0 ? radii.join(", ") : "none"}).`,
@@ -3610,7 +4217,7 @@ const rules = {
           ) {
             const childControls = [];
             for (const child of element.children ?? []) {
-              collectJsxElements(child, desc => {
+              collectJsxElements(child, (desc) => {
                 const descOpening = desc.openingElement;
                 const descTag = descOpening?.name?.name;
                 if (descTag === "Button" || descTag === "control") {
@@ -3622,15 +4229,19 @@ const rules = {
               if (hasNonZeroPadding(opening)) {
                 context.report({
                   node: styleExpr ?? classExpr ?? opening,
-                  message: "Consistent Active/Hover Shape Rule: non-interactive [data-active] wrapper must use zero padding (padding: 0px) so child interactive hover fills the full active surface.",
+                  message:
+                    "Consistent Active/Hover Shape Rule: non-interactive [data-active] wrapper must use zero padding (padding: 0px) so child interactive hover fills the full active surface.",
                 });
               }
               for (const descOpening of childControls) {
                 if (!hasStyleOrCss(descOpening)) continue;
                 const radii = collectRadiusStrings(descOpening);
-                if (radii.length === 0 || radii.some(r => r !== "inherit")) {
+                if (radii.length === 0 || radii.some((r) => r !== "inherit")) {
                   context.report({
-                    node: findPropExpr(descOpening, "style") ?? findPropExpr(descOpening, "class") ?? descOpening,
+                    node:
+                      findPropExpr(descOpening, "style") ??
+                      findPropExpr(descOpening, "class") ??
+                      descOpening,
                     message: `Consistent Active/Hover Shape Rule: <${descOpening.name.name}> inside [data-active] wrapper must use borderRadius: "inherit" so hover and active shapes match (found ${radii.length > 0 ? radii.join(", ") : "none"}).`,
                   });
                 }
@@ -3642,21 +4253,26 @@ const rules = {
             const indicatorRadii = collectRadiusStrings(opening);
             let badInset = false;
             if (styleExpr) {
-              visitValueBranches(unwrapTs(styleExpr), branch => {
+              visitValueBranches(unwrapTs(styleExpr), (branch) => {
                 const obj = unwrapTs(branch);
                 if (!obj || obj.type !== "ObjectExpression") return;
                 const { map } = getStyleProps(obj);
                 for (const edge of ["left", "top"]) {
                   const edgeVal = map.get(edge);
                   if (!edgeVal) continue;
-                  visitValueBranches(edgeVal, leaf => {
+                  visitValueBranches(edgeVal, (leaf) => {
                     const px = parsePx(leaf, aliases);
                     if (px !== null && px !== 0) badInset = true;
                   });
                 }
               });
             }
-            for (const entry of getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases)) {
+            for (const entry of getMatchingClassEntries(
+              opening,
+              cssEnv.identToModule,
+              cssEnv.classConsts,
+              aliases,
+            )) {
               for (const decl of entry.block.declarations) {
                 if (decl.prop === "left" || decl.prop === "top") {
                   const px = parseCssPx(decl.value);
@@ -3667,30 +4283,34 @@ const rules = {
             if (badInset) {
               context.report({
                 node: styleExpr ?? classExpr ?? opening,
-                message: "Consistent Active/Hover Shape Rule: [data-active-indicator] must align flush (left: 0px, top: 0px) with its target <Button> hit box instead of shrinking inward.",
+                message:
+                  "Consistent Active/Hover Shape Rule: [data-active-indicator] must align flush (left: 0px, top: 0px) with its target <Button> hit box instead of shrinking inward.",
               });
             }
             const parentEl = element.parent?.type === "JSXElement" ? element.parent : null;
             if (parentEl && indicatorRadii.length > 0) {
               const pairedBtnRadii = [];
-              collectJsxElements(parentEl, desc => {
+              collectJsxElements(parentEl, (desc) => {
                 const descOpening = desc.openingElement;
                 const descTag = descOpening?.name?.name;
                 if (descTag === "Button" || descTag === "control") {
-                  if (hasStyleOrCss(descOpening)) pairedBtnRadii.push(...collectRadiusStrings(descOpening));
+                  if (hasStyleOrCss(descOpening))
+                    pairedBtnRadii.push(...collectRadiusStrings(descOpening));
                 } else if (descTag && /^[A-Z]/.test(descTag) && functionMap.has(descTag)) {
-                  collectJsxElements(functionMap.get(descTag), fnEl => {
+                  collectJsxElements(functionMap.get(descTag), (fnEl) => {
                     const fnOpening = fnEl.openingElement;
                     const fnTag = fnOpening?.name?.name;
                     if (fnTag === "Button" || fnTag === "control") {
-                      if (hasStyleOrCss(fnOpening)) pairedBtnRadii.push(...collectRadiusStrings(fnOpening));
+                      if (hasStyleOrCss(fnOpening))
+                        pairedBtnRadii.push(...collectRadiusStrings(fnOpening));
                     }
                   });
                 }
               });
               if (
-                pairedBtnRadii.length > 0
-                && JSON.stringify([...new Set(indicatorRadii)].sort()) !== JSON.stringify([...new Set(pairedBtnRadii)].sort())
+                pairedBtnRadii.length > 0 &&
+                JSON.stringify([...new Set(indicatorRadii)].sort()) !==
+                  JSON.stringify([...new Set(pairedBtnRadii)].sort())
               ) {
                 context.report({
                   node: styleExpr ?? classExpr ?? opening,
@@ -3707,7 +4327,10 @@ const rules = {
   "no-child-control-overflow": {
     meta: {
       type: "problem",
-      docs: { description: "Disallow interactive <Button>/<control> children whose static width/height exceeds their enclosing bar container's cross-axis bounds" },
+      docs: {
+        description:
+          "Disallow interactive <Button>/<control> children whose static width/height exceeds their enclosing bar container's cross-axis bounds",
+      },
       schema: [],
     },
     create(context) {
@@ -3770,7 +4393,10 @@ const rules = {
             if (node?.type === "ConditionalExpression") {
               const cond = evalConditionForBranches(node.test, branches);
               if (cond !== null) {
-                return resolveStaticText(unwrapTs(cond ? node.consequent : node.alternate), aliases);
+                return resolveStaticText(
+                  unwrapTs(cond ? node.consequent : node.alternate),
+                  aliases,
+                );
               }
             }
             return resolveStaticText(node, aliases);
@@ -3791,22 +4417,33 @@ const rules = {
 
       const resolveElementDimensions = (opening, branches) => {
         const cssMap = new Map();
-        const classEntries = getMatchingClassEntries(opening, cssEnv.identToModule, cssEnv.classConsts, aliases, { branches });
+        const classEntries = getMatchingClassEntries(
+          opening,
+          cssEnv.identToModule,
+          cssEnv.classConsts,
+          aliases,
+          { branches },
+        );
         for (const entry of classEntries) {
           for (const decl of entry.block.declarations) {
             cssMap.set(decl.prop, decl.value);
           }
         }
         const styleAttr = getAttr(opening, "style");
-        const styleExpr = styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
+        const styleExpr =
+          styleAttr?.value?.type === "JSXExpressionContainer" ? styleAttr.value.expression : null;
         const styleProps = styleExpr ? resolveConstProps(styleExpr, branches) : null;
 
         if (classEntries.length === 0 && !styleProps) return null;
 
         const cssW = cssMap.has("width") ? parseCssPx(cssMap.get("width")) : null;
         const cssH = cssMap.has("height") ? parseCssPx(cssMap.get("height")) : null;
-        const styleW = styleProps?.has("width") ? evalPxProp(styleProps.get("width"), branches) : undefined;
-        const styleH = styleProps?.has("height") ? evalPxProp(styleProps.get("height"), branches) : undefined;
+        const styleW = styleProps?.has("width")
+          ? evalPxProp(styleProps.get("width"), branches)
+          : undefined;
+        const styleH = styleProps?.has("height")
+          ? evalPxProp(styleProps.get("height"), branches)
+          : undefined;
         const width = styleW !== undefined ? styleW : cssW;
         const height = styleH !== undefined ? styleH : cssH;
 
@@ -3825,11 +4462,17 @@ const rules = {
         }
         if (cssMap.has("padding-inline")) {
           const edges = parseSpacingEdges(cssMap.get("padding-inline"));
-          if (edges) { padLeft = edges.left; padRight = edges.right; }
+          if (edges) {
+            padLeft = edges.left;
+            padRight = edges.right;
+          }
         }
         if (cssMap.has("padding-block")) {
           const edges = parseSpacingEdges(cssMap.get("padding-block"));
-          if (edges) { padTop = edges.top; padBottom = edges.bottom; }
+          if (edges) {
+            padTop = edges.top;
+            padBottom = edges.bottom;
+          }
         }
         const cssPt = parseCssPx(cssMap.get("padding-top"));
         const cssPr = parseCssPx(cssMap.get("padding-right"));
@@ -3842,7 +4485,14 @@ const rules = {
 
         let padX = padLeft + padRight;
         let padY = padTop + padBottom;
-        if (styleProps && (styleProps.has("padding") || styleProps.has("paddingTop") || styleProps.has("paddingRight") || styleProps.has("paddingBottom") || styleProps.has("paddingLeft"))) {
+        if (
+          styleProps &&
+          (styleProps.has("padding") ||
+            styleProps.has("paddingTop") ||
+            styleProps.has("paddingRight") ||
+            styleProps.has("paddingBottom") ||
+            styleProps.has("paddingLeft"))
+        ) {
           const sPad = evalStylePadding(styleProps, branches);
           padX = sPad.x;
           padY = sPad.y;
@@ -3877,7 +4527,8 @@ const rules = {
             const decl = stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt;
             if (decl?.type === "VariableDeclaration" && decl.kind === "const") {
               for (const item of decl.declarations ?? []) {
-                if (item.id?.type === "Identifier" && item.init) styleConsts.set(item.id.name, item.init);
+                if (item.id?.type === "Identifier" && item.init)
+                  styleConsts.set(item.id.name, item.init);
               }
             }
           }
@@ -3888,7 +4539,8 @@ const rules = {
           const tag = opening.name.name;
           if (tag !== "box" && tag !== "row" && tag !== "column") return;
           const hasStyle = Boolean(getAttr(opening, "style"));
-          const hasCss = getElementClassRefs(opening, cssEnv.identToModule, cssEnv.classConsts).length > 0;
+          const hasCss =
+            getElementClassRefs(opening, cssEnv.identToModule, cssEnv.classConsts).length > 0;
           if (!hasStyle && !hasCss) return;
 
           const childButtons = findDirectChildButtons(element.children);

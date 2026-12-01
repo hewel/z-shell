@@ -101,24 +101,29 @@ export function buildSparklinePaths(
   const innerH = Math.max(1, options.height - paddingTop - paddingBottom);
   const baselineY = options.height - paddingBottom;
 
-  const fixedSlots = options.slotCount !== undefined
-    ? Math.max(2, Math.floor(options.slotCount))
-    : undefined;
-  const series = fixedSlots !== undefined && rawSeries.length > fixedSlots
-    ? rawSeries.slice(rawSeries.length - fixedSlots)
-    : rawSeries;
-  const slotPitch = fixedSlots !== undefined
-    ? innerW / (fixedSlots - 1)
-    : series.length > 1
-      ? innerW / (series.length - 1)
-      : 0;
-  const hasLeadingSlot = fixedSlots !== undefined
-    && series.length === fixedSlots
-    && options.leadingValue !== undefined;
+  const fixedSlots =
+    options.slotCount !== undefined ? Math.max(2, Math.floor(options.slotCount)) : undefined;
+  const series =
+    fixedSlots !== undefined && rawSeries.length > fixedSlots
+      ? rawSeries.slice(rawSeries.length - fixedSlots)
+      : rawSeries;
+  const slotPitch =
+    fixedSlots !== undefined
+      ? innerW / (fixedSlots - 1)
+      : series.length > 1
+        ? innerW / (series.length - 1)
+        : 0;
+  const hasLeadingSlot =
+    fixedSlots !== undefined && series.length === fixedSlots && options.leadingValue !== undefined;
 
   let observedMax = 0;
   let validCount = 0;
-  if (hasLeadingSlot && options.leadingValue !== null && options.leadingValue !== undefined && Number.isFinite(options.leadingValue)) {
+  if (
+    hasLeadingSlot &&
+    options.leadingValue !== null &&
+    options.leadingValue !== undefined &&
+    Number.isFinite(options.leadingValue)
+  ) {
     validCount += 1;
     if (options.leadingValue > observedMax) observedMax = options.leadingValue;
   }
@@ -158,11 +163,12 @@ export function buildSparklinePaths(
   }
 
   for (let i = 0; i < series.length; i += 1) {
-    const x = fixedSlots !== undefined
-      ? paddingX + (fixedSlots - series.length + i) * slotPitch
-      : series.length === 1
-        ? paddingX + innerW / 2
-        : paddingX + (i / denom) * innerW;
+    const x =
+      fixedSlots !== undefined
+        ? paddingX + (fixedSlots - series.length + i) * slotPitch
+        : series.length === 1
+          ? paddingX + innerW / 2
+          : paddingX + (i / denom) * innerW;
     pushSample(series[i], x);
   }
   if (current.length > 0) {
@@ -178,7 +184,9 @@ export function buildSparklinePaths(
     if (run.length >= 2) {
       const first = run[0]!;
       const last = run[run.length - 1]!;
-      areaParts.push(`${runStroke} L ${fmt(last.x)} ${fmt(baselineY)} L ${fmt(first.x)} ${fmt(baselineY)} Z`);
+      areaParts.push(
+        `${runStroke} L ${fmt(last.x)} ${fmt(baselineY)} L ${fmt(first.x)} ${fmt(baselineY)} Z`,
+      );
     }
   }
 
@@ -305,18 +313,18 @@ export function classifyHistoryTransition(input: HistoryTransitionInput): Histor
   if (!previous) return { kind: "snap" };
   if (sourceBaseline) return { kind: "snap" };
   if (previous.resetKey !== next.resetKey) return { kind: "snap" };
-  if (
-    revision !== undefined
-    && previousRevision !== undefined
-    && revision < previousRevision
-  ) {
+  if (revision !== undefined && previousRevision !== undefined && revision < previousRevision) {
     return { kind: "snap" };
   }
   const prevId = previous.latestBucketId;
   const nextId = next.latestBucketId;
   if (
-    prevId === null || prevId === undefined || !Number.isFinite(prevId)
-    || nextId === null || nextId === undefined || !Number.isFinite(nextId)
+    prevId === null ||
+    prevId === undefined ||
+    !Number.isFinite(prevId) ||
+    nextId === null ||
+    nextId === undefined ||
+    !Number.isFinite(nextId)
   ) {
     return { kind: "snap" };
   }
@@ -327,9 +335,8 @@ export function classifyHistoryTransition(input: HistoryTransitionInput): Histor
   if (delta === 1) {
     const exitingValue = previous.seriesLength >= slotCount ? previous.firstValue : null;
     const secondaryLen = previous.secondarySeriesLength ?? previous.seriesLength;
-    const secondaryExitingValue = secondaryLen >= slotCount
-      ? (previous.secondaryFirstValue ?? null)
-      : null;
+    const secondaryExitingValue =
+      secondaryLen >= slotCount ? (previous.secondaryFirstValue ?? null) : null;
     return { kind: "advance", exitingValue, secondaryExitingValue };
   }
   return { kind: "snap" };
@@ -404,9 +411,9 @@ export function createChartScrollController(
 
   const setFrame = (next: ChartScrollFrame): void => {
     if (
-      current.shiftSlots === next.shiftSlots
-      && current.exitingPrimary === next.exitingPrimary
-      && current.exitingSecondary === next.exitingSecondary
+      current.shiftSlots === next.shiftSlots &&
+      current.exitingPrimary === next.exitingPrimary &&
+      current.exitingSecondary === next.exitingSecondary
     ) {
       return;
     }
@@ -462,7 +469,7 @@ export function createChartScrollController(
       const exitingSecondary = transition.secondaryExitingValue;
       setFrame({ shiftSlots: 1, exitingPrimary, exitingSecondary });
 
-      unregister = registerTicker(frameNowMs => {
+      unregister = registerTicker((frameNowMs) => {
         if (disposed) return false;
         const elapsed = Math.max(0, frameNowMs - startMs);
         const progress = Math.min(1, elapsed / durationMs);
@@ -570,31 +577,31 @@ export function buildSplitDualArcPaths(
     RIGHT_START_DEG - ARC_SPAN_DEG,
   );
 
-  const cpuRatio = cpuPercent != null && Number.isFinite(cpuPercent)
-    ? clamp(cpuPercent / 100, 0, 1)
-    : 0;
-  const ramRatio = ramPercent != null && Number.isFinite(ramPercent)
-    ? clamp(ramPercent / 100, 0, 1)
-    : 0;
+  const cpuRatio =
+    cpuPercent != null && Number.isFinite(cpuPercent) ? clamp(cpuPercent / 100, 0, 1) : 0;
+  const ramRatio =
+    ramPercent != null && Number.isFinite(ramPercent) ? clamp(ramPercent / 100, 0, 1) : 0;
 
-  const leftFill = cpuRatio > 0.01
-    ? buildCircularArcPath(
-        ARC_CENTER,
-        ARC_CENTER,
-        ARC_RADIUS,
-        LEFT_START_DEG,
-        LEFT_START_DEG + ARC_SPAN_DEG * cpuRatio,
-      )
-    : "";
-  const rightFill = ramRatio > 0.01
-    ? buildCircularArcPath(
-        ARC_CENTER,
-        ARC_CENTER,
-        ARC_RADIUS,
-        RIGHT_START_DEG,
-        RIGHT_START_DEG - ARC_SPAN_DEG * ramRatio,
-      )
-    : "";
+  const leftFill =
+    cpuRatio > 0.01
+      ? buildCircularArcPath(
+          ARC_CENTER,
+          ARC_CENTER,
+          ARC_RADIUS,
+          LEFT_START_DEG,
+          LEFT_START_DEG + ARC_SPAN_DEG * cpuRatio,
+        )
+      : "";
+  const rightFill =
+    ramRatio > 0.01
+      ? buildCircularArcPath(
+          ARC_CENTER,
+          ARC_CENTER,
+          ARC_RADIUS,
+          RIGHT_START_DEG,
+          RIGHT_START_DEG - ARC_SPAN_DEG * ramRatio,
+        )
+      : "";
 
   return { leftTrack, rightTrack, leftFill, rightFill };
 }

@@ -17,7 +17,9 @@ const plugin: PluginDefinition<NiriConfig, BusError | PluginPermissionError> = {
       } catch {
         endpoint = null;
       }
-      return createNiriPlugin(layerFromNiriHost(endpoint ?? undefined, { connectUnixSocket })).setup(ctx);
+      return createNiriPlugin(
+        layerFromNiriHost(endpoint ?? undefined, { connectUnixSocket }),
+      ).setup(ctx);
     });
   },
 };

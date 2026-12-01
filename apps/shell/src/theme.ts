@@ -1,4 +1,11 @@
-import { createEffect, getBackgroundBlurSupported, getSessionGeneration, mountShellStylesheet, onCleanup, type Accessor } from "@hewel/zgui";
+import {
+  createEffect,
+  getBackgroundBlurSupported,
+  getSessionGeneration,
+  mountShellStylesheet,
+  onCleanup,
+  type Accessor,
+} from "@hewel/zgui";
 import { SHELL_MOTION_CSS } from "./motion.ts";
 
 export const SHELL_DEFAULT_SCHEME = Object.freeze({
@@ -57,8 +64,11 @@ export interface ThemeTopicSnapshot {
 }
 
 const hexColor = /^#[0-9a-fA-F]{6}$/;
-const roles = (Object.keys(SHELL_DEFAULT_SCHEME) as (keyof ThemeColorScheme)[])
-  .map(role => ({ role, property: `--color-${role.replaceAll("_", "-")}`, fallback: SHELL_DEFAULT_SCHEME[role] }));
+const roles = (Object.keys(SHELL_DEFAULT_SCHEME) as (keyof ThemeColorScheme)[]).map((role) => ({
+  role,
+  property: `--color-${role.replaceAll("_", "-")}`,
+  fallback: SHELL_DEFAULT_SCHEME[role],
+}));
 
 export const SHELL_ELEVATION_SHADOWS = Object.freeze({
   dark: Object.freeze({
@@ -111,7 +121,11 @@ function readHostBackgroundBlurSupported(): boolean {
   }
 }
 
-export function buildThemeStylesheet(scheme: ThemeColorScheme, dark: boolean, blurSupported = false): string {
+export function buildThemeStylesheet(
+  scheme: ThemeColorScheme,
+  dark: boolean,
+  blurSupported = false,
+): string {
   const shadows = dark ? SHELL_ELEVATION_SHADOWS.dark : SHELL_ELEVATION_SHADOWS.light;
   const material = !blurSupported
     ? SHELL_SURFACE_MATERIALS.solid
@@ -123,7 +137,8 @@ export function buildThemeStylesheet(scheme: ThemeColorScheme, dark: boolean, bl
   css += ` --surface-dock: ${material.dock}; --border-dock: ${material.dockBorder};`;
   css += ` --surface-bar-floating: ${material.barFloating}; --surface-bar-floating-active: ${material.barFloatingActive}; --border-bar-floating: ${material.barFloatingBorder};`;
   css += ` --surface-popover: ${material.popover}; --border-popover: ${material.popoverBorder};`;
-  css += " --state-hover: 8%; --state-focus: 12%; --state-pressed: 12%; --state-dragged: 16%; --disabled-ink: 38%; --disabled-container: 12%;";
+  css +=
+    " --state-hover: 8%; --state-focus: 12%; --state-pressed: 12%; --state-dragged: 16%; --disabled-ink: 38%; --disabled-container: 12%;";
   for (const { role, property, fallback } of roles) {
     const value = scheme?.[role];
     css += ` ${property}: ${typeof value === "string" && hexColor.test(value) ? value : fallback};`;
@@ -131,14 +146,17 @@ export function buildThemeStylesheet(scheme: ThemeColorScheme, dark: boolean, bl
   return `${css} }`;
 }
 
-const sessionThemes = new Map<number, {
-  users: number;
-  snapshot?: ThemeTopicSnapshot | undefined;
-  blurSupported?: boolean | undefined;
-  css?: string;
-  dispose?: () => void;
-  disposeMotion?: () => void;
-}>();
+const sessionThemes = new Map<
+  number,
+  {
+    users: number;
+    snapshot?: ThemeTopicSnapshot | undefined;
+    blurSupported?: boolean | undefined;
+    css?: string;
+    dispose?: () => void;
+    disposeMotion?: () => void;
+  }
+>();
 
 export function useShellTheme(theme: Accessor<ThemeTopicSnapshot | undefined>): void {
   const generation = getSessionGeneration();

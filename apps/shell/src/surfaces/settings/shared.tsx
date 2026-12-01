@@ -14,7 +14,12 @@ export const container = "var(--color-surface-container)";
 export const containerHigh = "var(--color-surface-container-high)";
 export const containerHighest = "var(--color-surface-container-highest)";
 export const grow = { flexGrow: 1, flexBasis: "0px", minWidth: "0px" } as const;
-export const clipped = { minWidth: "0px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const;
+export const clipped = {
+  minWidth: "0px",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+} as const;
 export const hiddenSection = { display: "none" } as const;
 
 export function SettingsSwitch(props: {

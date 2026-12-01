@@ -1,11 +1,7 @@
 import { createDelay, createEffect, createMemo, createSignal, cx, onCleanup } from "@hewel/zgui";
 import styles from "./icons.module.css";
 import { createM3Spring, createPhaseLoop, useMotionScheme } from "./motion.ts";
-import {
-  SHELL_ROSETTE_PATH,
-  buildMediaEqWavePath,
-  resolveIconStrokeWidthPx,
-} from "./shapes.ts";
+import { SHELL_ROSETTE_PATH, buildMediaEqWavePath, resolveIconStrokeWidthPx } from "./shapes.ts";
 import { TABLER_ICON_PATHS } from "./tabler-icons.generated.ts";
 
 export interface ShellIconDefinition {
@@ -53,7 +49,9 @@ function VectorGlyph(props: {
         color: props.color,
         ...(useFilled() ? { "--zgui-fill": props.color } : {}),
         "--zgui-stroke": useFilled() ? "transparent" : props.color,
-        "--zgui-stroke-width": useFilled() ? "0px" : resolveIconStrokeWidthPx(props.size, props.strokeWidth),
+        "--zgui-stroke-width": useFilled()
+          ? "0px"
+          : resolveIconStrokeWidthPx(props.size, props.strokeWidth),
       }}
     />
   );
@@ -108,7 +106,11 @@ interface MediaEqIconProps {
 export function MediaEqIcon(props: MediaEqIconProps) {
   const scheme = useMotionScheme();
   const useThrottledTimer = () => (props.stepMs ?? 0) > 0;
-  const waveAmplitude = createM3Spring(() => (props.active && scheme() !== "reduced" ? 1 : 0), "defaultSpatial", { scheme });
+  const waveAmplitude = createM3Spring(
+    () => (props.active && scheme() !== "reduced" ? 1 : 0),
+    "defaultSpatial",
+    { scheme },
+  );
   const colorMix = createM3Spring(() => (props.active ? 1 : 0), "fastEffects", { scheme });
   const sharedPhase = createPhaseLoop(() => props.active && !useThrottledTimer(), 1, scheme);
   const [throttledPhase, setThrottledPhase] = createSignal(0);
@@ -118,7 +120,7 @@ export function MediaEqIcon(props: MediaEqIconProps) {
   onCleanup(() => delay.cancel());
   createEffect(
     () => (props.active && scheme() !== "reduced" && useThrottledTimer() ? props.stepMs! : 0),
-    intervalMs => {
+    (intervalMs) => {
       delay.cancel();
       if (intervalMs <= 0) {
         lastMs = undefined;
@@ -129,7 +131,7 @@ export function MediaEqIcon(props: MediaEqIconProps) {
         const nowMs = Date.now();
         const dt = Math.min(0.1, Math.max(intervalMs / 1000, (nowMs - (lastMs ?? nowMs)) / 1000));
         lastMs = nowMs;
-        setThrottledPhase(prev => prev + dt);
+        setThrottledPhase((prev) => prev + dt);
         delay.schedule(intervalMs, tick);
       };
       delay.schedule(intervalMs, tick);

@@ -1,6 +1,17 @@
 import {
-  Button, For, Image, Show, TextField, createEffect, createMemo, createSignal, cx, scrollIntoView,
-  type Accessor, type NativeChild, type NativeNode,
+  Button,
+  For,
+  Image,
+  Show,
+  TextField,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  scrollIntoView,
+  type Accessor,
+  type NativeChild,
+  type NativeNode,
 } from "@hewel/zgui";
 import { createVirtualFocus } from "@hewel/zgui/primitives";
 import { M3Button, M3Collapsible, M3SegmentedControl } from "@z-shell/sdk/primitives";
@@ -14,15 +25,13 @@ import {
   type WallpaperListResponse,
 } from "../../topics.ts";
 import styles from "./WallpaperLibraryView.module.css";
-import {
-  muted,
-  onPrimary,
-  onPrimaryContainer,
-  onSurface,
-  primary,
-} from "./shared.tsx";
+import { muted, onPrimary, onPrimaryContainer, onSurface, primary } from "./shared.tsx";
 
-const FIT_OPTIONS: readonly { readonly id: WallpaperFit; readonly label: string; readonly testId: string }[] = [
+const FIT_OPTIONS: readonly {
+  readonly id: WallpaperFit;
+  readonly label: string;
+  readonly testId: string;
+}[] = [
   { id: "cover", label: "Cover", testId: "wp-lib-fit-cover" },
   { id: "contain", label: "Contain", testId: "wp-lib-fit-contain" },
   { id: "fill", label: "Fill", testId: "wp-lib-fit-fill" },
@@ -50,7 +59,7 @@ function formatSlideshowLabel(seconds: number): string {
 }
 
 function closestSlideshowPresetId(seconds: number): string {
-  const exact = SLIDESHOW_PRESETS.find(preset => preset.seconds === seconds);
+  const exact = SLIDESHOW_PRESETS.find((preset) => preset.seconds === seconds);
   return exact ? exact.id : "0";
 }
 
@@ -63,7 +72,9 @@ function LibraryTile(props: {
   readonly onApply: () => void;
 }): NativeChild {
   const { hostClient } = useShellStore();
-  const image = useDaemonMedia(hostClient, () => props.item().thumbnail, { fetchCommand: "wallpaper.fetch-blob" });
+  const image = useDaemonMedia(hostClient, () => props.item().thumbnail, {
+    fetchCommand: "wallpaper.fetch-blob",
+  });
   const label = () => filenameOf(props.item().source_path, props.item().name);
   return (
     <column class={cx(styles.tileColumn)}>
@@ -78,14 +89,12 @@ function LibraryTile(props: {
         class={cx(styles.tileButton)}
       >
         <Show when={image.src()} fallback={<ShellIcon name="image" size={20} color={muted} />}>
-          {src => <Image ariaHidden src={src()} class={cx(styles.tileImage)} />}
+          {(src) => <Image ariaHidden src={src()} class={cx(styles.tileImage)} />}
         </Show>
         <Show when={props.outputTag}>
-          {tag => (
+          {(tag) => (
             <box ariaHidden class={cx(styles.outputTag)}>
-              <text class={cx(styles.outputTagText)}>
-                {tag()}
-              </text>
+              <text class={cx(styles.outputTagText)}>{tag()}</text>
             </box>
           )}
         </Show>
@@ -116,10 +125,14 @@ export function WallpaperLibraryView(props: {
   const [folderDraft, setFolderDraft] = createSignal("");
   const [slideshowOpen, setSlideshowOpen] = createSignal(false);
 
-  const outputChoices = createMemo(() => [null, ...monitors().map(monitor => monitor.name)] as const);
+  const outputChoices = createMemo(
+    () => [null, ...monitors().map((monitor) => monitor.name)] as const,
+  );
   const selectedOutput = () => outputChoices()[outputIndex() % outputChoices().length] ?? null;
-  const currentFit = (): WallpaperFit => settings.data()?.wallpaper.fit ?? wallpaper.data()?.fit ?? "cover";
-  const slideshowSeconds = () => settings.data()?.wallpaper.slideshow_seconds ?? wallpaper.data()?.slideshow_seconds ?? 0;
+  const currentFit = (): WallpaperFit =>
+    settings.data()?.wallpaper.fit ?? wallpaper.data()?.fit ?? "cover";
+  const slideshowSeconds = () =>
+    settings.data()?.wallpaper.slideshow_seconds ?? wallpaper.data()?.slideshow_seconds ?? 0;
   const directories = () => settings.data()?.wallpaper.directories ?? [];
 
   const activeWallpaper = () => {
@@ -128,16 +141,27 @@ export function WallpaperLibraryView(props: {
     return name === null ? snapshot?.current : resolveMonitorWallpaper(snapshot, name);
   };
 
-  createEffect(() => [publicClient(), scanRevision(), wallpaper.data()?.available, wallpaper.data()?.catalog_count] as const, ([client]) => {
-    if (!client) return;
-    let live = true;
-    void invokePublic("wallpaper.list", {}).then(result => {
-      if (!live) return;
-      const data = result?.data as WallpaperListResponse | undefined;
-      if (data) setCatalog(data);
-    });
-    return () => { live = false; };
-  });
+  createEffect(
+    () =>
+      [
+        publicClient(),
+        scanRevision(),
+        wallpaper.data()?.available,
+        wallpaper.data()?.catalog_count,
+      ] as const,
+    ([client]) => {
+      if (!client) return;
+      let live = true;
+      void invokePublic("wallpaper.list", {}).then((result) => {
+        if (!live) return;
+        const data = result?.data as WallpaperListResponse | undefined;
+        if (data) setCatalog(data);
+      });
+      return () => {
+        live = false;
+      };
+    },
+  );
 
   const allItems = () => catalog()?.items ?? [];
   const totalCount = () => catalog()?.total ?? wallpaper.data()?.catalog_count ?? allItems().length;
@@ -145,9 +169,10 @@ export function WallpaperLibraryView(props: {
     const needle = query().trim().toLowerCase();
     const items = allItems();
     if (!needle) return items;
-    return items.filter(item =>
-      filenameOf(item.source_path, item.name).toLowerCase().includes(needle)
-      || item.name.toLowerCase().includes(needle),
+    return items.filter(
+      (item) =>
+        filenameOf(item.source_path, item.name).toLowerCase().includes(needle) ||
+        item.name.toLowerCase().includes(needle),
     );
   });
 
@@ -170,7 +195,7 @@ export function WallpaperLibraryView(props: {
 
   const virtualFocus = createVirtualFocus({
     items: filteredItems,
-    getId: item => item.id,
+    getId: (item) => item.id,
     columns: 4,
     textValue: query,
     onActivate: applyWallpaper,
@@ -189,18 +214,20 @@ export function WallpaperLibraryView(props: {
     if (!next) return;
     const current = directories();
     if (!current.includes(next)) {
-      void invokeHost("settings.patch", { wallpaper: { directories: [...current, next] } }).then(() => {
-        void invokePublic("wallpaper.rescan", {}).then(() => setScanRevision(rev => rev + 1));
-      });
+      void invokeHost("settings.patch", { wallpaper: { directories: [...current, next] } }).then(
+        () => {
+          void invokePublic("wallpaper.rescan", {}).then(() => setScanRevision((rev) => rev + 1));
+        },
+      );
     }
     setFolderDraft("");
     setAddFolderOpen(false);
   }
 
   function removeDirectory(dir: string): void {
-    const next = directories().filter(candidate => candidate !== dir);
+    const next = directories().filter((candidate) => candidate !== dir);
     void invokeHost("settings.patch", { wallpaper: { directories: next } }).then(() => {
-      void invokePublic("wallpaper.rescan", {}).then(() => setScanRevision(rev => rev + 1));
+      void invokePublic("wallpaper.rescan", {}).then(() => setScanRevision((rev) => rev + 1));
     });
   }
 
@@ -218,7 +245,12 @@ export function WallpaperLibraryView(props: {
     <column testId="settings-wallpaper-library" class={cx(styles.view)}>
       <row class={cx(styles.headerRow)}>
         <row class={cx(styles.headerLead)}>
-          <Button testId="wp-library-back" ariaLabel="Back to Appearance" onClick={props.onBack} class={cx(styles.iconButton)}>
+          <Button
+            testId="wp-library-back"
+            ariaLabel="Back to Appearance"
+            onClick={props.onBack}
+            class={cx(styles.iconButton)}
+          >
             <ShellIcon name="arrowLeft" size={16} color={onSurface} />
           </Button>
           <column class={cx(styles.titleCol)}>
@@ -231,19 +263,48 @@ export function WallpaperLibraryView(props: {
           </column>
         </row>
         <row class={cx(styles.headerActions)}>
-          <Button testId="wp-library-output" ariaLabel="Cycle target output" onClick={() => setOutputIndex(index => index + 1)} class={cx(styles.headerMutedButton)}>
-            <text>{selectedOutput() ? `Output (${selectedOutput()})` : `All outputs (${monitors()[0]?.name ?? "default"})`}</text>
+          <Button
+            testId="wp-library-output"
+            ariaLabel="Cycle target output"
+            onClick={() => setOutputIndex((index) => index + 1)}
+            class={cx(styles.headerMutedButton)}
+          >
+            <text>
+              {selectedOutput()
+                ? `Output (${selectedOutput()})`
+                : `All outputs (${monitors()[0]?.name ?? "default"})`}
+            </text>
           </Button>
-          <Button testId="wp-library-random" onClick={() => void invokePublic("wallpaper.random", selectedOutput() ? { output: selectedOutput() } : {})} class={cx(styles.headerButton)}>
+          <Button
+            testId="wp-library-random"
+            onClick={() =>
+              void invokePublic(
+                "wallpaper.random",
+                selectedOutput() ? { output: selectedOutput() } : {},
+              )
+            }
+            class={cx(styles.headerButton)}
+          >
             <ShellIcon name="shuffle" size={13} color={primary} />
             <text>Random</text>
           </Button>
-          <Button testId="wp-library-rescan" onClick={() => {
-            void invokePublic("wallpaper.rescan", {}).then(result => { if (result) setScanRevision(rev => rev + 1); });
-          }} class={cx(styles.headerButton)}>
+          <Button
+            testId="wp-library-rescan"
+            onClick={() => {
+              void invokePublic("wallpaper.rescan", {}).then((result) => {
+                if (result) setScanRevision((rev) => rev + 1);
+              });
+            }}
+            class={cx(styles.headerButton)}
+          >
             <text>Rescan</text>
           </Button>
-          <Button testId="settings-window-close" ariaLabel="Close settings" onClick={props.onCloseSettings} class={cx(styles.iconButton)}>
+          <Button
+            testId="settings-window-close"
+            ariaLabel="Close settings"
+            onClick={props.onCloseSettings}
+            class={cx(styles.iconButton)}
+          >
             <ShellIcon name="close" size={15} color={muted} />
           </Button>
         </row>
@@ -251,7 +312,11 @@ export function WallpaperLibraryView(props: {
 
       <column class={cx(styles.controlsCard)}>
         <row class={cx(styles.searchRow)}>
-          <row data-composite-input="true" class={cx(styles.searchPill)} data-focused={filterFocused() ? "true" : null}>
+          <row
+            data-composite-input="true"
+            class={cx(styles.searchPill)}
+            data-focused={filterFocused() ? "true" : null}
+          >
             <ShellIcon name="search" size={14} color={filterFocused() ? primary : muted} />
             <TextField
               testId="wp-library-filter"
@@ -260,7 +325,7 @@ export function WallpaperLibraryView(props: {
               placeholder="Filter wallpapers by filename..."
               ariaActiveDescendant={virtualFocus.activeNode()}
               value={query()}
-              onInput={ev => setQuery(ev.value)}
+              onInput={(ev) => setQuery(ev.value)}
               onKeyDown={virtualFocus.onKeyDown}
               onFocus={() => setFilterFocused(true)}
               onBlur={() => setFilterFocused(false)}
@@ -272,20 +337,18 @@ export function WallpaperLibraryView(props: {
               compact
               options={FIT_OPTIONS}
               value={currentFit()}
-              onChange={fit => patchWallpaper({ fit })}
+              onChange={(fit) => patchWallpaper({ fit })}
             />
           </box>
         </row>
 
         <row class={cx(styles.foldersBar)}>
           <row class={cx(styles.foldersWrap)}>
-            <For each={directories()} keyed={dir => dir}>
-              {dir => (
+            <For each={directories()} keyed={(dir) => dir}>
+              {(dir) => (
                 <row class={cx(styles.folderChip)}>
                   <ShellIcon name="folder" size={12} color={primary} />
-                  <text class={cx(styles.folderText)}>
-                    {dir()}
-                  </text>
+                  <text class={cx(styles.folderText)}>{dir()}</text>
                   <Button
                     ariaLabel={`Remove folder ${dir()}`}
                     onClick={() => removeDirectory(dir())}
@@ -298,7 +361,7 @@ export function WallpaperLibraryView(props: {
             </For>
             <Button
               testId="wp-library-add-folder"
-              onClick={() => setAddFolderOpen(open => !open)}
+              onClick={() => setAddFolderOpen((open) => !open)}
               class={cx(styles.addFolderButton)}
               data-active={addFolderOpen() ? "true" : null}
             >
@@ -311,12 +374,16 @@ export function WallpaperLibraryView(props: {
               testId="wp-library-slideshow"
               ariaLabel="Configure slideshow interval"
               expanded={slideshowOpen()}
-              onClick={() => setSlideshowOpen(open => !open)}
+              onClick={() => setSlideshowOpen((open) => !open)}
               class={cx(styles.slideshowButton)}
               data-active={slideshowOpen() ? "true" : null}
             >
               <text>{formatSlideshowLabel(slideshowSeconds())}</text>
-              <ShellIcon name="expandMore" size={13} color={slideshowOpen() ? onPrimaryContainer : muted} />
+              <ShellIcon
+                name="expandMore"
+                size={13}
+                color={slideshowOpen() ? onPrimaryContainer : muted}
+              />
             </Button>
           </row>
         </row>
@@ -329,8 +396,8 @@ export function WallpaperLibraryView(props: {
                 ariaLabel="Wallpaper directory path"
                 placeholder="~/Pictures/Wallpapers"
                 value={folderDraft()}
-                onInput={ev => setFolderDraft(ev.value)}
-                onKeyDown={ev => {
+                onInput={(ev) => setFolderDraft(ev.value)}
+                onKeyDown={(ev) => {
                   if (ev.isComposing) return;
                   if (ev.key === "Enter") {
                     ev.preventDefault();
@@ -343,7 +410,12 @@ export function WallpaperLibraryView(props: {
                 class={cx(styles.folderInput)}
               />
             </box>
-            <M3Button testId="wp-library-folder-confirm" variant="filled" size="sm" onClick={addDirectory}>
+            <M3Button
+              testId="wp-library-folder-confirm"
+              variant="filled"
+              size="sm"
+              onClick={addDirectory}
+            >
               <text>Add</text>
             </M3Button>
           </row>
@@ -358,8 +430,8 @@ export function WallpaperLibraryView(props: {
                 compact
                 options={SLIDESHOW_PRESETS}
                 value={closestSlideshowPresetId(slideshowSeconds())}
-                onChange={id => {
-                  const match = SLIDESHOW_PRESETS.find(preset => preset.id === id);
+                onChange={(id) => {
+                  const match = SLIDESHOW_PRESETS.find((preset) => preset.id === id);
                   if (match) patchWallpaper({ slideshow_seconds: match.seconds });
                   setSlideshowOpen(false);
                 }}
@@ -369,31 +441,44 @@ export function WallpaperLibraryView(props: {
         </M3Collapsible>
       </column>
 
-      <scroll testId="wp-library-grid" role="scrollView" ariaLabel="Wallpaper catalog" class={cx(styles.gridScroll)}>
+      <scroll
+        testId="wp-library-grid"
+        role="scrollView"
+        ariaLabel="Wallpaper catalog"
+        class={cx(styles.gridScroll)}
+      >
         <column class={cx(styles.gridColumn)}>
-          <For each={rows()} keyed={row => row[0]?.id ?? "row"} fallback={
-            <column testId="wp-library-empty" class={cx(styles.emptyColumn)}>
-              <ShellIcon name="image" size={24} color={muted} />
-              <text class={cx(styles.emptyTitle)}>
-                {query().trim() ? "No matching wallpapers" : "No wallpapers indexed"}
-              </text>
-              <text class={cx(styles.emptySubtitle)}>
-                {query().trim() ? "Try clearing the filename filter" : "Add a wallpaper folder above and rescan"}
-              </text>
-            </column>
-          }>
-            {row => {
+          <For
+            each={rows()}
+            keyed={(row) => row[0]?.id ?? "row"}
+            fallback={
+              <column testId="wp-library-empty" class={cx(styles.emptyColumn)}>
+                <ShellIcon name="image" size={24} color={muted} />
+                <text class={cx(styles.emptyTitle)}>
+                  {query().trim() ? "No matching wallpapers" : "No wallpapers indexed"}
+                </text>
+                <text class={cx(styles.emptySubtitle)}>
+                  {query().trim()
+                    ? "Try clearing the filename filter"
+                    : "Add a wallpaper folder above and rescan"}
+                </text>
+              </column>
+            }
+          >
+            {(row) => {
               const spacers = () => Math.max(0, 4 - row().length);
               return (
                 <row class={cx(styles.gridRow)}>
-                  <For each={row()} keyed={item => item.id}>
-                    {item => (
+                  <For each={row()} keyed={(item) => item.id}>
+                    {(item) => (
                       <LibraryTile
                         item={item}
                         active={item().source_path === activeWallpaper()?.source_path}
                         highlighted={filterFocused() && virtualFocus.activeId() === item().id}
                         outputTag={outputTagFor(item().source_path)}
-                        registerNode={node => { virtualFocus.register(item().id, node); }}
+                        registerNode={(node) => {
+                          virtualFocus.register(item().id, node);
+                        }}
                         onApply={() => {
                           virtualFocus.setActive(item().id);
                           applyWallpaper(item());
@@ -401,7 +486,7 @@ export function WallpaperLibraryView(props: {
                       />
                     )}
                   </For>
-                  <For each={Array.from({ length: spacers() }, (_, i) => i)} keyed={i => i}>
+                  <For each={Array.from({ length: spacers() }, (_, i) => i)} keyed={(i) => i}>
                     {() => <box ariaHidden class={cx(styles.growBox)} />}
                   </For>
                 </row>
@@ -420,7 +505,12 @@ export function WallpaperLibraryView(props: {
           variant="text"
           danger
           size="sm"
-          onClick={() => void invokePublic("wallpaper.clear", selectedOutput() ? { output: selectedOutput() } : {})}
+          onClick={() =>
+            void invokePublic(
+              "wallpaper.clear",
+              selectedOutput() ? { output: selectedOutput() } : {},
+            )
+          }
         >
           <text>Clear wallpaper</text>
         </M3Button>

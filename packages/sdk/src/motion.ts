@@ -189,8 +189,8 @@ const defaultHost: FrameSchedulerHost = {
     const perf = (globalThis as unknown as GlobalMotionHost).performance;
     return typeof perf?.now === "function" ? perf.now() : Date.now();
   },
-  requestFrame: callback => requestAnimationFrame(callback),
-  cancelFrame: id => cancelAnimationFrame(id),
+  requestFrame: (callback) => requestAnimationFrame(callback),
+  cancelFrame: (id) => cancelAnimationFrame(id),
 };
 
 export interface FrameScheduler {

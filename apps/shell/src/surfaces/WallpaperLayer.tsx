@@ -1,10 +1,25 @@
-import { createEffect, createMemo, createSignal, For, Image, Show, type Accessor, type Monitor, type NativeChild } from "@hewel/zgui";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Image,
+  Show,
+  type Accessor,
+  type Monitor,
+  type NativeChild,
+} from "@hewel/zgui";
 import type { MediaRef } from "@z-shell/sdk";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
-import { formatSurfaceName, resolveMonitorLogicalSize, resolveMonitorWallpaper, type ActiveWallpaper } from "../topics.ts";
+import {
+  formatSurfaceName,
+  resolveMonitorLogicalSize,
+  resolveMonitorWallpaper,
+  type ActiveWallpaper,
+} from "../topics.ts";
 import styles from "./WallpaperLayer.module.css";
 
 type WallpaperRequest = { readonly wallpaper: ActiveWallpaper };
@@ -16,15 +31,20 @@ function sameMedia(a: MediaRef, b: MediaRef): boolean {
     : b.kind === "blob_handle" && a.token === b.token;
 }
 
-function WallpaperContent(props: { readonly monitor: Accessor<Monitor>; readonly active: Accessor<ActiveWallpaper | null> }): NativeChild {
+function WallpaperContent(props: {
+  readonly monitor: Accessor<Monitor>;
+  readonly active: Accessor<ActiveWallpaper | null>;
+}): NativeChild {
   const { theme, hostClient } = useShellStore();
   useShellTheme(theme.data);
   const scheme = useMotionScheme();
 
-  const requested = createMemo<WallpaperRequest | null>(previous => {
+  const requested = createMemo<WallpaperRequest | null>((previous) => {
     const wallpaper = props.active();
     if (wallpaper === null) return null;
-    return previous && sameMedia(previous.wallpaper.media, wallpaper.media) ? previous : { wallpaper };
+    return previous && sameMedia(previous.wallpaper.media, wallpaper.media)
+      ? previous
+      : { wallpaper };
   });
   const [currentSrc, setCurrentSrc] = createSignal<WallpaperSource>();
   const [previousSrc, setPreviousSrc] = createSignal<WallpaperSource>();
@@ -43,14 +63,16 @@ function WallpaperContent(props: { readonly monitor: Accessor<Monitor>; readonly
 
   return (
     <For each={frames()}>
-      {request => {
+      {(request) => {
         const { wallpaper } = request;
-        const media = useDaemonMedia(hostClient, wallpaper.media, { fetchCommand: "wallpaper.fetch-blob" });
+        const media = useDaemonMedia(hostClient, wallpaper.media, {
+          fetchCommand: "wallpaper.fetch-blob",
+        });
         const isCurrent = () => currentSrc()?.request === request;
         const isPrevious = () => previousSrc()?.request === request;
         const [target, setTarget] = createSignal(0);
         const progress = createM3Spring(target, "slowEffects", { scheme });
-        createEffect(media.src, src => {
+        createEffect(media.src, (src) => {
           if (src === undefined || requested() !== request) return;
           const current = currentSrc();
           if (current?.request === request && current.src === src) return;
@@ -59,16 +81,20 @@ function WallpaperContent(props: { readonly monitor: Accessor<Monitor>; readonly
           setCurrentSrc({ request, src });
           if (fade) setTarget(1);
         });
-        createEffect(() => isCurrent() && progress() === 1, settled => {
-          if (settled) setPreviousSrc(undefined);
-        });
+        createEffect(
+          () => isCurrent() && progress() === 1,
+          (settled) => {
+            if (settled) setPreviousSrc(undefined);
+          },
+        );
 
-        const objectFit = createMemo<string>(previous => {
+        const objectFit = createMemo<string>((previous) => {
           if (previous !== undefined && requested() !== request) return previous;
           const fit = props.active()?.fit ?? wallpaper.fit;
           return fit === "center" ? "none" : fit;
         });
-        const opacity = () => (isCurrent() && previousSrc() ? Math.min(1, Math.max(0, progress())) : 1);
+        const opacity = () =>
+          isCurrent() && previousSrc() ? Math.min(1, Math.max(0, progress())) : 1;
         return (
           <Show when={isCurrent() || isPrevious()}>
             <Image
@@ -91,7 +117,8 @@ function MonitorWallpaper(props: { readonly monitor: Accessor<Monitor> }): Nativ
   const size = createMemo(() => resolveMonitorLogicalSize(props.monitor(), outputs.data()));
   return (
     <Show when={active()}>
-      <ShellLayerSurface namespace="z-shell-wallpaper"
+      <ShellLayerSurface
+        namespace="z-shell-wallpaper"
         name={formatSurfaceName("wallpaper", props.monitor().id)}
         output={props.monitor().id}
         layer="background"
@@ -111,8 +138,8 @@ function MonitorWallpaper(props: { readonly monitor: Accessor<Monitor> }): Nativ
 export function WallpaperLayer(): NativeChild {
   const { monitors } = useShellStore();
   return (
-    <For each={monitors()} keyed={monitor => monitor.id}>
-      {monitor => <MonitorWallpaper monitor={monitor} />}
+    <For each={monitors()} keyed={(monitor) => monitor.id}>
+      {(monitor) => <MonitorWallpaper monitor={monitor} />}
     </For>
   );
 }

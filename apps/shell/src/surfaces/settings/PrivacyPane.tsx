@@ -1,8 +1,23 @@
 import {
-  Button, For, Show, TextField, createEffect, createMemo, createSignal, cx, flush, focus,
-  type NativeChild, type NativeNode,
+  Button,
+  For,
+  Show,
+  TextField,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  flush,
+  focus,
+  type NativeChild,
+  type NativeNode,
 } from "@hewel/zgui";
-import { M3Button, M3Collapsible, M3SegmentedControl, type M3SegmentedOption } from "@z-shell/sdk/primitives";
+import {
+  M3Button,
+  M3Collapsible,
+  M3SegmentedControl,
+  type M3SegmentedOption,
+} from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import {
@@ -15,11 +30,16 @@ import styles from "./PrivacyPane.module.css";
 import { SettingsSwitch, muted, primary } from "./shared.tsx";
 
 const RETENTION_PRESETS = [25, 50, 100, 250, 500] as const;
-const NOTIFICATION_FULLSCREEN_OPTIONS: readonly M3SegmentedOption<NotificationFullscreenPolicy>[] = [
-  { id: "none", label: "Never", testId: "settings-notification-popup-fullscreen-none" },
-  { id: "critical", label: "Critical only", testId: "settings-notification-popup-fullscreen-critical" },
-  { id: "all", label: "All", testId: "settings-notification-popup-fullscreen-all" },
-];
+const NOTIFICATION_FULLSCREEN_OPTIONS: readonly M3SegmentedOption<NotificationFullscreenPolicy>[] =
+  [
+    { id: "none", label: "Never", testId: "settings-notification-popup-fullscreen-none" },
+    {
+      id: "critical",
+      label: "Critical only",
+      testId: "settings-notification-popup-fullscreen-critical",
+    },
+    { id: "all", label: "All", testId: "settings-notification-popup-fullscreen-all" },
+  ];
 const ACTIVE_DISPLAY = { id: "active", label: "Active display" };
 
 function NotificationPopupSettings(props: {
@@ -40,13 +60,17 @@ function NotificationPopupSettings(props: {
     }
     return names;
   });
-  const disconnected = () => props.output !== ACTIVE_DISPLAY.id && !connectedOutputs().includes(props.output);
+  const disconnected = () =>
+    props.output !== ACTIVE_DISPLAY.id && !connectedOutputs().includes(props.output);
   const selectedLabel = () => {
     if (props.output === ACTIVE_DISPLAY.id) return ACTIVE_DISPLAY.label;
     return disconnected() ? `${props.output} (disconnected)` : props.output;
   };
   const outputChoices = createMemo(() => {
-    const choices = [ACTIVE_DISPLAY, ...connectedOutputs().map(name => ({ id: name, label: name }))];
+    const choices = [
+      ACTIVE_DISPLAY,
+      ...connectedOutputs().map((name) => ({ id: name, label: name })),
+    ];
     if (disconnected()) choices.push({ id: props.output, label: selectedLabel() });
     return choices;
   });
@@ -66,11 +90,13 @@ function NotificationPopupSettings(props: {
         <text class={cx(styles.retentionLabel)}>Popup display</text>
         <Button
           testId="settings-notification-popup-display"
-          ref={node => { trigger = node; }}
+          ref={(node) => {
+            trigger = node;
+          }}
           ariaLabel={`Popup display: ${selectedLabel()}`}
           expanded={pickerOpen()}
           class={cx(styles.outputTrigger)}
-          onClick={() => setPickerOpen(open => !open)}
+          onClick={() => setPickerOpen((open) => !open)}
         >
           <row class={cx(styles.outputTriggerInner)}>
             <text class={cx(styles.outputTriggerLabel)}>{selectedLabel()}</text>
@@ -82,8 +108,8 @@ function NotificationPopupSettings(props: {
         </Show>
         <M3Collapsible open={pickerOpen()} estimatedHeight={38}>
           <row class={cx(styles.outputChoices)}>
-            <For each={outputChoices()} keyed={choice => choice.id}>
-              {choice => (
+            <For each={outputChoices()} keyed={(choice) => choice.id}>
+              {(choice) => (
                 <M3Button
                   testId={`settings-notification-popup-display-${choice().id}`}
                   size="sm"
@@ -110,7 +136,7 @@ function NotificationPopupSettings(props: {
           ariaLabel="Popups over fullscreen"
           options={NOTIFICATION_FULLSCREEN_OPTIONS}
           value={pendingFullscreen() ?? props.fullscreenPolicy}
-          onChange={policy => void changeFullscreenPolicy(policy)}
+          onChange={(policy) => void changeFullscreenPolicy(policy)}
         />
       </column>
     </row>
@@ -133,9 +159,12 @@ function RetentionRow(props: {
   readonly onCommit: (maxEntries: number) => void;
 }): NativeChild {
   const [draft, setDraft] = createSignal("");
-  createEffect(() => props.currentMax, max => {
-    setDraft(String(max));
-  });
+  createEffect(
+    () => props.currentMax,
+    (max) => {
+      setDraft(String(max));
+    },
+  );
 
   function commitDraft(): void {
     const parsed = parseBoundedMaxEntries(draft());
@@ -155,8 +184,8 @@ function RetentionRow(props: {
         <text class={cx(styles.retentionHint)}>{props.hint}</text>
       </column>
       <row class={cx(styles.presetsGroup)}>
-        <For each={RETENTION_PRESETS} keyed={v => v}>
-          {preset => {
+        <For each={RETENTION_PRESETS} keyed={(v) => v}>
+          {(preset) => {
             const active = () => props.currentMax === preset();
             return (
               <Button
@@ -166,7 +195,9 @@ function RetentionRow(props: {
                 onClick={() => props.onCommit(preset())}
                 class={cx(styles.presetButton)}
               >
-                <text data-tabular="true" class={cx(styles.tabularText)}>{preset()}</text>
+                <text data-tabular="true" class={cx(styles.tabularText)}>
+                  {preset()}
+                </text>
               </Button>
             );
           }}
@@ -176,9 +207,11 @@ function RetentionRow(props: {
             testId={`settings-privacy-${props.domain}-max-input`}
             ariaLabel={props.inputLabel}
             value={draft()}
-            onInput={ev => setDraft(ev.value)}
+            onInput={(ev) => setDraft(ev.value)}
             onBlur={commitDraft}
-            onKeyDown={ev => { if (ev.key === "Enter") commitDraft(); }}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter") commitDraft();
+            }}
             class={cx(styles.maxInput)}
           />
         </box>
@@ -191,19 +224,23 @@ export function PrivacyPane(): NativeChild {
   const { settings, clipboard, notifications, invokePublic, invokeHost } = useShellStore();
 
   const clipSettings = () => settings.data()?.clipboard ?? DEFAULT_HISTORY_PERSISTENCE_SETTINGS;
-  const notifSettings = () => settings.data()?.notifications ?? DEFAULT_HISTORY_PERSISTENCE_SETTINGS;
+  const notifSettings = () =>
+    settings.data()?.notifications ?? DEFAULT_HISTORY_PERSISTENCE_SETTINGS;
 
-  const clipBadge = () => formatPersistenceBadge(
-    clipboard.data()?.persistence,
-    "ChaCha20-Poly1305 AEAD · $XDG_STATE_HOME/z-shell/clipboard/history.enc",
-  );
-  const notifBadge = () => formatPersistenceBadge(
-    notifications.data()?.persistence,
-    "ChaCha20-Poly1305 AEAD · Restored as read-only archived notifications",
-  );
+  const clipBadge = () =>
+    formatPersistenceBadge(
+      clipboard.data()?.persistence,
+      "ChaCha20-Poly1305 AEAD · $XDG_STATE_HOME/z-shell/clipboard/history.enc",
+    );
+  const notifBadge = () =>
+    formatPersistenceBadge(
+      notifications.data()?.persistence,
+      "ChaCha20-Poly1305 AEAD · Restored as read-only archived notifications",
+    );
 
   const dnd = () => notifications.data()?.dnd ?? false;
-  const notifCount = () => notifications.data()?.history_count ?? notifications.data()?.history.length ?? 0;
+  const notifCount = () =>
+    notifications.data()?.history_count ?? notifications.data()?.history.length ?? 0;
 
   function patchClipboard(patch: { persist_history?: boolean; max_entries?: number }): void {
     void invokeHost("settings.patch", { clipboard: patch });
@@ -226,13 +263,21 @@ export function PrivacyPane(): NativeChild {
                 class={cx(styles.statusBadge)}
                 data-encrypted={clipBadge().encrypted ? "true" : null}
               >
-                <box ariaHidden class={cx(styles.statusDot)} data-encrypted={clipBadge().encrypted ? "true" : null} />
+                <box
+                  ariaHidden
+                  class={cx(styles.statusDot)}
+                  data-encrypted={clipBadge().encrypted ? "true" : null}
+                />
                 <text>{clipBadge().label}</text>
               </row>
             </row>
             <text class={cx(styles.cardSubtitle)}>{clipBadge().detail}</text>
           </column>
-          <text testId="settings-privacy-clipboard-count" data-tabular="true" class={cx(styles.countBadge)}>
+          <text
+            testId="settings-privacy-clipboard-count"
+            data-tabular="true"
+            class={cx(styles.countBadge)}
+          >
             {`${clipboard.data()?.entry_count ?? 0} / ${clipSettings().max_entries} kept`}
           </text>
         </row>
@@ -251,13 +296,15 @@ export function PrivacyPane(): NativeChild {
           inputLabel="Clipboard max entries"
           hint="1–500 entries · Pinned items survive unpinned eviction"
           currentMax={clipSettings().max_entries}
-          onCommit={max_entries => patchClipboard({ max_entries })}
+          onCommit={(max_entries) => patchClipboard({ max_entries })}
         />
 
         <box ariaHidden class={cx(styles.divider)} />
 
         <row class={cx(styles.actionsRow)}>
-          <text class={cx(styles.actionsNote)}>Hidden on public bus while session lock is active</text>
+          <text class={cx(styles.actionsNote)}>
+            Hidden on public bus while session lock is active
+          </text>
           <row class={cx(styles.actionButtons)}>
             <M3Button
               testId="settings-privacy-clipboard-clear-unpinned"
@@ -290,13 +337,21 @@ export function PrivacyPane(): NativeChild {
                 class={cx(styles.statusBadge)}
                 data-encrypted={notifBadge().encrypted ? "true" : null}
               >
-                <box ariaHidden class={cx(styles.statusDot)} data-encrypted={notifBadge().encrypted ? "true" : null} />
+                <box
+                  ariaHidden
+                  class={cx(styles.statusDot)}
+                  data-encrypted={notifBadge().encrypted ? "true" : null}
+                />
                 <text>{notifBadge().label}</text>
               </row>
             </row>
             <text class={cx(styles.cardSubtitle)}>{notifBadge().detail}</text>
           </column>
-          <text testId="settings-privacy-notifications-count" data-tabular="true" class={cx(styles.countBadge)}>
+          <text
+            testId="settings-privacy-notifications-count"
+            data-tabular="true"
+            class={cx(styles.countBadge)}
+          >
             {`${notifCount()} / ${notifSettings().max_entries} kept`}
           </text>
         </row>
@@ -308,7 +363,9 @@ export function PrivacyPane(): NativeChild {
             label="Encrypted disk history"
             detail="Persist non-transient history"
             checked={notifSettings().persist_history}
-            onToggle={() => void patchNotifications({ persist_history: !notifSettings().persist_history })}
+            onToggle={() =>
+              void patchNotifications({ persist_history: !notifSettings().persist_history })
+            }
           />
           <SettingsSwitch
             compact
@@ -331,13 +388,15 @@ export function PrivacyPane(): NativeChild {
           inputLabel="Notification max entries"
           hint="1–500 entries · Oldest closed notifications evict first"
           currentMax={notifSettings().max_entries}
-          onCommit={max_entries => void patchNotifications({ max_entries })}
+          onCommit={(max_entries) => void patchNotifications({ max_entries })}
         />
 
         <box ariaHidden class={cx(styles.divider)} />
 
         <row class={cx(styles.actionsRow)}>
-          <text class={cx(styles.actionsNote)}>Redacted on public bus while session lock is active</text>
+          <text class={cx(styles.actionsNote)}>
+            Redacted on public bus while session lock is active
+          </text>
           <row class={cx(styles.actionButtons)}>
             <M3Button
               testId="settings-privacy-notifications-clear"

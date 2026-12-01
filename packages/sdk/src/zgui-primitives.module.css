@@ -52,10 +52,18 @@
     color: var(--color-on-primary);
 
     &:hover {
-      background-color: color-mix(in srgb, var(--color-on-primary) var(--state-hover), var(--color-primary));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-primary) var(--state-hover),
+        var(--color-primary)
+      );
     }
     &:active {
-      background-color: color-mix(in srgb, var(--color-on-primary) var(--state-dragged), var(--color-primary));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-primary) var(--state-dragged),
+        var(--color-primary)
+      );
     }
   }
 
@@ -65,10 +73,18 @@
     border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
 
     &:hover {
-      background-color: color-mix(in srgb, var(--color-on-primary-container) var(--state-hover), var(--color-primary-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-primary-container) var(--state-hover),
+        var(--color-primary-container)
+      );
     }
     &:active {
-      background-color: color-mix(in srgb, var(--color-on-primary-container) var(--state-dragged), var(--color-primary-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-primary-container) var(--state-dragged),
+        var(--color-primary-container)
+      );
     }
   }
 
@@ -77,10 +93,18 @@
     color: var(--color-on-secondary-container);
 
     &:hover {
-      background-color: color-mix(in srgb, var(--color-on-secondary-container) var(--state-hover), var(--color-secondary-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-secondary-container) var(--state-hover),
+        var(--color-secondary-container)
+      );
     }
     &:active {
-      background-color: color-mix(in srgb, var(--color-on-secondary-container) var(--state-dragged), var(--color-secondary-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-secondary-container) var(--state-dragged),
+        var(--color-secondary-container)
+      );
     }
   }
 
@@ -102,10 +126,18 @@
       border-color: var(--color-outline-variant);
 
       &:hover {
-        background-color: color-mix(in srgb, var(--color-on-surface) var(--state-hover), var(--color-surface-container-high));
+        background-color: color-mix(
+          in srgb,
+          var(--color-on-surface) var(--state-hover),
+          var(--color-surface-container-high)
+        );
       }
       &:active {
-        background-color: color-mix(in srgb, var(--color-on-surface) var(--state-dragged), var(--color-surface-container-high));
+        background-color: color-mix(
+          in srgb,
+          var(--color-on-surface) var(--state-dragged),
+          var(--color-surface-container-high)
+        );
       }
     }
   }
@@ -139,16 +171,28 @@
     border-color: color-mix(in srgb, var(--color-error) 35%, transparent);
 
     &:hover {
-      background-color: color-mix(in srgb, var(--color-on-error-container) var(--state-hover), var(--color-error-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-error-container) var(--state-hover),
+        var(--color-error-container)
+      );
     }
     &:active {
-      background-color: color-mix(in srgb, var(--color-on-error-container) var(--state-dragged), var(--color-error-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-error-container) var(--state-dragged),
+        var(--color-error-container)
+      );
     }
   }
 
   &:disabled {
     cursor: default;
-    background-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--disabled-container),
+      transparent
+    );
     color: color-mix(in srgb, var(--color-on-surface) var(--disabled-ink), transparent);
     border-color: transparent;
 
@@ -158,7 +202,11 @@
 
     &[data-variant="outlined"] {
       background-color: transparent;
-      border-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
+      border-color: color-mix(
+        in srgb,
+        var(--color-on-surface) var(--disabled-container),
+        transparent
+      );
     }
   }
 }
@@ -197,7 +245,11 @@
       background-color: color-mix(in srgb, var(--color-on-surface) var(--state-hover), transparent);
     }
     &:active {
-      background-color: color-mix(in srgb, var(--color-on-surface) var(--state-dragged), transparent);
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-surface) var(--state-dragged),
+        transparent
+      );
     }
 
     &[data-selected="true"] {
@@ -211,10 +263,18 @@
     color: var(--color-on-surface);
 
     &:hover {
-      background-color: color-mix(in srgb, var(--color-on-surface) var(--state-hover), var(--color-surface-container-highest));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-surface) var(--state-hover),
+        var(--color-surface-container-highest)
+      );
     }
     &:active {
-      background-color: color-mix(in srgb, var(--color-on-surface) var(--state-dragged), var(--color-surface-container-highest));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-surface) var(--state-dragged),
+        var(--color-surface-container-highest)
+      );
     }
 
     &[data-selected="true"] {
@@ -252,7 +312,11 @@
 
   &:disabled {
     cursor: default;
-    background-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--disabled-container),
+      transparent
+    );
     color: color-mix(in srgb, var(--color-on-surface) var(--disabled-ink), transparent);
     border-color: transparent;
 
@@ -279,7 +343,11 @@
   transition-timing-function: var(--motion-easing-standard);
 
   &:hover {
-    background-color: color-mix(in srgb, var(--color-on-surface) var(--state-hover), var(--color-surface-container-highest));
+    background-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--state-hover),
+      var(--color-surface-container-highest)
+    );
   }
 
   &[data-checked="true"] {
@@ -287,14 +355,26 @@
     border-color: transparent;
 
     &:hover {
-      background-color: color-mix(in srgb, var(--color-on-primary) var(--state-hover), var(--color-primary));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-primary) var(--state-hover),
+        var(--color-primary)
+      );
     }
   }
 
   &:disabled {
     cursor: default;
-    background-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
-    border-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--disabled-container),
+      transparent
+    );
+    border-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--disabled-container),
+      transparent
+    );
 
     &[data-checked="true"] {
       border-width: 1px;
@@ -372,7 +452,11 @@
   }
 
   &[data-disabled="true"] {
-    background-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--disabled-container),
+      transparent
+    );
     color: color-mix(in srgb, var(--color-on-surface) var(--disabled-ink), transparent);
   }
 }
@@ -447,7 +531,11 @@
   }
 
   &[data-disabled="true"] {
-    background-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--disabled-container),
+      transparent
+    );
   }
 }
 
@@ -621,17 +709,29 @@
     font-weight: 600;
 
     &:hover {
-      background-color: color-mix(in srgb, var(--color-on-primary-container) var(--state-hover), var(--color-primary-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-primary-container) var(--state-hover),
+        var(--color-primary-container)
+      );
     }
 
     &:active {
-      background-color: color-mix(in srgb, var(--color-on-primary-container) var(--state-dragged), var(--color-primary-container));
+      background-color: color-mix(
+        in srgb,
+        var(--color-on-primary-container) var(--state-dragged),
+        var(--color-primary-container)
+      );
     }
   }
 
   &:disabled {
     cursor: default;
-    border-color: color-mix(in srgb, var(--color-on-surface) var(--disabled-container), transparent);
+    border-color: color-mix(
+      in srgb,
+      var(--color-on-surface) var(--disabled-container),
+      transparent
+    );
     color: color-mix(in srgb, var(--color-on-surface) var(--disabled-ink), transparent);
   }
 }

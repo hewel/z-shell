@@ -20,15 +20,39 @@ import type * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import {
-  blurRule, fragments, includeSnippet, inputFragment, NIRI_DEFAULTS, outputChanges, outputKeys, outputRequests, outputsFragment,
-  overrideFields, parseConfirmed, parseOutputConfig, readInput, themeFragment, wallpaperRule,
-  type Fragment, type InputBaseline, type NiriConfig, type OutputConfig, type OverrideField, type PendingOutputConfirmation,
+  blurRule,
+  fragments,
+  includeSnippet,
+  inputFragment,
+  NIRI_DEFAULTS,
+  outputChanges,
+  outputKeys,
+  outputRequests,
+  outputsFragment,
+  overrideFields,
+  parseConfirmed,
+  parseOutputConfig,
+  readInput,
+  themeFragment,
+  wallpaperRule,
+  type Fragment,
+  type InputBaseline,
+  type NiriConfig,
+  type OutputConfig,
+  type OverrideField,
+  type PendingOutputConfirmation,
 } from "./config.ts";
 import { launcherHandlers, readBindings, type BindConflict } from "./launcher.ts";
 import { NiriModel, type WorkspaceViewportLayout } from "./model.ts";
 import {
-  NiriSocketError, NiriTransport, parseOutputs, record, unavailableNiriTransportLayer,
-  type NiriEvent, type NiriRequest, type NiriState,
+  NiriSocketError,
+  NiriTransport,
+  parseOutputs,
+  record,
+  unavailableNiriTransportLayer,
+  type NiriEvent,
+  type NiriRequest,
+  type NiriState,
 } from "./socket.ts";
 
 export type { NiriConfig } from "./config.ts";
@@ -57,7 +81,12 @@ export interface NiriSnapshot {
   readonly bindConflicts: readonly BindConflict[];
   readonly pendingOutputConfirmation: PendingOutputConfirmation | null;
   readonly outputRestorePending: string | null;
-  readonly lastRollback: { readonly commitId: string; readonly fragment: string; readonly restored?: "previous" | "absent"; readonly error?: string } | null;
+  readonly lastRollback: {
+    readonly commitId: string;
+    readonly fragment: string;
+    readonly restored?: "previous" | "absent";
+    readonly error?: string;
+  } | null;
   readonly diagnostic: string | null;
   readonly config: NiriConfig;
 }
@@ -93,13 +122,15 @@ interface OutputPreview {
 const confirmationMs = 15_000;
 const reloadMs = 3_000;
 const revisionOf = (baseline: KdlReadData) => baseline.user_revision ?? baseline.revision;
-const wired = (baseline: KdlReadData) => baseline.includes.some(edge => edge.target === "z-shell.kdl");
-const hasReason = (error: unknown, reason: string) => record(record(error)?.data)?.reason === reason;
+const wired = (baseline: KdlReadData) =>
+  baseline.includes.some((edge) => edge.target === "z-shell.kdl");
+const hasReason = (error: unknown, reason: string) =>
+  record(record(error)?.data)?.reason === reason;
 
 function setup(
   ctx: PluginContext<NiriConfig>,
 ): Effect.Effect<void, BusError | PluginPermissionError, NiriTransport | Scope.Scope> {
-  return Effect.gen(function*() {
+  return Effect.gen(function* () {
     const transport = yield* NiriTransport;
     const forkScoped = yield* makeScopedForker<NiriTransport>();
     const kdl = ctx.kdl;
@@ -152,7 +183,7 @@ function setup(
       config,
     };
 
-    const publish = Effect.fnUntraced(function*(update: Partial<NiriSnapshot>) {
+    const publish = Effect.fnUntraced(function* (update: Partial<NiriSnapshot>) {
       if (stopped) return;
       snapshot = { ...snapshot, ...update };
       yield* ctx.publishTopic("state", snapshot);
@@ -167,7 +198,7 @@ function setup(
       fiber?.interruptUnsafe();
     }
 
-    const publishModel = Effect.fnUntraced(function*(model: NiriModel) {
+    const publishModel = Effect.fnUntraced(function* (model: NiriModel) {
       const focused = model.focusedWindow();
       yield* publish({
         capability: "available",
@@ -179,11 +210,11 @@ function setup(
         nativeOverviewOpen: model.nativeOverviewOpen,
         focusedColumn: focused?.position?.[0] ?? null,
         floating: focused?.floating ?? false,
-        urgent: focused?.urgent === true || [...model.windows.values()].some(win => win.urgent),
+        urgent: focused?.urgent === true || [...model.windows.values()].some((win) => win.urgent),
       });
     });
 
-    const retireActive = Effect.fnUntraced(function*() {
+    const retireActive = Effect.fnUntraced(function* () {
       const old = stream;
       stream = undefined;
       if (!old) return;
@@ -248,7 +279,7 @@ function setup(
     }
 
     const drain = Effect.fnUntraced(
-      function*(active: Stream) {
+      function* (active: Stream) {
         const model = active.model;
         if (!model || active.draining || stream !== active) return;
         active.draining = true;
@@ -264,7 +295,10 @@ function setup(
             } else {
               if (event.type === "OverviewOpenedOrClosed") {
                 // Niri replicates its overview state before the initial ConfigLoaded.
-                const liveOpen = (active.sawOverview || !active.settleConfigBaseline) && event.open && !model.nativeOverviewOpen;
+                const liveOpen =
+                  (active.sawOverview || !active.settleConfigBaseline) &&
+                  event.open &&
+                  !model.nativeOverviewOpen;
                 active.sawOverview = true;
                 if (liveOpen) {
                   if (ctx.dismissShellOverlay) yield* ctx.dismissShellOverlay();
@@ -281,17 +315,23 @@ function setup(
           yield* publishModel(model);
         } while (stream === active && active.queue.length > 0);
       },
-      (effect, active) => Effect.ensuring(effect, Effect.sync(() => { active.draining = false; })),
+      (effect, active) =>
+        Effect.ensuring(
+          effect,
+          Effect.sync(() => {
+            active.draining = false;
+          }),
+        ),
     );
 
-    const connect = Effect.fnUntraced(function*() {
+    const connect = Effect.fnUntraced(function* () {
       if (stopped || stream || !supported) return;
       cancelRetry();
       const streamScope = Scope.makeUnsafe("sequential");
       const active: Stream = { scope: streamScope, queue: [], draining: false, sawOverview: false };
       stream = active;
       const outcome = yield* Scope.provide(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const state = yield* transport.openStream(
             (event) => {
               if (stream !== active) return;
@@ -349,44 +389,49 @@ function setup(
       if (!register) return;
       // A replacement stream must not race an old registration or unregister on the Host bus.
       forkScoped(
-        powerQueue.run(
-          Effect.gen(function*() {
-            if (stopped || stream !== active) return;
-            const leaseScope = Scope.makeUnsafe("sequential");
-            const registration = yield* Scope.provide(
-              register((mode) =>
-                Effect.gen(function*() {
-                  if (stopped || stream !== active) {
-                    return yield* new NiriServiceError({ message: "Niri socket stream is not active" });
-                  }
-                  const reply = yield* transport.sendRequest({
-                    Action: mode === "off" ? { PowerOffMonitors: {} } : { PowerOnMonitors: {} },
-                  });
-                  if (reply !== "Handled") {
-                    return yield* new NiriServiceError({
-                      message: "Niri display power request was not acknowledged (expected Handled)",
+        powerQueue
+          .run(
+            Effect.gen(function* () {
+              if (stopped || stream !== active) return;
+              const leaseScope = Scope.makeUnsafe("sequential");
+              const registration = yield* Scope.provide(
+                register((mode) =>
+                  Effect.gen(function* () {
+                    if (stopped || stream !== active) {
+                      return yield* new NiriServiceError({
+                        message: "Niri socket stream is not active",
+                      });
+                    }
+                    const reply = yield* transport.sendRequest({
+                      Action: mode === "off" ? { PowerOffMonitors: {} } : { PowerOnMonitors: {} },
                     });
-                  }
-                }),
-              ),
-              leaseScope,
-            ).pipe(Effect.result);
-            if (registration._tag === "Failure") {
-              yield* Scope.close(leaseScope, Exit.void);
-              return yield* Effect.fail(registration.failure);
-            }
-            if (stopped || stream !== active) {
-              yield* Scope.close(leaseScope, Exit.void);
-            } else {
-              active.powerScope = leaseScope;
-            }
-          }),
-        ).pipe(Effect.catch(reportEffect)),
+                    if (reply !== "Handled") {
+                      return yield* new NiriServiceError({
+                        message:
+                          "Niri display power request was not acknowledged (expected Handled)",
+                      });
+                    }
+                  }),
+                ),
+                leaseScope,
+              ).pipe(Effect.result);
+              if (registration._tag === "Failure") {
+                yield* Scope.close(leaseScope, Exit.void);
+                return yield* Effect.fail(registration.failure);
+              }
+              if (stopped || stream !== active) {
+                yield* Scope.close(leaseScope, Exit.void);
+              } else {
+                active.powerScope = leaseScope;
+              }
+            }),
+          )
+          .pipe(Effect.catch(reportEffect)),
         { startImmediately: true },
       );
     }
 
-    const fetchOutputs = Effect.fnUntraced(function*() {
+    const fetchOutputs = Effect.fnUntraced(function* () {
       const raw = yield* transport.sendRequest("Outputs");
       const reply = record(raw);
       return yield* Effect.try({
@@ -399,13 +444,17 @@ function setup(
       let identityChanged = false;
       for (const output of outputs) {
         const old = knownOutputs.get(output.name);
-        identityChanged ||= !old || old.make !== output.make || old.model !== output.model || old.serial !== output.serial;
+        identityChanged ||=
+          !old ||
+          old.make !== output.make ||
+          old.model !== output.model ||
+          old.serial !== output.serial;
         knownOutputs.set(output.name, output);
       }
       if (identityChanged && config.confirmed_outputs_json !== "{}") requestSync();
       const pending = preview;
       if (!pending) return;
-      const output = outputs.find(candidate => candidate.name === pending.value.output);
+      const output = outputs.find((candidate) => candidate.name === pending.value.output);
       if (pending.restoring ? output !== undefined : !output?.logical) {
         forkScoped(outputQueue.run(revertPreview(pending)).pipe(Effect.catch(reportEffect)));
       }
@@ -418,7 +467,7 @@ function setup(
       const active = stream;
       const model = stream.model;
       forkScoped(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           do {
             outputDirty = false;
             const latest = yield* fetchOutputs();
@@ -439,7 +488,7 @@ function setup(
       );
     }
 
-    const sendAction = Effect.fnUntraced(function*(
+    const sendAction = Effect.fnUntraced(function* (
       actionPayload: Extract<NiriRequest, { Action: object }>["Action"],
     ) {
       if (stopped || !stream?.model) {
@@ -448,7 +497,7 @@ function setup(
       yield* transport.sendRequest({ Action: actionPayload });
     });
 
-    const toggleOverview = Effect.fnUntraced(function*(payload?: unknown) {
+    const toggleOverview = Effect.fnUntraced(function* (payload?: unknown) {
       const request = record(payload);
       const { open, mode = config.overview_mode } = request ?? {};
       if (open !== undefined && typeof open !== "boolean") {
@@ -458,13 +507,19 @@ function setup(
         return yield* new NiriServiceError({ message: "Unknown overview mode" });
       }
       if (mode === "native" && stream?.model) {
-        yield* sendAction(open === undefined ? { ToggleOverview: {} } : open ? { OpenOverview: {} } : { CloseOverview: {} });
+        yield* sendAction(
+          open === undefined
+            ? { ToggleOverview: {} }
+            : open
+              ? { OpenOverview: {} }
+              : { CloseOverview: {} },
+        );
       } else {
         yield* publish({ open: open ?? !snapshot.open });
       }
     });
 
-    const runAction = Effect.fnUntraced(function*(payload: unknown) {
+    const runAction = Effect.fnUntraced(function* (payload: unknown) {
       const input = record(payload);
       const id = input?.id;
       if (typeof id === "number" && Number.isSafeInteger(id) && id >= 0) {
@@ -481,12 +536,20 @@ function setup(
         }
       }
       const workspaceIndex = input?.workspaceIndex;
-      if (typeof workspaceIndex === "number" && Number.isInteger(workspaceIndex) && workspaceIndex >= 1 && workspaceIndex <= 255) {
+      if (
+        typeof workspaceIndex === "number" &&
+        Number.isInteger(workspaceIndex) &&
+        workspaceIndex >= 1 &&
+        workspaceIndex <= 255
+      ) {
         const model = stream?.model;
         const isColumn = input?.kind === "move-column-to-workspace";
-        const windowId = typeof input?.windowId === "number" && Number.isSafeInteger(input.windowId) && input.windowId >= 0
-          ? input.windowId
-          : undefined;
+        const windowId =
+          typeof input?.windowId === "number" &&
+          Number.isSafeInteger(input.windowId) &&
+          input.windowId >= 0
+            ? input.windowId
+            : undefined;
         if (isColumn || (input?.kind === "move-window-to-workspace" && windowId !== undefined)) {
           const targetWindow = isColumn
             ? model?.focusedWindow()
@@ -498,10 +561,19 @@ function setup(
           }
           // Resolve the index on the originating output, not the shell's current monitor.
           const origin = model?.windowWorkspace(targetWindow);
-          const target = origin && model?.workspaces.find(ws => ws.output === origin.output && ws.index === workspaceIndex);
-          const move = { reference: target ? { Id: target.id } : { Index: workspaceIndex }, focus: false };
+          const target =
+            origin &&
+            model?.workspaces.find(
+              (ws) => ws.output === origin.output && ws.index === workspaceIndex,
+            );
+          const move = {
+            reference: target ? { Id: target.id } : { Index: workspaceIndex },
+            focus: false,
+          };
           yield* sendAction(
-            isColumn ? { MoveColumnToWorkspace: move } : { MoveWindowToWorkspace: { ...move, window_id: windowId } },
+            isColumn
+              ? { MoveColumnToWorkspace: move }
+              : { MoveWindowToWorkspace: { ...move, window_id: windowId } },
           );
           return;
         }
@@ -509,10 +581,14 @@ function setup(
       return yield* new NiriServiceError({ message: "Invalid Niri action" });
     });
 
-    const readBaseline = Effect.fnUntraced(function*() {
+    const readBaseline = Effect.fnUntraced(function* () {
       if (!kdl) return yield* new NiriServiceError({ message: "Host KDL access is unavailable" });
       const next = yield* kdl.read("niri");
-      if (baseline === undefined || revisionOf(next) !== revisionOf(baseline) || next.valid !== baseline.valid) {
+      if (
+        baseline === undefined ||
+        revisionOf(next) !== revisionOf(baseline) ||
+        next.valid !== baseline.valid
+      ) {
         nodes = next.user_nodes;
         bindings = readBindings(nodes, config.enable_binds);
       }
@@ -520,7 +596,7 @@ function setup(
       return next;
     });
 
-    const writeFragment = Effect.fnUntraced(function*(
+    const writeFragment = Effect.fnUntraced(function* (
       fragment: Fragment,
       content: string | null,
       source: KdlReadData,
@@ -531,9 +607,16 @@ function setup(
       const current = yield* readBaseline();
       if (stopped || stream !== active) return;
       if (!current.valid || revisionOf(current) !== revisionOf(source)) {
-        return yield* new NiriServiceError({ message: "User Niri configuration changed while preparing drop-ins" });
+        return yield* new NiriServiceError({
+          message: "User Niri configuration changed while preparing drop-ins",
+        });
       }
-      const stage = yield* kdl.stage({ target: "niri", fragment, content, expectedRevision: current.revision });
+      const stage = yield* kdl.stage({
+        target: "niri",
+        fragment,
+        content,
+        expectedRevision: current.revision,
+      });
       if (stopped || stream !== active) return;
       if (!stage.changed) {
         desiredOnDisk.set(fragment, content);
@@ -543,7 +626,7 @@ function setup(
       // Only an active include can cause a reload. Arm before sending commit: its
       // ConfigLoaded may arrive before the Bus acknowledges the commit receipt.
       const path = `z-shell/${fragment}.kdl`;
-      const referenced = current.includes.some(edge => edge.target === path);
+      const referenced = current.includes.some((edge) => edge.target === path);
       let gateDeferred: Deferred.Deferred<boolean | undefined> | undefined;
       let activeGate: ReloadGate | undefined;
       if (wired(current) && (fragment === "entrypoint" || referenced)) {
@@ -561,7 +644,7 @@ function setup(
         activeGate = gateForCommit;
       }
 
-      yield* Effect.gen(function*() {
+      yield* Effect.gen(function* () {
         const commit = yield* kdl.commit({ target: "niri", stageId: stage.stage_id });
         if (commit.changed && gateDeferred) {
           const observed = yield* Deferred.await(gateDeferred).pipe(
@@ -570,15 +653,30 @@ function setup(
           const failed = Option.isSome(observed) && observed.value === true;
           if (failed && stream === active && !stopped) {
             const latest = yield* readBaseline();
-            if (stream === active && !stopped && latest.valid && revisionOf(latest) === revisionOf(source)) {
-              const rolled = yield* kdl.rollback({ target: "niri", commitId: commit.commit_id }).pipe(Effect.result);
+            if (
+              stream === active &&
+              !stopped &&
+              latest.valid &&
+              revisionOf(latest) === revisionOf(source)
+            ) {
+              const rolled = yield* kdl
+                .rollback({ target: "niri", commitId: commit.commit_id })
+                .pipe(Effect.result);
               if (rolled._tag === "Success") {
                 yield* publish({
-                  lastRollback: { commitId: commit.commit_id, fragment, restored: rolled.success.restored },
+                  lastRollback: {
+                    commitId: commit.commit_id,
+                    fragment,
+                    restored: rolled.success.restored,
+                  },
                 });
               } else {
                 yield* publish({
-                  lastRollback: { commitId: commit.commit_id, fragment, error: errorText(rolled.failure) },
+                  lastRollback: {
+                    commitId: commit.commit_id,
+                    fragment,
+                    error: errorText(rolled.failure),
+                  },
                 });
               }
               return yield* new NiriServiceError({ message: `Niri rejected ${fragment}.kdl` });
@@ -587,12 +685,10 @@ function setup(
         }
         if (commit.changed) journal?.push(commit);
         desiredOnDisk.set(fragment, content);
-      }).pipe(
-        Effect.ensuring(Effect.sync(() => activeGate?.finish(undefined))),
-      );
+      }).pipe(Effect.ensuring(Effect.sync(() => activeGate?.finish(undefined))));
     });
 
-    const reconcile = Effect.fnUntraced(function*(journal?: KdlCommitData[]) {
+    const reconcile = Effect.fnUntraced(function* (journal?: KdlCommitData[]) {
       const active = stream;
       if (!kdl || !active?.model || stopped) return;
       if (active.configBaseline) yield* Deferred.await(active.configBaseline);
@@ -611,22 +707,30 @@ function setup(
       });
       if (!source.valid) return;
       const want = config;
-      const contents: Record<typeof fragments[number], string | null | undefined> = {
+      const contents: Record<(typeof fragments)[number], string | null | undefined> = {
         theme: want.enable_theme ? themeFragment(theme, want.border_preset) : null,
         rules: want.enable_rules ? wallpaperRule + (want.enable_chrome_blur ? blurRule : "") : null,
         input: inputFragment(want, reduced, input),
-        outputs: want.enable_outputs ? outputsFragment(parseConfirmed(want.confirmed_outputs_json), nodes, knownOutputs) : null,
+        outputs: want.enable_outputs
+          ? outputsFragment(parseConfirmed(want.confirmed_outputs_json), nodes, knownOutputs)
+          : null,
         binds: bindings.content,
       };
       let blurSupported: boolean | null = null;
       for (const fragment of fragments) {
         const content = contents[fragment];
         if (content === undefined) continue; // No palette yet; leave a previously managed theme intact.
-        const writeResult = yield* writeFragment(fragment, content, source, active, journal).pipe(Effect.result);
+        const writeResult = yield* writeFragment(fragment, content, source, active, journal).pipe(
+          Effect.result,
+        );
         if (writeResult._tag === "Success") {
           if (fragment === "rules" && content?.includes(blurRule)) blurSupported = true;
         } else {
-          if (fragment !== "rules" || !want.enable_chrome_blur || !hasReason(writeResult.failure, "validation_failed")) {
+          if (
+            fragment !== "rules" ||
+            !want.enable_chrome_blur ||
+            !hasReason(writeResult.failure, "validation_failed")
+          ) {
             return yield* Effect.fail(writeResult.failure);
           }
           blurSupported = false;
@@ -635,14 +739,23 @@ function setup(
       }
       if (stream !== active || stopped) return;
       const includes = fragments
-        .filter(fragment =>
-          contents[fragment]
-          || (contents[fragment] === undefined
-            && (desiredOnDisk.get(fragment)
-              || source.includes.some(edge => edge.target === `z-shell/${fragment}.kdl` && edge.status === "loaded"))),
+        .filter(
+          (fragment) =>
+            contents[fragment] ||
+            (contents[fragment] === undefined &&
+              (desiredOnDisk.get(fragment) ||
+                source.includes.some(
+                  (edge) => edge.target === `z-shell/${fragment}.kdl` && edge.status === "loaded",
+                ))),
         )
-        .map(fragment => `include optional=true "z-shell/${fragment}.kdl"`);
-      yield* writeFragment("entrypoint", includes.length ? includes.join("\n") + "\n" : null, source, active, journal);
+        .map((fragment) => `include optional=true "z-shell/${fragment}.kdl"`);
+      yield* writeFragment(
+        "entrypoint",
+        includes.length ? includes.join("\n") + "\n" : null,
+        source,
+        active,
+        journal,
+      );
       yield* publish({ blurSupported });
     });
 
@@ -651,25 +764,31 @@ function setup(
       if (syncRunning || !stream?.model || !kdl || stopped) return;
       syncRunning = true;
       forkScoped(
-        kdlQueue.run(
-          Effect.gen(function*() {
-            do {
-              syncDirty = false;
-              yield* reconcile().pipe(Effect.catch(reportEffect));
-            } while (syncDirty && !stopped);
-          }),
-        ).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              syncRunning = false;
-              if (syncDirty && !stopped) requestSync();
+        kdlQueue
+          .run(
+            Effect.gen(function* () {
+              do {
+                syncDirty = false;
+                yield* reconcile().pipe(Effect.catch(reportEffect));
+              } while (syncDirty && !stopped);
             }),
+          )
+          .pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                syncRunning = false;
+                if (syncDirty && !stopped) requestSync();
+              }),
+            ),
           ),
-        ),
       );
     }
 
-    const sendOutput = Effect.fnUntraced(function*(output: string, change: OutputConfig, revert = false) {
+    const sendOutput = Effect.fnUntraced(function* (
+      output: string,
+      change: OutputConfig,
+      revert = false,
+    ) {
       let failure: NiriServiceError | NiriSocketError | undefined;
       for (const request of outputRequests(output, change)) {
         const outcome = yield* transport.sendRequest(request).pipe(
@@ -677,7 +796,9 @@ function setup(
             const reply = record(raw);
             return reply?.OutputConfigChanged === "Applied"
               ? Effect.void
-              : Effect.fail(new NiriServiceError({ message: `Niri did not apply the change to ${output}` }));
+              : Effect.fail(
+                  new NiriServiceError({ message: `Niri did not apply the change to ${output}` }),
+                );
           }),
           Effect.result,
         );
@@ -689,15 +810,16 @@ function setup(
       if (failure) return yield* failure;
     });
 
-    const revertPreview = Effect.fnUntraced(function*(pending: OutputPreview) {
+    const revertPreview = Effect.fnUntraced(function* (pending: OutputPreview) {
       if (preview !== pending) return;
       if (!pending.restoring) {
         pending.restoring = true;
         pending.timer.interruptUnsafe();
         forkScoped(
-          publish({ pendingOutputConfirmation: null, outputRestorePending: pending.value.output }).pipe(
-            Effect.catch(reportEffect),
-          ),
+          publish({
+            pendingOutputConfirmation: null,
+            outputRestorePending: pending.value.output,
+          }).pipe(Effect.catch(reportEffect)),
         );
       }
       yield* sendOutput(pending.value.output, pending.value.previous, true);
@@ -706,25 +828,30 @@ function setup(
       if (!stopped && stream?.model) requestOutputs();
     });
 
-    const stageOutput = Effect.fnUntraced(function*(payload: unknown) {
+    const stageOutput = Effect.fnUntraced(function* (payload: unknown) {
       const active = stream;
       if (!active?.model || !config.enable_outputs || stopped) {
         return yield* new NiriServiceError({ message: "Live output controls are unavailable" });
       }
-      if (preview) return yield* new NiriServiceError({ message: "Confirm or revert the current display change first" });
+      if (preview)
+        return yield* new NiriServiceError({
+          message: "Confirm or revert the current display change first",
+        });
       const input = record(payload);
       const change = yield* Effect.try({
         try: () => parseOutputConfig(input?.config),
         catch: (cause) => new NiriServiceError({ message: errorText(cause) }),
       });
-      if (!outputKeys.some(key => change[key] !== undefined)) {
+      if (!outputKeys.some((key) => change[key] !== undefined)) {
         return yield* new NiriServiceError({ message: "No display change was requested" });
       }
       const output = input?.output;
-      if (typeof output !== "string") return yield* new NiriServiceError({ message: "Missing output name" });
+      if (typeof output !== "string")
+        return yield* new NiriServiceError({ message: "Missing output name" });
       if (kdl && !baseline) yield* kdlQueue.run(readBaseline());
-      const live = (yield* fetchOutputs()).find(candidate => candidate.name === output);
-      if (stream !== active || !live || stopped) return yield* new NiriServiceError({ message: "Output is not connected" });
+      const live = (yield* fetchOutputs()).find((candidate) => candidate.name === output);
+      if (stream !== active || !live || stopped)
+        return yield* new NiriServiceError({ message: "Output is not connected" });
       knownOutputs.set(output, live);
       const previous = outputChanges(live, change, nodes);
       const nowMs = yield* Clock.currentTimeMillis;
@@ -736,18 +863,22 @@ function setup(
           Effect.sleep(Duration.millis(confirmationMs)).pipe(
             Effect.andThen(
               Effect.sync(() => {
-                forkScoped(outputQueue.run(revertPreview(pending)).pipe(Effect.catch(reportEffect)));
+                forkScoped(
+                  outputQueue.run(revertPreview(pending)).pipe(Effect.catch(reportEffect)),
+                );
               }),
             ),
           ),
         ),
       };
       preview = pending;
-      const applyResult = yield* Effect.gen(function*() {
+      const applyResult = yield* Effect.gen(function* () {
         yield* sendOutput(output, change);
         const afterMs = yield* Clock.currentTimeMillis;
         if (stream !== active || stopped || afterMs >= value.expiresAt) {
-          return yield* new NiriServiceError({ message: "Display preview expired or disconnected" });
+          return yield* new NiriServiceError({
+            message: "Display preview expired or disconnected",
+          });
         }
         yield* publish({ pendingOutputConfirmation: value });
       }).pipe(Effect.result);
@@ -757,36 +888,48 @@ function setup(
       }
     });
 
-    const confirmOutput = Effect.fnUntraced(function*() {
+    const confirmOutput = Effect.fnUntraced(function* () {
       const pending = preview;
       const active = stream;
-      if (!pending || pending.restoring) return yield* new NiriServiceError({ message: "No display change to confirm" });
+      if (!pending || pending.restoring)
+        return yield* new NiriServiceError({ message: "No display change to confirm" });
       const nowMs = yield* Clock.currentTimeMillis;
       if (!active?.model || !kdl || !ctx.patchPluginSettings || nowMs >= pending.value.expiresAt) {
         yield* revertPreview(pending);
-        return yield* new NiriServiceError({ message: "Display confirmation expired or persistence is unavailable" });
+        return yield* new NiriServiceError({
+          message: "Display confirmation expired or persistence is unavailable",
+        });
       }
       yield* kdlQueue.run(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           if (active.configBaseline) yield* Deferred.await(active.configBaseline);
           // The write queue may have been busy when the user clicked Confirm.
           const readyMs = yield* Clock.currentTimeMillis;
           if (stopped || stream !== active || readyMs >= pending.value.expiresAt) {
             yield* revertPreview(pending);
-            return yield* new NiriServiceError({ message: "Display confirmation expired or disconnected" });
+            return yield* new NiriServiceError({
+              message: "Display confirmation expired or disconnected",
+            });
           }
           pending.timer.interruptUnsafe();
           const old = config;
           const journal: KdlCommitData[] = [];
-          const commitOutcome = yield* Effect.gen(function*() {
+          const commitOutcome = yield* Effect.gen(function* () {
             const confirmed = parseConfirmed(old.confirmed_outputs_json);
-            confirmed.set(pending.value.output, { ...confirmed.get(pending.value.output), ...pending.value.config });
+            confirmed.set(pending.value.output, {
+              ...confirmed.get(pending.value.output),
+              ...pending.value.config,
+            });
             const json = JSON.stringify(Object.fromEntries(confirmed));
             config = { ...old, confirmed_outputs_json: json };
             yield* reconcile(journal);
-            const saved = ctx.patchPluginSettings ? yield* ctx.patchPluginSettings({ confirmed_outputs_json: json }) : false;
+            const saved = ctx.patchPluginSettings
+              ? yield* ctx.patchPluginSettings({ confirmed_outputs_json: json })
+              : false;
             if (stopped || stream !== active || !baseline?.valid || !saved) {
-              return yield* new NiriServiceError({ message: "Could not save the confirmed display configuration" });
+              return yield* new NiriServiceError({
+                message: "Could not save the confirmed display configuration",
+              });
             }
           }).pipe(Effect.result);
 
@@ -794,9 +937,9 @@ function setup(
             config = old;
             yield* revertPreview(pending).pipe(Effect.catch(reportEffect));
             for (const commit of journal.reverse()) {
-              yield* kdl.rollback({ target: "niri", commitId: commit.commit_id }).pipe(
-                Effect.catch(reportEffect),
-              );
+              yield* kdl
+                .rollback({ target: "niri", commitId: commit.commit_id })
+                .pipe(Effect.catch(reportEffect));
             }
             desiredOnDisk.clear();
             yield* publish({ config }).pipe(Effect.catch(reportEffect));
@@ -808,7 +951,7 @@ function setup(
       );
     });
 
-    const resetOverride = Effect.fnUntraced(function*(payload: unknown) {
+    const resetOverride = Effect.fnUntraced(function* (payload: unknown) {
       const input = record(payload);
       const raw = input?.fields ?? input?.field ?? payload;
       const fields = raw === "all" ? Object.keys(overrideFields) : Array.isArray(raw) ? raw : [raw];
@@ -841,7 +984,7 @@ function setup(
         }),
       reapply: () =>
         kdlQueue.run(
-          Effect.gen(function*() {
+          Effect.gen(function* () {
             desiredOnDisk.clear();
             yield* reconcile();
           }),
@@ -849,9 +992,7 @@ function setup(
       "stage-output": (payload) => outputQueue.run(stageOutput(payload)),
       "confirm-output": () => outputQueue.run(confirmOutput()),
       "cancel-output": () =>
-        outputQueue.run(
-          Effect.suspend(() => (preview ? revertPreview(preview) : Effect.void)),
-        ),
+        outputQueue.run(Effect.suspend(() => (preview ? revertPreview(preview) : Effect.void))),
       "reset-override": resetOverride,
     };
     for (const [name, handler] of Object.entries(commands)) {
@@ -864,7 +1005,11 @@ function setup(
 
     yield* ctx.registerLauncherProvider(
       "launcher",
-      launcherHandlers(() => stream?.model, () => bindings.bindings, sendAction),
+      launcherHandlers(
+        () => stream?.model,
+        () => bindings.bindings,
+        sendAction,
+      ),
       "",
     );
 
@@ -872,16 +1017,23 @@ function setup(
       const changes = yield* ctx.subscribe<{ revision: number }>("kdl.niri.changed", ({ data }) => {
         if (data.revision === watchedRevision) return Effect.void;
         watchedRevision = data.revision;
-        return kdlQueue.run(
-          Effect.gen(function*() {
-            if (!stream?.model || stopped) return;
-            const before = baseline;
-            const after = yield* readBaseline();
-            if (!before || revisionOf(before) !== revisionOf(after) || wired(before) !== wired(after) || before.valid !== after.valid) {
-              requestSync();
-            }
-          }),
-        ).pipe(Effect.catch(reportEffect));
+        return kdlQueue
+          .run(
+            Effect.gen(function* () {
+              if (!stream?.model || stopped) return;
+              const before = baseline;
+              const after = yield* readBaseline();
+              if (
+                !before ||
+                revisionOf(before) !== revisionOf(after) ||
+                wired(before) !== wired(after) ||
+                before.valid !== after.valid
+              ) {
+                requestSync();
+              }
+            }),
+          )
+          .pipe(Effect.catch(reportEffect));
       });
       watchedRevision = changes.data.revision;
     }
@@ -911,13 +1063,15 @@ function setup(
     // Added last in LIFO scope so teardown stops timers, retires active stream, reverts pending
     // output preview, and drains queues before unregistering Bus commands/subscriptions/topics.
     yield* Effect.addFinalizer(() =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         stopped = true;
         cancelRetry();
         yield* retireActive();
         yield* Effect.all(
           [
-            outputQueue.run(Effect.suspend(() => (preview ? revertPreview(preview) : Effect.void))).pipe(Effect.ignore),
+            outputQueue
+              .run(Effect.suspend(() => (preview ? revertPreview(preview) : Effect.void)))
+              .pipe(Effect.ignore),
             kdlQueue.drain,
             powerQueue.drain,
           ],

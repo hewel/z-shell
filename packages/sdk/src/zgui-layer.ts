@@ -1,4 +1,10 @@
-import { LayerSurface, createEffect, onCleanup, type LayerSurfaceProps, type NativeChild } from "@hewel/zgui";
+import {
+  LayerSurface,
+  createEffect,
+  onCleanup,
+  type LayerSurfaceProps,
+  type NativeChild,
+} from "@hewel/zgui";
 
 export type ShellLayerNamespace =
   | "z-shell-wallpaper"
@@ -18,13 +24,19 @@ export type MountedShellLayerNamespace = {
 
 const mounted = new Map<symbol, MountedShellLayerNamespace>();
 
-export function ShellLayerSurface(props: LayerSurfaceProps & { readonly namespace: ShellLayerNamespace }): NativeChild {
+export function ShellLayerSurface(
+  props: LayerSurfaceProps & { readonly namespace: ShellLayerNamespace },
+): NativeChild {
   const mount = Symbol();
   createEffect(
     () => ({ name: props.name, output: props.output ?? null, namespace: props.namespace }),
-    value => { mounted.set(mount, value); },
+    (value) => {
+      mounted.set(mount, value);
+    },
   );
-  onCleanup(() => { mounted.delete(mount); });
+  onCleanup(() => {
+    mounted.delete(mount);
+  });
   return LayerSurface(props);
 }
 
@@ -34,7 +46,10 @@ function compare(left: string, right: string): number {
 
 /** Shell-declared namespaces, not a report of what the native host sent to Wayland. */
 export function getMountedShellLayerNamespaces(): readonly MountedShellLayerNamespace[] {
-  return [...mounted.values()].sort((left, right) =>
-    compare(left.name, right.name) || compare(left.output ?? "", right.output ?? "") || compare(left.namespace, right.namespace),
+  return [...mounted.values()].sort(
+    (left, right) =>
+      compare(left.name, right.name) ||
+      compare(left.output ?? "", right.output ?? "") ||
+      compare(left.namespace, right.namespace),
   );
 }

@@ -1,4 +1,15 @@
-import { Button, For, Image, Show, TextField, createEffect, createMemo, createSignal, type Accessor, type NativeChild } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Image,
+  Show,
+  TextField,
+  createEffect,
+  createMemo,
+  createSignal,
+  type Accessor,
+  type NativeChild,
+} from "@hewel/zgui";
 import { M3CardAction, M3InteractiveCard, M3SegmentedControl } from "@z-shell/sdk/primitives";
 import { useDaemonMedia, useTopic } from "@z-shell/sdk/zgui";
 import type { MediaRef } from "@z-shell/sdk";
@@ -47,11 +58,16 @@ interface PluginCardRow {
 
 function PluginCardIcon(props: { readonly media: Accessor<MediaRef | null> }): NativeChild {
   const { hostClient } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.media(), { fetchCommand: "plugins.catalog.fetch-blob" });
+  const { src } = useDaemonMedia(hostClient, () => props.media(), {
+    fetchCommand: "plugins.catalog.fetch-blob",
+  });
   return (
     <box class={styles.cardIcon}>
-      <Show when={src()} fallback={<ShellIcon name="extension" size={18} color="var(--color-primary)" />}>
-        {url => <Image ariaHidden src={url()} class={styles.cardIconImage} />}
+      <Show
+        when={src()}
+        fallback={<ShellIcon name="extension" size={18} color="var(--color-primary)" />}
+      >
+        {(url) => <Image ariaHidden src={url()} class={styles.cardIconImage} />}
       </Show>
     </box>
   );
@@ -61,7 +77,14 @@ export function PluginsPane(props: {
   readonly selectedPluginId: Accessor<string | null>;
   readonly onSelectPlugin: (id: string | null) => void;
 }): NativeChild {
-  const { publicClient, settings, invokePublic, invokeHostResult, setPluginUpdatesCount, pluginRuntimeErrors } = useShellStore();
+  const {
+    publicClient,
+    settings,
+    invokePublic,
+    invokeHostResult,
+    setPluginUpdatesCount,
+    pluginRuntimeErrors,
+  } = useShellStore();
   // Lazy subscription: subscribed ONLY while PluginsPane is mounted so SHELL_SUBSCRIBED_TOPICS stays at 24.
   const pluginsTopic = useTopic<PluginsTopicSnapshot>(publicClient, "plugins");
 
@@ -85,18 +108,26 @@ export function PluginsPane(props: {
     const parsed = res?.data as CatalogListResponse | undefined;
     if (parsed) {
       setCatalog(parsed);
-      setPluginUpdatesCount(parsed.items.filter(item => item.update_available).length);
+      setPluginUpdatesCount(parsed.items.filter((item) => item.update_available).length);
     }
   };
 
   createEffect(
-    () => [publicClient(), query(), category(), pluginsTopic.data()?.desired_revision, pluginsTopic.data()?.sources.length] as const,
+    () =>
+      [
+        publicClient(),
+        query(),
+        category(),
+        pluginsTopic.data()?.desired_revision,
+        pluginsTopic.data()?.sources.length,
+      ] as const,
     ([client]) => {
       if (client) void loadCatalog();
     },
   );
 
-  const offlineMode = () => pluginsTopic.data()?.offline_mode ?? settings.data()?.general.offline_mode ?? false;
+  const offlineMode = () =>
+    pluginsTopic.data()?.offline_mode ?? settings.data()?.general.offline_mode ?? false;
 
   const refreshCatalog = async () => {
     setRefreshing(true);
@@ -133,8 +164,8 @@ export function PluginsPane(props: {
     if (viewMode() === "installed") {
       const q = query().trim().toLowerCase();
       return (pluginsTopic.data()?.plugins ?? [])
-        .filter(p => !q || p.id.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
-        .map(p => {
+        .filter((p) => !q || p.id.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
+        .map((p) => {
           const catItem = catalogById().get(p.id);
           const hasRuntimeErr = (runtimeErrors[p.id]?.length ?? 0) > 0;
           const statusLabel = p.revoked
@@ -159,7 +190,7 @@ export function PluginsPane(props: {
           };
         });
     }
-    return (catalog()?.items ?? []).map(item => {
+    return (catalog()?.items ?? []).map((item) => {
       const hasRuntimeErr = (runtimeErrors[item.id]?.length ?? 0) > 0;
       return {
         id: item.id,
@@ -168,7 +199,9 @@ export function PluginsPane(props: {
         statusLabel: hasRuntimeErr
           ? "Runtime error"
           : item.installed
-            ? (item.update_available ? "Update available" : "Installed")
+            ? item.update_available
+              ? "Update available"
+              : "Installed"
             : item.category,
         accentStatus: Boolean(item.installed) && !hasRuntimeErr,
         errorStatus: hasRuntimeErr,
@@ -188,7 +221,7 @@ export function PluginsPane(props: {
 
   const selectedTopicEntry = createMemo(() => {
     const id = props.selectedPluginId();
-    return id ? installedById().get(id) ?? null : null;
+    return id ? (installedById().get(id) ?? null) : null;
   });
 
   return (
@@ -198,7 +231,13 @@ export function PluginsPane(props: {
         fallback={
           <column testId="settings-plugins-pane" class={styles.pane}>
             <row class={styles.toolbar}>
-              <M3SegmentedControl ariaLabel="Plugin store view" compact options={VIEW_MODES} value={viewMode()} onChange={setViewMode} />
+              <M3SegmentedControl
+                ariaLabel="Plugin store view"
+                compact
+                options={VIEW_MODES}
+                value={viewMode()}
+                onChange={setViewMode}
+              />
               <row class={styles.toolbarActions}>
                 <Button
                   testId="plugins-refresh-btn"
@@ -237,15 +276,15 @@ export function PluginsPane(props: {
                 ariaLabel="Search plugins"
                 placeholder="Search plugins by name or id…"
                 value={query()}
-                onInput={ev => setQuery(ev.value)}
+                onInput={(ev) => setQuery(ev.value)}
                 class={styles.searchInput}
               />
             </row>
 
             <Show when={viewMode() === "discover"}>
               <row class={styles.categoryRow}>
-                <For each={CATEGORIES} keyed={c => c.id}>
-                  {cat => {
+                <For each={CATEGORIES} keyed={(c) => c.id}>
+                  {(cat) => {
                     const active = () => category() === cat().id;
                     return (
                       <Button
@@ -264,7 +303,7 @@ export function PluginsPane(props: {
             </Show>
 
             <Show when={pluginsTopic.data()}>
-              {snap => (
+              {(snap) => (
                 <row testId="plugins-runtime-banner" class={styles.runtimeBanner}>
                   <text class={styles.runtimeBannerText}>
                     {!snap().runtime_overlay_supported
@@ -281,15 +320,13 @@ export function PluginsPane(props: {
             </Show>
 
             <Show when={statusError()}>
-              {err => (
-                <text class={styles.errorText}>{err()}</text>
-              )}
+              {(err) => <text class={styles.errorText}>{err()}</text>}
             </Show>
 
             <Show when={runtimeErrorsList().length > 0}>
               <column testId="plugins-runtime-errors" class={styles.runtimeErrorsCard}>
-                <For each={runtimeErrorsList()} keyed={item => item.instanceId ?? item.entryId}>
-                  {err => (
+                <For each={runtimeErrorsList()} keyed={(item) => item.instanceId ?? item.entryId}>
+                  {(err) => (
                     <row
                       testId={`plugin-runtime-error-${err().instanceId ?? err().entryId}`}
                       class={styles.runtimeErrorRow}
@@ -307,23 +344,27 @@ export function PluginsPane(props: {
             <column class={styles.cardList}>
               <For
                 each={cardRows()}
-                keyed={row => row.map(c => c.id).join("|")}
+                keyed={(row) => row.map((c) => c.id).join("|")}
                 fallback={
                   <column class={styles.emptyCard}>
                     <ShellIcon name="extension" size={24} color="var(--color-on-surface-variant)" />
                     <text class={styles.emptyTitle}>
-                      {viewMode() === "installed" ? "No plugins installed" : "No catalog plugins match"}
+                      {viewMode() === "installed"
+                        ? "No plugins installed"
+                        : "No catalog plugins match"}
                     </text>
                     <text class={styles.emptySubtitle}>
-                      {viewMode() === "installed" ? "Switch to Discover or add a local / Git plugin." : "Try refreshing catalog sources or clearing filters."}
+                      {viewMode() === "installed"
+                        ? "Switch to Discover or add a local / Git plugin."
+                        : "Try refreshing catalog sources or clearing filters."}
                     </text>
                   </column>
                 }
               >
-                {row => (
+                {(row) => (
                   <row class={styles.cardRow}>
-                    <For each={row()} keyed={card => card.id}>
-                      {card => (
+                    <For each={row()} keyed={(card) => card.id}>
+                      {(card) => (
                         <M3InteractiveCard
                           layout="row"
                           testId={`plugin-card-${card().id}`}
@@ -335,9 +376,7 @@ export function PluginsPane(props: {
                           <PluginCardIcon media={() => card().icon} />
                           <column class={styles.cardTextGroup}>
                             <text class={styles.cardTitle}>{card().name}</text>
-                            <text class={styles.cardSubtitle}>
-                              {card().subtitle}
-                            </text>
+                            <text class={styles.cardSubtitle}>{card().subtitle}</text>
                           </column>
                           <M3CardAction class={styles.cardAction}>
                             <box
@@ -345,9 +384,7 @@ export function PluginsPane(props: {
                               data-accent={card().accentStatus ? "true" : "false"}
                               data-error={card().errorStatus ? "true" : "false"}
                             >
-                              <text class={styles.statusBadgeText}>
-                                {card().statusLabel}
-                              </text>
+                              <text class={styles.statusBadgeText}>{card().statusLabel}</text>
                             </box>
                           </M3CardAction>
                         </M3InteractiveCard>
@@ -363,7 +400,7 @@ export function PluginsPane(props: {
           </column>
         }
       >
-        {selectedId => (
+        {(selectedId) => (
           <PluginDetailView
             pluginId={selectedId()}
             topicEntry={selectedTopicEntry()}
@@ -371,7 +408,7 @@ export function PluginsPane(props: {
             appliedDesiredRevision={pluginsTopic.data()?.applied_desired_revision ?? null}
             desiredRevision={pluginsTopic.data()?.desired_revision ?? 0}
             onBack={() => props.onSelectPlugin(null)}
-            onRequestApproval={req => setApprovalReq(req)}
+            onRequestApproval={(req) => setApprovalReq(req)}
             onRefreshList={() => void loadCatalog()}
           />
         )}
@@ -383,14 +420,14 @@ export function PluginsPane(props: {
       <Show when={installCustomOpen()}>
         <InstallCustomDialog
           onClose={() => setInstallCustomOpen(false)}
-          onStaged={req => {
+          onStaged={(req) => {
             setInstallCustomOpen(false);
             setApprovalReq(req);
           }}
         />
       </Show>
       <Show when={approvalReq()}>
-        {req => (
+        {(req) => (
           <ApprovalReviewDialog
             request={req()}
             onClose={() => setApprovalReq(null)}

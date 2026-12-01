@@ -157,7 +157,7 @@ function expandCurveTo60(pattern: readonly (number | null)[]): (number | null)[]
 }
 
 function expandIntCurveTo60(pattern: readonly (number | null)[]): (number | null)[] {
-  return expandCurveTo60(pattern).map(v => (v === null ? null : Math.round(v)));
+  return expandCurveTo60(pattern).map((v) => (v === null ? null : Math.round(v)));
 }
 
 /**
@@ -166,10 +166,12 @@ function expandIntCurveTo60(pattern: readonly (number | null)[]): (number | null
  * + `aggregate_net_*` history, and an explicit `null` gap in `15m`) so L4 tests can verify
  * visual parity, nice Y-axis scaling, smooth scrolling, and time-range curve switching.
  */
-export function makeSampleTelemetrySnapshot(options: {
-  readonly includeGpu?: boolean;
-  readonly legacy?: boolean;
-} = {}) {
+export function makeSampleTelemetrySnapshot(
+  options: {
+    readonly includeGpu?: boolean;
+    readonly legacy?: boolean;
+  } = {},
+) {
   const GiB = 1024 ** 3;
   const base = {
     cpu_usage_percent: 24.0,
@@ -177,11 +179,13 @@ export function makeSampleTelemetrySnapshot(options: {
       total_bytes: 32 * GiB,
       available_bytes: Math.round(20.6 * GiB),
       used_bytes: Math.round(11.4 * GiB),
-      ...(options.legacy ? {} : {
-        cached_bytes: Math.round(4.1 * GiB),
-        buffers_bytes: Math.round(0.4 * GiB),
-        reclaimable_bytes: Math.round(0.6 * GiB),
-      }),
+      ...(options.legacy
+        ? {}
+        : {
+            cached_bytes: Math.round(4.1 * GiB),
+            buffers_bytes: Math.round(0.4 * GiB),
+            reclaimable_bytes: Math.round(0.6 * GiB),
+          }),
     },
     temperatures: [
       { zone: 0, kind: "x86_pkg_temp", temperature_millicelsius: 52_000 },
@@ -203,10 +207,22 @@ export function makeSampleTelemetrySnapshot(options: {
   const gpu60s = expandCurveTo60([12, 14, 15, 18, 22, 19, 17, 18, 20, 18, 17, 16, 18, 18]);
   const gpu5m = expandCurveTo60([68, 72, 76, 80, 82, 78, 74, 79, 85, 81, 77, 74, 72, 70]);
   const gpu15m = expandCurveTo60([30, 34, 38, 36, null, null, 14, 16, 22, 28, 25, 20, 18, 18]);
-  const netRx60s = expandIntCurveTo60([420_000, 950_000, 1_400_000, 2_800_000, 2_100_000, 3_600_000, 4_800_000, 3_900_000, 4_400_000, 3_200_000, 4_200_000]);
-  const netTx60s = expandIntCurveTo60([120_000, 180_000, 220_000, 310_000, 260_000, 400_000, 350_000, 290_000, 330_000, 280_000, 310_000]);
-  const netRx5m = expandIntCurveTo60([8_200_000, 9_100_000, 7_600_000, 8_800_000, 9_500_000, 8_400_000, 7_900_000, 9_200_000, 8_600_000, 8_100_000, 8_900_000]);
-  const netTx5m = expandIntCurveTo60([1_200_000, 1_500_000, 1_800_000, 1_600_000, 1_900_000, 1_700_000, 1_400_000, 1_600_000, 1_500_000, 1_300_000, 1_400_000]);
+  const netRx60s = expandIntCurveTo60([
+    420_000, 950_000, 1_400_000, 2_800_000, 2_100_000, 3_600_000, 4_800_000, 3_900_000, 4_400_000,
+    3_200_000, 4_200_000,
+  ]);
+  const netTx60s = expandIntCurveTo60([
+    120_000, 180_000, 220_000, 310_000, 260_000, 400_000, 350_000, 290_000, 330_000, 280_000,
+    310_000,
+  ]);
+  const netRx5m = expandIntCurveTo60([
+    8_200_000, 9_100_000, 7_600_000, 8_800_000, 9_500_000, 8_400_000, 7_900_000, 9_200_000,
+    8_600_000, 8_100_000, 8_900_000,
+  ]);
+  const netTx5m = expandIntCurveTo60([
+    1_200_000, 1_500_000, 1_800_000, 1_600_000, 1_900_000, 1_700_000, 1_400_000, 1_600_000,
+    1_500_000, 1_300_000, 1_400_000,
+  ]);
   const netRx15m = expandIntCurveTo60([2e6, 3e6, null, null, 1e6, 4e6, 5e6, 3e6]);
   const netTx15m = expandIntCurveTo60([200e3, 300e3, null, null, 150e3, 320e3, 360e3, 310e3]);
   const diskRead60s = expandIntCurveTo60([22e6, 36e6, 48e6, 32e6, 28e6, 44e6, 52e6, 48e6]);
@@ -239,18 +255,20 @@ export function makeSampleTelemetrySnapshot(options: {
       used_bytes: Math.round(0.4 * GiB),
     },
     gpus: includeGpu
-      ? [{
-          id: "card0",
-          name: "Radeon 780M",
-          driver: "amdgpu",
-          pci_slot: "0000:c1:00.0",
-          utilization_percent: 18.0,
-          vram_used_bytes: Math.round(2.1 * GiB),
-          vram_total_bytes: 12 * GiB,
-          temperature_millicelsius: 46_000,
-          power_milliwatts: 14_200,
-          clock_mhz: 1450,
-        }]
+      ? [
+          {
+            id: "card0",
+            name: "Radeon 780M",
+            driver: "amdgpu",
+            pci_slot: "0000:c1:00.0",
+            utilization_percent: 18.0,
+            vram_used_bytes: Math.round(2.1 * GiB),
+            vram_total_bytes: 12 * GiB,
+            temperature_millicelsius: 46_000,
+            power_milliwatts: 14_200,
+            clock_mhz: 1450,
+          },
+        ]
       : [],
     network: {
       active_interface: "enp4s0",
@@ -309,7 +327,9 @@ export function makeSampleTelemetrySnapshot(options: {
     },
     sensors: [
       { label: "CPU", category: "cpu", source: "k10temp", temperature_millicelsius: 52_000 },
-      ...(includeGpu ? [{ label: "GPU", category: "gpu", source: "amdgpu", temperature_millicelsius: 46_000 }] : []),
+      ...(includeGpu
+        ? [{ label: "GPU", category: "gpu", source: "amdgpu", temperature_millicelsius: 46_000 }]
+        : []),
       { label: "NVMe", category: "nvme", source: "nvme", temperature_millicelsius: 38_000 },
       { label: "Battery", category: "battery", source: "BAT0", temperature_millicelsius: 31_000 },
     ],
@@ -364,10 +384,12 @@ export function makeSampleTelemetrySnapshot(options: {
  * - `legacyDaemon: false` (default) emits both legacy single-NIC top-level fields and additive
  *   `network.aggregate` + `aggregate_net_*` summed across both active NICs.
  */
-export function makeTwoActiveNicTelemetrySnapshot(options: {
-  readonly legacyDaemon?: boolean;
-  readonly singleCardLayout?: boolean;
-} = {}) {
+export function makeTwoActiveNicTelemetrySnapshot(
+  options: {
+    readonly legacyDaemon?: boolean;
+    readonly singleCardLayout?: boolean;
+  } = {},
+) {
   const base = makeSampleTelemetrySnapshot({ includeGpu: true }) as Record<string, unknown>;
   const MiB = 1024 ** 2;
   const GiB = 1024 ** 3;
@@ -386,7 +408,12 @@ export function makeTwoActiveNicTelemetrySnapshot(options: {
   const cpu = base.cpu as Record<string, unknown>;
   const history = base.history as Record<string, Record<string, unknown>>;
   const stripNewWindowFields = (win: Record<string, unknown>) => {
-    const { latest_bucket_id: _id, aggregate_net_rx_bytes_per_sec: _arx, aggregate_net_tx_bytes_per_sec: _atx, ...rest } = win;
+    const {
+      latest_bucket_id: _id,
+      aggregate_net_rx_bytes_per_sec: _arx,
+      aggregate_net_tx_bytes_per_sec: _atx,
+      ...rest
+    } = win;
     return {
       ...rest,
       net_rx_bytes_per_sec: enpRxSeries,
@@ -396,9 +423,7 @@ export function makeTwoActiveNicTelemetrySnapshot(options: {
 
   return {
     ...base,
-    cpu: options.singleCardLayout
-      ? { ...cpu, per_core_usage_percent: [] }
-      : cpu,
+    cpu: options.singleCardLayout ? { ...cpu, per_core_usage_percent: [] } : cpu,
     ...(options.singleCardLayout ? { storage: null } : {}),
     network: {
       active_interface: "enp4s0",
@@ -462,7 +487,11 @@ export function makeSampleSettingsSnapshot() {
     general: { offline_mode: false, log_level: "info" },
     bar: DEFAULT_FIXTURE_BAR_SETTINGS,
     theme: {
-      mode: "dark", variant: "tonal", seed_color: null, backend: "builtin", gtk_linking: false,
+      mode: "dark",
+      variant: "tonal",
+      seed_color: null,
+      backend: "builtin",
+      gtk_linking: false,
     },
     ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
     polkit: { enabled: true },
@@ -673,8 +702,8 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
   const homeDir = "/zgui-preview-only/home";
   const initialTopics = defaultTopicSnapshots();
   const commands = options.commands ?? [];
-  const publicCommands = commands.filter(command => (command.socket ?? "public") === "public");
-  const hostCommands = commands.filter(command => command.socket === "host");
+  const publicCommands = commands.filter((command) => (command.socket ?? "public") === "public");
+  const hostCommands = commands.filter((command) => command.socket === "host");
   const expectHostRegister = options.expectHostRegister !== false;
   const hostRegisterCommand: FixtureCommandExpectation = {
     name: "host.session-register",
@@ -684,16 +713,18 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
   };
 
   const publicCommandIds = publicCommands.map((command, index) => command.id ?? 17 + index);
-  const hostCommandIds = hostCommands.map((command, index) =>
-    command.id ?? (expectHostRegister ? 3 : 2) + index);
+  const hostCommandIds = hostCommands.map(
+    (command, index) => command.id ?? (expectHostRegister ? 3 : 2) + index,
+  );
 
   // Deliver initial topic snapshots at 20ms (past the first 60Hz 16.67ms refresh interval) so
   // initial bar layout reconfigurations (e.g. docked/vertical) paired with native node blurRegion
   // updates do not collide with zgui-host's resize-pacing decline loop on FrameObserver.
   const snapshotEvents = SHELL_TOPIC_ORDER.map((topic, index) => {
-    const data = options.initialTopics && Object.hasOwn(options.initialTopics, topic)
-      ? options.initialTopics[topic]
-      : initialTopics[topic];
+    const data =
+      options.initialTopics && Object.hasOwn(options.initialTopics, topic)
+        ? options.initialTopics[topic]
+        : initialTopics[topic];
     return message(options.initialTopicAtMs?.[topic] ?? INITIAL_SNAPSHOT_AT_MS, {
       jsonrpc: "2.0",
       id: index + 2,
@@ -708,7 +739,7 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
   });
 
   const extraSubs = options.publicTopicSubscriptions ?? [];
-  const updateEvents = (options.topicUpdates ?? []).map(update => {
+  const updateEvents = (options.topicUpdates ?? []).map((update) => {
     const knownIndex = SHELL_TOPIC_ORDER.indexOf(update.topic as ShellTopic);
     const topicInstanceId = knownIndex >= 0 ? knownIndex + 1 : SHELL_TOPIC_ORDER.length + 1;
     return message(update.atMs, {
@@ -725,7 +756,7 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
     });
   });
 
-  const extraSubEvents = extraSubs.map(sub =>
+  const extraSubEvents = extraSubs.map((sub) =>
     message(sub.atMs, {
       jsonrpc: "2.0",
       id: sub.id,
@@ -752,12 +783,14 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
     })),
   ]
     .sort((a, b) => a.id - b.id || a.order - b.order)
-    .map(entry => entry.line);
+    .map((entry) => entry.line);
 
   const publicCommandEvents = publicCommands.map((command, index) =>
-    commandReply(command, publicCommandIds[index]!));
+    commandReply(command, publicCommandIds[index]!),
+  );
   const hostCommandEvents = hostCommands.map((command, index) =>
-    commandReply(command, hostCommandIds[index]!));
+    commandReply(command, hostCommandIds[index]!),
+  );
 
   const publicSocket = {
     path: `${xdgRuntimeDir}/z-shell/bus-${waylandDisplay}.sock`,
@@ -786,7 +819,13 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
           media_dir: `${xdgRuntimeDir}/z-shell/media`,
         },
       }),
-      ...sortEvents([...snapshotEvents, ...extraSubEvents, ...updateEvents, ...publicCommandEvents, ...(options.extraPublicEvents ?? [])]),
+      ...sortEvents([
+        ...snapshotEvents,
+        ...extraSubEvents,
+        ...updateEvents,
+        ...publicCommandEvents,
+        ...(options.extraPublicEvents ?? []),
+      ]),
     ],
   };
 
@@ -846,14 +885,14 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
 }
 
 function crc32(bytes: Uint8Array): number {
-  let crc = 0xFFFFFFFF;
+  let crc = 0xffffffff;
   for (const byte of bytes) {
     crc ^= byte;
     for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xEDB88320 : 0);
+      crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xedb88320 : 0);
     }
   }
-  return (crc ^ 0xFFFFFFFF) >>> 0;
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 function pngChunk(type: string, data: Buffer): Buffer {
@@ -865,7 +904,13 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return chunk;
 }
 
-export function makeSolidPngBytes(width: number, height: number, r: number, g: number, b: number): number[] {
+export function makeSolidPngBytes(
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+): number[] {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -884,12 +929,14 @@ export function makeSolidPngBytes(width: number, height: number, r: number, g: n
       pixels[idx + 3] = 255;
     }
   }
-  return Array.from(Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    pngChunk("IHDR", header),
-    pngChunk("IDAT", deflateSync(pixels)),
-    pngChunk("IEND", Buffer.alloc(0)),
-  ]));
+  return Array.from(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      pngChunk("IHDR", header),
+      pngChunk("IDAT", deflateSync(pixels)),
+      pngChunk("IEND", Buffer.alloc(0)),
+    ]),
+  );
 }
 
 export function makeTinyPngBytes(r: number, g: number, b: number): number[] {

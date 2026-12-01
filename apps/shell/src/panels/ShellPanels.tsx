@@ -1,4 +1,14 @@
-import { PopupSurface, Show, createMemo, createSignal, cx, untrack, type NativeChild, type NativeNode, type PopupSurfacePlacement } from "@hewel/zgui";
+import {
+  PopupSurface,
+  Show,
+  createMemo,
+  createSignal,
+  cx,
+  untrack,
+  type NativeChild,
+  type NativeNode,
+  type PopupSurfacePlacement,
+} from "@hewel/zgui";
 import {
   createRetainedPresence,
   panelMotionStyle,
@@ -8,7 +18,12 @@ import {
 } from "../motion.ts";
 import { useShellStore, type PanelId, type ShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
-import { PANEL_MAX_HEIGHTS, isSessionLockActive, type BarPosition, type BarStyle } from "../topics.ts";
+import {
+  PANEL_MAX_HEIGHTS,
+  isSessionLockActive,
+  type BarPosition,
+  type BarStyle,
+} from "../topics.ts";
 import { BatteryPanel } from "./BatteryPanel.tsx";
 import { CalendarPanel } from "./CalendarPanel.tsx";
 import { MediaPanel } from "./MediaPanel.tsx";
@@ -17,11 +32,19 @@ import styles from "./ShellPanels.module.css";
 import { SystemMonitorPanel } from "./SystemMonitorPanel.tsx";
 
 const panels = {
-  "quick-settings": { width: 396, maxHeight: PANEL_MAX_HEIGHTS["quick-settings"], Component: QuickSettingsPanel },
+  "quick-settings": {
+    width: 396,
+    maxHeight: PANEL_MAX_HEIGHTS["quick-settings"],
+    Component: QuickSettingsPanel,
+  },
   calendar: { width: 396, maxHeight: PANEL_MAX_HEIGHTS.calendar, Component: CalendarPanel },
   media: { width: 396, maxHeight: PANEL_MAX_HEIGHTS.media, Component: MediaPanel },
   battery: { width: 396, maxHeight: PANEL_MAX_HEIGHTS.battery, Component: BatteryPanel },
-  "system-monitor": { width: 396, maxHeight: PANEL_MAX_HEIGHTS["system-monitor"], Component: SystemMonitorPanel },
+  "system-monitor": {
+    width: 396,
+    maxHeight: PANEL_MAX_HEIGHTS["system-monitor"],
+    Component: SystemMonitorPanel,
+  },
 };
 
 /** Outer drawable shadow bleed for Level 2 popovers (`--shadow-level-2`: `0 10px 24px`). */
@@ -33,7 +56,10 @@ export function resolvePopoverGeometry(
   position: BarPosition,
   style: BarStyle,
   centered = false,
-): { readonly placement: PopupSurfacePlacement; readonly offset: { readonly x: number; readonly y: number } } {
+): {
+  readonly placement: PopupSurfacePlacement;
+  readonly offset: { readonly x: number; readonly y: number };
+} {
   const offsetPx = style === "docked" ? 10 : 12;
   switch (position) {
     case "left":
@@ -53,7 +79,12 @@ export function resolvePopoverGeometry(
       };
     default:
       return {
-        placement: { anchor: centered ? "bottom" : "bottom-right", gravity: centered ? "bottom" : "bottom-left", flip: true, slide: true },
+        placement: {
+          anchor: centered ? "bottom" : "bottom-right",
+          gravity: centered ? "bottom" : "bottom-left",
+          flip: true,
+          slide: true,
+        },
         offset: { x: 0, y: offsetPx },
       };
   }
@@ -90,7 +121,11 @@ function PanelContent(props: {
       >
         <box
           class={styles.popoverContent}
-          style={popoverContentMotionStyle(props.spatial(), props.opacity(), scheme() === "reduced")}
+          style={popoverContentMotionStyle(
+            props.spatial(),
+            props.opacity(),
+            scheme() === "reduced",
+          )}
         >
           {props.children}
         </box>
@@ -100,13 +135,27 @@ function PanelContent(props: {
 }
 
 export function ShellPanels(): NativeChild {
-  const { activePanelTarget, overlayKind, barPopupGrab, dismissBarPopupFromCompositor, theme, settings, sessionLock } = useShellStore();
+  const {
+    activePanelTarget,
+    overlayKind,
+    barPopupGrab,
+    dismissBarPopupFromCompositor,
+    theme,
+    settings,
+    sessionLock,
+  } = useShellStore();
   const scheme = useMotionScheme();
   const lockActive = () => isSessionLockActive(sessionLock.data());
   const popup = createMemo(() => {
     if (lockActive()) return null;
     const target = activePanelTarget();
-    if (!target?.parentSurface || target.id === "launcher" || target.id === "overview" || target.id === "clipboard") return null;
+    if (
+      !target?.parentSurface ||
+      target.id === "launcher" ||
+      target.id === "overview" ||
+      target.id === "clipboard"
+    )
+      return null;
     return { target, panel: panels[target.id] };
   });
   const presence = createRetainedPresence(popup, {
@@ -123,10 +172,13 @@ export function ShellPanels(): NativeChild {
 
   return (
     <Show when={mountedKey()} keyed>
-      {_key => {
+      {(_key) => {
         const entry = untrack(() => presence.value()!);
         const initialGrab = untrack(barPopupGrab);
-        const { target, panel: { width, maxHeight, Component } } = entry;
+        const {
+          target,
+          panel: { width, maxHeight, Component },
+        } = entry;
         const centered = target.id === "calendar";
         const position = (): BarPosition => settings.data()?.bar.position ?? "top";
         const barStyle = (): BarStyle => settings.data()?.bar.style ?? "floating";
@@ -137,13 +189,33 @@ export function ShellPanels(): NativeChild {
         };
         const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
         return (
-          <PopupSurface name={`panel-${target.id}`} parent={target.parentSurface} anchorRect={target.anchorRect}
-            width={width} height="auto" minHeight={80} maxHeight={maxHeight}
+          <PopupSurface
+            name={`panel-${target.id}`}
+            parent={target.parentSurface}
+            anchorRect={target.anchorRect}
+            width={width}
+            height="auto"
+            minHeight={80}
+            maxHeight={maxHeight}
             geometryInsets={POPOVER_SHADOW_INSETS}
             inputRegion={cardNode() ? [cardNode()!] : []}
-            placement={geometry().placement} offset={geometry().offset} grab={initialGrab} blurRegion={cardNode() ? [cardNode()!] : "none"} onDismiss={handleDismiss}>
-            <PanelContent id={target.id} maxHeight={maxHeight} position={position()} centered={centered}
-              inert={!presence.present()} theme={theme} spatial={presence.progress} opacity={presence.opacity} cardRef={setCardNode}>
+            placement={geometry().placement}
+            offset={geometry().offset}
+            grab={initialGrab}
+            blurRegion={cardNode() ? [cardNode()!] : "none"}
+            onDismiss={handleDismiss}
+          >
+            <PanelContent
+              id={target.id}
+              maxHeight={maxHeight}
+              position={position()}
+              centered={centered}
+              inert={!presence.present()}
+              theme={theme}
+              spatial={presence.progress}
+              opacity={presence.opacity}
+              cardRef={setCardNode}
+            >
               <Component />
             </PanelContent>
           </PopupSurface>

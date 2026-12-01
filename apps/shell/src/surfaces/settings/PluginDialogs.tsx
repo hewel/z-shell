@@ -1,4 +1,12 @@
-import { Button, For, Show, TextField, createEffect, createSignal, type NativeChild } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Show,
+  TextField,
+  createEffect,
+  createSignal,
+  type NativeChild,
+} from "@hewel/zgui";
 import { M3Button, M3DialogShell, M3SegmentedControl, M3Switch } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
@@ -25,7 +33,8 @@ function CapabilitySummaryBox(props: {
 }): NativeChild {
   const hostItems = () => describePluginHostCapabilities(props.capabilities.host);
   const busItems = () => describePluginBusPermissions(props.capabilities.bus);
-  const netAddedHost = () => props.netAddedHost ? describePluginHostCapabilities(props.netAddedHost).join(", ") : "";
+  const netAddedHost = () =>
+    props.netAddedHost ? describePluginHostCapabilities(props.netAddedHost).join(", ") : "";
   return (
     <column class={styles.capabilityBox}>
       <text class={styles.capabilityTitle}>Requested capabilities</text>
@@ -36,9 +45,7 @@ function CapabilitySummaryBox(props: {
         {`Bus (${busItems().length}): ${busItems().join(", ") || "none"}`}
       </text>
       <Show when={netAddedHost()}>
-        <text class={styles.monoError}>
-          {`Net new host permissions: ${netAddedHost()}`}
-        </text>
+        <text class={styles.monoError}>{`Net new host permissions: ${netAddedHost()}`}</text>
       </Show>
     </column>
   );
@@ -150,27 +157,29 @@ export function ApprovalReviewDialog(props: {
         style={{ width: "492px" }}
       >
         <column class={styles.dialogHeader}>
-          <text role="heading" class={styles.dialogTitle}>{meta().title}</text>
+          <text role="heading" class={styles.dialogTitle}>
+            {meta().title}
+          </text>
           <text class={styles.monoMuted}>{meta().subtitle}</text>
         </column>
 
         <row class={styles.trustBanner}>
           <ShellIcon name="shield" size={16} color="var(--color-on-primary-container)" />
           <text class={styles.trustBannerText}>
-            Plugins compose directly into the shared shell bundle and share host trust once enabled and built.
+            Plugins compose directly into the shared shell bundle and share host trust once enabled
+            and built.
           </text>
         </row>
 
         <column class={styles.provenanceBox}>
-          <text class={styles.monoMutedClipped}>
-            {`Source: ${meta().sourceIdentity}`}
-          </text>
-          <text class={styles.monoMutedClipped}>
-            {`Digest: ${meta().digest}`}
-          </text>
+          <text class={styles.monoMutedClipped}>{`Source: ${meta().sourceIdentity}`}</text>
+          <text class={styles.monoMutedClipped}>{`Digest: ${meta().digest}`}</text>
         </column>
 
-        <CapabilitySummaryBox capabilities={meta().capabilities} netAddedHost={meta().netAddedHost} />
+        <CapabilitySummaryBox
+          capabilities={meta().capabilities}
+          netAddedHost={meta().netAddedHost}
+        />
 
         <Show when={props.request.kind === "staged-install"}>
           <row class={styles.switchRow}>
@@ -179,7 +188,7 @@ export function ApprovalReviewDialog(props: {
               testId="plugin-approve-on-commit-switch"
               ariaLabel="Approve capabilities on commit"
               checked={approveOnCommit()}
-              onToggle={() => setApproveOnCommit(v => !v)}
+              onToggle={() => setApproveOnCommit((v) => !v)}
             />
           </row>
         </Show>
@@ -193,17 +202,26 @@ export function ApprovalReviewDialog(props: {
               testId="plugin-allow-unrevoke-switch"
               ariaLabel="Allow unrevoke"
               checked={allowUnrevoke()}
-              onToggle={() => setAllowUnrevoke(v => !v)}
+              onToggle={() => setAllowUnrevoke((v) => !v)}
             />
           </row>
         </Show>
 
         <Show when={errorMsg()}>
-          {err => <text testId="plugin-approval-error" class={styles.errorText}>{err()}</text>}
+          {(err) => (
+            <text testId="plugin-approval-error" class={styles.errorText}>
+              {err()}
+            </text>
+          )}
         </Show>
 
         <row class={styles.dialogActions}>
-          <M3Button testId="plugin-approval-cancel" variant="text" size="sm" onClick={props.onClose}>
+          <M3Button
+            testId="plugin-approval-cancel"
+            variant="text"
+            size="sm"
+            onClick={props.onClose}
+          >
             <text>Cancel</text>
           </M3Button>
           <M3Button
@@ -275,20 +293,37 @@ export function InstallCustomDialog(props: {
 
   return (
     <box class={styles.backdrop} onClick={() => props.onClose()}>
-      <M3DialogShell testId="plugin-install-custom-dialog" ariaLabel="Install custom plugin" style={{ width: "460px" }}>
-        <text role="heading" class={styles.dialogTitle}>Install local or custom plugin</text>
-        <M3SegmentedControl ariaLabel="Install source kind" options={CUSTOM_KINDS} value={kind()} onChange={setKind} />
+      <M3DialogShell
+        testId="plugin-install-custom-dialog"
+        ariaLabel="Install custom plugin"
+        style={{ width: "460px" }}
+      >
+        <text role="heading" class={styles.dialogTitle}>
+          Install local or custom plugin
+        </text>
+        <M3SegmentedControl
+          ariaLabel="Install source kind"
+          options={CUSTOM_KINDS}
+          value={kind()}
+          onChange={setKind}
+        />
 
         <column class={styles.fieldGroup}>
           <text class={styles.fieldLabel}>
-            {kind() === "path" ? "Absolute directory containing plugin.toml" : kind() === "git" ? "Repository URL" : "Archive URL or path (.tar.gz / .tar.zst)"}
+            {kind() === "path"
+              ? "Absolute directory containing plugin.toml"
+              : kind() === "git"
+                ? "Repository URL"
+                : "Archive URL or path (.tar.gz / .tar.zst)"}
           </text>
           <TextField
             testId="plugin-install-location-input"
             ariaLabel="Plugin location"
-            placeholder={kind() === "path" ? "/home/user/my-plugin" : "https://example.com/plugin.git"}
+            placeholder={
+              kind() === "path" ? "/home/user/my-plugin" : "https://example.com/plugin.git"
+            }
             value={location()}
-            onInput={ev => setLocation(ev.value)}
+            onInput={(ev) => setLocation(ev.value)}
             class={styles.input}
           />
         </column>
@@ -297,11 +332,23 @@ export function InstallCustomDialog(props: {
           <row class={styles.fieldRow}>
             <column class={styles.fieldGroupGrow}>
               <text class={styles.fieldLabel}>Ref / Tag (optional)</text>
-              <TextField ariaLabel="Git ref" placeholder="main" value={refName()} onInput={ev => setRefName(ev.value)} class={styles.input} />
+              <TextField
+                ariaLabel="Git ref"
+                placeholder="main"
+                value={refName()}
+                onInput={(ev) => setRefName(ev.value)}
+                class={styles.input}
+              />
             </column>
             <column class={styles.fieldGroupGrow}>
               <text class={styles.fieldLabel}>Subdir (optional)</text>
-              <TextField ariaLabel="Git subdir" placeholder="plugins/demo" value={subdir()} onInput={ev => setSubdir(ev.value)} class={styles.input} />
+              <TextField
+                ariaLabel="Git subdir"
+                placeholder="plugins/demo"
+                value={subdir()}
+                onInput={(ev) => setSubdir(ev.value)}
+                class={styles.input}
+              />
             </column>
           </row>
         </Show>
@@ -309,19 +356,34 @@ export function InstallCustomDialog(props: {
         <Show when={kind() === "archive"}>
           <column class={styles.fieldGroup}>
             <text class={styles.fieldLabel}>Expected SHA-256</text>
-            <TextField ariaLabel="Archive sha256" placeholder="sha256:..." value={sha256()} onInput={ev => setSha256(ev.value)} class={styles.input} />
+            <TextField
+              ariaLabel="Archive sha256"
+              placeholder="sha256:..."
+              value={sha256()}
+              onInput={(ev) => setSha256(ev.value)}
+              class={styles.input}
+            />
           </column>
         </Show>
 
-        <Show when={errorMsg()}>
-          {err => <text class={styles.errorText}>{err()}</text>}
-        </Show>
+        <Show when={errorMsg()}>{(err) => <text class={styles.errorText}>{err()}</text>}</Show>
 
         <row class={styles.dialogActions}>
-          <M3Button testId="plugin-install-custom-cancel" variant="text" size="sm" onClick={props.onClose}>
+          <M3Button
+            testId="plugin-install-custom-cancel"
+            variant="text"
+            size="sm"
+            onClick={props.onClose}
+          >
             <text>Cancel</text>
           </M3Button>
-          <M3Button testId="plugin-install-custom-stage" variant="filled" size="sm" disabled={busy()} onClick={() => void stage()}>
+          <M3Button
+            testId="plugin-install-custom-stage"
+            variant="filled"
+            size="sm"
+            disabled={busy()}
+            onClick={() => void stage()}
+          >
             <text class={styles.onPrimaryText}>{busy() ? "Staging…" : "Stage & review"}</text>
           </M3Button>
         </row>
@@ -355,13 +417,18 @@ export function SourcesDialog(props: {
       setErrorMsg(res.error);
       return;
     }
-    const payload = res.result.data as { readonly sources?: readonly CatalogSourceListItem[] } | undefined;
+    const payload = res.result.data as
+      | { readonly sources?: readonly CatalogSourceListItem[] }
+      | undefined;
     setItems(payload?.sources ?? []);
   };
 
-  createEffect(() => hostClient(), client => {
-    if (client) void loadSources();
-  });
+  createEffect(
+    () => hostClient(),
+    (client) => {
+      if (client) void loadSources();
+    },
+  );
 
   const saveSources = async (sources: readonly CatalogSourceSettingsEntry[]) => {
     setErrorMsg(null);
@@ -375,12 +442,16 @@ export function SourcesDialog(props: {
   };
 
   const toggleSource = (id: string) => {
-    const next = items().map(entry => entry.source.id === id ? { ...entry.source, enabled: !entry.source.enabled } : entry.source);
+    const next = items().map((entry) =>
+      entry.source.id === id ? { ...entry.source, enabled: !entry.source.enabled } : entry.source,
+    );
     void saveSources(next);
   };
 
   const removeSource = (id: string) => {
-    const next = items().filter(entry => entry.source.id !== id).map(entry => entry.source);
+    const next = items()
+      .filter((entry) => entry.source.id !== id)
+      .map((entry) => entry.source);
     void saveSources(next);
   };
 
@@ -400,7 +471,7 @@ export function SourcesDialog(props: {
       enabled: true,
       priority: 100,
     };
-    const next = [...items().map(i => i.source), entry];
+    const next = [...items().map((i) => i.source), entry];
     setAdding(false);
     setNewId("");
     setNewName("");
@@ -410,13 +481,19 @@ export function SourcesDialog(props: {
 
   return (
     <box class={styles.backdrop} onClick={() => props.onClose()}>
-      <M3DialogShell testId="plugin-sources-dialog" ariaLabel="Catalog sources" style={{ width: "520px" }}>
+      <M3DialogShell
+        testId="plugin-sources-dialog"
+        ariaLabel="Catalog sources"
+        style={{ width: "520px" }}
+      >
         <row class={styles.sourcesHeader}>
-          <text role="heading" class={styles.dialogTitle}>Catalog sources</text>
+          <text role="heading" class={styles.dialogTitle}>
+            Catalog sources
+          </text>
           <Button
             testId="plugin-sources-add-toggle"
             ariaLabel="Add catalog source"
-            onClick={() => setAdding(v => !v)}
+            onClick={() => setAdding((v) => !v)}
             class={styles.addSourceButton}
           >
             <ShellIcon name="add" size={14} color="var(--color-primary)" />
@@ -426,19 +503,47 @@ export function SourcesDialog(props: {
 
         <Show when={adding()}>
           <column class={styles.addSourceForm}>
-            <M3SegmentedControl ariaLabel="Source kind" compact options={SOURCE_KINDS} value={newKind()} onChange={setNewKind} />
+            <M3SegmentedControl
+              ariaLabel="Source kind"
+              compact
+              options={SOURCE_KINDS}
+              value={newKind()}
+              onChange={setNewKind}
+            />
             <row class={styles.fieldRow}>
               <box class={styles.grow}>
-                <TextField ariaLabel="Source ID" placeholder="slug-id" value={newId()} onInput={ev => setNewId(ev.value)} class={styles.input} />
+                <TextField
+                  ariaLabel="Source ID"
+                  placeholder="slug-id"
+                  value={newId()}
+                  onInput={(ev) => setNewId(ev.value)}
+                  class={styles.input}
+                />
               </box>
               <box class={styles.grow}>
-                <TextField ariaLabel="Source Name" placeholder="Display name" value={newName()} onInput={ev => setNewName(ev.value)} class={styles.input} />
+                <TextField
+                  ariaLabel="Source Name"
+                  placeholder="Display name"
+                  value={newName()}
+                  onInput={(ev) => setNewName(ev.value)}
+                  class={styles.input}
+                />
               </box>
             </row>
-            <TextField ariaLabel="Source URL" placeholder="https://... or /path/to/catalog-v1.json" value={newUrl()} onInput={ev => setNewUrl(ev.value)} class={styles.input} />
+            <TextField
+              ariaLabel="Source URL"
+              placeholder="https://... or /path/to/catalog-v1.json"
+              value={newUrl()}
+              onInput={(ev) => setNewUrl(ev.value)}
+              class={styles.input}
+            />
             <row class={styles.dialogActions}>
-              <M3Button variant="text" size="sm" onClick={() => setAdding(false)}><text>Cancel</text></M3Button>
-              <M3Button variant="filled" size="sm" onClick={addSource}><text class={styles.onPrimaryText}>Save</text></M3Button>
+              <M3Button variant="text" size="sm" onClick={() => setAdding(false)}>
+                <text>Cancel</text>
+              </M3Button>
+              <M3Button variant="filled" size="sm" onClick={addSource}>
+                <text class={styles.onPrimaryText}>Save</text>
+              </M3Button>
             </row>
           </column>
         </Show>
@@ -447,10 +552,14 @@ export function SourcesDialog(props: {
           <column class={styles.sourcesList}>
             <For
               each={items()}
-              keyed={item => item.source.id}
-              fallback={<text class={styles.emptySourcesText}>No catalog sources configured in settings.toml</text>}
+              keyed={(item) => item.source.id}
+              fallback={
+                <text class={styles.emptySourcesText}>
+                  No catalog sources configured in settings.toml
+                </text>
+              }
             >
-              {entry => (
+              {(entry) => (
                 <row testId={`plugin-source-row-${entry().source.id}`} class={styles.sourceRow}>
                   <column class={styles.sourceInfo}>
                     <row class={styles.sourceTitleRow}>
@@ -459,16 +568,19 @@ export function SourcesDialog(props: {
                         {entry().cached ? "Cached" : "Uncached"}
                       </text>
                     </row>
-                    <text class={styles.monoMutedClipped}>
-                      {entry().source.url}
-                    </text>
+                    <text class={styles.monoMutedClipped}>{entry().source.url}</text>
                   </column>
                   <M3Switch
                     ariaLabel={`Enable source ${entry().source.id}`}
                     checked={entry().source.enabled}
                     onToggle={() => toggleSource(entry().source.id)}
                   />
-                  <M3Button variant="text" danger size="sm" onClick={() => removeSource(entry().source.id)}>
+                  <M3Button
+                    variant="text"
+                    danger
+                    size="sm"
+                    onClick={() => removeSource(entry().source.id)}
+                  >
                     <text>Remove</text>
                   </M3Button>
                 </row>
@@ -477,12 +589,15 @@ export function SourcesDialog(props: {
           </column>
         </scroll>
 
-        <Show when={errorMsg()}>
-          {err => <text class={styles.errorText}>{err()}</text>}
-        </Show>
+        <Show when={errorMsg()}>{(err) => <text class={styles.errorText}>{err()}</text>}</Show>
 
         <row class={styles.sourcesFooter}>
-          <M3Button testId="plugin-sources-close" variant="accent-tonal" size="sm" onClick={props.onClose}>
+          <M3Button
+            testId="plugin-sources-close"
+            variant="accent-tonal"
+            size="sm"
+            onClick={props.onClose}
+          >
             <text>Done</text>
           </M3Button>
         </row>

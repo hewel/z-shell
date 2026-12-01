@@ -33,7 +33,11 @@ const BUS_KEYS: Record<string, true> = {
   launcherProviders: true,
 };
 
-function assertKnownKeys(value: Record<string, unknown>, allowed: Record<string, true>, context: string): void {
+function assertKnownKeys(
+  value: Record<string, unknown>,
+  allowed: Record<string, true>,
+  context: string,
+): void {
   for (const key of Object.keys(value)) {
     if (!Object.hasOwn(allowed, key)) {
       if (key === "sessionLock" || key === "session_lock") {
@@ -57,7 +61,8 @@ function normalizedStrings(
     if (typeof item !== "string" || item.length === 0) {
       throw new Error(`${context}[${index}] must be a non-empty string`);
     }
-    if (pattern && !pattern.test(item)) throw new Error(`${context}[${index}] is not schema-compliant`);
+    if (pattern && !pattern.test(item))
+      throw new Error(`${context}[${index}] is not schema-compliant`);
     if (requiredPrefix && !item.startsWith(requiredPrefix)) {
       throw new Error(`${context}[${index}] must start with ${requiredPrefix}`);
     }
@@ -79,9 +84,17 @@ export function normalizeHostCapabilities(value?: HostCapabilities | null): Host
   if (!isRecord(input)) throw new Error("host capabilities must be an object");
   assertKnownKeys(input, HOST_KEYS, "host");
   const commands = normalizedStrings(input.commands, "host.commands", HOST_COMMAND_PATTERN);
-  const imagePrefixes = normalizedStrings(input.imagePrefixes, "host.imagePrefixes", HOST_PATH_PATTERN);
+  const imagePrefixes = normalizedStrings(
+    input.imagePrefixes,
+    "host.imagePrefixes",
+    HOST_PATH_PATTERN,
+  );
   const unixSockets = normalizedStrings(input.unixSockets, "host.unixSockets", HOST_PATH_PATTERN);
-  const namedSockets = normalizedStrings(input.namedSockets, "host.namedSockets", HOST_NAMED_SOCKET_PATTERN);
+  const namedSockets = normalizedStrings(
+    input.namedSockets,
+    "host.namedSockets",
+    HOST_NAMED_SOCKET_PATTERN,
+  );
   const shellSurfaces = booleanValue(input.shellSurfaces, "host.shellSurfaces");
   const controlChannel = booleanValue(input.controlChannel, "host.controlChannel");
   const result: {
@@ -106,7 +119,12 @@ export function normalizeBusPermissions(value?: BusPermissions | null): BusPermi
   if (!isRecord(input)) throw new Error("bus permissions must be an object");
   assertKnownKeys(input, BUS_KEYS, "bus");
   const topicsRead = normalizedStrings(input.topicsRead, "bus.topicsRead");
-  const topicsPublish = normalizedStrings(input.topicsPublish, "bus.topicsPublish", undefined, "plugin.");
+  const topicsPublish = normalizedStrings(
+    input.topicsPublish,
+    "bus.topicsPublish",
+    undefined,
+    "plugin.",
+  );
   const commandsRegister = normalizedStrings(
     input.commandsRegister,
     "bus.commandsRegister",
@@ -160,7 +178,10 @@ export function unionHostCapabilities(capabilities: readonly HostCapabilities[])
   });
 }
 
-function listDifference(left: readonly string[] | undefined, right: readonly string[] | undefined): string[] {
+function listDifference(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): string[] {
   const rightValues = new Set(right ?? []);
   return (left ?? []).filter((value) => !rightValues.has(value));
 }
@@ -182,8 +203,10 @@ function diffHost(approved: HostCapabilities, requested: HostCapabilities): Host
   if (imagePrefixes.length > 0) result.imagePrefixes = imagePrefixes;
   if (unixSockets.length > 0) result.unixSockets = unixSockets;
   if (namedSockets.length > 0) result.namedSockets = namedSockets;
-  if (approved.shellSurfaces === true && requested.shellSurfaces !== true) result.shellSurfaces = true;
-  if (approved.controlChannel === true && requested.controlChannel !== true) result.controlChannel = true;
+  if (approved.shellSurfaces === true && requested.shellSurfaces !== true)
+    result.shellSurfaces = true;
+  if (approved.controlChannel === true && requested.controlChannel !== true)
+    result.controlChannel = true;
   return result;
 }
 
@@ -216,22 +239,24 @@ function diffBus(approved: BusPermissions, requested: BusPermissions): BusPermis
 }
 
 function hasCapabilities(value: PluginCapabilities): boolean {
-  return [
-    value.host.commands,
-    value.host.imagePrefixes,
-    value.host.unixSockets,
-    value.host.namedSockets,
-    value.bus.topicsRead,
-    value.bus.topicsPublish,
-    value.bus.commandsRegister,
-    value.bus.kdlRead,
-    value.bus.kdlManage,
-    value.bus.launcherProviders,
-  ].some((items) => (items?.length ?? 0) > 0) ||
+  return (
+    [
+      value.host.commands,
+      value.host.imagePrefixes,
+      value.host.unixSockets,
+      value.host.namedSockets,
+      value.bus.topicsRead,
+      value.bus.topicsPublish,
+      value.bus.commandsRegister,
+      value.bus.kdlRead,
+      value.bus.kdlManage,
+      value.bus.launcherProviders,
+    ].some((items) => (items?.length ?? 0) > 0) ||
     value.host.shellSurfaces === true ||
     value.host.controlChannel === true ||
     value.bus.inhibitors === true ||
-    value.bus.displayPower === true;
+    value.bus.displayPower === true
+  );
 }
 
 export function diffCapabilities(

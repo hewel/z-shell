@@ -25,7 +25,13 @@ import styles from "./zgui-primitives.module.css";
 
 const CHECK_ICON_PATH = "M5 12l5 5l10 -10";
 
-export type M3ButtonVariant = "filled" | "accent-tonal" | "neutral-tonal" | "outlined" | "text" | "destructive";
+export type M3ButtonVariant =
+  | "filled"
+  | "accent-tonal"
+  | "neutral-tonal"
+  | "outlined"
+  | "text"
+  | "destructive";
 export type M3ButtonSize = "md" | "sm";
 
 export interface M3ButtonProps {
@@ -117,7 +123,9 @@ export function M3Switch(props: M3SwitchProps): NativeChild {
   const scheme = useGlobalMotionScheme();
   const [pressed, setPressed] = createSignal(false);
   const progress = createM3Spring(() => (props.checked ? 1 : 0), "fastSpatial", { scheme });
-  const stretch = createM3Spring(() => (pressed() && !props.disabled ? 1 : 0), "fastSpatial", { scheme });
+  const stretch = createM3Spring(() => (pressed() && !props.disabled ? 1 : 0), "fastSpatial", {
+    scheme,
+  });
 
   const thumbHeight = () => 14 + Math.max(0, Math.min(1, progress())) * 4;
   const thumbWidth = () => {
@@ -154,13 +162,19 @@ export function M3Switch(props: M3SwitchProps): NativeChild {
       checked={props.checked}
       disabled={props.disabled ?? false}
       class={styles.switchTrack}
-      onPointerDown={event => {
+      onPointerDown={(event) => {
         if (!props.disabled && event.primary) setPressed(true);
       }}
-      onPointerUp={() => { if (pressed()) setPressed(false); }}
-      onPointerCancel={() => { if (pressed()) setPressed(false); }}
+      onPointerUp={() => {
+        if (pressed()) setPressed(false);
+      }}
+      onPointerCancel={() => {
+        if (pressed()) setPressed(false);
+      }}
       onKeyDown={handleKeyDown}
-      onClick={() => { if (!props.disabled) props.onToggle(); }}
+      onClick={() => {
+        if (!props.disabled) props.onToggle();
+      }}
     >
       <box
         ariaHidden
@@ -212,7 +226,10 @@ export function M3Slider(props: M3SliderProps): NativeChild {
   const [dragging, setDragging] = createSignal(false);
   const [focused, setFocused] = createSignal(false);
   const value = () => clampPercent(props.value);
-  const animatedValue = createM3Spring(value, "fastSpatial", { scheme, epsilon: SPRING_EPSILON.px });
+  const animatedValue = createM3Spring(value, "fastSpatial", {
+    scheme,
+    epsilon: SPRING_EPSILON.px,
+  });
   const step = () => props.step ?? 5;
 
   const setDrag = (next: boolean) => {
@@ -229,7 +246,10 @@ export function M3Slider(props: M3SliderProps): NativeChild {
     if (percent !== Math.round(props.value)) props.onChange(percent);
   };
 
-  const pointerToPercent = (clientX: number, rect: { readonly x: number; readonly width: number }): number => {
+  const pointerToPercent = (
+    clientX: number,
+    rect: { readonly x: number; readonly width: number },
+  ): number => {
     const inset = 2;
     const travel = rect.width - inset * 2;
     return travel > 0
@@ -243,7 +263,7 @@ export function M3Slider(props: M3SliderProps): NativeChild {
   const showStopDot = () => displayValue() < 95;
   const interactive = () => !props.readOnly && !props.disabled;
 
-  createEffect(interactive, canInteract => {
+  createEffect(interactive, (canInteract) => {
     if (!canInteract) setFocused(false);
   });
 
@@ -265,15 +285,20 @@ export function M3Slider(props: M3SliderProps): NativeChild {
         if (interactive()) setFocused(true);
       }}
       onBlur={() => setFocused(false)}
-      onPointerDown={event => {
-        if (!interactive() || !event.primary || !(event.button === "primary" || (event.button === null && event.pointerKind !== "mouse"))) return;
+      onPointerDown={(event) => {
+        if (
+          !interactive() ||
+          !event.primary ||
+          !(event.button === "primary" || (event.button === null && event.pointerKind !== "mouse"))
+        )
+          return;
         const rect = getWindowRect(event.currentTarget);
         if (!rect || rect.width <= 0) return;
         focus(event.currentTarget);
         setDrag(true);
         change(pointerToPercent(event.position.x, rect), false);
       }}
-      onPointerMove={event => {
+      onPointerMove={(event) => {
         if (!dragging() || !interactive() || !event.primary) return;
         const rect = getWindowRect(event.currentTarget);
         if (!rect || rect.width <= 0) return;
@@ -281,21 +306,32 @@ export function M3Slider(props: M3SliderProps): NativeChild {
       }}
       onPointerUp={() => setDrag(false)}
       onPointerCancel={() => setDrag(false)}
-      onWheel={event => {
+      onWheel={(event) => {
         if (!interactive() || !focused()) return;
         const delta = event.delta.y || event.delta.x;
         if (!delta) return;
         event.preventDefault();
         change(value() - Math.sign(delta) * step(), false);
       }}
-      onKeyDown={event => {
+      onKeyDown={(event) => {
         if (!interactive()) return;
         switch (event.key) {
-          case "ArrowUp": case "ArrowRight": change(value() + step(), false); break;
-          case "ArrowDown": case "ArrowLeft": change(value() - step(), false); break;
-          case "Home": change(0, false); break;
-          case "End": change(100, false); break;
-          default: return;
+          case "ArrowUp":
+          case "ArrowRight":
+            change(value() + step(), false);
+            break;
+          case "ArrowDown":
+          case "ArrowLeft":
+            change(value() - step(), false);
+            break;
+          case "Home":
+            change(0, false);
+            break;
+          case "End":
+            change(100, false);
+            break;
+          default:
+            return;
         }
         event.preventDefault();
       }}
@@ -326,7 +362,11 @@ export function M3Slider(props: M3SliderProps): NativeChild {
           style={{ flexGrow: Math.max(0.01, 100 - displayValue()) }}
         >
           <Show when={showStopDot()}>
-            <box ariaHidden data-disabled={props.disabled ? "true" : null} class={styles.sliderStopDot} />
+            <box
+              ariaHidden
+              data-disabled={props.disabled ? "true" : null}
+              class={styles.sliderStopDot}
+            />
           </Show>
         </box>
       </Show>
@@ -344,7 +384,10 @@ export interface M3SliderRowProps {
   readonly sliderTestId?: string;
   readonly iconLabel?: string;
   readonly onIconClick?: () => void;
-  readonly leadingIcon: (state: { readonly dragging: boolean; readonly disabled: boolean }) => NativeChild;
+  readonly leadingIcon: (state: {
+    readonly dragging: boolean;
+    readonly disabled: boolean;
+  }) => NativeChild;
   readonly onChange: (value: number) => void;
   readonly trailing?: NativeChild;
   readonly showTrailingSlot?: boolean;
@@ -430,10 +473,12 @@ export interface M3SegmentedControlProps<T extends string = string> {
  * recessed `10px` track + `fast.spatial` sliding `8px` `primary-container` pill backed by
  * headless `RadioGroupPrimitive` / `RadioItemPrimitive` roving tabindex navigation.
  */
-export function M3SegmentedControl<T extends string = string>(props: M3SegmentedControlProps<T>): NativeChild {
+export function M3SegmentedControl<T extends string = string>(
+  props: M3SegmentedControlProps<T>,
+): NativeChild {
   const scheme = useGlobalMotionScheme();
   const activeIndex = createMemo(() => {
-    const idx = props.options.findIndex(opt => opt.id === props.value);
+    const idx = props.options.findIndex((opt) => opt.id === props.value);
     return idx >= 0 ? idx : 0;
   });
   const animatedIndex = createM3Spring(activeIndex, "fastSpatial", { scheme, epsilon: 0.005 });
@@ -443,7 +488,7 @@ export function M3SegmentedControl<T extends string = string>(props: M3Segmented
     <RadioGroupPrimitive
       orientation="horizontal"
       value={props.value}
-      onValueChange={next => props.onChange(next as T)}
+      onValueChange={(next) => props.onChange(next as T)}
       ariaLabel={props.ariaLabel}
       class={cx(styles.segmentedTrack, props.class)}
       data-compact={props.compact ? "true" : null}
@@ -460,8 +505,8 @@ export function M3SegmentedControl<T extends string = string>(props: M3Segmented
           }}
         />
       </box>
-      <For each={props.options} keyed={option => option.id}>
-        {option => {
+      <For each={props.options} keyed={(option) => option.id}>
+        {(option) => {
           const selected = () => option().id === props.value;
           return (
             <RadioItemPrimitive
@@ -513,7 +558,10 @@ export function M3FilterChip(props: M3FilterChipProps): NativeChild {
             d={CHECK_ICON_PATH}
             class={styles.filterChipCheck}
             style={{
-              transform: scheme() === "reduced" ? "none" : `scale(${(0.75 + Math.max(0, Math.min(1.12, checkPop())) * 0.25).toFixed(4)})`,
+              transform:
+                scheme() === "reduced"
+                  ? "none"
+                  : `scale(${(0.75 + Math.max(0, Math.min(1.12, checkPop())) * 0.25).toFixed(4)})`,
             }}
           />
         </Show>
@@ -548,16 +596,21 @@ export function M3Collapsible(props: M3CollapsibleProps): NativeChild {
     exitRole: "fastEffects",
   });
   const [innerNode, setInnerNode] = createSignal<NativeNode | null>(null);
-  const [measuredHeight, setMeasuredHeight] = createSignal(untrack(() => props.estimatedHeight ?? 64));
+  const [measuredHeight, setMeasuredHeight] = createSignal(
+    untrack(() => props.estimatedHeight ?? 64),
+  );
 
-  createEffect(() => [presence.mounted(), innerNode()] as const, ([mounted, node]) => {
-    if (!mounted || !node) return;
-    const rect = getWindowRect(node);
-    if (rect && rect.height > 1) setMeasuredHeight(Math.ceil(rect.height));
-    return observeGeometry(node, "borderSize", size => {
-      if (size.height > 1) setMeasuredHeight(Math.ceil(size.height));
-    });
-  });
+  createEffect(
+    () => [presence.mounted(), innerNode()] as const,
+    ([mounted, node]) => {
+      if (!mounted || !node) return;
+      const rect = getWindowRect(node);
+      if (rect && rect.height > 1) setMeasuredHeight(Math.ceil(rect.height));
+      return observeGeometry(node, "borderSize", (size) => {
+        if (size.height > 1) setMeasuredHeight(Math.ceil(size.height));
+      });
+    },
+  );
 
   const clipStyle = (): NativeStyle => {
     const p = Math.max(0, Math.min(1, presence.progress()));
@@ -665,7 +718,7 @@ export function M3DialogShell(props: M3DialogShellProps): NativeChild {
       ariaLabel={props.ariaLabel}
       ariaModal
       {...(props.ref ? { ref: props.ref } : {})}
-      onClick={event => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
       class={styles.dialogCard}
       data-error={props.error ? "true" : null}
       style={{
@@ -674,7 +727,7 @@ export function M3DialogShell(props: M3DialogShellProps): NativeChild {
       }}
     >
       <Show when={props.badge}>
-        {badge => (
+        {(badge) => (
           <box ariaHidden class={styles.dialogBadge} data-tone={badge().tone ?? "accent"}>
             {badge().icon}
           </box>
@@ -719,7 +772,7 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
         selected={props.selected ?? null}
         expanded={props.expanded ?? null}
         disabled={props.disabled ?? false}
-        onClick={event => props.onClick?.(event)}
+        onClick={(event) => props.onClick?.(event)}
         class={styles.interactiveCardHit}
       />
     </Show>
@@ -728,7 +781,7 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
   return (
     <Show
       when={props.layout === "row"}
-      fallback={(
+      fallback={
         <column
           testId={props.testId ?? null}
           data-interactive={interactive()}
@@ -740,7 +793,7 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
           {renderHitLayer()}
           {props.children}
         </column>
-      )}
+      }
     >
       <row
         testId={props.testId ?? null}
@@ -769,11 +822,11 @@ export function M3CardAction(props: M3CardActionProps): NativeChild {
   const className = () => cx(styles.interactiveCardAction, props.class);
   return (
     <Switch
-      fallback={(
+      fallback={
         <box class={className()} {...(props.style !== undefined ? { style: props.style } : {})}>
           {props.children}
         </box>
-      )}
+      }
     >
       <Match when={props.layout === "row"}>
         <row class={className()} {...(props.style !== undefined ? { style: props.style } : {})}>

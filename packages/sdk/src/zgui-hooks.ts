@@ -1,7 +1,12 @@
 import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "@hewel/zgui";
 import { registerImageBytes, type ImageHandle } from "@hewel/zgui-services";
 import type { ZShellClient } from "./client.ts";
-import type { MediaRef, TopicRemovedNotification, TopicResetNotification, TopicUpdate } from "./protocol.ts";
+import type {
+  MediaRef,
+  TopicRemovedNotification,
+  TopicResetNotification,
+  TopicUpdate,
+} from "./protocol.ts";
 
 export type MaybeAccessor<T> = T | Accessor<T>;
 export type TopicStatus = "idle" | "loading" | "ready" | "removed" | "error";
@@ -71,84 +76,87 @@ export function useTopic<T>(
   const [sourceBaseline, setSourceBaseline] = createSignal(false);
   const [reconnect, setReconnect] = createSignal(0);
 
-  createEffect(() => {
-    const scope = {
-      client: read(client),
-      topic: read(topic),
-      active: true,
-      unsubscribe: undefined as (() => Promise<void>) | undefined,
-    };
-    reconnect();
-    // Solid 2 tracks ownership in the computation, not in its apply callback.
-    onCleanup(() => {
-      scope.active = false;
-      void scope.unsubscribe?.().catch(() => undefined);
-    });
-    return scope;
-  }, (scope) => {
-    const { client, topic } = scope;
-    setData(() => initialData);
-    setRevision(0);
-    setSourceBaseline(false);
-    setError(undefined);
-    if (client == null || topic == null) {
-      setStatus("idle");
-      return;
-    }
-    setStatus("loading");
-
-    startSubscription(client, topic, async () => {
-      if (!scope.active) return;
-      // A notification can follow the snapshot on the wire before this await resumes.
-      let acceptSnapshot = true;
-      let removed = false;
-      try {
-        const { snapshot, unsubscribe } = await client.subscribe<T>(topic, {
-          onUpdate(update) {
-            if (!scope.active) return;
-            acceptSnapshot = false;
-            setData(() => update.data);
-            setRevision(update.revision);
-            setSourceBaseline(update.source_baseline);
-            setStatus("ready");
-            if (update.source_baseline) options?.onBaselineUpdate?.(update);
-            else options?.onLiveUpdate?.(update);
-          },
-          onRemoved(event) {
-            if (!scope.active) return;
-            removed = true;
-            if (resetOnRemoved) {
-              setData(() => initialData);
-              setSourceBaseline(false);
-            }
-            setStatus("removed");
-            options?.onRemoved?.(event);
-          },
-          onReset(event) {
-            if (!scope.active) return;
-            acceptSnapshot = false;
-            setReconnect((value) => value + 1);
-            options?.onReset?.(event);
-          },
-        });
-        if (!scope.active) {
-          void unsubscribe().catch(() => undefined);
-          return;
-        }
-        scope.unsubscribe = unsubscribe;
-        if (acceptSnapshot) {
-          if (!removed || !resetOnRemoved) setData(() => snapshot.data);
-          setRevision(snapshot.revision);
-          if (!removed) setStatus("ready");
-        }
-      } catch (cause) {
-        if (!scope.active) return;
-        setError(() => cause);
-        setStatus("error");
-        notifyError(options?.onError, cause);
+  createEffect(
+    () => {
+      const scope = {
+        client: read(client),
+        topic: read(topic),
+        active: true,
+        unsubscribe: undefined as (() => Promise<void>) | undefined,
+      };
+      reconnect();
+      // Solid 2 tracks ownership in the computation, not in its apply callback.
+      onCleanup(() => {
+        scope.active = false;
+        void scope.unsubscribe?.().catch(() => undefined);
+      });
+      return scope;
+    },
+    (scope) => {
+      const { client, topic } = scope;
+      setData(() => initialData);
+      setRevision(0);
+      setSourceBaseline(false);
+      setError(undefined);
+      if (client == null || topic == null) {
+        setStatus("idle");
+        return;
       }
-    });
-  });
+      setStatus("loading");
+
+      startSubscription(client, topic, async () => {
+        if (!scope.active) return;
+        // A notification can follow the snapshot on the wire before this await resumes.
+        let acceptSnapshot = true;
+        let removed = false;
+        try {
+          const { snapshot, unsubscribe } = await client.subscribe<T>(topic, {
+            onUpdate(update) {
+              if (!scope.active) return;
+              acceptSnapshot = false;
+              setData(() => update.data);
+              setRevision(update.revision);
+              setSourceBaseline(update.source_baseline);
+              setStatus("ready");
+              if (update.source_baseline) options?.onBaselineUpdate?.(update);
+              else options?.onLiveUpdate?.(update);
+            },
+            onRemoved(event) {
+              if (!scope.active) return;
+              removed = true;
+              if (resetOnRemoved) {
+                setData(() => initialData);
+                setSourceBaseline(false);
+              }
+              setStatus("removed");
+              options?.onRemoved?.(event);
+            },
+            onReset(event) {
+              if (!scope.active) return;
+              acceptSnapshot = false;
+              setReconnect((value) => value + 1);
+              options?.onReset?.(event);
+            },
+          });
+          if (!scope.active) {
+            void unsubscribe().catch(() => undefined);
+            return;
+          }
+          scope.unsubscribe = unsubscribe;
+          if (acceptSnapshot) {
+            if (!removed || !resetOnRemoved) setData(() => snapshot.data);
+            setRevision(snapshot.revision);
+            if (!removed) setStatus("ready");
+          }
+        } catch (cause) {
+          if (!scope.active) return;
+          setError(() => cause);
+          setStatus("error");
+          notifyError(options?.onError, cause);
+        }
+      });
+    },
+  );
 
   return { data, revision, status, error, sourceBaseline };
 }
@@ -201,7 +209,11 @@ export function useDaemonMedia(
 
   let latestSpec:
     | { readonly kind: "runtime_path"; readonly path: string; readonly revision: number }
-    | { readonly kind: "blob_handle"; readonly token: string; readonly client: ZShellClient | null | undefined }
+    | {
+        readonly kind: "blob_handle";
+        readonly token: string;
+        readonly client: ZShellClient | null | undefined;
+      }
     | undefined;
 
   const mediaKey = createMemo(() => {
@@ -243,22 +255,27 @@ export function useDaemonMedia(
     }
     setLoading(true);
     let active = true;
-    void input.client.invokeCommand(options.fetchCommand, [], { token: input.token }).then(({ data }) => {
-      if (!active) return;
-      const bytes = typeof data === "object" && data !== null && "bytes" in data ? data.bytes : undefined;
-      if (!isImageByteArray(bytes)) throw new TypeError("daemon media response must contain a non-empty byte array");
-      const nextHandle = registerImageBytes(new Uint8Array(bytes));
-      const prevHandle = currentHandle;
-      currentHandle = nextHandle;
-      setSrc(nextHandle.src);
-      prevHandle?.release();
-      setLoading(false);
-    }).catch((cause: unknown) => {
-      if (!active) return;
-      setError(() => cause);
-      setLoading(false);
-      notifyError(options.onError, cause);
-    });
+    void input.client
+      .invokeCommand(options.fetchCommand, [], { token: input.token })
+      .then(({ data }) => {
+        if (!active) return;
+        const bytes =
+          typeof data === "object" && data !== null && "bytes" in data ? data.bytes : undefined;
+        if (!isImageByteArray(bytes))
+          throw new TypeError("daemon media response must contain a non-empty byte array");
+        const nextHandle = registerImageBytes(new Uint8Array(bytes));
+        const prevHandle = currentHandle;
+        currentHandle = nextHandle;
+        setSrc(nextHandle.src);
+        prevHandle?.release();
+        setLoading(false);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setError(() => cause);
+        setLoading(false);
+        notifyError(options.onError, cause);
+      });
     return () => {
       active = false;
     };

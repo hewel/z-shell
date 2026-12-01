@@ -163,41 +163,70 @@ describe("@z-shell/sdk (protocol vectors & FixtureTransport)", () => {
     const errors: unknown[] = [];
     const transport = new FixtureTransport(({ params }) => {
       const { name, payload } = params as { name: string; payload: { request_id?: number } };
-      if (name === "launcher.register-provider") return { result: { data: { provider_id: "provider-7" } } };
+      if (name === "launcher.register-provider")
+        return { result: { data: { provider_id: "provider-7" } } };
       if (name === "launcher.provider-reply" && payload.request_id === 8) {
         return { error: { code: "not_found", message: "launcher request is no longer pending" } };
       }
       return { result: {} };
     });
-    const client = new ZShellClient(transport, { onError: error => errors.push(error) });
+    const client = new ZShellClient(transport, { onError: (error) => errors.push(error) });
     const items = Array.from({ length: 50 }, (_, i) => ({ item_id: `${i}`, title: `Item ${i}` }));
     const unregister = await client.registerLauncherProvider("test/plugin:search", "?", {
       onQuery(input) {
-        expect(input).toEqual({ requestId: 8, queryId: 11, providerId: "provider-7", query: "stop", limit: 100 });
+        expect(input).toEqual({
+          requestId: 8,
+          queryId: 11,
+          providerId: "provider-7",
+          query: "stop",
+          limit: 100,
+        });
         return items;
       },
       onActivate(input) {
         if (input.requestId === 10) throw new Error("activation failed");
         expect(input).toEqual({
-          requestId: 9, queryId: 11, providerId: "provider-7", itemId: "0", actionId: null, activationToken: "gesture",
+          requestId: 9,
+          queryId: 11,
+          providerId: "provider-7",
+          itemId: "0",
+          actionId: null,
+          activationToken: "gesture",
         });
         return true;
       },
     });
     const emit = (method: string, params: Record<string, unknown>) =>
-      transport.emitRaw({ jsonrpc: "2.0", method, params: { provider_id: "provider-7", query_id: 11, ...params } });
+      transport.emitRaw({
+        jsonrpc: "2.0",
+        method,
+        params: { provider_id: "provider-7", query_id: 11, ...params },
+      });
     emit("launcher.provider-query", { request_id: 1, provider_id: "foreign", query: "", limit: 1 });
     emit("launcher.provider-query", { request_id: 8, query: "stop", limit: 100 });
-    emit("launcher.provider-activate", { request_id: 9, item_id: "0", action_id: null, activation_token: "gesture" });
+    emit("launcher.provider-activate", {
+      request_id: 9,
+      item_id: "0",
+      action_id: null,
+      activation_token: "gesture",
+    });
     emit("launcher.provider-activate", { request_id: 10, item_id: "0", action_id: "run" });
     await Promise.resolve();
     await unregister();
     await unregister();
     emit("launcher.provider-query", { request_id: 12, query: "", limit: 1 });
-    expect(transport.sentFrames.map(frame => frame.params)).toEqual([
-      { name: "launcher.register-provider", args: [], payload: { entry: "test/plugin:search", prefix: "?" } },
+    expect(transport.sentFrames.map((frame) => frame.params)).toEqual([
+      {
+        name: "launcher.register-provider",
+        args: [],
+        payload: { entry: "test/plugin:search", prefix: "?" },
+      },
       { name: "launcher.provider-reply", args: [], payload: { request_id: 10, activated: false } },
-      { name: "launcher.provider-reply", args: [], payload: { request_id: 8, items: items.slice(0, 48) } },
+      {
+        name: "launcher.provider-reply",
+        args: [],
+        payload: { request_id: 8, items: items.slice(0, 48) },
+      },
       { name: "launcher.provider-reply", args: [], payload: { request_id: 9, activated: true } },
       { name: "launcher.unregister-provider", args: [], payload: { provider_id: "provider-7" } },
     ]);
@@ -229,23 +258,31 @@ describe("@z-shell/sdk (protocol vectors & FixtureTransport)", () => {
       return { result: {} };
     });
     const client = new ZShellClient(transport);
-    const emit = (lease_id: number) => transport.emitRaw({
-      jsonrpc: "2.0", method: "host.display-power.dispatch",
-      params: { request_id: lease_id, lease_id, mode: "on" },
-    });
+    const emit = (lease_id: number) =>
+      transport.emitRaw({
+        jsonrpc: "2.0",
+        method: "host.display-power.dispatch",
+        params: { request_id: lease_id, lease_id, mode: "on" },
+      });
     try {
-      const release = await client.registerDisplayPowerProvider("test/power", "digest", mode => { handled.push(mode); });
+      const release = await client.registerDisplayPowerProvider("test/power", "digest", (mode) => {
+        handled.push(mode);
+      });
       const first = release();
       expect(release()).toBe(first);
       await expect(first).rejects.toMatchObject({ code: "resource_exhausted" });
       emit(1);
-      expect(replies).toEqual([{ request_id: 1, lease_id: 1, ok: false, error: "display power provider is retiring" }]);
+      expect(replies).toEqual([
+        { request_id: 1, lease_id: 1, ok: false, error: "display power provider is retiring" },
+      ]);
       expect(handled).toEqual([]);
 
       await release();
       await release();
       expect(unregisterCalls).toBe(2);
-      await client.registerDisplayPowerProvider("test/power", "digest", mode => { handled.push(mode); });
+      await client.registerDisplayPowerProvider("test/power", "digest", (mode) => {
+        handled.push(mode);
+      });
       emit(2);
       await Promise.resolve();
       expect(handled).toEqual(["on"]);

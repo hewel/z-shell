@@ -1,20 +1,46 @@
-import { createContext, createDelay, createEffect, createMemo, createSignal, flush, getSessionGeneration, onCleanup, runWithOwner, untrack, useContext, useMonitors, type Accessor, type Monitor, type NativeChild, type NativeWindowRect } from "@hewel/zgui";
+import {
+  createContext,
+  createDelay,
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  getSessionGeneration,
+  onCleanup,
+  runWithOwner,
+  untrack,
+  useContext,
+  useMonitors,
+  type Accessor,
+  type Monitor,
+  type NativeChild,
+  type NativeWindowRect,
+} from "@hewel/zgui";
 import { mountOwned } from "@hewel/zgui/renderer";
 import { getResolvedCapabilities, onControlMessage, type JsonValue } from "@hewel/zgui-services";
 import type { PluginEntryKind } from "@z-shell/plugin-api";
 import { ZShellClient, type BusHelloResult, type CommandInvokeResult } from "@z-shell/sdk";
+import { connectClientScoped, invokeCommandEffect, type BusError } from "@z-shell/sdk/effect";
 import {
-  connectClientScoped,
-  invokeCommandEffect,
-  type BusError,
-} from "@z-shell/sdk/effect";
-import { createZguiSocketTransport, getMountedShellLayerNamespaces, setGlobalMotionScheme, useTopic, type TopicState } from "@z-shell/sdk/zgui";
+  createZguiSocketTransport,
+  getMountedShellLayerNamespaces,
+  setGlobalMotionScheme,
+  useTopic,
+  type TopicState,
+} from "@z-shell/sdk/zgui";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { shellServiceRuntime } from "./plugins/services.ts";
 import type { ThemeTopicSnapshot } from "./theme.ts";
-import { formatSurfaceName, isSessionLockActive, resolveActiveMonitor, resolveBarLayout, resolveBarPopupAnchor, resolvePinnedOutput } from "./topics.ts";
+import {
+  formatSurfaceName,
+  isSessionLockActive,
+  resolveActiveMonitor,
+  resolveBarLayout,
+  resolveBarPopupAnchor,
+  resolvePinnedOutput,
+} from "./topics.ts";
 import type {
   ClipboardSnapshot,
   DesktopAppsSnapshot,
@@ -46,13 +72,30 @@ import type {
 } from "./topics.ts";
 
 export const SHELL_SUBSCRIBED_TOPICS = [
-  "theme", "settings", "wallpaper",
-  "wayland.outputs", "wayland.workspaces", "wayland.windows",
-  "desktop.media", "desktop.tray", "desktop.notifications", "desktop.ime",
-  "system.audio", "system.privacy", "system.network", "system.bluetooth", "system.power",
-  "clipboard", "system.brightness", "system.telemetry", "system.user", "session.idle",
-  "desktop.apps", "desktop.ime.panel",
-  "session.lock", "session.polkit",
+  "theme",
+  "settings",
+  "wallpaper",
+  "wayland.outputs",
+  "wayland.workspaces",
+  "wayland.windows",
+  "desktop.media",
+  "desktop.tray",
+  "desktop.notifications",
+  "desktop.ime",
+  "system.audio",
+  "system.privacy",
+  "system.network",
+  "system.bluetooth",
+  "system.power",
+  "clipboard",
+  "system.brightness",
+  "system.telemetry",
+  "system.user",
+  "session.idle",
+  "desktop.apps",
+  "desktop.ime.panel",
+  "session.lock",
+  "session.polkit",
 ] as const;
 
 export type SocketStatus = "disconnected" | "connecting" | "ready" | "error";
@@ -62,11 +105,20 @@ export type ShellSocketPaths = {
   readonly hostSocket: string | null;
 };
 
-const PANEL_IDS = ["launcher", "overview", "calendar", "media", "quick-settings", "battery", "system-monitor", "clipboard"] as const;
-export type PanelId = typeof PANEL_IDS[number];
+const PANEL_IDS = [
+  "launcher",
+  "overview",
+  "calendar",
+  "media",
+  "quick-settings",
+  "battery",
+  "system-monitor",
+  "clipboard",
+] as const;
+export type PanelId = (typeof PANEL_IDS)[number];
 
 export const SYSTEM_MONITOR_TABS = ["overview", "cpu", "memory", "gpu", "storage"] as const;
-export type SystemMonitorTab = typeof SYSTEM_MONITOR_TABS[number];
+export type SystemMonitorTab = (typeof SYSTEM_MONITOR_TABS)[number];
 
 function isSystemMonitorTab(value: unknown): value is SystemMonitorTab {
   return typeof value === "string" && (SYSTEM_MONITOR_TABS as readonly string[]).includes(value);
@@ -131,7 +183,12 @@ type BarOverlay =
   | { readonly kind: "tray"; readonly target: TrayMenuTarget }
   | { readonly kind: "tray-overflow"; readonly target: TrayOverflowTarget }
   | { readonly kind: "ime"; readonly target: ImeMenuTarget }
-  | { readonly kind: "plugin"; readonly instanceId: string; readonly pluginId?: string; readonly monitorId?: string };
+  | {
+      readonly kind: "plugin";
+      readonly instanceId: string;
+      readonly pluginId?: string;
+      readonly monitorId?: string;
+    };
 
 export type BarOverlayKind = BarOverlay["kind"];
 
@@ -139,10 +196,15 @@ export function resolveShellSocketPaths(unixSockets: readonly string[]): ShellSo
   const find = (kind: "bus" | "host") => {
     const prefix = `${kind}-`;
     const plain = `${kind}.sock`;
-    return unixSockets.find(path => {
-      const name = path.slice(path.lastIndexOf("/") + 1);
-      return name === plain || (name.startsWith(prefix) && name.endsWith(".sock") && name.length > prefix.length + 5);
-    }) ?? null;
+    return (
+      unixSockets.find((path) => {
+        const name = path.slice(path.lastIndexOf("/") + 1);
+        return (
+          name === plain ||
+          (name.startsWith(prefix) && name.endsWith(".sock") && name.length > prefix.length + 5)
+        );
+      }) ?? null
+    );
   };
   return { publicSocket: find("bus"), hostSocket: find("host") };
 }
@@ -192,8 +254,12 @@ export interface ShellStore extends ShellTopics {
   readonly lastError: Accessor<string | undefined>;
   invokePublic(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
   invokeHost(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
-  readonly invokeHostResult: (name: string, payload?: unknown) => Promise<
-    { readonly ok: true; readonly result: CommandInvokeResult } | { readonly ok: false; readonly error: string }
+  readonly invokeHostResult: (
+    name: string,
+    payload?: unknown,
+  ) => Promise<
+    | { readonly ok: true; readonly result: CommandInvokeResult }
+    | { readonly ok: false; readonly error: string }
   >;
   readonly activePanel: Accessor<PanelId | null>;
   readonly activePanelTarget: Accessor<PanelTarget | null>;
@@ -213,7 +279,11 @@ export interface ShellStore extends ShellTopics {
   closePanels(): void;
   dismissOverlay(): void;
   readonly activePluginPanelId: Accessor<string | null>;
-  readonly activePluginPanelTarget: Accessor<{ readonly instanceId: string; readonly pluginId?: string; readonly monitorId?: string } | null>;
+  readonly activePluginPanelTarget: Accessor<{
+    readonly instanceId: string;
+    readonly pluginId?: string;
+    readonly monitorId?: string;
+  } | null>;
   togglePluginPanel(instanceId: string, monitorId?: string, pluginId?: string): boolean;
   openPluginPanel(instanceId: string, monitorId?: string, pluginId?: string): void;
   closePluginPanel(): void;
@@ -255,18 +325,24 @@ export interface ShellStore extends ShellTopics {
 function isBarPopupOverlay(active: BarOverlay | null): boolean {
   if (!active) return false;
   if (active.kind !== "panel") return true;
-  return active.target.parentSurface.length > 0
-    && active.target.id !== "launcher"
-    && active.target.id !== "overview"
-    && active.target.id !== "clipboard";
+  return (
+    active.target.parentSurface.length > 0 &&
+    active.target.id !== "launcher" &&
+    active.target.id !== "overview" &&
+    active.target.id !== "clipboard"
+  );
 }
 
 const COMPOSITOR_DISMISS_PRESS_WINDOW_MS = 80;
 
 export function createShellStore(): ShellStore {
   const monitors = useMonitors();
-  const [notificationAnchors, setNotificationAnchors] = createSignal<ReadonlyMap<string, NativeWindowRect>>(new Map());
-  const { publicSocket, hostSocket } = resolveShellSocketPaths(getResolvedCapabilities().unixSockets);
+  const [notificationAnchors, setNotificationAnchors] = createSignal<
+    ReadonlyMap<string, NativeWindowRect>
+  >(new Map());
+  const { publicSocket, hostSocket } = resolveShellSocketPaths(
+    getResolvedCapabilities().unixSockets,
+  );
   const [lastError, setLastError] = createSignal<string>();
   const [lastMonitorId, setLastMonitorId] = createSignal<string | null>(null);
   const [powerDialogMonitorId, setPowerDialogMonitorId] = createSignal<string | null>(null);
@@ -281,21 +357,26 @@ export function createShellStore(): ShellStore {
     fromBarPress: boolean;
   } | null = null;
   const [quickSettingsPage, setQuickSettingsPage] = createSignal<QuickSettingsPageId>("main");
-  const [pendingQuickSettingsSubpage, setPendingQuickSettingsSubpage] = createSignal<Exclude<QuickSettingsPageId, "main"> | null>(null);
+  const [pendingQuickSettingsSubpage, setPendingQuickSettingsSubpage] = createSignal<Exclude<
+    QuickSettingsPageId,
+    "main"
+  > | null>(null);
   const recordActiveMonitor = (monitorId: string) => {
     if (monitorId.length > 0) setLastMonitorId(monitorId);
   };
-  const activeMonitor = () => resolveActiveMonitor(monitors(), {
-    windows: topics?.windows.data(),
-    outputs: topics?.outputs.data(),
-    lastMonitorId: lastMonitorId(),
-  });
-  const powerDialogMonitor = () => resolveActiveMonitor(monitors(), {
-    preferredMonitorId: powerDialogMonitorId(),
-    windows: topics?.windows.data(),
-    outputs: topics?.outputs.data(),
-    lastMonitorId: lastMonitorId(),
-  });
+  const activeMonitor = () =>
+    resolveActiveMonitor(monitors(), {
+      windows: topics?.windows.data(),
+      outputs: topics?.outputs.data(),
+      lastMonitorId: lastMonitorId(),
+    });
+  const powerDialogMonitor = () =>
+    resolveActiveMonitor(monitors(), {
+      preferredMonitorId: powerDialogMonitorId(),
+      windows: topics?.windows.data(),
+      outputs: topics?.outputs.data(),
+      lastMonitorId: lastMonitorId(),
+    });
   const activePanelTarget = () => {
     const active = overlay();
     return active?.kind === "panel" ? active.target : null;
@@ -325,11 +406,17 @@ export function createShellStore(): ShellStore {
   };
   const activePluginPanelId = () => activePluginPanelTarget()?.instanceId ?? null;
   const overlayKind = () => overlay()?.kind ?? null;
-  function inferMonitorId(parentSurface: string | undefined, outputs: readonly Monitor[]): string | undefined {
+  function inferMonitorId(
+    parentSurface: string | undefined,
+    outputs: readonly Monitor[],
+  ): string | undefined {
     if (!parentSurface) return undefined;
-    return outputs.find(monitor => formatSurfaceName("bar", monitor.id) === parentSurface)?.id;
+    return outputs.find((monitor) => formatSurfaceName("bar", monitor.id) === parentSurface)?.id;
   }
-  function overlayMonitorId(active: BarOverlay | null, outputs: readonly Monitor[]): string | undefined {
+  function overlayMonitorId(
+    active: BarOverlay | null,
+    outputs: readonly Monitor[],
+  ): string | undefined {
     if (!active) return undefined;
     if (active.kind === "plugin") return active.monitorId;
     return active.target.monitorId ?? inferMonitorId(active.target.parentSurface, outputs);
@@ -338,7 +425,9 @@ export function createShellStore(): ShellStore {
     const active = overlay();
     if (!isBarPopupOverlay(active) || barPopupGrab()) return null;
     if (active?.kind === "tray") {
-      const item = topics?.tray.data()?.items.find(candidate => candidate.id === active.target.itemId);
+      const item = topics?.tray
+        .data()
+        ?.items.find((candidate) => candidate.id === active.target.itemId);
       if (!item?.menu) return null;
     }
     return overlayMonitorId(active, monitors()) ?? activeMonitor()?.id ?? null;
@@ -356,7 +445,8 @@ export function createShellStore(): ShellStore {
     });
     const size = 32;
     // Keep the logical panel state available to control callers without an output.
-    if (!monitor) return { parentSurface: "", anchorRect: { x: 0, y: 0, width: size, height: size } };
+    if (!monitor)
+      return { parentSurface: "", anchorRect: { x: 0, y: 0, width: size, height: size } };
     const layout = resolveBarLayout(topics.settings.data()?.bar, monitor, topics.outputs.data());
     const align = id === "calendar" ? "center" : "end";
     return {
@@ -393,7 +483,9 @@ export function createShellStore(): ShellStore {
       overlay: active,
       quickSettingsPage: quickSettingsPage(),
       atMs: now,
-      fromBarPress: lastBarPointerDownAtMs !== null && now - lastBarPointerDownAtMs <= COMPOSITOR_DISMISS_PRESS_WINDOW_MS,
+      fromBarPress:
+        lastBarPointerDownAtMs !== null &&
+        now - lastBarPointerDownAtMs <= COMPOSITOR_DISMISS_PRESS_WINDOW_MS,
     };
     setOverlay(null);
     setBarPopupGrab(true);
@@ -408,7 +500,8 @@ export function createShellStore(): ShellStore {
   };
   const readOverlayTransition = () => {
     const current = overlay();
-    const recent = current === null ? consumeBarCompositorDismiss() : ((lastCompositorDismiss = null), null);
+    const recent =
+      current === null ? consumeBarCompositorDismiss() : ((lastCompositorDismiss = null), null);
     const effective = current ?? recent?.overlay ?? null;
     return { current, recent, effective };
   };
@@ -431,9 +524,14 @@ export function createShellStore(): ShellStore {
     }
     setOverlay(next);
   };
-  function resolveAnchor(target: PanelAnchor | undefined, id: PanelId, fallbackOverlay: BarOverlay | null): Omit<PanelTarget, "id"> {
+  function resolveAnchor(
+    target: PanelAnchor | undefined,
+    id: PanelId,
+    fallbackOverlay: BarOverlay | null,
+  ): Omit<PanelTarget, "id"> {
     const currentOutputs = monitors();
-    const explicitMonitorId = target?.monitorId ?? inferMonitorId(target?.parentSurface, currentOutputs);
+    const explicitMonitorId =
+      target?.monitorId ?? inferMonitorId(target?.parentSurface, currentOutputs);
     if (explicitMonitorId) recordActiveMonitor(explicitMonitorId);
     if (target?.parentSurface !== undefined && target.anchorRect !== undefined) {
       return {
@@ -442,13 +540,18 @@ export function createShellStore(): ShellStore {
         ...(explicitMonitorId ? { monitorId: explicitMonitorId } : {}),
       };
     }
-    return defaultPanelAnchor(id, currentOutputs, explicitMonitorId ?? overlayMonitorId(fallbackOverlay, currentOutputs));
+    return defaultPanelAnchor(
+      id,
+      currentOutputs,
+      explicitMonitorId ?? overlayMonitorId(fallbackOverlay, currentOutputs),
+    );
   }
   const isLocked = () => isSessionLockActive(topics?.sessionLock.data());
   const togglePanel = (id: PanelId, target?: PanelAnchor) => {
     if (isLocked()) return;
     const currentOutputs = monitors();
-    const explicitMonitorId = target?.monitorId ?? inferMonitorId(target?.parentSurface, currentOutputs);
+    const explicitMonitorId =
+      target?.monitorId ?? inferMonitorId(target?.parentSurface, currentOutputs);
     if (explicitMonitorId) recordActiveMonitor(explicitMonitorId);
     const overviewHandler = id === "overview" ? overviewHandlers.at(-1)?.run : undefined;
     if (overviewHandler) {
@@ -463,10 +566,13 @@ export function createShellStore(): ShellStore {
     if (id === "launcher" || id === "overview" || id === "clipboard") {
       lastCompositorDismiss = null;
       setBarPopupGrab(true);
-      setOverlay(active => {
+      setOverlay((active) => {
         const resolved = resolveAnchor(target, id, active);
-        if (active?.kind === "panel" && active.target.id === id
-          && (target === undefined || active.target.parentSurface === resolved.parentSurface)) {
+        if (
+          active?.kind === "panel" &&
+          active.target.id === id &&
+          (target === undefined || active.target.parentSurface === resolved.parentSurface)
+        ) {
           return null;
         }
         return { kind: "panel", target: { ...resolved, id } };
@@ -475,54 +581,72 @@ export function createShellStore(): ShellStore {
     }
     const { current, recent, effective } = readOverlayTransition();
     const resolved = resolveAnchor(target, id, effective);
-    if (effective?.kind === "panel" && effective.target.id === id
-      && (target === undefined || effective.target.parentSurface === resolved.parentSurface)) {
+    if (
+      effective?.kind === "panel" &&
+      effective.target.id === id &&
+      (target === undefined || effective.target.parentSurface === resolved.parentSurface)
+    ) {
       clearOverlayWithGrab();
       return;
     }
-    const inPlace = current?.kind === "panel"
-      && current.target.id === id
-      && current.target.parentSurface === resolved.parentSurface;
+    const inPlace =
+      current?.kind === "panel" &&
+      current.target.id === id &&
+      current.target.parentSurface === resolved.parentSurface;
     commitBarOverlay({ kind: "panel", target: { ...resolved, id } }, inPlace, recent, current);
   };
   const toggleQuickSettingsPage = (page: QuickSettingsPageId, target?: PanelAnchor) => {
     if (isLocked()) return;
     const { current, recent, effective } = readOverlayTransition();
     const resolved = resolveAnchor(target, "quick-settings", effective);
-    const effectiveQsPage = current ? quickSettingsPage() : (recent?.quickSettingsPage ?? quickSettingsPage());
-    const sameSurfaceOpen = effective?.kind === "panel"
-      && effective.target.id === "quick-settings"
-      && (target === undefined || effective.target.parentSurface === resolved.parentSurface);
+    const effectiveQsPage = current
+      ? quickSettingsPage()
+      : (recent?.quickSettingsPage ?? quickSettingsPage());
+    const sameSurfaceOpen =
+      effective?.kind === "panel" &&
+      effective.target.id === "quick-settings" &&
+      (target === undefined || effective.target.parentSurface === resolved.parentSurface);
     if (sameSurfaceOpen && effectiveQsPage === page) {
       clearOverlayWithGrab();
       return;
     }
-    const inPlace = current?.kind === "panel"
-      && current.target.id === "quick-settings"
-      && current.target.parentSurface === resolved.parentSurface;
+    const inPlace =
+      current?.kind === "panel" &&
+      current.target.id === "quick-settings" &&
+      current.target.parentSurface === resolved.parentSurface;
     setQuickSettingsPage(page);
     setPendingQuickSettingsSubpage(page === "main" ? null : page);
-    commitBarOverlay({ kind: "panel", target: { ...resolved, id: "quick-settings" } }, inPlace, recent, current);
+    commitBarOverlay(
+      { kind: "panel", target: { ...resolved, id: "quick-settings" } },
+      inPlace,
+      recent,
+      current,
+    );
   };
   const closeOverlay = (kind: BarOverlay["kind"]) => {
     if (overlay()?.kind !== kind) return;
     clearOverlayWithGrab();
   };
-  const togglePluginPanel = (instanceId: string, monitorId?: string, pluginId?: string): boolean => {
+  const togglePluginPanel = (
+    instanceId: string,
+    monitorId?: string,
+    pluginId?: string,
+  ): boolean => {
     if (isLocked()) return false;
     if (monitorId) recordActiveMonitor(monitorId);
     const { current, recent, effective } = readOverlayTransition();
     if (
-      effective?.kind === "plugin"
-      && effective.instanceId === instanceId
-      && (monitorId === undefined || effective.monitorId === monitorId)
+      effective?.kind === "plugin" &&
+      effective.instanceId === instanceId &&
+      (monitorId === undefined || effective.monitorId === monitorId)
     ) {
       clearOverlayWithGrab();
       return false;
     }
-    const inPlace = current?.kind === "plugin"
-      && current.instanceId === instanceId
-      && current.monitorId === monitorId;
+    const inPlace =
+      current?.kind === "plugin" &&
+      current.instanceId === instanceId &&
+      current.monitorId === monitorId;
     commitBarOverlay(
       {
         kind: "plugin",
@@ -541,9 +665,7 @@ export function createShellStore(): ShellStore {
   const requestPowerDialog = (action: PowerConfirmAction, monitorId?: string) => {
     const currentOutputs = monitors();
     const active = overlay();
-    const targetMonitorId = monitorId
-      ?? overlayMonitorId(active, currentOutputs)
-      ?? null;
+    const targetMonitorId = monitorId ?? overlayMonitorId(active, currentOutputs) ?? null;
     if (targetMonitorId) recordActiveMonitor(targetMonitorId);
     setPowerDialogMonitorId(targetMonitorId);
     clearOverlayWithGrab();
@@ -568,28 +690,38 @@ export function createShellStore(): ShellStore {
   const [pluginBarWidgets, setPluginBarWidgets] = createSignal<readonly PluginBarWidgetSlot[]>([]);
   function registerPluginBarWidget(slot: PluginBarWidgetSlot): () => void {
     const registration = { ...slot };
-    setPluginBarWidgets(slots => [...slots, registration]);
-    return () => setPluginBarWidgets(slots => slots.includes(registration)
-      ? slots.filter(candidate => candidate !== registration)
-      : slots);
+    setPluginBarWidgets((slots) => [...slots, registration]);
+    return () =>
+      setPluginBarWidgets((slots) =>
+        slots.includes(registration)
+          ? slots.filter((candidate) => candidate !== registration)
+          : slots,
+      );
   }
 
-  const [pluginSettingsPages, setPluginSettingsPages] = createSignal<readonly PluginSettingsPageEntry[]>([]);
+  const [pluginSettingsPages, setPluginSettingsPages] = createSignal<
+    readonly PluginSettingsPageEntry[]
+  >([]);
   function registerPluginSettingsPage(page: PluginSettingsPageEntry): () => void {
     const registration = { ...page };
-    setPluginSettingsPages(pages => [...pages, registration]);
-    return () => setPluginSettingsPages(pages => pages.includes(registration)
-      ? pages.filter(candidate => candidate !== registration)
-      : pages);
+    setPluginSettingsPages((pages) => [...pages, registration]);
+    return () =>
+      setPluginSettingsPages((pages) =>
+        pages.includes(registration)
+          ? pages.filter((candidate) => candidate !== registration)
+          : pages,
+      );
   }
 
-  const [pluginRuntimeErrors, setPluginRuntimeErrors] = createSignal<Readonly<Record<string, readonly PluginRuntimeError[]>>>({});
+  const [pluginRuntimeErrors, setPluginRuntimeErrors] = createSignal<
+    Readonly<Record<string, readonly PluginRuntimeError[]>>
+  >({});
   function reportPluginRuntimeError(entry: PluginRuntimeError): void {
     if (disposed) return;
-    setPluginRuntimeErrors(prev => {
+    setPluginRuntimeErrors((prev) => {
       const existing = prev[entry.pluginId] ?? [];
       const key = entry.instanceId ?? entry.entryId;
-      const filtered = existing.filter(item => (item.instanceId ?? item.entryId) !== key);
+      const filtered = existing.filter((item) => (item.instanceId ?? item.entryId) !== key);
       return {
         ...prev,
         [entry.pluginId]: [...filtered, entry],
@@ -602,7 +734,7 @@ export function createShellStore(): ShellStore {
       setPluginRuntimeErrors({});
       return;
     }
-    setPluginRuntimeErrors(prev => {
+    setPluginRuntimeErrors((prev) => {
       const existing = prev[pluginId];
       if (!existing) return prev;
       if (key === undefined) {
@@ -610,7 +742,7 @@ export function createShellStore(): ShellStore {
         delete next[pluginId];
         return next;
       }
-      const remaining = existing.filter(item => (item.instanceId ?? item.entryId) !== key);
+      const remaining = existing.filter((item) => (item.instanceId ?? item.entryId) !== key);
       if (remaining.length === existing.length) return prev;
       const next = { ...prev };
       if (remaining.length === 0) delete next[pluginId];
@@ -634,7 +766,8 @@ export function createShellStore(): ShellStore {
   }
 
   const [systemMonitorWindowOpen, setSystemMonitorWindowOpen] = createSignal(false);
-  const [systemMonitorWindowTab, setSystemMonitorWindowTab] = createSignal<SystemMonitorTab>("overview");
+  const [systemMonitorWindowTab, setSystemMonitorWindowTab] =
+    createSignal<SystemMonitorTab>("overview");
   function openSystemMonitorWindow(tab?: SystemMonitorTab): void {
     if (tab) setSystemMonitorWindowTab(tab);
     clearOverlayWithGrab();
@@ -664,9 +797,15 @@ export function createShellStore(): ShellStore {
     );
   }
 
-  function open(path: string | null, name: string, onConnected?: (client: ZShellClient) => Effect.Effect<void, BusError>) {
+  function open(
+    path: string | null,
+    name: string,
+    onConnected?: (client: ZShellClient) => Effect.Effect<void, BusError>,
+  ) {
     const [client, setClient] = createSignal<ZShellClient>();
-    const [status, setStatus] = createSignal<SocketStatus>(path === null ? "disconnected" : "connecting");
+    const [status, setStatus] = createSignal<SocketStatus>(
+      path === null ? "disconnected" : "connecting",
+    );
     const hello = () => client()?.helloInfo;
     if (path === null) return { client, status, hello, close: undefined };
 
@@ -681,7 +820,7 @@ export function createShellStore(): ShellStore {
     };
 
     const connectAttempt = Effect.scoped(
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         let ready = false;
         const { client: connected, closed } = yield* connectClientScoped(
           () => runWithOwner(null, () => createZguiSocketTransport(socketPath, { onError })),
@@ -701,17 +840,15 @@ export function createShellStore(): ShellStore {
             Effect.sync(() => {
               if (!ready || disposed || ownerClosed) return;
               setClient(undefined);
-              setStatus(previous => previous === "error" ? previous : "disconnected");
+              setStatus((previous) => (previous === "error" ? previous : "disconnected"));
             }),
           ),
         );
       }),
-    ).pipe(
-      Effect.catch((error) => Effect.sync(() => onError(error))),
-    );
+    ).pipe(Effect.catch((error) => Effect.sync(() => onError(error))));
 
     const supervisor = shellServiceRuntime.fork(
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         while (!disposed && !ownerClosed) {
           yield* connectAttempt;
           if (disposed || ownerClosed || !wasReady) break;
@@ -729,12 +866,22 @@ export function createShellStore(): ShellStore {
     return { client, status, hello, close };
   }
 
-  const { client: publicClient, status: publicStatus, hello: publicHello, close: closePublic } = open(publicSocket, "z-shell-ui");
-  const { client: hostClient, status: hostStatus, hello: hostHello, close: closeHost } = open(hostSocket, "z-shell-host", connected =>
+  const {
+    client: publicClient,
+    status: publicStatus,
+    hello: publicHello,
+    close: closePublic,
+  } = open(publicSocket, "z-shell-ui");
+  const {
+    client: hostClient,
+    status: hostStatus,
+    hello: hostHello,
+    close: closeHost,
+  } = open(hostSocket, "z-shell-host", (connected) =>
     // Complete Host session registration before services can use the connection.
-    invokeCommandEffect(connected, "host.session-register", [], { ui_session_generation: getSessionGeneration() }).pipe(
-      Effect.asVoid,
-    ),
+    invokeCommandEffect(connected, "host.session-register", [], {
+      ui_session_generation: getSessionGeneration(),
+    }).pipe(Effect.asVoid),
   );
   let disposeTopics: (() => void) | undefined;
   onCleanup(() => {
@@ -745,87 +892,119 @@ export function createShellStore(): ShellStore {
     disposeTopics?.();
   });
 
-  function subscribeOsd<T>(topic: string, compare: (current: T, previous: T) => void): TopicState<T> {
+  function subscribeOsd<T>(
+    topic: string,
+    compare: (current: T, previous: T) => void,
+  ): TopicState<T> {
     let previous: T | undefined;
-    const reset = () => { previous = undefined; };
+    const reset = () => {
+      previous = undefined;
+    };
     const state = useTopic<T>(publicClient, topic, {
       onLiveUpdate({ data }) {
         const lastSeen = previous;
         previous = data;
         if (lastSeen !== undefined) compare(data, lastSeen);
       },
-      onBaselineUpdate({ data }) { previous = data; },
+      onBaselineUpdate({ data }) {
+        previous = data;
+      },
       onRemoved: reset,
       onReset: reset,
     });
     // Initial subscribe snapshots are only exposed through data(). Update
     // callbacks also remember samples synchronously, before Solid flushes.
-    createEffect(state.data, data => { previous = data; });
+    createEffect(state.data, (data) => {
+      previous = data;
+    });
     return state;
   }
 
   // Solid disposes child effects first. Close the bus before topic cleanup to
   // avoid sending an unsubscribe on a connection that is about to disappear.
   let topics!: ShellTopics;
-  disposeTopics = runWithOwner(null, () => mountOwned(() => {
-    topics = {
-      theme: useTopic<ThemeTopicSnapshot>(publicClient, "theme"),
-      settings: useTopic<PublicSettingsSummary>(publicClient, "settings"),
-      wallpaper: useTopic<WallpaperSnapshot>(publicClient, "wallpaper"),
-      outputs: useTopic<WaylandOutputsSnapshot>(publicClient, "wayland.outputs"),
-      workspaces: useTopic<WaylandWorkspacesSnapshot>(publicClient, "wayland.workspaces"),
-      windows: useTopic<WaylandWindowsSnapshot>(publicClient, "wayland.windows"),
-      media: useTopic<DesktopMediaSnapshot>(publicClient, "desktop.media"),
-      tray: useTopic<DesktopTraySnapshot>(publicClient, "desktop.tray"),
-      notifications: useTopic<DesktopNotificationsSnapshot>(publicClient, "desktop.notifications"),
-      ime: subscribeOsd<DesktopImeSnapshot>("desktop.ime", (current, previous) => {
-        const im = current.active_im;
-        if (current.switch_osd === true && im &&
-          (im.unique_name !== previous.active_im?.unique_name || im.short_label !== previous.active_im?.short_label)) {
-          showOsd({ kind: "ime", label: im.label || im.short_label });
-        }
-      }),
-      audio: subscribeOsd<SystemAudioSnapshot>("system.audio", (current, previous) => {
-        const sink = current.sinks.find(device => device.name === current.default_sink);
-        const lastSink = previous.sinks.find(device => device.name === previous.default_sink);
-        if (!sink || !lastSink) return;
-        const { volume, muted } = sink;
-        if (muted !== lastSink.muted) {
-          showOsd({ kind: "mute", label: muted ? "Muted" : "Unmuted", value: Math.round(volume * 100), muted });
-        } else if (volume !== lastSink.volume) {
-          showOsd({ kind: "volume", label: "Volume", value: Math.round(volume * 100), muted });
-        }
-      }),
-      privacy: useTopic<SystemPrivacySnapshot>(publicClient, "system.privacy"),
-      network: useTopic<SystemNetworkSnapshot>(publicClient, "system.network"),
-      bluetooth: useTopic<SystemBluetoothSnapshot>(publicClient, "system.bluetooth"),
-      power: useTopic<SystemPowerSnapshot>(publicClient, "system.power"),
-      clipboard: useTopic<ClipboardSnapshot>(publicClient, "clipboard"),
-      brightness: subscribeOsd<SystemBrightnessSnapshot>("system.brightness", (current, previous) => {
-        const device = current.devices[0];
-        const lastDevice = previous.devices[0];
-        if (!device || !lastDevice || device.max_brightness <= 0 || lastDevice.max_brightness <= 0) return;
-        const ratio = device.brightness / device.max_brightness;
-        if (ratio !== lastDevice.brightness / lastDevice.max_brightness) {
-          showOsd({ kind: "brightness", label: "Brightness", value: Math.round(ratio * 100) });
-        }
-      }),
-      telemetry: useTopic<SystemTelemetrySnapshot>(publicClient, "system.telemetry"),
-      user: useTopic<SystemUserSnapshot>(publicClient, "system.user"),
-      idle: useTopic<IdleSnapshot>(publicClient, "session.idle"),
-      apps: useTopic<DesktopAppsSnapshot>(publicClient, "desktop.apps"),
-      imePanel: useTopic<DesktopImePanelSnapshot>(publicClient, "desktop.ime.panel"),
-      sessionLock: useTopic<LockSnapshot>(publicClient, "session.lock"),
-      polkit: useTopic<PolkitSnapshot>(publicClient, "session.polkit"),
-    };
-    createEffect(() => topics.settings.data()?.theme.motion_scheme, setGlobalMotionScheme);
-    createEffect(
-      () => isSessionLockActive(topics.sessionLock.data()),
-      locked => {
-        if (locked) clearOverlayWithGrab();
-      },
-    );
-  }));
+  disposeTopics = runWithOwner(null, () =>
+    mountOwned(() => {
+      topics = {
+        theme: useTopic<ThemeTopicSnapshot>(publicClient, "theme"),
+        settings: useTopic<PublicSettingsSummary>(publicClient, "settings"),
+        wallpaper: useTopic<WallpaperSnapshot>(publicClient, "wallpaper"),
+        outputs: useTopic<WaylandOutputsSnapshot>(publicClient, "wayland.outputs"),
+        workspaces: useTopic<WaylandWorkspacesSnapshot>(publicClient, "wayland.workspaces"),
+        windows: useTopic<WaylandWindowsSnapshot>(publicClient, "wayland.windows"),
+        media: useTopic<DesktopMediaSnapshot>(publicClient, "desktop.media"),
+        tray: useTopic<DesktopTraySnapshot>(publicClient, "desktop.tray"),
+        notifications: useTopic<DesktopNotificationsSnapshot>(
+          publicClient,
+          "desktop.notifications",
+        ),
+        ime: subscribeOsd<DesktopImeSnapshot>("desktop.ime", (current, previous) => {
+          const im = current.active_im;
+          if (
+            current.switch_osd === true &&
+            im &&
+            (im.unique_name !== previous.active_im?.unique_name ||
+              im.short_label !== previous.active_im?.short_label)
+          ) {
+            showOsd({ kind: "ime", label: im.label || im.short_label });
+          }
+        }),
+        audio: subscribeOsd<SystemAudioSnapshot>("system.audio", (current, previous) => {
+          const sink = current.sinks.find((device) => device.name === current.default_sink);
+          const lastSink = previous.sinks.find((device) => device.name === previous.default_sink);
+          if (!sink || !lastSink) return;
+          const { volume, muted } = sink;
+          if (muted !== lastSink.muted) {
+            showOsd({
+              kind: "mute",
+              label: muted ? "Muted" : "Unmuted",
+              value: Math.round(volume * 100),
+              muted,
+            });
+          } else if (volume !== lastSink.volume) {
+            showOsd({ kind: "volume", label: "Volume", value: Math.round(volume * 100), muted });
+          }
+        }),
+        privacy: useTopic<SystemPrivacySnapshot>(publicClient, "system.privacy"),
+        network: useTopic<SystemNetworkSnapshot>(publicClient, "system.network"),
+        bluetooth: useTopic<SystemBluetoothSnapshot>(publicClient, "system.bluetooth"),
+        power: useTopic<SystemPowerSnapshot>(publicClient, "system.power"),
+        clipboard: useTopic<ClipboardSnapshot>(publicClient, "clipboard"),
+        brightness: subscribeOsd<SystemBrightnessSnapshot>(
+          "system.brightness",
+          (current, previous) => {
+            const device = current.devices[0];
+            const lastDevice = previous.devices[0];
+            if (
+              !device ||
+              !lastDevice ||
+              device.max_brightness <= 0 ||
+              lastDevice.max_brightness <= 0
+            )
+              return;
+            const ratio = device.brightness / device.max_brightness;
+            if (ratio !== lastDevice.brightness / lastDevice.max_brightness) {
+              showOsd({ kind: "brightness", label: "Brightness", value: Math.round(ratio * 100) });
+            }
+          },
+        ),
+        telemetry: useTopic<SystemTelemetrySnapshot>(publicClient, "system.telemetry"),
+        user: useTopic<SystemUserSnapshot>(publicClient, "system.user"),
+        idle: useTopic<IdleSnapshot>(publicClient, "session.idle"),
+        apps: useTopic<DesktopAppsSnapshot>(publicClient, "desktop.apps"),
+        imePanel: useTopic<DesktopImePanelSnapshot>(publicClient, "desktop.ime.panel"),
+        sessionLock: useTopic<LockSnapshot>(publicClient, "session.lock"),
+        polkit: useTopic<PolkitSnapshot>(publicClient, "session.polkit"),
+      };
+      createEffect(() => topics.settings.data()?.theme.motion_scheme, setGlobalMotionScheme);
+      createEffect(
+        () => isSessionLockActive(topics.sessionLock.data()),
+        (locked) => {
+          if (locked) clearOverlayWithGrab();
+        },
+      );
+    }),
+  );
 
   onControlMessage((args): JsonValue | undefined => {
     switch (args[0]) {
@@ -835,7 +1014,7 @@ export function createShellStore(): ShellStore {
           hostStatus: hostStatus(),
           themeDark: topics.theme.data()?.dark ?? true,
           daemonVersion: publicHello()?.daemon_version ?? hostHello()?.daemon_version ?? null,
-          monitors: monitors().map(monitor => monitor.name),
+          monitors: monitors().map((monitor) => monitor.name),
           activePanel: activePanel(),
         };
       case "ping":
@@ -843,10 +1022,10 @@ export function createShellStore(): ShellStore {
       case "layer-namespaces":
         return getMountedShellLayerNamespaces();
       case "panel": {
-        const panel = PANEL_IDS.find(id => id === args[1]);
+        const panel = PANEL_IDS.find((id) => id === args[1]);
         if (args[1] === "close" || panel !== undefined) {
           // Solid commits signal writes after the callback unless we flush before replying.
-          flush(() => panel === undefined ? clearOverlayWithGrab() : togglePanel(panel));
+          flush(() => (panel === undefined ? clearOverlayWithGrab() : togglePanel(panel)));
           return { activePanel: activePanel() };
         }
         break;
@@ -857,7 +1036,9 @@ export function createShellStore(): ShellStore {
           flush(closeSettingsWindow);
           return { settingsWindowOpen: false };
         }
-        flush(() => openSettingsWindow(typeof action === "string" && action !== "open" ? action : undefined));
+        flush(() =>
+          openSettingsWindow(typeof action === "string" && action !== "open" ? action : undefined),
+        );
         return { settingsWindowOpen: settingsWindowOpen(), settingsWindowTab: settingsWindowTab() };
       }
       case "monitor": {
@@ -867,7 +1048,10 @@ export function createShellStore(): ShellStore {
           return { systemMonitorWindowOpen: false };
         }
         flush(() => openSystemMonitorWindow(isSystemMonitorTab(action) ? action : undefined));
-        return { systemMonitorWindowOpen: systemMonitorWindowOpen(), systemMonitorWindowTab: systemMonitorWindowTab() };
+        return {
+          systemMonitorWindowOpen: systemMonitorWindowOpen(),
+          systemMonitorWindowTab: systemMonitorWindowTab(),
+        };
       }
       case "power": {
         const action = args[1];
@@ -875,7 +1059,13 @@ export function createShellStore(): ShellStore {
           flush(closePowerDialog);
           return { pendingPowerAction: null };
         }
-        if (action === "lock" || action === "suspend" || action === "reboot" || action === "poweroff" || action === "logout") {
+        if (
+          action === "lock" ||
+          action === "suspend" ||
+          action === "reboot" ||
+          action === "poweroff" ||
+          action === "logout"
+        ) {
           flush(() => requestPowerDialog(action));
           return { pendingPowerAction: pendingPowerAction() };
         }
@@ -885,17 +1075,26 @@ export function createShellStore(): ShellStore {
   });
 
   return {
-    monitors, activeMonitor, powerDialogMonitor, recordActiveMonitor,
-    notificationAnchor: output => notificationAnchors().get(output),
+    monitors,
+    activeMonitor,
+    powerDialogMonitor,
+    recordActiveMonitor,
+    notificationAnchor: (output) => notificationAnchors().get(output),
     setNotificationAnchor(output, rect) {
-      setNotificationAnchors(previous => {
+      setNotificationAnchors((previous) => {
         const next = new Map(previous);
         if (rect) next.set(output, rect);
         else next.delete(output);
         return next;
       });
     },
-    publicClient, hostClient, publicStatus, hostStatus, publicHello, hostHello, lastError,
+    publicClient,
+    hostClient,
+    publicStatus,
+    hostStatus,
+    publicHello,
+    hostHello,
+    lastError,
     ...topics,
     invokePublic: (name, payload) => invoke(publicClient(), name, payload),
     invokeHost: (name, payload) => invoke(hostClient(), name, payload),
@@ -924,16 +1123,22 @@ export function createShellStore(): ShellStore {
     setQuickSettingsPage,
     toggleQuickSettingsPage,
     pendingQuickSettingsSubpage,
-    openQuickSettingsSubpage: page => {
+    openQuickSettingsSubpage: (page) => {
       if (isLocked()) return;
       const { current, recent, effective } = readOverlayTransition();
       const resolved = resolveAnchor(undefined, "quick-settings", effective);
-      const inPlace = current?.kind === "panel"
-        && current.target.id === "quick-settings"
-        && current.target.parentSurface === resolved.parentSurface;
+      const inPlace =
+        current?.kind === "panel" &&
+        current.target.id === "quick-settings" &&
+        current.target.parentSurface === resolved.parentSurface;
       setQuickSettingsPage(page);
       setPendingQuickSettingsSubpage(page);
-      commitBarOverlay({ kind: "panel", target: { ...resolved, id: "quick-settings" } }, inPlace, recent, current);
+      commitBarOverlay(
+        { kind: "panel", target: { ...resolved, id: "quick-settings" } },
+        inPlace,
+        recent,
+        current,
+      );
     },
     consumeQuickSettingsSubpage: () => {
       const next = pendingQuickSettingsSubpage();
@@ -952,9 +1157,10 @@ export function createShellStore(): ShellStore {
       if (isLocked()) return;
       if (monitorId) recordActiveMonitor(monitorId);
       const { current, recent } = readOverlayTransition();
-      const inPlace = current?.kind === "plugin"
-        && current.instanceId === instanceId
-        && current.monitorId === monitorId;
+      const inPlace =
+        current?.kind === "plugin" &&
+        current.instanceId === instanceId &&
+        current.monitorId === monitorId;
       commitBarOverlay(
         {
           kind: "plugin",
@@ -969,24 +1175,28 @@ export function createShellStore(): ShellStore {
     },
     closePluginPanel: () => closeOverlay("plugin"),
     activeTrayMenu,
-    openTrayMenu: target => {
+    openTrayMenu: (target) => {
       if (isLocked()) return;
       const monitorId = target.monitorId ?? inferMonitorId(target.parentSurface, monitors());
       if (monitorId) recordActiveMonitor(monitorId);
       const { current, recent } = readOverlayTransition();
-      const inPlace = current?.kind === "tray"
-        && current.target.itemId === target.itemId
-        && current.target.parentSurface === target.parentSurface;
+      const inPlace =
+        current?.kind === "tray" &&
+        current.target.itemId === target.itemId &&
+        current.target.parentSurface === target.parentSurface;
       commitBarOverlay({ kind: "tray", target }, inPlace, recent, current);
     },
     closeTrayMenu: () => closeOverlay("tray"),
     activeTrayOverflow,
-    openTrayOverflow: target => {
+    openTrayOverflow: (target) => {
       if (isLocked()) return;
       const monitorId = target.monitorId ?? inferMonitorId(target.parentSurface, monitors());
       if (monitorId) recordActiveMonitor(monitorId);
       const { current, recent, effective } = readOverlayTransition();
-      if (effective?.kind === "tray-overflow" && effective.target.parentSurface === target.parentSurface) {
+      if (
+        effective?.kind === "tray-overflow" &&
+        effective.target.parentSurface === target.parentSurface
+      ) {
         clearOverlayWithGrab();
         return;
       }
@@ -994,12 +1204,13 @@ export function createShellStore(): ShellStore {
     },
     closeTrayOverflow: () => closeOverlay("tray-overflow"),
     activeImeMenu,
-    openImeMenu: target => {
+    openImeMenu: (target) => {
       if (isLocked()) return;
       const monitorId = target.monitorId ?? inferMonitorId(target.parentSurface, monitors());
       if (monitorId) recordActiveMonitor(monitorId);
       const { current, recent } = readOverlayTransition();
-      const inPlace = current?.kind === "ime" && current.target.parentSurface === target.parentSurface;
+      const inPlace =
+        current?.kind === "ime" && current.target.parentSurface === target.parentSurface;
       commitBarOverlay({ kind: "ime", target }, inPlace, recent, current);
     },
     closeImeMenu: () => closeOverlay("ime"),
@@ -1047,15 +1258,15 @@ export function usePinnedOutput<K = true>(
   preferredConnector?: Accessor<string | undefined>,
 ): Accessor<string | null> {
   const { monitors, activeMonitor } = useShellStore();
-  const pinned = createMemo<PinnedOutputState<K>>(previous => {
+  const pinned = createMemo<PinnedOutputState<K>>((previous) => {
     const key = sessionKey() ?? null;
-    return resolvePinnedOutput(
-      previous,
-      key,
-      key === null ? [] : monitors(),
-      () => untrack(() => {
+    return resolvePinnedOutput(previous, key, key === null ? [] : monitors(), () =>
+      untrack(() => {
         const connector = preferredConnector?.();
-        const preferred = connector && connector !== "active" ? monitors().find(m => m.name === connector) : undefined;
+        const preferred =
+          connector && connector !== "active"
+            ? monitors().find((m) => m.name === connector)
+            : undefined;
         return (preferred ?? activeMonitor())?.id ?? null;
       }),
     );

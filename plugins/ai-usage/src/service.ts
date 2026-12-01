@@ -46,7 +46,11 @@ export interface AiUsageSnapshot {
   readonly quotas: readonly QuotaEntry[];
   readonly codexResets: CodexResets | null;
   readonly updatedAt: number | null;
-  readonly lastError: { readonly source: PollSource; readonly code: ErrorCode; readonly message: string } | null;
+  readonly lastError: {
+    readonly source: PollSource;
+    readonly code: ErrorCode;
+    readonly message: string;
+  } | null;
   readonly stale: boolean;
   readonly offlineBlocked: boolean;
   readonly backoffMs: number;
@@ -102,14 +106,22 @@ export const defaultAiUsageHostLayer: Layer.Layer<AiUsageHost> = Layer.succeed(A
   execCommand: (cmd, args) =>
     Effect.callback((resume) => {
       if (!host.__zguiServices) {
-        resume(Effect.fail(new AiUsageRequestError({ source: "command", cause: new Error("zgui-js command service unavailable") })));
+        resume(
+          Effect.fail(
+            new AiUsageRequestError({
+              source: "command",
+              cause: new Error("zgui-js command service unavailable"),
+            }),
+          ),
+        );
         return;
       }
       const request = host.__zguiServices.spawnCommand(cmd, args);
       let cancelled = false;
       void request.promise.then(
         (result) => resume(Effect.succeed(result)),
-        (cause: unknown) => resume(Effect.fail(new AiUsageRequestError({ source: "command", cause }))),
+        (cause: unknown) =>
+          resume(Effect.fail(new AiUsageRequestError({ source: "command", cause }))),
       );
       return Effect.sync(() => {
         if (cancelled) return;
@@ -119,7 +131,9 @@ export const defaultAiUsageHostLayer: Layer.Layer<AiUsageHost> = Layer.succeed(A
     }),
   fetchJson: () =>
     // zgui-js has no HTTP host service. A composition enabling the feed supplies an HTTP adapter.
-    Effect.fail(new AiUsageRequestError({ source: "network", cause: new Error("HTTP adapter unavailable") })),
+    Effect.fail(
+      new AiUsageRequestError({ source: "network", cause: new Error("HTTP adapter unavailable") }),
+    ),
 });
 
 const BACKOFF_CAP_MS = 3_600_000;
@@ -135,7 +149,7 @@ function clampPercent(value: unknown): number | null {
     : null;
 }
 
-const parseQuotas = Effect.fnUntraced(function*(
+const parseQuotas = Effect.fnUntraced(function* (
   result: CommandResult | string,
 ): Effect.fn.Return<QuotaEntry[], AiUsageInvalidResponseError | AiUsageRequestError> {
   if (!Predicate.isString(result) && result.status !== 0) {
@@ -153,7 +167,8 @@ const parseQuotas = Effect.fnUntraced(function*(
   }
   const quotas: QuotaEntry[] = [];
   for (const item of raw.entries as unknown[]) {
-    if (!Predicate.isObject(item)) return yield* new AiUsageInvalidResponseError({ source: "command" });
+    if (!Predicate.isObject(item))
+      return yield* new AiUsageInvalidResponseError({ source: "command" });
     const provider = nonEmptyText(item.id);
     if (!provider) return yield* new AiUsageInvalidResponseError({ source: "command" });
     const status = nonEmptyText(item.status) ?? "unknown";
@@ -172,7 +187,8 @@ const parseQuotas = Effect.fnUntraced(function*(
       });
     }
     for (const metricItem of metrics) {
-      if (!Predicate.isObject(metricItem)) return yield* new AiUsageInvalidResponseError({ source: "command" });
+      if (!Predicate.isObject(metricItem))
+        return yield* new AiUsageInvalidResponseError({ source: "command" });
       const usedPercent = clampPercent(metricItem.percent);
       quotas.push({
         provider,
@@ -196,14 +212,19 @@ function parseResetEvent(value: unknown): CodexReset | null {
   };
 }
 
-const parseResets = Effect.fnUntraced(function*(
+const parseResets = Effect.fnUntraced(function* (
   value: unknown,
 ): Effect.fn.Return<CodexResets, AiUsageInvalidResponseError> {
-  if (!Predicate.isObject(value) || !Predicate.isObject(value.meta) || !Predicate.isObject(value.data)) {
+  if (
+    !Predicate.isObject(value) ||
+    !Predicate.isObject(value.meta) ||
+    !Predicate.isObject(value.data)
+  ) {
     return yield* new AiUsageInvalidResponseError({ source: "network" });
   }
   const { meta, data } = value;
-  if (meta.api_version !== "v1") return yield* new AiUsageInvalidResponseError({ source: "network" });
+  if (meta.api_version !== "v1")
+    return yield* new AiUsageInvalidResponseError({ source: "network" });
   const activeWatch = Predicate.isObject(data.active_watch) ? data.active_watch : undefined;
   return {
     latest: parseResetEvent(data.latest_reset),
@@ -257,7 +278,7 @@ export function createAiUsagePlugin(
       defaults: { refresh_seconds: 300, codex_resets_url: "", timeout_ms: 5000 },
     },
     setup(ctx) {
-      return Effect.gen(function*() {
+      return Effect.gen(function* () {
         const aiHost = yield* AiUsageHost;
         const scope = yield* Effect.scope;
         const { refresh_seconds, timeout_ms, codex_resets_url } = ctx.config;
@@ -276,7 +297,9 @@ export function createAiUsagePlugin(
           backoffMs: 0,
         };
         let activeRefresh: Deferred.Deferred<AiUsageSnapshot> | undefined;
-        let activeRemoteFiber: Fiber.Fiber<unknown, AiUsageRequestError | AiUsageTimeoutError> | undefined;
+        let activeRemoteFiber:
+          | Fiber.Fiber<unknown, AiUsageRequestError | AiUsageTimeoutError>
+          | undefined;
         let interruptedForOffline = false;
         let scheduledFiber: Fiber.Fiber<void> | undefined;
 
@@ -286,7 +309,7 @@ export function createAiUsagePlugin(
           fiber?.interruptUnsafe();
         };
 
-        const applyPolicy = Effect.fnUntraced(function*(
+        const applyPolicy = Effect.fnUntraced(function* (
           data: { readonly offline_mode?: boolean } | undefined,
         ) {
           offlineMode = data?.offline_mode !== false;
@@ -302,7 +325,7 @@ export function createAiUsagePlugin(
           }
         });
 
-        const fetchCodexResets = Effect.fnUntraced(function*() {
+        const fetchCodexResets = Effect.fnUntraced(function* () {
           interruptedForOffline = false;
           const remote = yield* Effect.forkChild(
             withSourceTimeout("network", timeout, aiHost.fetchJson(url, timeout)),
@@ -325,8 +348,8 @@ export function createAiUsagePlugin(
           return yield* Effect.failCause(exit.cause);
         });
 
-        const pollOnce = Effect.fnUntraced(function*() {
-          const outcome = yield* Effect.gen(function*() {
+        const pollOnce = Effect.fnUntraced(function* () {
+          const outcome = yield* Effect.gen(function* () {
             const commandOutput = yield* withSourceTimeout(
               "command",
               timeout,
@@ -365,7 +388,7 @@ export function createAiUsagePlugin(
           return snapshot;
         });
 
-        const scheduleNextPoll = Effect.fnUntraced(function*() {
+        const scheduleNextPoll = Effect.fnUntraced(function* () {
           cancelScheduledPoll();
           const delayMs = snapshot.backoffMs || interval;
           const fiber: Fiber.Fiber<void> = yield* Effect.forkIn(
@@ -382,7 +405,7 @@ export function createAiUsagePlugin(
           scheduledFiber = fiber;
         });
 
-        const refresh = Effect.fnUntraced(function*(): Effect.fn.Return<AiUsageSnapshot> {
+        const refresh = Effect.fnUntraced(function* (): Effect.fn.Return<AiUsageSnapshot> {
           if (activeRefresh) return yield* Deferred.await(activeRefresh);
           cancelScheduledPoll();
           const deferred = Deferred.makeUnsafe<AiUsageSnapshot>();

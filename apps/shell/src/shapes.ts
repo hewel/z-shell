@@ -20,7 +20,15 @@ function fmt(value: number): string {
  * around `(cx, cy)`. Lobe 0 starts at `-pi/2` (12 o'clock) so reflecting across `x = cx` is exact for all n.
  */
 export function rosettePath(spec: RosetteSpec): string {
-  const { lobes, cx, cy, outerRadius, innerRadius, outerTension = 1.15, innerTension = 0.85 } = spec;
+  const {
+    lobes,
+    cx,
+    cy,
+    outerRadius,
+    innerRadius,
+    outerTension = 1.15,
+    innerTension = 0.85,
+  } = spec;
   const count = lobes * 2;
   const step = Math.PI / lobes;
   const kappa = (4 / 3) * Math.tan(step / 4);
@@ -87,32 +95,80 @@ export const LOCK_MORPH_SHAPES = Object.freeze({
   Cookie4: {
     lobes: 4,
     viewBox: "0 0 24 24",
-    d: rosettePath({ lobes: 4, cx: 12, cy: 12, outerRadius: 10, innerRadius: 7.8, outerTension: 1.15, innerTension: 0.85 }),
+    d: rosettePath({
+      lobes: 4,
+      cx: 12,
+      cy: 12,
+      outerRadius: 10,
+      innerRadius: 7.8,
+      outerTension: 1.15,
+      innerTension: 0.85,
+    }),
   },
   Clover4: {
     lobes: 4,
     viewBox: "0 0 24 24",
-    d: rosettePath({ lobes: 4, cx: 12, cy: 12, outerRadius: 10, innerRadius: 5.8, outerTension: 1.35, innerTension: 0.7 }),
+    d: rosettePath({
+      lobes: 4,
+      cx: 12,
+      cy: 12,
+      outerRadius: 10,
+      innerRadius: 5.8,
+      outerTension: 1.35,
+      innerTension: 0.7,
+    }),
   },
   Sunny: {
     lobes: 8,
     viewBox: "0 0 24 24",
-    d: rosettePath({ lobes: 8, cx: 12, cy: 12, outerRadius: 10, innerRadius: 8.2, outerTension: 1.1, innerTension: 0.85 }),
+    d: rosettePath({
+      lobes: 8,
+      cx: 12,
+      cy: 12,
+      outerRadius: 10,
+      innerRadius: 8.2,
+      outerTension: 1.1,
+      innerTension: 0.85,
+    }),
   },
   Circle: {
     lobes: 4,
     viewBox: "0 0 24 24",
-    d: rosettePath({ lobes: 4, cx: 12, cy: 12, outerRadius: 9.5, innerRadius: 9.5, outerTension: 1, innerTension: 1 }),
+    d: rosettePath({
+      lobes: 4,
+      cx: 12,
+      cy: 12,
+      outerRadius: 9.5,
+      innerRadius: 9.5,
+      outerTension: 1,
+      innerTension: 1,
+    }),
   },
   Cookie6: {
     lobes: 6,
     viewBox: "0 0 24 24",
-    d: rosettePath({ lobes: 6, cx: 12, cy: 12, outerRadius: 10, innerRadius: 8, outerTension: 1.15, innerTension: 0.85 }),
+    d: rosettePath({
+      lobes: 6,
+      cx: 12,
+      cy: 12,
+      outerRadius: 10,
+      innerRadius: 8,
+      outerTension: 1.15,
+      innerTension: 0.85,
+    }),
   },
   Flower5: {
     lobes: 5,
     viewBox: "0 0 24 24",
-    d: rosettePath({ lobes: 5, cx: 12, cy: 12, outerRadius: 10, innerRadius: 6.4, outerTension: 1.25, innerTension: 0.75 }),
+    d: rosettePath({
+      lobes: 5,
+      cx: 12,
+      cy: 12,
+      outerRadius: 10,
+      innerRadius: 6.4,
+      outerTension: 1.25,
+      innerTension: 0.75,
+    }),
   },
 });
 

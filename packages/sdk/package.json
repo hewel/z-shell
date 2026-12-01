@@ -16,8 +16,14 @@
     "effect": "*"
   },
   "peerDependenciesMeta": {
-    "@hewel/zgui": { "optional": true },
-    "@hewel/zgui-services": { "optional": true },
-    "effect": { "optional": true }
+    "@hewel/zgui": {
+      "optional": true
+    },
+    "@hewel/zgui-services": {
+      "optional": true
+    },
+    "effect": {
+      "optional": true
+    }
   }
 }

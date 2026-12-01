@@ -10,7 +10,8 @@ export const zguiAiUsageHostLayer: Layer.Layer<AiUsageHost> = Layer.succeed(AiUs
       let cancelled = false;
       void request.promise.then(
         (result) => resume(Effect.succeed(result)),
-        (cause: unknown) => resume(Effect.fail(new AiUsageRequestError({ source: "command", cause }))),
+        (cause: unknown) =>
+          resume(Effect.fail(new AiUsageRequestError({ source: "command", cause }))),
       );
       return Effect.sync(() => {
         if (cancelled) return;
@@ -20,7 +21,9 @@ export const zguiAiUsageHostLayer: Layer.Layer<AiUsageHost> = Layer.succeed(AiUs
     }),
   fetchJson: () =>
     // The native host has no HTTP service; do not bypass its capability model.
-    Effect.fail(new AiUsageRequestError({ source: "network", cause: new Error("HTTP adapter unavailable") })),
+    Effect.fail(
+      new AiUsageRequestError({ source: "network", cause: new Error("HTTP adapter unavailable") }),
+    ),
 });
 
 export function createZguiAiUsagePlugin() {

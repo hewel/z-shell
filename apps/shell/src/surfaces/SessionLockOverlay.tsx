@@ -1,7 +1,26 @@
 import {
-  Button, For, Image, SessionLockSurface, Show, TextField, createDelay, createEffect, createMemo, createSignal, cx, flush,
-  focus, getSessionGeneration, onCleanup, requestSessionLock, useCapsLock,
-  type Accessor, type Monitor, type NativeChild, type NativeNode, type SessionLockRequest,
+  Button,
+  For,
+  Image,
+  SessionLockSurface,
+  Show,
+  TextField,
+  createDelay,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  flush,
+  focus,
+  getSessionGeneration,
+  onCleanup,
+  requestSessionLock,
+  useCapsLock,
+  type Accessor,
+  type Monitor,
+  type NativeChild,
+  type NativeNode,
+  type SessionLockRequest,
 } from "@hewel/zgui";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
@@ -14,7 +33,14 @@ import {
 } from "../motion.ts";
 import { LOCK_MORPH_SHAPES, SHELL_ROSETTE_CLIP_104, SHELL_ROSETTE_PATH } from "../shapes.ts";
 import { useShellStore } from "../store.ts";
-import { formatBarClock, formatFullDate, formatSurfaceName, resolveMonitorWallpaper, selectActiveMediaPlayer, type UnlockApproval } from "../topics.ts";
+import {
+  formatBarClock,
+  formatFullDate,
+  formatSurfaceName,
+  resolveMonitorWallpaper,
+  selectActiveMediaPlayer,
+  type UnlockApproval,
+} from "../topics.ts";
 import styles from "./SessionLockOverlay.module.css";
 
 type LockScope = { readonly lockId: number; readonly daemonId: string | undefined };
@@ -43,7 +69,12 @@ const MORPH_SEQUENCE = [
 ] as const;
 const MAX_VISIBLE_DOTS = 14;
 
-function MorphPasswordDot(props: { readonly d: string; readonly viewBox: string; readonly visible: Accessor<boolean>; readonly error?: Accessor<boolean> }): NativeChild {
+function MorphPasswordDot(props: {
+  readonly d: string;
+  readonly viewBox: string;
+  readonly visible: Accessor<boolean>;
+  readonly error?: Accessor<boolean>;
+}): NativeChild {
   const scheme = useMotionScheme();
   const presence = createPresence(() => props.visible(), {
     scheme,
@@ -64,9 +95,10 @@ function MorphPasswordDot(props: { readonly d: string; readonly viewBox: string;
         class={styles.morphDot}
         style={{
           opacity: Math.max(0, Math.min(1, presence.opacity())),
-          transform: scheme() === "reduced"
-            ? "none"
-            : `scale(${scale().toFixed(4)}) rotate(${deg().toFixed(1)}deg)`,
+          transform:
+            scheme() === "reduced"
+              ? "none"
+              : `scale(${scale().toFixed(4)}) rotate(${deg().toFixed(1)}deg)`,
         }}
       />
     </Show>
@@ -89,20 +121,30 @@ function LockScreen(props: {
     overrideScheme: "expressive",
     epsilon: SPRING_EPSILON.px,
   });
-  createEffect(() => props.controls.error(), err => {
-    if (err) shakeX.impulse(650);
+  createEffect(
+    () => props.controls.error(),
+    (err) => {
+      if (err) shakeX.impulse(650);
+    },
+  );
+  const activeWallpaper = createMemo(() =>
+    resolveMonitorWallpaper(wallpaper.data(), props.monitor().name),
+  );
+  const backdrop = useDaemonMedia(hostClient, () => activeWallpaper()?.media, {
+    fetchCommand: "wallpaper.fetch-blob",
   });
-  const activeWallpaper = createMemo(() => resolveMonitorWallpaper(wallpaper.data(), props.monitor().name));
-  const backdrop = useDaemonMedia(hostClient, () => activeWallpaper()?.media, { fetchCommand: "wallpaper.fetch-blob" });
   const playing = () => {
     const player = selectActiveMediaPlayer(media.data());
     return player?.playback_status === "playing" ? player : null;
   };
   const [field, setField] = createSignal<NativeNode>();
   const [passwordFocused, setPasswordFocused] = createSignal(false);
-  createEffect(() => props.primary() && !props.controls.disabled() ? field() : undefined, node => {
-    if (node) focus(node);
-  });
+  createEffect(
+    () => (props.primary() && !props.controls.disabled() ? field() : undefined),
+    (node) => {
+      if (node) focus(node);
+    },
+  );
   const dotSlots = Array.from({ length: MAX_VISIBLE_DOTS }, (_, index) => ({
     index,
     shape: MORPH_SEQUENCE[index % MORPH_SEQUENCE.length]!,
@@ -111,29 +153,41 @@ function LockScreen(props: {
 
   return (
     <box class={styles.lockRoot} style={{ opacity: Math.max(0, Math.min(1, entryFade())) }}>
-      <Show when={backdrop.src()}>{src => <>
-        <Image
-          ariaHidden
-          src={src()}
-          data-fit={activeWallpaper()?.fit === "center" ? "none" : activeWallpaper()?.fit ?? "cover"}
-          class={styles.backdropImage}
-        />
-        <box ariaHidden class={styles.backdropScrim} />
-      </>}</Show>
-      <Show when={power.data()?.battery}>{battery => {
-        const label = createMemo(() => {
-          const percentage = battery().percentage;
-          return percentage == null ? "—" : `${Math.round(percentage)}%`;
-        });
-        return (
-          <row testId={`lock-battery-${props.monitor().id}`} class={styles.batteryPill}>
-            <ShellIcon name={battery().state === "charging" ? "batteryCharging" : "battery"} size={18} color="var(--color-on-surface)" />
-            <text data-tabular="true" class={styles.batteryLabel}>
-              {label()}
-            </text>
-          </row>
-        );
-      }}</Show>
+      <Show when={backdrop.src()}>
+        {(src) => (
+          <>
+            <Image
+              ariaHidden
+              src={src()}
+              data-fit={
+                activeWallpaper()?.fit === "center" ? "none" : (activeWallpaper()?.fit ?? "cover")
+              }
+              class={styles.backdropImage}
+            />
+            <box ariaHidden class={styles.backdropScrim} />
+          </>
+        )}
+      </Show>
+      <Show when={power.data()?.battery}>
+        {(battery) => {
+          const label = createMemo(() => {
+            const percentage = battery().percentage;
+            return percentage == null ? "—" : `${Math.round(percentage)}%`;
+          });
+          return (
+            <row testId={`lock-battery-${props.monitor().id}`} class={styles.batteryPill}>
+              <ShellIcon
+                name={battery().state === "charging" ? "batteryCharging" : "battery"}
+                size={18}
+                color="var(--color-on-surface)"
+              />
+              <text data-tabular="true" class={styles.batteryLabel}>
+                {label()}
+              </text>
+            </row>
+          );
+        }}
+      </Show>
       <box class={styles.clockSection}>
         <text testId={`lock-clock-${props.monitor().id}`} class={styles.clockTime}>
           {props.clock().time}
@@ -142,10 +196,27 @@ function LockScreen(props: {
       </box>
       <box class={styles.authSection}>
         <box ariaHidden class={styles.avatarBox}>
-          <vector ariaHidden d={SHELL_ROSETTE_PATH} viewBox="0 0 64 64" class={styles.avatarRosette} />
-          <Show when={props.avatar()} fallback={
-            <ShellIcon name="person" size={46} color="var(--color-on-primary-container)" />
-          }>{src => <Image ariaHidden src={src()} class={styles.avatarImage} style={{ clipPath: SHELL_ROSETTE_CLIP_104 }} />}</Show>
+          <vector
+            ariaHidden
+            d={SHELL_ROSETTE_PATH}
+            viewBox="0 0 64 64"
+            class={styles.avatarRosette}
+          />
+          <Show
+            when={props.avatar()}
+            fallback={
+              <ShellIcon name="person" size={46} color="var(--color-on-primary-container)" />
+            }
+          >
+            {(src) => (
+              <Image
+                ariaHidden
+                src={src()}
+                class={styles.avatarImage}
+                style={{ clipPath: SHELL_ROSETTE_CLIP_104 }}
+              />
+            )}
+          </Show>
         </box>
         <text testId={`lock-user-${props.monitor().id}`} class={styles.username}>
           {props.controls.username()}
@@ -157,18 +228,20 @@ function LockScreen(props: {
           data-error={props.controls.error() ? "true" : null}
           class={styles.passwordCapsule}
           style={{
-            transform: scheme() === "reduced" || Math.abs(shakeX()) < SPRING_EPSILON.px
-              ? "none"
-              : `translateX(${shakeX().toFixed(2)}px)`,
+            transform:
+              scheme() === "reduced" || Math.abs(shakeX()) < SPRING_EPSILON.px
+                ? "none"
+                : `translateX(${shakeX().toFixed(2)}px)`,
           }}
         >
           <box ariaHidden class={styles.capsuleSpacer} />
           <row testId="lock-morph-dots" ariaHidden class={styles.morphDots}>
-            <Show when={dotCount() > 0} fallback={
-              <text class={styles.passwordPlaceholder}>Enter password</text>
-            }>
-              <For each={dotSlots} keyed={slot => slot.index}>
-                {slot => (
+            <Show
+              when={dotCount() > 0}
+              fallback={<text class={styles.passwordPlaceholder}>Enter password</text>}
+            >
+              <For each={dotSlots} keyed={(slot) => slot.index}>
+                {(slot) => (
                   <MorphPasswordDot
                     d={slot().shape.d}
                     viewBox={slot().shape.viewBox}
@@ -187,11 +260,13 @@ function LockScreen(props: {
             ariaLabel="Password"
             disabled={props.controls.disabled()}
             value={props.controls.password()}
-            onInput={e => props.controls.setPassword(e.value)}
+            onInput={(e) => props.controls.setPassword(e.value)}
             onFocus={() => setPasswordFocused(true)}
             onBlur={() => setPasswordFocused(false)}
-            ref={node => { setField(node); }}
-            onKeyDown={e => {
+            ref={(node) => {
+              setField(node);
+            }}
+            onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
                 void props.controls.submit();
@@ -200,9 +275,7 @@ function LockScreen(props: {
           />
           <row class={styles.capsuleTrailing}>
             <box class={styles.imeBadge}>
-              <text class={styles.imeText}>
-                {ime.data()?.active_im?.short_label || "EN"}
-              </text>
+              <text class={styles.imeText}>{ime.data()?.active_im?.short_label || "EN"}</text>
             </box>
             <Button
               testId="lock-submit"
@@ -218,7 +291,11 @@ function LockScreen(props: {
         <column class={styles.statusSlot}>
           <Show when={capsLock()}>
             <row testId="lock-caps-lock" role="status" class={styles.capsLockPill}>
-              <ShellIcon name="keyboardCapslock" size={14} color="var(--color-on-secondary-container)" />
+              <ShellIcon
+                name="keyboardCapslock"
+                size={14}
+                color="var(--color-on-secondary-container)"
+              />
               <text class={styles.capsLockText}>Caps Lock is on</text>
             </row>
           </Show>
@@ -237,15 +314,19 @@ function LockScreen(props: {
             </text>
           </Show>
         </column>
-        <Show when={playing()}>{player => (
-          <row class={styles.playingRow}>
-            <ShellIcon name="play" size={14} color="var(--color-on-surface)" />
-            <text class={styles.playingText}>
-              {player().metadata.title ?? player().identity}
-              {player().metadata.artists.length > 0 ? ` · ${player().metadata.artists.join(", ")}` : ""}
-            </text>
-          </row>
-        )}</Show>
+        <Show when={playing()}>
+          {(player) => (
+            <row class={styles.playingRow}>
+              <ShellIcon name="play" size={14} color="var(--color-on-surface)" />
+              <text class={styles.playingText}>
+                {player().metadata.title ?? player().identity}
+                {player().metadata.artists.length > 0
+                  ? ` · ${player().metadata.artists.join(", ")}`
+                  : ""}
+              </text>
+            </row>
+          )}
+        </Show>
       </box>
     </box>
   );
@@ -253,7 +334,9 @@ function LockScreen(props: {
 
 function LockSurfaces(props: { readonly controls: LockControls }): NativeChild {
   const { activeMonitor, monitors, hostClient, user } = useShellStore();
-  const avatar = useDaemonMedia(hostClient, () => user.data()?.avatar, { fetchCommand: "user.fetch-blob" });
+  const avatar = useDaemonMedia(hostClient, () => user.data()?.avatar, {
+    fetchCommand: "user.fetch-blob",
+  });
   // Monitor has no primary flag; focus the active output, falling back to the first output.
   const primaryId = () => activeMonitor()?.id ?? monitors()[0]?.id;
   const initialNow = Date.now();
@@ -267,19 +350,30 @@ function LockSurfaces(props: { readonly controls: LockControls }): NativeChild {
   function tick() {
     const time = Date.now();
     setNow(time);
-    clockDelay.schedule(60_000 - time % 60_000, tick);
+    clockDelay.schedule(60_000 - (time % 60_000), tick);
   }
-  clockDelay.schedule(60_000 - initialNow % 60_000, tick);
+  clockDelay.schedule(60_000 - (initialNow % 60_000), tick);
 
-  return <For each={monitors()} keyed={monitor => monitor.id}>{monitor => (
-    <SessionLockSurface name={formatSurfaceName("lock", monitor().id)} output={monitor().id}>
-      <LockScreen monitor={monitor} primary={() => monitor().id === primaryId()} clock={clock} avatar={avatar.src} controls={props.controls} />
-    </SessionLockSurface>
-  )}</For>;
+  return (
+    <For each={monitors()} keyed={(monitor) => monitor.id}>
+      {(monitor) => (
+        <SessionLockSurface name={formatSurfaceName("lock", monitor().id)} output={monitor().id}>
+          <LockScreen
+            monitor={monitor}
+            primary={() => monitor().id === primaryId()}
+            clock={clock}
+            avatar={avatar.src}
+            controls={props.controls}
+          />
+        </SessionLockSurface>
+      )}
+    </For>
+  );
 }
 
 export function SessionLockOverlay(): NativeChild {
-  const { sessionLock, publicClient, hostClient, publicHello, invokeHostResult, user } = useShellStore();
+  const { sessionLock, publicClient, hostClient, publicHello, invokeHostResult, user } =
+    useShellStore();
   const [activeLock, setActiveLock] = createSignal<ActiveLock | null>(null);
   const [releasing, setReleasing] = createSignal<SessionLockRequest | null>(null);
   const [outcome, setOutcome] = createSignal<LockOutcome | null>(null);
@@ -303,85 +397,120 @@ export function SessionLockOverlay(): NativeChild {
     disposed = true;
     const active = activeLock();
     const state = active?.request.state();
-    if (active && !active.confirmed && state !== "locked" && state !== "unlocking") active.request.dispose();
+    if (active && !active.confirmed && state !== "locked" && state !== "unlocking")
+      active.request.dispose();
   });
 
-  createEffect(() => {
-    // Do not let a new scope claim the compositor lock while its predecessor's unlock is queued.
-    if (releasing()) return;
-    const snapshot = sessionLock.data();
-    const lockId = snapshot?.phase === "engaging" || snapshot?.phase === "locked" ? snapshot.lock_id : null;
-    return [lockId, publicHello()?.daemon_instance_id] as const;
-  }, scope => {
-    if (!scope) return;
-    const [lockId, daemonId] = scope;
-    // IDs increase within a daemon incarnation. A stale snapshot must not retry a refused or consumed request.
-    if (lockId == null || (lastRequest && lastRequest.daemonId === daemonId && lastRequest.lockId >= lockId)) return;
-    const previous = activeLock();
-    const request = requestSessionLock();
-    lastRequest = { lockId, daemonId };
-    setOutcome(null);
-    setActiveLock({ ...lastRequest, request, confirmed: false });
-    // The SDK disposal only unsubscribes; it never changes the compositor lock role.
-    previous?.request.dispose();
-  });
+  createEffect(
+    () => {
+      // Do not let a new scope claim the compositor lock while its predecessor's unlock is queued.
+      if (releasing()) return;
+      const snapshot = sessionLock.data();
+      const lockId =
+        snapshot?.phase === "engaging" || snapshot?.phase === "locked" ? snapshot.lock_id : null;
+      return [lockId, publicHello()?.daemon_instance_id] as const;
+    },
+    (scope) => {
+      if (!scope) return;
+      const [lockId, daemonId] = scope;
+      // IDs increase within a daemon incarnation. A stale snapshot must not retry a refused or consumed request.
+      if (
+        lockId == null ||
+        (lastRequest && lastRequest.daemonId === daemonId && lastRequest.lockId >= lockId)
+      )
+        return;
+      const previous = activeLock();
+      const request = requestSessionLock();
+      lastRequest = { lockId, daemonId };
+      setOutcome(null);
+      setActiveLock({ ...lastRequest, request, confirmed: false });
+      // The SDK disposal only unsubscribes; it never changes the compositor lock role.
+      previous?.request.dispose();
+    },
+  );
 
-  createEffect(() => {
-    const request = releasing();
-    return request?.state() === "unlocked" ? request : null;
-  }, request => {
-    if (!request) return;
-    request.dispose();
-    setReleasing(null);
-  });
-
-  createEffect(() => {
-    const active = activeLock();
-    return [active, active?.request.state()] as const;
-  }, ([active, state]) => {
-    if (!active || active.confirmed) return;
-    const { lockId, daemonId, request } = active;
-    if (state === "pending") {
-      previousRefusal = false;
-    } else if (state === "locked") {
-      previousRefusal = false;
-      active.confirmed = true;
-      setOutcome({ lockId, daemonId, state });
-    } else if (state === "refused" || state === "finished") {
-      // A new SDK handle initially reports the previous compositor state, not a fresh refusal.
-      if (state === "refused" && previousRefusal) return;
-      previousRefusal = state === "refused";
-      setOutcome({ lockId, daemonId, state });
+  createEffect(
+    () => {
+      const request = releasing();
+      return request?.state() === "unlocked" ? request : null;
+    },
+    (request) => {
+      if (!request) return;
       request.dispose();
-      setActiveLock(null);
-    }
-  });
+      setReleasing(null);
+    },
+  );
+
+  createEffect(
+    () => {
+      const active = activeLock();
+      return [active, active?.request.state()] as const;
+    },
+    ([active, state]) => {
+      if (!active || active.confirmed) return;
+      const { lockId, daemonId, request } = active;
+      if (state === "pending") {
+        previousRefusal = false;
+      } else if (state === "locked") {
+        previousRefusal = false;
+        active.confirmed = true;
+        setOutcome({ lockId, daemonId, state });
+      } else if (state === "refused" || state === "finished") {
+        // A new SDK handle initially reports the previous compositor state, not a fresh refusal.
+        if (state === "refused" && previousRefusal) return;
+        previousRefusal = state === "refused";
+        setOutcome({ lockId, daemonId, state });
+        request.dispose();
+        setActiveLock(null);
+      }
+    },
+  );
 
   // A public lock snapshot can precede the host handshake. Hold its result until the matching host is available.
-  createEffect(() => [outcome(), hostClient()] as const, ([result, client]) => {
-    if (!result || !client || client.helloInfo?.daemon_instance_id !== result.daemonId) return;
-    setOutcome(null);
-    if (result.state === "locked") {
-      if (activeLock()?.request.state() !== "locked") return;
-      void invokeHostResult("host.lock-ack", { lock_id: result.lockId, ui_session_generation: getSessionGeneration() });
-    } else {
-      void invokeHostResult("host.lock-failed", { lock_id: result.lockId, reason: `compositor lock ${result.state}` });
-    }
-  });
+  createEffect(
+    () => [outcome(), hostClient()] as const,
+    ([result, client]) => {
+      if (!result || !client || client.helloInfo?.daemon_instance_id !== result.daemonId) return;
+      setOutcome(null);
+      if (result.state === "locked") {
+        if (activeLock()?.request.state() !== "locked") return;
+        void invokeHostResult("host.lock-ack", {
+          lock_id: result.lockId,
+          ui_session_generation: getSessionGeneration(),
+        });
+      } else {
+        void invokeHostResult("host.lock-failed", {
+          lock_id: result.lockId,
+          reason: `compositor lock ${result.state}`,
+        });
+      }
+    },
+  );
 
-  createEffect(() => [sleepHold(), activeLock(), hostClient(), publicClient()] as const, () => {
-    ++authSeq;
-    setPassword("");
-    setAuthenticating(false);
-    setError(null);
-  });
+  createEffect(
+    () => [sleepHold(), activeLock(), hostClient(), publicClient()] as const,
+    () => {
+      ++authSeq;
+      setPassword("");
+      setAuthenticating(false);
+      setError(null);
+    },
+  );
 
   async function submit(): Promise<void> {
     const initialActive = activeLock();
     const host = hostClient();
     const bus = publicClient();
-    if (!initialActive || !host || !bus || host.helloInfo?.daemon_instance_id !== initialActive.daemonId || disabled() ||
-        initialActive.request.state() !== "locked" || sessionLock.data()?.lock_id !== initialActive.lockId) return;
+    if (
+      !initialActive ||
+      !host ||
+      !bus ||
+      host.helloInfo?.daemon_instance_id !== initialActive.daemonId ||
+      disabled() ||
+      initialActive.request.state() !== "locked" ||
+      sessionLock.data()?.lock_id !== initialActive.lockId
+    )
+      return;
     const submittedPassword = password();
     if (submittedPassword.length === 0) return;
     const { lockId, request } = initialActive;
@@ -394,10 +523,18 @@ export function SessionLockOverlay(): NativeChild {
 
     function isCurrent(consumed = false): boolean {
       const snapshot = sessionLock.data();
-      return !disposed && seq === authSeq && hostClient() === host && publicClient() === bus && activeLock() === initialActive &&
-        request.state() === "locked" && snapshot !== undefined && !snapshot.sleep_hold &&
+      return (
+        !disposed &&
+        seq === authSeq &&
+        hostClient() === host &&
+        publicClient() === bus &&
+        activeLock() === initialActive &&
+        request.state() === "locked" &&
+        snapshot !== undefined &&
+        !snapshot.sleep_hold &&
         // Consume publishes the unlocked snapshot before returning its reply.
-        (snapshot.lock_id === lockId || (consumed && snapshot.phase === "unlocked"));
+        (snapshot.lock_id === lockId || (consumed && snapshot.phase === "unlocked"))
+      );
     }
 
     try {
@@ -421,7 +558,9 @@ export function SessionLockOverlay(): NativeChild {
         return;
       }
       const consumeRes = await invokeHostResult("host.lock-consume-unlock", {
-        token: approval.token, lock_id: approval.lock_id, ui_session_generation: approval.ui_session_generation,
+        token: approval.token,
+        lock_id: approval.lock_id,
+        ui_session_generation: approval.ui_session_generation,
       });
       flush();
       if (!isCurrent(true)) return;
@@ -441,12 +580,24 @@ export function SessionLockOverlay(): NativeChild {
   }
 
   const controls: LockControls = {
-    username, password, authenticating, disabled, sleepHold, error, submit,
-    setPassword: value => { if (!disabled()) setPassword(value); },
+    username,
+    password,
+    authenticating,
+    disabled,
+    sleepHold,
+    error,
+    submit,
+    setPassword: (value) => {
+      if (!disabled()) setPassword(value);
+    },
   };
   const visible = () => {
     const state = activeLock()?.request.state();
     return state !== undefined && state !== "refused" && state !== "unlocked";
   };
-  return <Show when={visible()}><LockSurfaces controls={controls} /></Show>;
+  return (
+    <Show when={visible()}>
+      <LockSurfaces controls={controls} />
+    </Show>
+  );
 }

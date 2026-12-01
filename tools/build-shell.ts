@@ -1,5 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { syncCssModuleTypes } from "@hewel/zgui-build";
@@ -91,14 +102,17 @@ function readExplicitBarPluginSlots(settingsPath: string | undefined): ExplicitB
   }
 }
 
-function inspectEnabledPlugins(registryPath: string, settingsPath?: string): {
+function inspectEnabledPlugins(
+  registryPath: string,
+  settingsPath?: string,
+): {
   instances: ComposeEntryInstance[];
   missingIds: Set<string>;
   hasAnyEnabled: boolean;
 } {
   const raw = JSON.parse(readFileSync(registryPath, "utf8")) as RegistryFile;
   const entries = Object.values(raw.plugins ?? {}).filter(
-    plugin => plugin.enabled === true && plugin.revoked !== true,
+    (plugin) => plugin.enabled === true && plugin.revoked !== true,
   );
   const explicitSlots = readExplicitBarPluginSlots(settingsPath);
   const instances: ComposeEntryInstance[] = [];
@@ -118,10 +132,9 @@ function inspectEnabledPlugins(registryPath: string, settingsPath?: string): {
     const slug = manifest.id.replace(/[^a-zA-Z0-9_-]+/g, "-");
     for (const entry of manifest.entries) {
       if (entry.kind === "service" || entry.kind === "launcher_provider") continue;
-      const matchingSlots = entry.kind === "widget"
-        ? explicitSlots.filter(slot => slot.entry === entry.entryId)
-        : [];
-      const hasDefaultSlot = matchingSlots.some(slot => slot.instance === "default");
+      const matchingSlots =
+        entry.kind === "widget" ? explicitSlots.filter((slot) => slot.entry === entry.entryId) : [];
+      const hasDefaultSlot = matchingSlots.some((slot) => slot.instance === "default");
       if (!hasDefaultSlot) {
         instances.push({
           pluginId: manifest.id,
@@ -133,9 +146,10 @@ function inspectEnabledPlugins(registryPath: string, settingsPath?: string): {
       const seenInstanceIds = new Set<string>();
       for (const slot of matchingSlots) {
         const outputSuffix = slot.output ? `-${slot.output.replace(/[^a-zA-Z0-9_-]+/g, "-")}` : "";
-        const instanceId = slot.instance === "default" && !slot.output
-          ? `${slug}-${entry.id}`
-          : `${slug}-${entry.id}-${slot.instance}${outputSuffix}`;
+        const instanceId =
+          slot.instance === "default" && !slot.output
+            ? `${slug}-${entry.id}`
+            : `${slug}-${entry.id}-${slot.instance}${outputSuffix}`;
         if (seenInstanceIds.has(instanceId)) continue;
         seenInstanceIds.add(instanceId);
         instances.push({
@@ -202,11 +216,18 @@ function publishComposedDist(targetAppDir: string, sourceDist: string): string {
 }
 
 const t0 = performance.now();
-const registryPath = resolveXdgPath("XDG_STATE_HOME", ".local/state", "z-shell", "plugins", "registry.json");
+const registryPath = resolveXdgPath(
+  "XDG_STATE_HOME",
+  ".local/state",
+  "z-shell",
+  "plugins",
+  "registry.json",
+);
 const settingsPath = resolveXdgPath("XDG_CONFIG_HOME", ".config", "z-shell", "settings.toml");
-const inspected = !standalone && existsSync(registryPath)
-  ? inspectEnabledPlugins(registryPath, settingsPath)
-  : { instances: [], missingIds: new Set<string>(), hasAnyEnabled: false };
+const inspected =
+  !standalone && existsSync(registryPath)
+    ? inspectEnabledPlugins(registryPath, settingsPath)
+    : { instances: [], missingIds: new Set<string>(), hasAnyEnabled: false };
 
 if (!inspected.hasAnyEnabled) {
   const published = await buildShellApplication({ app: "shell", appDirectory });

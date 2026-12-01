@@ -61,7 +61,10 @@ function createFakeRepo(root: string): {
   }
 
   for (const bin of ["z-shelld", "z-shell", "z-shell-pam-helper"]) {
-    writeExecutable(join(root, "target", "release", bin), `#!/usr/bin/env bash\necho "${bin} ok"\n`);
+    writeExecutable(
+      join(root, "target", "release", bin),
+      `#!/usr/bin/env bash\necho "${bin} ok"\n`,
+    );
   }
 
   writeFileSync(
@@ -104,7 +107,10 @@ describe("install.sh and z-shell-session", () => {
       mkdirSync(join(upstream, "crates", "zgui-host"), { recursive: true });
       mkdirSync(join(upstream, "packages", "build"), { recursive: true });
       writeFileSync(join(upstream, "Cargo.toml"), "[workspace]\n");
-      writeFileSync(join(upstream, "crates", "zgui-host", "Cargo.toml"), "[package]\nname = \"zgui-host\"\n");
+      writeFileSync(
+        join(upstream, "crates", "zgui-host", "Cargo.toml"),
+        '[package]\nname = "zgui-host"\n',
+      );
 
       const linkedRepo = join(tempDir, "linked-repo");
       mkdirSync(linkedRepo, { recursive: true });
@@ -167,10 +173,12 @@ describe("install.sh and z-shell-session", () => {
         ZGUI_JS_HOST_EXECUTABLE: mockHost,
       };
 
-      const conflictRes = Bun.spawnSync(
-        [join(fakeRepo, "install.sh"), "--no-start", "--restart"],
-        { cwd: fakeRepo, env, stdout: "pipe", stderr: "pipe" },
-      );
+      const conflictRes = Bun.spawnSync([join(fakeRepo, "install.sh"), "--no-start", "--restart"], {
+        cwd: fakeRepo,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
       expect(conflictRes.exitCode).toBe(2);
 
       const installRes = Bun.spawnSync(
@@ -195,7 +203,9 @@ describe("install.sh and z-shell-session", () => {
       expect(lstatSync(installedBundle).isSymbolicLink()).toBe(false);
       expect(existsSync(join(installedBundle, "manifest.json"))).toBe(true);
       expect(existsSync(join(dataDir, "z-shell", "libexec", "zgui-host"))).toBe(true);
-      expect(existsSync(join(dataDir, "z-shell", "bundled-plugins", "ai-usage", "plugin.toml"))).toBe(true);
+      expect(
+        existsSync(join(dataDir, "z-shell", "bundled-plugins", "ai-usage", "plugin.toml")),
+      ).toBe(true);
       expect(existsSync(join(dataDir, "z-shell", "pam.d", "z-shell"))).toBe(true);
       expect(statSync(join(dataDir, "z-shell", "pam.d", "z-shell")).mode & 0o777).toBe(0o644);
 
@@ -246,15 +256,29 @@ describe("install.sh and z-shell-session", () => {
       expect(existsSync(join(altPamDir, "z-shell"))).toBe(false);
 
       // Prepare read-only plugin bundle in state dir to verify uninstall vs purge.
-      const roBundleDir = join(stateDir, "z-shell", "plugins", "bundles", "z-shell__ai-usage", "sha256_abc");
+      const roBundleDir = join(
+        stateDir,
+        "z-shell",
+        "plugins",
+        "bundles",
+        "z-shell__ai-usage",
+        "sha256_abc",
+      );
       mkdirSync(roBundleDir, { recursive: true });
-      writeFileSync(join(roBundleDir, "plugin.toml"), "id = \"z-shell/ai-usage\"\n", { mode: 0o444 });
+      writeFileSync(join(roBundleDir, "plugin.toml"), 'id = "z-shell/ai-usage"\n', { mode: 0o444 });
       chmodSync(roBundleDir, 0o555);
       mkdirSync(join(cacheDir, "z-shell"), { recursive: true });
       writeFileSync(join(cacheDir, "z-shell", "marker"), "cached");
 
       const uninstallRes = Bun.spawnSync(
-        [join(fakeRepo, "install.sh"), "--uninstall", "--systemd-dir", systemdDir, "--pam-dir", pamDir],
+        [
+          join(fakeRepo, "install.sh"),
+          "--uninstall",
+          "--systemd-dir",
+          systemdDir,
+          "--pam-dir",
+          pamDir,
+        ],
         { cwd: fakeRepo, env, stdout: "pipe", stderr: "pipe" },
       );
       expect(uninstallRes.exitCode, uninstallRes.stderr.toString()).toBe(0);
@@ -503,8 +527,12 @@ exit 1
       expect(existsSync(uiSock)).toBe(false);
       const launchCalls = readFileSync(hostLog, "utf8").trim().split("\n");
       expect(launchCalls[0]).toBe(`msg --control-socket ${uiSock} ping`);
-      expect(launchCalls[1]).toContain(`--pure-shell --bundle ${bundleDir} --control-socket ${uiSock}`);
-      expect(launchCalls[1]).toContain(`--bytecode-cache-dir ${join(cacheHome, "z-shell", "plugin-bytecode")}`);
+      expect(launchCalls[1]).toContain(
+        `--pure-shell --bundle ${bundleDir} --control-socket ${uiSock}`,
+      );
+      expect(launchCalls[1]).toContain(
+        `--bytecode-cache-dir ${join(cacheHome, "z-shell", "plugin-bytecode")}`,
+      );
       expect(launchCalls[1]).toContain(`--bind-socket niri=${niriSock}`);
 
       // 4. Live UI socket causes exit 75 without unlinking.

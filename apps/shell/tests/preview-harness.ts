@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -66,7 +74,9 @@ export function pngRgba(file: string): DecodedPng {
   const data = Buffer.alloc(stride * height);
   const paeth = (a: number, b: number, c: number) => {
     const p = a + b - c;
-    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    const pa = Math.abs(p - a),
+      pb = Math.abs(p - b),
+      pc = Math.abs(p - c);
     return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
   };
   for (let y = 0; y < height; y++) {
@@ -76,8 +86,16 @@ export function pngRgba(file: string): DecodedPng {
       const a = x >= 4 ? data[index - 4]! : 0;
       const b = y ? data[index - stride]! : 0;
       const c = y && x >= 4 ? data[index - stride - 4]! : 0;
-      const prediction = filter === 0 ? 0 : filter === 1 ? a : filter === 2 ? b
-        : filter === 3 ? Math.floor((a + b) / 2) : paeth(a, b, c);
+      const prediction =
+        filter === 0
+          ? 0
+          : filter === 1
+            ? a
+            : filter === 2
+              ? b
+              : filter === 3
+                ? Math.floor((a + b) / 2)
+                : paeth(a, b, c);
       data[index] = (raw[y * (stride + 1) + 1 + x]! + prediction) & 255;
     }
   }
@@ -187,7 +205,7 @@ function resolvePreviewFontManifest(): string | null {
   if (resolvedHost?.cargoRoot) {
     candidates.push(join(resolvedHost.cargoRoot, "preview/fonts/fonts.json"));
   }
-  return candidates.find(candidate => existsSync(candidate)) ?? null;
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
 }
 
 function resolvePreviewProfile(profilePath: string, outDir: string): string {
@@ -208,7 +226,10 @@ function resolvePreviewProfile(profilePath: string, outDir: string): string {
     JSON.stringify(
       {
         ...profile,
-        fonts: { ...profile.fonts, manifest: relative(dirname(resolvedProfilePath), resolvedManifest) },
+        fonts: {
+          ...profile.fonts,
+          manifest: relative(dirname(resolvedProfilePath), resolvedManifest),
+        },
       },
       null,
       2,
@@ -225,16 +246,27 @@ export function runPreview(
   options?: { readonly profile?: string },
 ): PreviewResult {
   if (zguiHost === null) {
-    throw new Error("未找到预览所需的 zgui-host；请运行 bun install 或设置 ZGUI_JS_HOST_EXECUTABLE。");
+    throw new Error(
+      "未找到预览所需的 zgui-host；请运行 bun install 或设置 ZGUI_JS_HOST_EXECUTABLE。",
+    );
   }
-  const profilePath = resolvePreviewProfile(options?.profile ?? join(shellDir, "preview/profile.json"), out);
+  const profilePath = resolvePreviewProfile(
+    options?.profile ?? join(shellDir, "preview/profile.json"),
+    out,
+  );
   const args = [
-    "preview", "run",
-    "--bundle", bundleDist,
-    "--profile", profilePath,
-    "--fixture", fixture,
-    "--scenario", scenario,
-    "--out", out,
+    "preview",
+    "run",
+    "--bundle",
+    bundleDist,
+    "--profile",
+    profilePath,
+    "--fixture",
+    fixture,
+    "--scenario",
+    scenario,
+    "--out",
+    out,
   ];
   const [command, commandArgs] = useNixShell
     ? ["nix-shell", ["--run", [zguiHost, ...args].map(shellQuote).join(" ")]]
@@ -249,7 +281,11 @@ export function runPreview(
   return JSON.parse(preview.stdout) as PreviewResult;
 }
 
-export function expectCleanPreview(result: PreviewResult, captureCount: number, assertionCount: number) {
+export function expectCleanPreview(
+  result: PreviewResult,
+  captureCount: number,
+  assertionCount: number,
+) {
   expect(result.exitCode).toBe(0);
   expect(result.status).toBe("passed");
   expect(result.captureCount).toBe(captureCount);
@@ -268,7 +304,9 @@ export function expectCleanPreview(result: PreviewResult, captureCount: number, 
 export type RecordedBlurRegion = "none" | "full" | readonly DeviceBounds[];
 
 export function readCaptureFrame(out: string, surface: string, captureId: string) {
-  return JSON.parse(readFileSync(join(out, "captures/surfaces", surface, `${captureId}.frame.json`), "utf8")) as {
+  return JSON.parse(
+    readFileSync(join(out, "captures/surfaces", surface, `${captureId}.frame.json`), "utf8"),
+  ) as {
     readonly renderer: { readonly alphaMode: string };
     readonly blurRegion?: RecordedBlurRegion;
     readonly windowGeometry?: DeviceBounds;
@@ -299,7 +337,7 @@ export function blurRegionCoversPoint(
 ): boolean {
   if (blurRegion === "full") return true;
   if (!Array.isArray(blurRegion)) return false;
-  return blurRegion.some(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height);
+  return blurRegion.some((s) => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height);
 }
 
 export function blurRegionIntersectsRect(
@@ -312,7 +350,7 @@ export function blurRegionIntersectsRect(
   const rx1 = rect.x + rect.width;
   const ry1 = rect.y + rect.height;
   return blurRegion.some(
-    s => s.x < rx1 && s.x + s.width > rect.x && s.y < ry1 && s.y + s.height > rect.y,
+    (s) => s.x < rx1 && s.x + s.width > rect.x && s.y < ry1 && s.y + s.height > rect.y,
   );
 }
 
@@ -352,12 +390,16 @@ export function assertRoundedBlurStrips(
     expect(strip.y + strip.height, `${label}: strip bottom <= card bottom`).toBeLessThanOrEqual(y1);
   }
   const midY = Math.floor(bounds.y + bounds.height / 2);
-  const midStrips = strips.filter(s => midY >= s.y && midY < s.y + s.height);
+  const midStrips = strips.filter((s) => midY >= s.y && midY < s.y + s.height);
   expect(midStrips.length, `${label}: middle band covered at y=${midY}`).toBeGreaterThan(0);
-  const midLeft = Math.min(...midStrips.map(s => s.x));
-  const midRight = Math.max(...midStrips.map(s => s.x + s.width));
-  expect(midLeft, `${label}: middle full-width left aligns with card`).toBeLessThanOrEqual(Math.ceil(bounds.x) + 1);
-  expect(midRight, `${label}: middle full-width right aligns with card`).toBeGreaterThanOrEqual(Math.floor(bounds.x + bounds.width) - 1);
+  const midLeft = Math.min(...midStrips.map((s) => s.x));
+  const midRight = Math.max(...midStrips.map((s) => s.x + s.width));
+  expect(midLeft, `${label}: middle full-width left aligns with card`).toBeLessThanOrEqual(
+    Math.ceil(bounds.x) + 1,
+  );
+  expect(midRight, `${label}: middle full-width right aligns with card`).toBeGreaterThanOrEqual(
+    Math.floor(bounds.x + bounds.width) - 1,
+  );
 
   if (radius >= 8) {
     // All four sharp outer bounding-box corners must NOT be covered by any blur strip (zero corner leak).
@@ -379,17 +421,25 @@ export function assertRoundedBlurStrips(
   }
 
   if (options?.maxTopInset !== undefined) {
-    const minY = Math.min(...strips.map(s => s.y));
-    const topStrips = strips.filter(s => s.y === minY);
-    const topLeft = Math.min(...topStrips.map(s => s.x));
-    const topRight = Math.max(...topStrips.map(s => s.x + s.width));
+    const minY = Math.min(...strips.map((s) => s.y));
+    const topStrips = strips.filter((s) => s.y === minY);
+    const topLeft = Math.min(...topStrips.map((s) => s.x));
+    const topRight = Math.max(...topStrips.map((s) => s.x + s.width));
     const leftInset = topLeft - bounds.x;
-    const rightInset = (bounds.x + bounds.width) - topRight;
-    expect(minY, `${label}: top strip starts at card top edge`).toBeLessThanOrEqual(Math.ceil(bounds.y) + 1);
+    const rightInset = bounds.x + bounds.width - topRight;
+    expect(minY, `${label}: top strip starts at card top edge`).toBeLessThanOrEqual(
+      Math.ceil(bounds.y) + 1,
+    );
     expect(leftInset, `${label}: superellipse top-left tangent inset > 0`).toBeGreaterThan(0);
-    expect(leftInset, `${label}: superellipse top-left tangent inset <= ${options.maxTopInset}px`).toBeLessThanOrEqual(options.maxTopInset);
+    expect(
+      leftInset,
+      `${label}: superellipse top-left tangent inset <= ${options.maxTopInset}px`,
+    ).toBeLessThanOrEqual(options.maxTopInset);
     expect(rightInset, `${label}: superellipse top-right tangent inset > 0`).toBeGreaterThan(0);
-    expect(rightInset, `${label}: superellipse top-right tangent inset <= ${options.maxTopInset}px`).toBeLessThanOrEqual(options.maxTopInset);
+    expect(
+      rightInset,
+      `${label}: superellipse top-right tangent inset <= ${options.maxTopInset}px`,
+    ).toBeLessThanOrEqual(options.maxTopInset);
   }
 }
 
@@ -409,9 +459,11 @@ interface PreviewStep {
 }
 
 function previewStep(out: string, stepId: string): PreviewStep {
-  const steps = readFileSync(join(out, "steps.jsonl"), "utf8").trim().split("\n")
-    .map(line => JSON.parse(line) as PreviewStep);
-  const step = steps.find(candidate => candidate.id === stepId);
+  const steps = readFileSync(join(out, "steps.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as PreviewStep);
+  const step = steps.find((candidate) => candidate.id === stepId);
   expect(step, stepId).toBeDefined();
   return step!;
 }
@@ -430,13 +482,16 @@ export function sessionLockTrace(out: string): SessionLockSnapshot {
   const trace = JSON.parse(readFileSync(join(out, "services.json"), "utf8")) as {
     readonly records: readonly { readonly kind: string; readonly detail: SessionLockSnapshot }[];
   };
-  const record = [...trace.records].reverse().find(candidate => candidate.kind === "sessionLock");
+  const record = [...trace.records].reverse().find((candidate) => candidate.kind === "sessionLock");
   expect(record).toBeDefined();
   return record!.detail;
 }
 
-export function treeNode(tree: { readonly nodes: readonly PreviewTreeNode[] }, testId: string): PreviewTreeNode {
-  const node = tree.nodes.find(candidate => candidate.testId === testId);
+export function treeNode(
+  tree: { readonly nodes: readonly PreviewTreeNode[] },
+  testId: string,
+): PreviewTreeNode {
+  const node = tree.nodes.find((candidate) => candidate.testId === testId);
   expect(node, testId).toBeDefined();
   return node!;
 }
@@ -485,8 +540,14 @@ export function diffRegionPixels(
 ): number {
   const x0 = Math.max(0, Math.floor(bounds.x));
   const y0 = Math.max(0, Math.floor(bounds.y));
-  const x1 = Math.min(Math.min(before.width, after.width) - 1, Math.ceil(bounds.x + bounds.width) - 1);
-  const y1 = Math.min(Math.min(before.height, after.height) - 1, Math.ceil(bounds.y + bounds.height) - 1);
+  const x1 = Math.min(
+    Math.min(before.width, after.width) - 1,
+    Math.ceil(bounds.x + bounds.width) - 1,
+  );
+  const y1 = Math.min(
+    Math.min(before.height, after.height) - 1,
+    Math.ceil(bounds.y + bounds.height) - 1,
+  );
   let diff = 0;
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {

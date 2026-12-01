@@ -82,8 +82,12 @@ describe("M3 analytical spring physics & shared frame scheduler", () => {
     expect(resolveMotionScheme("expressive", true)).toBe("reduced");
     expect(resolveMotionScheme(undefined, false)).toBe("standard");
     expect(resolveMotionScheme("expressive", false)).toBe("expressive");
-    expect(resolveSpringSpec("reduced", "defaultSpatial", "expressive")).toEqual(M3_SPRINGS.standard.fastEffects);
-    expect(resolveSpringSpec("standard", "fastSpatial", "expressive")).toEqual(M3_SPRINGS.expressive.fastSpatial);
+    expect(resolveSpringSpec("reduced", "defaultSpatial", "expressive")).toEqual(
+      M3_SPRINGS.standard.fastEffects,
+    );
+    expect(resolveSpringSpec("standard", "fastSpatial", "expressive")).toEqual(
+      M3_SPRINGS.expressive.fastSpatial,
+    );
     expect(M3_EASINGS.emphasizedDecelerate).toBe("cubic-bezier(0.05, 0.7, 0.1, 1.0)");
     expect(M3_DURATIONS.short2).toBe(100);
   });
@@ -97,13 +101,13 @@ describe("M3 analytical spring physics & shared frame scheduler", () => {
 
     const scheduler = createFrameScheduler({
       now: () => clock,
-      requestFrame: cb => {
+      requestFrame: (cb) => {
         requestCalls++;
         const id = nextId++;
         pending.set(id, cb);
         return id;
       },
-      cancelFrame: id => {
+      cancelFrame: (id) => {
         cancelCalls++;
         pending.delete(id);
       },

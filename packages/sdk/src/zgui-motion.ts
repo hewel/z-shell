@@ -111,9 +111,14 @@ export function createM3Spring(
   const epsilon = options.epsilon ?? SPRING_EPSILON.unit;
   const currentRole = (): SpringRole => (typeof role === "function" ? role() : role);
   const effectiveScheme = (): MotionScheme =>
-    resolveMotionScheme(options.scheme ? options.scheme() : configuredMotionScheme(), readHostReducedMotion());
-  const isSpatialReduced = (): boolean => effectiveScheme() === "reduced" && isSpatialRole(currentRole());
-  const activeSpec = () => resolveSpringSpec(effectiveScheme(), currentRole(), options.overrideScheme);
+    resolveMotionScheme(
+      options.scheme ? options.scheme() : configuredMotionScheme(),
+      readHostReducedMotion(),
+    );
+  const isSpatialReduced = (): boolean =>
+    effectiveScheme() === "reduced" && isSpatialRole(currentRole());
+  const activeSpec = () =>
+    resolveSpringSpec(effectiveScheme(), currentRole(), options.overrideScheme);
 
   let lastFinite = 0;
   const safeTarget = (): number => {
@@ -153,11 +158,11 @@ export function createM3Spring(
   return attachSpringControls(
     () => (isSpatialReduced() ? safeTarget() : spring()),
     () => (isSpatialReduced() ? true : spring.settled()),
-    next => {
+    (next) => {
       if (!Number.isFinite(next)) return;
       spring.jump(next);
     },
-    deltaVelocity => {
+    (deltaVelocity) => {
       if (!Number.isFinite(deltaVelocity) || deltaVelocity === 0) return;
       if (effectiveScheme() === "reduced") return;
       spring.impulse(deltaVelocity);
@@ -200,12 +205,9 @@ export function createPresence(
   );
 
   // Derive a non-nullish presence payload (`true | undefined`) so `false` is never retained as a live value.
-  const retained = createRetainedPresence<true>(
-    () => (visible() ? true : undefined),
-    {
-      settled: () => retired() || (opacity.settled() && opacity() <= SPRING_EPSILON.unit),
-    },
-  );
+  const retained = createRetainedPresence<true>(() => (visible() ? true : undefined), {
+    settled: () => retired() || (opacity.settled() && opacity() <= SPRING_EPSILON.unit),
+  });
 
   const dismissInstant = (): void => {
     skipNextExit = true;
@@ -216,7 +218,7 @@ export function createPresence(
     }
   };
 
-  createEffect(visible, isVisible => {
+  createEffect(visible, (isVisible) => {
     if (isVisible) {
       skipNextExit = false;
       setRetired(false);
@@ -233,7 +235,7 @@ export function createPresence(
 
   createEffect(
     () => !visible() && !retired() && opacity.settled() && opacity() <= SPRING_EPSILON.unit,
-    done => {
+    (done) => {
       if (done) setRetired(true);
     },
   );
@@ -267,26 +269,29 @@ export function createLinearProgress(
     });
   }
 
-  createEffect(() => [durationMs(), scheme ? scheme() : configuredMotionScheme()] as const, ([ms, activeScheme]) => {
-    stop();
-    const resolved = resolveMotionScheme(activeScheme, readHostReducedMotion());
-    if (resolved === "reduced" || !Number.isFinite(ms) || ms <= 0) {
-      setValue(1);
-      return;
-    }
-    const startMs = motionNowMs();
-    setValue(0);
-    unregister = registerFrameTicker(nowMs => {
-      if (disposed) return false;
-      const t = Math.max(0, Math.min(1, (nowMs - startMs) / ms));
-      setValue(t);
-      if (t >= 1) {
-        unregister = undefined;
-        return false;
+  createEffect(
+    () => [durationMs(), scheme ? scheme() : configuredMotionScheme()] as const,
+    ([ms, activeScheme]) => {
+      stop();
+      const resolved = resolveMotionScheme(activeScheme, readHostReducedMotion());
+      if (resolved === "reduced" || !Number.isFinite(ms) || ms <= 0) {
+        setValue(1);
+        return;
       }
-      return true;
-    });
-  });
+      const startMs = motionNowMs();
+      setValue(0);
+      unregister = registerFrameTicker((nowMs) => {
+        if (disposed) return false;
+        const t = Math.max(0, Math.min(1, (nowMs - startMs) / ms));
+        setValue(t);
+        if (t >= 1) {
+          unregister = undefined;
+          return false;
+        }
+        return true;
+      });
+    },
+  );
 
   return value;
 }
@@ -318,21 +323,24 @@ export function createPhaseLoop(
     });
   }
 
-  createEffect(() => active() && resolveMotionScheme(scheme?.(), readHostReducedMotion()) !== "reduced", running => {
-    if (!running || disposed) {
-      stop();
-      return;
-    }
-    if (unregister !== undefined) return;
-    lastMs = motionNowMs();
-    unregister = registerFrameTicker(nowMs => {
-      if (disposed) return false;
-      const dt = Math.min(0.1, Math.max(0, (nowMs - (lastMs ?? nowMs)) / 1000));
-      lastMs = nowMs;
-      setPhase(prev => prev + dt * speedUnitsPerSec);
-      return true;
-    });
-  });
+  createEffect(
+    () => active() && resolveMotionScheme(scheme?.(), readHostReducedMotion()) !== "reduced",
+    (running) => {
+      if (!running || disposed) {
+        stop();
+        return;
+      }
+      if (unregister !== undefined) return;
+      lastMs = motionNowMs();
+      unregister = registerFrameTicker((nowMs) => {
+        if (disposed) return false;
+        const dt = Math.min(0.1, Math.max(0, (nowMs - (lastMs ?? nowMs)) / 1000));
+        lastMs = nowMs;
+        setPhase((prev) => prev + dt * speedUnitsPerSec);
+        return true;
+      });
+    },
+  );
 
   return phase;
 }

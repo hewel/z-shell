@@ -33,9 +33,10 @@ export function FadeThroughPane(props: {
       class={styles.fadeThroughPane}
       style={{
         opacity: props.animate ? Math.max(0, Math.min(1, fade())) : 1,
-        transform: !props.animate || scheme() === "reduced"
-          ? "none"
-          : `translateY(${((1 - rise()) * 6).toFixed(2)}px)`,
+        transform:
+          !props.animate || scheme() === "reduced"
+            ? "none"
+            : `translateY(${((1 - rise()) * 6).toFixed(2)}px)`,
       }}
     >
       {props.children}
@@ -66,16 +67,13 @@ export function SlidingNavPill(props: {
     }
     return idx;
   };
-  const pillY = createM3Spring(
-    () => Math.max(0, clampedIndex()) * pitch(),
-    "fastSpatial",
-    { scheme, epsilon: SPRING_EPSILON.px },
-  );
-  const pillOpacity = createM3Spring(
-    () => (clampedIndex() >= 0 ? 1 : 0),
-    "fastEffects",
-    { scheme },
-  );
+  const pillY = createM3Spring(() => Math.max(0, clampedIndex()) * pitch(), "fastSpatial", {
+    scheme,
+    epsilon: SPRING_EPSILON.px,
+  });
+  const pillOpacity = createM3Spring(() => (clampedIndex() >= 0 ? 1 : 0), "fastEffects", {
+    scheme,
+  });
   return (
     <box
       ariaHidden
@@ -111,19 +109,22 @@ export function SingleInstanceWindowSurface(props: {
   onCleanup(() => {
     disposed = true;
   });
-  createEffect(() => props.open(), open => {
-    if (open) {
-      setSurfaceMounted(true);
-      return;
-    }
-    if (!surfaceMounted()) return;
-    queueMicrotask(() => {
-      if (!disposed && !props.open()) {
-        setSurfaceMounted(false);
-        flush();
+  createEffect(
+    () => props.open(),
+    (open) => {
+      if (open) {
+        setSurfaceMounted(true);
+        return;
       }
-    });
-  });
+      if (!surfaceMounted()) return;
+      queueMicrotask(() => {
+        if (!disposed && !props.open()) {
+          setSurfaceMounted(false);
+          flush();
+        }
+      });
+    },
+  );
 
   return (
     <Show when={surfaceMounted()}>
@@ -139,9 +140,7 @@ export function SingleInstanceWindowSurface(props: {
         decorations="none"
         onClose={props.onClose}
       >
-        <Show when={props.open()}>
-          {props.children}
-        </Show>
+        <Show when={props.open()}>{props.children}</Show>
       </WindowSurface>
     </Show>
   );

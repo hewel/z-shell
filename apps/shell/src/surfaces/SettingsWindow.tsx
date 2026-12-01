@@ -1,14 +1,16 @@
 import {
-  Button, For, Match, Show, Switch,
-  createEffect, createMemo, createSignal,
+  Button,
+  For,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  createSignal,
   type NativeChild,
 } from "@hewel/zgui";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
-import {
-  createEnterProgress,
-  sharedAxisXStyle,
-  useMotionScheme,
-} from "../motion.ts";
+import { createEnterProgress, sharedAxisXStyle, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import { AppearancePane } from "./settings/AppearancePane.tsx";
@@ -31,16 +33,49 @@ type ShellNavTab = {
 };
 
 const SHELL_NAV_TABS: readonly ShellNavTab[] = [
-  { id: "appearance", label: "Appearance", subtitle: "Dynamic Material 3 HCT palette & motion physics synced to settings.toml", icon: "palette" },
-  { id: "bar", label: "Bar & layout", subtitle: "Wayland layer-shell edge strut, spacing rhythm, and visible modules", icon: "overview" },
-  { id: "idle", label: "Idle & sleep", subtitle: "Automatic actions pause while media is playing · Declarative rules", icon: "sleep" },
-  { id: "power", label: "Power & battery", subtitle: "UPower telemetry, power-profiles-daemon switching, and system load", icon: "batteryCharging" },
-  { id: "privacy", label: "Privacy & history", subtitle: "Notification popups and encrypted clipboard & notification history", icon: "shield" },
-  { id: "plugins", label: "Plugins", subtitle: "Installed plugins, catalog sources, capability review, and build state", icon: "extension" },
+  {
+    id: "appearance",
+    label: "Appearance",
+    subtitle: "Dynamic Material 3 HCT palette & motion physics synced to settings.toml",
+    icon: "palette",
+  },
+  {
+    id: "bar",
+    label: "Bar & layout",
+    subtitle: "Wayland layer-shell edge strut, spacing rhythm, and visible modules",
+    icon: "overview",
+  },
+  {
+    id: "idle",
+    label: "Idle & sleep",
+    subtitle: "Automatic actions pause while media is playing · Declarative rules",
+    icon: "sleep",
+  },
+  {
+    id: "power",
+    label: "Power & battery",
+    subtitle: "UPower telemetry, power-profiles-daemon switching, and system load",
+    icon: "batteryCharging",
+  },
+  {
+    id: "privacy",
+    label: "Privacy & history",
+    subtitle: "Notification popups and encrypted clipboard & notification history",
+    icon: "shield",
+  },
+  {
+    id: "plugins",
+    label: "Plugins",
+    subtitle: "Installed plugins, catalog sources, capability review, and build state",
+    icon: "extension",
+  },
 ];
 
 /** M3 Shared Axis X wrapper for Settings subpage navigation. */
-function SharedAxisXPane(props: { readonly direction: 1 | -1; readonly children: NativeChild }): NativeChild {
+function SharedAxisXPane(props: {
+  readonly direction: 1 | -1;
+  readonly children: NativeChild;
+}): NativeChild {
   const scheme = useMotionScheme();
   const progress = createEnterProgress("defaultSpatial", { scheme });
   return (
@@ -104,10 +139,13 @@ function SettingsWindowContent(): NativeChild {
   const activeSubpage = createMemo(() => {
     const subpage = settingsSubpage();
     switch (subpage) {
-      case "wallpaper-library": return activeTab() === "appearance" ? subpage : null;
+      case "wallpaper-library":
+        return activeTab() === "appearance" ? subpage : null;
       case "tray-rules":
-      case "bar-plugins": return activeTab() === "bar" ? subpage : null;
-      default: return null;
+      case "bar-plugins":
+        return activeTab() === "bar" ? subpage : null;
+      default:
+        return null;
     }
   });
   const barLayout = () => (
@@ -117,17 +155,28 @@ function SettingsWindowContent(): NativeChild {
     />
   );
 
-  const activeShellIndex = () => SHELL_NAV_TABS.findIndex(tab => tab.id === activeTab());
-  const activePluginIndex = () => pluginSettingsPages().findIndex(page => page.id === activeTab() || page.pluginId === activeTab());
-  const activeShellTab = () => (activeShellIndex() >= 0 ? SHELL_NAV_TABS[activeShellIndex()] : undefined);
-  const activePluginPage = () => (activePluginIndex() >= 0 ? pluginSettingsPages()[activePluginIndex()] : undefined);
-  const heading = () => activeShellTab()?.label === "Appearance"
-    ? "Appearance & wallpaper"
-    : activeShellTab()?.label ?? activePluginPage()?.title ?? "Settings";
-  const subtitle = () => activeShellTab()?.subtitle ?? `Plugin settings · ${activePluginPage()?.pluginId ?? ""}`;
+  const activeShellIndex = () => SHELL_NAV_TABS.findIndex((tab) => tab.id === activeTab());
+  const activePluginIndex = () =>
+    pluginSettingsPages().findIndex(
+      (page) => page.id === activeTab() || page.pluginId === activeTab(),
+    );
+  const activeShellTab = () =>
+    activeShellIndex() >= 0 ? SHELL_NAV_TABS[activeShellIndex()] : undefined;
+  const activePluginPage = () =>
+    activePluginIndex() >= 0 ? pluginSettingsPages()[activePluginIndex()] : undefined;
+  const heading = () =>
+    activeShellTab()?.label === "Appearance"
+      ? "Appearance & wallpaper"
+      : (activeShellTab()?.label ?? activePluginPage()?.title ?? "Settings");
+  const subtitle = () =>
+    activeShellTab()?.subtitle ?? `Plugin settings · ${activePluginPage()?.pluginId ?? ""}`;
 
   return (
-    <row testId="settings-window-root" data-theme-rev={String(theme.revision())} class={styles.root}>
+    <row
+      testId="settings-window-root"
+      data-theme-rev={String(theme.revision())}
+      class={styles.root}
+    >
       <column testId="settings-sidebar" class={styles.sidebar}>
         <column class={styles.sidebarTop}>
           <row class={styles.brandHeader}>
@@ -146,8 +195,8 @@ function SettingsWindowContent(): NativeChild {
             </box>
             <column class={styles.navTrack}>
               <SlidingNavPill activeIndex={activeShellIndex} />
-              <For each={SHELL_NAV_TABS} keyed={tab => tab.id}>
-                {tab => {
+              <For each={SHELL_NAV_TABS} keyed={(tab) => tab.id}>
+                {(tab) => {
                   const active = () => activeTab() === tab().id;
                   return (
                     <Button
@@ -164,7 +213,11 @@ function SettingsWindowContent(): NativeChild {
                       <ShellIcon
                         name={tab().icon}
                         size={15}
-                        color={active() ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)"}
+                        color={
+                          active()
+                            ? "var(--color-on-primary-container)"
+                            : "var(--color-on-surface-variant)"
+                        }
                       />
                       <text class={styles.navLabel}>{tab().label}</text>
                       <Show when={tab().id === "plugins" && pluginUpdatesCount() > 0}>
@@ -189,8 +242,8 @@ function SettingsWindowContent(): NativeChild {
               </box>
               <column class={styles.navTrack}>
                 <SlidingNavPill activeIndex={activePluginIndex} />
-                <For each={pluginSettingsPages()} keyed={page => page.id}>
-                  {page => {
+                <For each={pluginSettingsPages()} keyed={(page) => page.id}>
+                  {(page) => {
                     const active = () => activeTab() === page().id;
                     return (
                       <Button
@@ -204,10 +257,18 @@ function SettingsWindowContent(): NativeChild {
                         <ShellIcon
                           name="layers"
                           size={15}
-                          color={active() ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)"}
+                          color={
+                            active()
+                              ? "var(--color-on-primary-container)"
+                              : "var(--color-on-surface-variant)"
+                          }
                         />
                         <text class={styles.navLabel}>{page().title}</text>
-                        <box ariaHidden class={styles.pluginDot} data-active={active() ? "true" : "false"} />
+                        <box
+                          ariaHidden
+                          class={styles.pluginDot}
+                          data-active={active() ? "true" : "false"}
+                        />
                       </Button>
                     );
                   }}
@@ -234,7 +295,10 @@ function SettingsWindowContent(): NativeChild {
             <SharedAxisXPane direction={1}>
               <Switch>
                 <Match when={activeSubpage() === "wallpaper-library"}>
-                  <WallpaperLibraryView onBack={closeWallpaperLibrary} onCloseSettings={closeSettingsWindow} />
+                  <WallpaperLibraryView
+                    onBack={closeWallpaperLibrary}
+                    onCloseSettings={closeSettingsWindow}
+                  />
                 </Match>
                 <Match when={activeSubpage() === "tray-rules"}>
                   <TrayRulesView onBack={closeBarSubpage} />
@@ -263,27 +327,64 @@ function SettingsWindowContent(): NativeChild {
             </Button>
           </row>
           <scroll class={styles.contentScroll}>
-            <Switch fallback={<FadeThroughPane animate={animatePane()}><AppearancePane onOpenLibrary={openWallpaperLibrary} /></FadeThroughPane>}>
+            <Switch
+              fallback={
+                <FadeThroughPane animate={animatePane()}>
+                  <AppearancePane onOpenLibrary={openWallpaperLibrary} />
+                </FadeThroughPane>
+              }
+            >
               <Match when={activeTab() === "appearance"}>
-                <Show when={returnedFromLibrary()} fallback={<FadeThroughPane animate={animatePane()}><AppearancePane onOpenLibrary={openWallpaperLibrary} /></FadeThroughPane>}>
-                  <SharedAxisXPane direction={-1}><AppearancePane onOpenLibrary={openWallpaperLibrary} /></SharedAxisXPane>
+                <Show
+                  when={returnedFromLibrary()}
+                  fallback={
+                    <FadeThroughPane animate={animatePane()}>
+                      <AppearancePane onOpenLibrary={openWallpaperLibrary} />
+                    </FadeThroughPane>
+                  }
+                >
+                  <SharedAxisXPane direction={-1}>
+                    <AppearancePane onOpenLibrary={openWallpaperLibrary} />
+                  </SharedAxisXPane>
                 </Show>
               </Match>
               <Match when={activeTab() === "bar"}>
-                <Show when={returnedFromBarSubpage()} fallback={<FadeThroughPane animate={animatePane()}>{barLayout()}</FadeThroughPane>}>
+                <Show
+                  when={returnedFromBarSubpage()}
+                  fallback={
+                    <FadeThroughPane animate={animatePane()}>{barLayout()}</FadeThroughPane>
+                  }
+                >
                   <SharedAxisXPane direction={-1}>{barLayout()}</SharedAxisXPane>
                 </Show>
               </Match>
-              <Match when={activeTab() === "idle"}><FadeThroughPane animate={animatePane()}><IdlePane /></FadeThroughPane></Match>
-              <Match when={activeTab() === "power"}><FadeThroughPane animate={animatePane()}><PowerPane /></FadeThroughPane></Match>
-              <Match when={activeTab() === "privacy"}><FadeThroughPane animate={animatePane()}><PrivacyPane /></FadeThroughPane></Match>
+              <Match when={activeTab() === "idle"}>
+                <FadeThroughPane animate={animatePane()}>
+                  <IdlePane />
+                </FadeThroughPane>
+              </Match>
+              <Match when={activeTab() === "power"}>
+                <FadeThroughPane animate={animatePane()}>
+                  <PowerPane />
+                </FadeThroughPane>
+              </Match>
+              <Match when={activeTab() === "privacy"}>
+                <FadeThroughPane animate={animatePane()}>
+                  <PrivacyPane />
+                </FadeThroughPane>
+              </Match>
               <Match when={activeTab() === "plugins"}>
                 <FadeThroughPane animate={animatePane()}>
-                  <PluginsPane selectedPluginId={selectedPluginId} onSelectPlugin={setSelectedPluginId} />
+                  <PluginsPane
+                    selectedPluginId={selectedPluginId}
+                    onSelectPlugin={setSelectedPluginId}
+                  />
                 </FadeThroughPane>
               </Match>
               <Match when={activePluginPage()}>
-                {page => () => <FadeThroughPane animate={animatePane()}>{page().render()}</FadeThroughPane>}
+                {(page) => () => (
+                  <FadeThroughPane animate={animatePane()}>{page().render()}</FadeThroughPane>
+                )}
               </Match>
             </Switch>
           </scroll>

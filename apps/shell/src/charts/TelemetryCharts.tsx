@@ -1,4 +1,13 @@
-import { For, Show, createEffect, createMemo, createSignal, cx, onCleanup, type NativeChild } from "@hewel/zgui";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  onCleanup,
+  type NativeChild,
+} from "@hewel/zgui";
 import { useGlobalMotionScheme } from "@z-shell/sdk/zgui";
 import {
   buildSparklinePaths,
@@ -101,7 +110,11 @@ export function SplitDualArcGauge(props: {
           style={vecSizeStyle()}
         />
       </Show>
-      <ShellIcon name="pulse" size={size() <= 28 ? 11 : 12} color={props.iconColor ?? "var(--color-on-surface)"} />
+      <ShellIcon
+        name="pulse"
+        size={size() <= 28 ? 11 : 12}
+        color={props.iconColor ?? "var(--color-on-surface)"}
+      />
     </box>
   );
 }
@@ -121,13 +134,46 @@ export function AreaLineChart(props: {
   readonly emptyLabel?: string | undefined;
   readonly testId?: string | undefined;
 }): NativeChild {
-  const dims = () => (props.variant === "popover"
-    ? { width: 340, height: 72, boxHeight: 72, paddingX: 8, paddingTop: 10, paddingBottom: 8, viewBox: "0 0 340 72" as const }
-    : props.variant === "detail"
-      ? { width: 536, height: 112, boxHeight: 112, paddingX: 10, paddingTop: 10, paddingBottom: 8, viewBox: "0 0 536 112" as const }
-      : props.wide
-        ? { width: 536, height: 88, boxHeight: 88, paddingX: 10, paddingTop: 10, paddingBottom: 8, viewBox: "0 0 536 88" as const }
-        : { width: 380, height: 88, boxHeight: 88, paddingX: 8, paddingTop: 10, paddingBottom: 8, viewBox: "0 0 380 88" as const });
+  const dims = () =>
+    props.variant === "popover"
+      ? {
+          width: 340,
+          height: 72,
+          boxHeight: 72,
+          paddingX: 8,
+          paddingTop: 10,
+          paddingBottom: 8,
+          viewBox: "0 0 340 72" as const,
+        }
+      : props.variant === "detail"
+        ? {
+            width: 536,
+            height: 112,
+            boxHeight: 112,
+            paddingX: 10,
+            paddingTop: 10,
+            paddingBottom: 8,
+            viewBox: "0 0 536 112" as const,
+          }
+        : props.wide
+          ? {
+              width: 536,
+              height: 88,
+              boxHeight: 88,
+              paddingX: 10,
+              paddingTop: 10,
+              paddingBottom: 8,
+              viewBox: "0 0 536 88" as const,
+            }
+          : {
+              width: 380,
+              height: 88,
+              boxHeight: 88,
+              paddingX: 8,
+              paddingTop: 10,
+              paddingBottom: 8,
+              viewBox: "0 0 380 88" as const,
+            };
 
   const motionScheme = useGlobalMotionScheme();
   const [scrollFrame, setScrollFrame] = createSignal<ChartScrollFrame>({
@@ -151,7 +197,7 @@ export function AreaLineChart(props: {
       revision: props.revision,
       reducedMotion: motionScheme() === "reduced",
     }),
-    input => {
+    (input) => {
       scrollController.update({
         primary: input.values,
         latestBucketId: input.latestBucketId,
@@ -189,12 +235,20 @@ export function AreaLineChart(props: {
   };
 
   return (
-    <box testId={props.testId ?? null} class={styles.chartRoot} style={{ height: `${dims().boxHeight}px` }}>
+    <box
+      testId={props.testId ?? null}
+      class={styles.chartRoot}
+      style={{ height: `${dims().boxHeight}px` }}
+    >
       {/* Exact 75% / 50% / 25% plot reference hairlines */}
       <box
         ariaHidden
         class={styles.areaHairline}
-        style={{ left: `${dims().paddingX}px`, right: `${dims().paddingX}px`, top: hairlineY(0.25) }}
+        style={{
+          left: `${dims().paddingX}px`,
+          right: `${dims().paddingX}px`,
+          top: hairlineY(0.25),
+        }}
       />
       <box
         ariaHidden
@@ -204,16 +258,21 @@ export function AreaLineChart(props: {
       <box
         ariaHidden
         class={styles.areaHairline}
-        style={{ left: `${dims().paddingX}px`, right: `${dims().paddingX}px`, top: hairlineY(0.75) }}
+        style={{
+          left: `${dims().paddingX}px`,
+          right: `${dims().paddingX}px`,
+          top: hairlineY(0.75),
+        }}
       />
 
-      <Show when={paths().hasData} fallback={
-        <box class={styles.chartEmpty}>
-          <text class={styles.chartEmptyText}>
-            {props.emptyLabel ?? "Waiting for samples"}
-          </text>
-        </box>
-      }>
+      <Show
+        when={paths().hasData}
+        fallback={
+          <box class={styles.chartEmpty}>
+            <text class={styles.chartEmptyText}>{props.emptyLabel ?? "Waiting for samples"}</text>
+          </box>
+        }
+      >
         <box
           ariaHidden
           class={styles.chartClip}
@@ -273,11 +332,36 @@ export function DualLineChart(props: {
   readonly emptyLabel?: string | undefined;
   readonly testId?: string | undefined;
 }): NativeChild {
-  const dims = () => (!props.wide
-    ? { width: 250, height: 64, boxHeight: 64, paddingX: 6, paddingTop: 8, paddingBottom: 6, viewBox: "0 0 250 64" as const }
-    : props.compact
-      ? { width: 536, height: 64, boxHeight: 64, paddingX: 10, paddingTop: 8, paddingBottom: 6, viewBox: "0 0 536 64" as const }
-      : { width: 536, height: 96, boxHeight: 96, paddingX: 10, paddingTop: 10, paddingBottom: 8, viewBox: "0 0 536 96" as const });
+  const dims = () =>
+    !props.wide
+      ? {
+          width: 250,
+          height: 64,
+          boxHeight: 64,
+          paddingX: 6,
+          paddingTop: 8,
+          paddingBottom: 6,
+          viewBox: "0 0 250 64" as const,
+        }
+      : props.compact
+        ? {
+            width: 536,
+            height: 64,
+            boxHeight: 64,
+            paddingX: 10,
+            paddingTop: 8,
+            paddingBottom: 6,
+            viewBox: "0 0 536 64" as const,
+          }
+        : {
+            width: 536,
+            height: 96,
+            boxHeight: 96,
+            paddingX: 10,
+            paddingTop: 10,
+            paddingBottom: 8,
+            viewBox: "0 0 536 96" as const,
+          };
 
   const motionScheme = useGlobalMotionScheme();
   const [scrollFrame, setScrollFrame] = createSignal<ChartScrollFrame>({
@@ -302,7 +386,7 @@ export function DualLineChart(props: {
       revision: props.revision,
       reducedMotion: motionScheme() === "reduced",
     }),
-    input => {
+    (input) => {
       scrollController.update({
         primary: input.primary,
         secondary: input.secondary,
@@ -385,25 +469,38 @@ export function DualLineChart(props: {
   };
 
   return (
-    <box testId={props.testId ?? null} class={styles.chartRoot} style={{ height: `${dims().boxHeight}px` }}>
+    <box
+      testId={props.testId ?? null}
+      class={styles.chartRoot}
+      style={{ height: `${dims().boxHeight}px` }}
+    >
       {/* Exact 100% ceiling & 50% mid-scale reference hairlines */}
       <box
         ariaHidden
         class={styles.dualHairline}
-        style={{ left: `${dims().paddingX}px`, right: `${dims().paddingX}px`, top: `${dims().paddingTop}px` }}
+        style={{
+          left: `${dims().paddingX}px`,
+          right: `${dims().paddingX}px`,
+          top: `${dims().paddingTop}px`,
+        }}
       />
       <box
         ariaHidden
         class={styles.dualHairline}
-        style={{ left: `${dims().paddingX}px`, right: `${dims().paddingX}px`, top: `${midLineY().toFixed(2)}px` }}
+        style={{
+          left: `${dims().paddingX}px`,
+          right: `${dims().paddingX}px`,
+          top: `${midLineY().toFixed(2)}px`,
+        }}
       />
-      <Show when={hasAny()} fallback={
-        <box class={styles.chartEmpty}>
-          <text class={styles.chartEmptyText}>
-            {props.emptyLabel ?? "No throughput history"}
-          </text>
-        </box>
-      }>
+      <Show
+        when={hasAny()}
+        fallback={
+          <box class={styles.chartEmpty}>
+            <text class={styles.chartEmptyText}>{props.emptyLabel ?? "No throughput history"}</text>
+          </box>
+        }
+      >
         <box
           ariaHidden
           class={styles.chartClip}
@@ -509,8 +606,8 @@ export function PerCoreBarChart(props: {
       data-dense={visibleCores().length > 16 ? "true" : "false"}
       style={{ height: `${height()}px` }}
     >
-      <For each={visibleCores()} keyed={item => item.index}>
-        {item => {
+      <For each={visibleCores()} keyed={(item) => item.index}>
+        {(item) => {
           const pct = () => {
             const v = item().value;
             return v === null ? 0 : Math.max(6, Math.min(100, Math.round(v)));

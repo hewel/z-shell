@@ -1,13 +1,56 @@
-import { Button, For, Image, PopupSurface, Show, createEffect, createMemo, createSignal, cx, onCleanup, untrack, type NativeChild, type NativeNode } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Image,
+  PopupSurface,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  onCleanup,
+  untrack,
+  type NativeChild,
+  type NativeNode,
+} from "@hewel/zgui";
 import { MenuItemPrimitive, MenuListPrimitive, MenuRootPrimitive } from "@hewel/zgui/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
-import { activateTrayItemWithFallback, mintActivationToken, withActivationToken } from "../activation.ts";
+import {
+  activateTrayItemWithFallback,
+  mintActivationToken,
+  withActivationToken,
+} from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
-import { createRetainedPresence, panelMotionStyle, popoverContentMotionStyle, useMotionScheme, type M3Spring } from "../motion.ts";
-import { POPOVER_SHADOW_INSETS, resolvePopoverGeometry, shellPanelsStyles } from "../panels/ShellPanels.tsx";
-import { useShellStore, type ImeMenuTarget, type TrayMenuTarget, type TrayOverflowTarget } from "../store.ts";
+import {
+  createRetainedPresence,
+  panelMotionStyle,
+  popoverContentMotionStyle,
+  useMotionScheme,
+  type M3Spring,
+} from "../motion.ts";
+import {
+  POPOVER_SHADOW_INSETS,
+  resolvePopoverGeometry,
+  shellPanelsStyles,
+} from "../panels/ShellPanels.tsx";
+import {
+  useShellStore,
+  type ImeMenuTarget,
+  type TrayMenuTarget,
+  type TrayOverflowTarget,
+} from "../store.ts";
 import { useShellTheme } from "../theme.ts";
-import { hasTrayMenu, isImeTrayItem, isSessionLockActive, isTraySubmenuNode, partitionTrayItems, type BarPosition, type BarStyle, type TrayItem, type TrayMenuNode } from "../topics.ts";
+import {
+  hasTrayMenu,
+  isImeTrayItem,
+  isSessionLockActive,
+  isTraySubmenuNode,
+  partitionTrayItems,
+  type BarPosition,
+  type BarStyle,
+  type TrayItem,
+  type TrayMenuNode,
+} from "../topics.ts";
 import styles from "./BarPopups.module.css";
 
 const MENU_MIN_WIDTH = 220;
@@ -21,7 +64,9 @@ const TRAY_OVERFLOW_MAX_HEIGHT = 240;
 
 function resolveTrayOverflowWidth(count: number): number {
   const cols = Math.max(1, Math.min(TRAY_OVERFLOW_MAX_COLS, count));
-  return 2 + TRAY_OVERFLOW_PAD * 2 + cols * TRAY_OVERFLOW_TILE_SIZE + (cols - 1) * TRAY_OVERFLOW_GAP;
+  return (
+    2 + TRAY_OVERFLOW_PAD * 2 + cols * TRAY_OVERFLOW_TILE_SIZE + (cols - 1) * TRAY_OVERFLOW_GAP
+  );
 }
 
 interface TrayMenuRow {
@@ -42,7 +87,7 @@ function visibleTrayRows(
       if (!node.visible) continue;
       const enabled = parentEnabled && node.enabled;
       const submenu = isTraySubmenuNode(node);
-      const hasVisibleChildren = node.children.some(child => child.visible);
+      const hasVisibleChildren = node.children.some((child) => child.visible);
       const expanded = submenu && hasVisibleChildren && !collapsedSubmenuIds.has(node.id);
       rows.push({ node, depth, enabled, submenu, expanded });
       if (expanded) append(node.children, depth + 1, enabled);
@@ -61,18 +106,20 @@ function estimateLabelPx(label: string): number {
   return width;
 }
 
-function resolveMenuWidth(rows: readonly { readonly label: string; readonly depth?: number; readonly submenu?: boolean }[]): number {
+function resolveMenuWidth(
+  rows: readonly { readonly label: string; readonly depth?: number; readonly submenu?: boolean }[],
+): number {
   let needed = MENU_MIN_WIDTH;
   for (const row of rows) {
     const leftPad = 8 + Math.min(row.depth ?? 0, 6) * 12;
     const rowWidth =
-      18 // outer padding (8*2) + border (2)
-      + leftPad
-      + 14 // check/radio indicator
-      + 8 // gap
-      + estimateLabelPx(row.label)
-      + (row.submenu ? 20 : 0) // submenu chevron + gap
-      + 12; // right padding + safety margin
+      18 + // outer padding (8*2) + border (2)
+      leftPad +
+      14 + // check/radio indicator
+      8 + // gap
+      estimateLabelPx(row.label) +
+      (row.submenu ? 20 : 0) + // submenu chevron + gap
+      12; // right padding + safety margin
     if (rowWidth > needed) needed = rowWidth;
   }
   return Math.max(MENU_MIN_WIDTH, Math.min(MENU_MAX_WIDTH, Math.ceil(needed)));
@@ -111,7 +158,11 @@ function PopupContent(props: {
         >
           <scroll
             class={styles.menuScroll}
-            style={popoverContentMotionStyle(props.spatial(), props.opacity(), scheme() === "reduced")}
+            style={popoverContentMotionStyle(
+              props.spatial(),
+              props.opacity(),
+              scheme() === "reduced",
+            )}
           >
             <MenuListPrimitive
               label={props.label}
@@ -123,11 +174,9 @@ function PopupContent(props: {
               class={styles.menuList}
             >
               <Show when={props.header}>
-                {title => (
+                {(title) => (
                   <box ariaHidden class={styles.menuHeader}>
-                    <text class={styles.menuHeaderText}>
-                      {title().toUpperCase()}
-                    </text>
+                    <text class={styles.menuHeaderText}>{title().toUpperCase()}</text>
                   </box>
                 )}
               </Show>
@@ -159,21 +208,35 @@ function MenuButton(props: {
   return (
     <MenuItemPrimitive
       testId={props.testId}
-      role={props.toggle === "radio" ? "menuItemRadio" : props.toggle === "checkmark" ? "menuItemCheckBox" : "menuItem"}
-      checked={props.toggle ? props.checked ?? false : null}
+      role={
+        props.toggle === "radio"
+          ? "menuItemRadio"
+          : props.toggle === "checkmark"
+            ? "menuItemCheckBox"
+            : "menuItem"
+      }
+      checked={props.toggle ? (props.checked ?? false) : null}
       disabled={props.disabled ?? false}
       data-active={props.active ? "true" : null}
       data-depth={depthAttr()}
       data-expanded={props.submenu ? (props.expanded ? "true" : "false") : null}
       closeOnSelect={false}
-      onSelect={() => { if (!props.disabled) props.activate(); }}
+      onSelect={() => {
+        if (!props.disabled) props.activate();
+      }}
       class={styles.menuItem}
     >
       <box ariaHidden class={styles.menuIndicator}>
         <Show when={props.checked}>
           <Show
             when={props.toggle === "radio" || props.active}
-            fallback={<ShellIcon name="check" size={14} color={props.active ? "var(--color-on-primary-container)" : "var(--color-primary)"} />}
+            fallback={
+              <ShellIcon
+                name="check"
+                size={14}
+                color={props.active ? "var(--color-on-primary-container)" : "var(--color-primary)"}
+              />
+            }
           >
             <box class={styles.menuRadioDot} data-active={props.active ? "true" : null} />
           </Show>
@@ -184,7 +247,9 @@ function MenuButton(props: {
         <ShellIcon
           name={props.expanded ? "expandMore" : "chevronRight"}
           size={12}
-          color={props.active ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)"}
+          color={
+            props.active ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)"
+          }
         />
       </Show>
     </MenuItemPrimitive>
@@ -197,8 +262,14 @@ function TrayOverflowTile(props: {
   readonly onExternalContextMenu: (itemId: string) => void;
 }): NativeChild {
   const { hostClient, invokePublic, openTrayMenu } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.item.icon, { fetchCommand: "tray.fetch-blob" });
-  const label = () => props.item.title?.trim() || props.item.app_id?.trim() || props.item.icon_name?.trim() || props.item.id;
+  const { src } = useDaemonMedia(hostClient, () => props.item.icon, {
+    fetchCommand: "tray.fetch-blob",
+  });
+  const label = () =>
+    props.item.title?.trim() ||
+    props.item.app_id?.trim() ||
+    props.item.icon_name?.trim() ||
+    props.item.id;
   const fallbackLetter = () => {
     const first = Array.from(label())[0];
     return first && /^[\p{L}\p{N}]$/u.test(first) ? first.toUpperCase() : null;
@@ -246,30 +317,36 @@ function TrayOverflowTile(props: {
           activateTrayItemWithFallback(invokePublic, props.item.id, openMenuOnBar);
         }
       }}
-      onPointerDown={event => {
+      onPointerDown={(event) => {
         if (event.button !== "secondary") return;
         handleSecondary(event, "pointer");
       }}
-      onContextMenu={event => {
+      onContextMenu={(event) => {
         handleSecondary(event, "context");
       }}
       class={styles.trayOverflowTile}
     >
       <box data-press-visual="compact" ariaHidden class={styles.trayOverflowVisual}>
-        <Show when={src()} fallback={
-          <Show when={fallbackLetter()} fallback={
-            <box class={styles.trayFallbackIconBox}>
-              <ShellIcon name="apps" size={14} color="var(--color-on-surface-variant)" />
-            </box>
-          }>
-            {letter => (
-              <box class={styles.trayFallbackLetterBox}>
-                <text class={styles.trayFallbackLetterText}>{letter()}</text>
-              </box>
-            )}
-          </Show>
-        }>
-          {image => <Image src={image()} class={styles.trayOverflowImage} />}
+        <Show
+          when={src()}
+          fallback={
+            <Show
+              when={fallbackLetter()}
+              fallback={
+                <box class={styles.trayFallbackIconBox}>
+                  <ShellIcon name="apps" size={14} color="var(--color-on-surface-variant)" />
+                </box>
+              }
+            >
+              {(letter) => (
+                <box class={styles.trayFallbackLetterBox}>
+                  <text class={styles.trayFallbackLetterText}>{letter()}</text>
+                </box>
+              )}
+            </Show>
+          }
+        >
+          {(image) => <Image src={image()} class={styles.trayOverflowImage} />}
         </Show>
       </box>
     </Button>
@@ -306,15 +383,19 @@ function TrayOverflowCard(props: {
       >
         <box
           class={styles.trayOverflowContent}
-          style={popoverContentMotionStyle(props.spatial(), props.opacity(), scheme() === "reduced")}
+          style={popoverContentMotionStyle(
+            props.spatial(),
+            props.opacity(),
+            scheme() === "reduced",
+          )}
         >
           <scroll class={styles.trayOverflowScroll}>
             <column class={styles.trayOverflowGrid}>
-              <For each={props.rows} keyed={row => row.map(i => i.id).join("|")}>
-                {row => (
+              <For each={props.rows} keyed={(row) => row.map((i) => i.id).join("|")}>
+                {(row) => (
                   <row class={styles.trayOverflowRow}>
-                    <For each={row()} keyed={item => item.id}>
-                      {item => (
+                    <For each={row()} keyed={(item) => item.id}>
+                      {(item) => (
                         <TrayOverflowTile
                           item={item()}
                           overflowTarget={props.overflowTarget}
@@ -372,7 +453,9 @@ export function BarPopups(): NativeChild {
   const scheme = useMotionScheme();
   const lockActive = () => isSessionLockActive(sessionLock.data());
   const [instantExitNext, setInstantExitNext] = createSignal(false);
-  const [collapsedSubmenuIds, setCollapsedSubmenuIds] = createSignal<ReadonlySet<number>>(new Set<number>());
+  const [collapsedSubmenuIds, setCollapsedSubmenuIds] = createSignal<ReadonlySet<number>>(
+    new Set<number>(),
+  );
   let preparedTrayItemId: string | null = null;
   let pendingMenuItemDispatch: Promise<void> | null = null;
   onCleanup(() => {
@@ -385,7 +468,7 @@ export function BarPopups(): NativeChild {
       const target = activeTrayMenu();
       return target ? `${target.itemId}\0${target.parentSurface}` : null;
     },
-    key => {
+    (key) => {
       setCollapsedSubmenuIds(new Set<number>());
       const nextTarget = untrack(() => (lockActive() ? null : activeTrayMenu()));
       const nextItemId = nextTarget?.itemId ?? null;
@@ -394,8 +477,12 @@ export function BarPopups(): NativeChild {
         preparedTrayItemId = null;
         const waitForMenuItem = pendingMenuItemDispatch;
         pendingMenuItemDispatch = null;
-        const stillHasMenu = untrack(() =>
-          tray.data()?.items.some(candidate => candidate.id === closingId && candidate.has_menu) ?? false,
+        const stillHasMenu = untrack(
+          () =>
+            tray
+              .data()
+              ?.items.some((candidate) => candidate.id === closingId && candidate.has_menu) ??
+            false,
         );
         if (stillHasMenu) {
           if (waitForMenuItem) {
@@ -409,7 +496,9 @@ export function BarPopups(): NativeChild {
         }
       }
       if (key === null || !nextTarget) return;
-      const item = untrack(() => tray.data()?.items.find(candidate => candidate.id === nextTarget.itemId));
+      const item = untrack(() =>
+        tray.data()?.items.find((candidate) => candidate.id === nextTarget.itemId),
+      );
       if (!item?.has_menu) return;
       preparedTrayItemId = item.id;
       const requestedId = item.id;
@@ -417,7 +506,9 @@ export function BarPopups(): NativeChild {
         queueMicrotask(() => {
           const currentTarget = untrack(activeTrayMenu);
           if (currentTarget?.itemId !== requestedId) return;
-          const latest = untrack(() => tray.data()?.items.find(candidate => candidate.id === requestedId));
+          const latest = untrack(() =>
+            tray.data()?.items.find((candidate) => candidate.id === requestedId),
+          );
           const rows = latest?.menu ? visibleTrayRows(latest.menu.root.children) : [];
           if (rows.length === 0) closeTrayMenu();
         });
@@ -427,14 +518,18 @@ export function BarPopups(): NativeChild {
   const position = (): BarPosition => settings.data()?.bar.position ?? "top";
   const barStyle = (): BarStyle => settings.data()?.bar.style ?? "floating";
   const geometry = createMemo(() => resolvePopoverGeometry(position(), barStyle(), false));
-  const showImeIndicator = createMemo(() => Boolean(ime.data()?.available && ime.data()?.mode !== "disabled"));
+  const showImeIndicator = createMemo(() =>
+    Boolean(ime.data()?.available && ime.data()?.mode !== "disabled"),
+  );
   const collapsedTrayItems = createMemo(() => {
-    const deduped = (tray.data()?.items ?? []).filter(item => !(showImeIndicator() && isImeTrayItem(item)));
+    const deduped = (tray.data()?.items ?? []).filter(
+      (item) => !(showImeIndicator() && isImeTrayItem(item)),
+    );
     return partitionTrayItems(deduped, settings.data()?.bar.tray).collapsed;
   });
   createEffect(
     () => Boolean(activeTrayOverflow() && collapsedTrayItems().length === 0),
-    shouldClose => {
+    (shouldClose) => {
       if (shouldClose) closeTrayOverflow();
     },
   );
@@ -451,7 +546,7 @@ export function BarPopups(): NativeChild {
     if (lockActive()) return null;
     const trayMenuTarget = activeTrayMenu();
     if (trayMenuTarget) {
-      const item = tray.data()?.items.find(candidate => candidate.id === trayMenuTarget.itemId);
+      const item = tray.data()?.items.find((candidate) => candidate.id === trayMenuTarget.itemId);
       if (item?.menu && visibleTrayRows(item.menu.root.children).length > 0) {
         return {
           kind: "tray-menu",
@@ -483,7 +578,7 @@ export function BarPopups(): NativeChild {
   });
   createEffect(
     () => activePopup() !== null,
-    isOpen => {
+    (isOpen) => {
       if (isOpen && instantExitNext()) setInstantExitNext(false);
     },
   );
@@ -492,17 +587,22 @@ export function BarPopups(): NativeChild {
     enterRole: "defaultSpatial",
     enterOpacityRole: "fastEffects",
     exitRole: "fastEffects",
-    instantExit: () => lockActive() || instantExitNext() || (overlayKind() !== null && activePopup() === null),
+    instantExit: () =>
+      lockActive() || instantExitNext() || (overlayKind() !== null && activePopup() === null),
   });
   const mountedKey = createMemo(() => presence.value()?.key ?? null);
   const trayRows = createMemo(() => {
     const current = presence.value();
-    return current?.kind === "tray-menu" ? visibleTrayRows(current.menu.root.children, collapsedSubmenuIds()) : [];
+    return current?.kind === "tray-menu"
+      ? visibleTrayRows(current.menu.root.children, collapsedSubmenuIds())
+      : [];
   });
   const toggleTraySubmenu = (itemId: string, row: TrayMenuRow) => {
-    const hasMenu = tray.data()?.items.some(candidate => candidate.id === itemId && candidate.has_menu) ?? false;
+    const hasMenu =
+      tray.data()?.items.some((candidate) => candidate.id === itemId && candidate.has_menu) ??
+      false;
     if (row.expanded) {
-      setCollapsedSubmenuIds(prev => {
+      setCollapsedSubmenuIds((prev) => {
         const next = new Set(prev);
         next.add(row.node.id);
         return next;
@@ -512,7 +612,7 @@ export function BarPopups(): NativeChild {
       }
       return;
     }
-    setCollapsedSubmenuIds(prev => {
+    setCollapsedSubmenuIds((prev) => {
       if (!prev.has(row.node.id)) return prev;
       const next = new Set(prev);
       next.delete(row.node.id);
@@ -523,13 +623,19 @@ export function BarPopups(): NativeChild {
     }
   };
   const trayWidth = createMemo(() =>
-    resolveMenuWidth(trayRows().map(row => ({ label: row.node.label ?? "", depth: row.depth, submenu: row.submenu }))),
+    resolveMenuWidth(
+      trayRows().map((row) => ({
+        label: row.node.label ?? "",
+        depth: row.depth,
+        submenu: row.submenu,
+      })),
+    ),
   );
   const imeWidth = createMemo(() => {
     const snapshot = ime.data();
     const labels = [
-      ...(snapshot?.group_ims.map(im => ({ label: im.label })) ?? []),
-      ...(snapshot?.properties.map(prop => ({ label: prop.label })) ?? []),
+      ...(snapshot?.group_ims.map((im) => ({ label: im.label })) ?? []),
+      ...(snapshot?.properties.map((prop) => ({ label: prop.label })) ?? []),
     ];
     return resolveMenuWidth(labels);
   });
@@ -541,7 +647,7 @@ export function BarPopups(): NativeChild {
 
   return (
     <Show when={mountedKey()} keyed>
-      {_key => {
+      {(_key) => {
         const entry = untrack(() => presence.value()!);
         const initialGrab = untrack(barPopupGrab);
         const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
@@ -552,20 +658,51 @@ export function BarPopups(): NativeChild {
             return current?.kind === "tray-menu" ? current.label : entry.label;
           };
           return (
-            <PopupSurface name="tray-menu" parent={entry.target.parentSurface} anchorRect={entry.target.anchorRect}
-              width={trayWidth()} height="auto" minHeight={48} maxHeight={MENU_MAX_HEIGHT}
+            <PopupSurface
+              name="tray-menu"
+              parent={entry.target.parentSurface}
+              anchorRect={entry.target.anchorRect}
+              width={trayWidth()}
+              height="auto"
+              minHeight={48}
+              maxHeight={MENU_MAX_HEIGHT}
               geometryInsets={POPOVER_SHADOW_INSETS}
               inputRegion={cardNode() ? [cardNode()!] : []}
-              placement={geometry().placement} offset={geometry().offset} grab={initialGrab} blurRegion={cardNode() ? [cardNode()!] : "none"}
-              onDismiss={() => { presence.dismissInstant(); dismissBarPopupFromCompositor("tray"); }}>
-              <PopupContent label={currentLabel()} header={currentLabel()} cardTestId="tray-menu-card" position={position()} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity}
-                cardRef={setCardNode} onDismiss={closeTrayMenu}>
-                <For each={trayRows()} keyed={row => row.node.id}>
-                  {row => (
-                    <Show when={!row().node.separator} fallback={<box ariaHidden class={styles.separator} />}>
-                      <MenuButton testId={`tray-menu-item-${row().node.id}`} label={row().node.label ?? ""} depth={row().depth}
-                        disabled={!row().enabled} toggle={row().node.toggle_type} checked={row().node.toggle_state === 1}
-                        submenu={row().submenu} expanded={row().expanded}
+              placement={geometry().placement}
+              offset={geometry().offset}
+              grab={initialGrab}
+              blurRegion={cardNode() ? [cardNode()!] : "none"}
+              onDismiss={() => {
+                presence.dismissInstant();
+                dismissBarPopupFromCompositor("tray");
+              }}
+            >
+              <PopupContent
+                label={currentLabel()}
+                header={currentLabel()}
+                cardTestId="tray-menu-card"
+                position={position()}
+                inert={!presence.present()}
+                spatial={presence.progress}
+                opacity={presence.opacity}
+                cardRef={setCardNode}
+                onDismiss={closeTrayMenu}
+              >
+                <For each={trayRows()} keyed={(row) => row.node.id}>
+                  {(row) => (
+                    <Show
+                      when={!row().node.separator}
+                      fallback={<box ariaHidden class={styles.separator} />}
+                    >
+                      <MenuButton
+                        testId={`tray-menu-item-${row().node.id}`}
+                        label={row().node.label ?? ""}
+                        depth={row().depth}
+                        disabled={!row().enabled}
+                        toggle={row().node.toggle_type}
+                        checked={row().node.toggle_state === 1}
+                        submenu={row().submenu}
+                        expanded={row().expanded}
                         activate={() => {
                           if (row().submenu) {
                             toggleTraySubmenu(entry.target.itemId, row());
@@ -574,14 +711,15 @@ export function BarPopups(): NativeChild {
                           const itemId = entry.target.itemId;
                           const menuId = row().node.id;
                           const tokenPromise = mintActivationToken();
-                          pendingMenuItemDispatch = tokenPromise.then(token =>
+                          pendingMenuItemDispatch = tokenPromise.then((token) =>
                             invokePublic(
                               "tray.menu-item",
                               withActivationToken({ id: itemId, menu_id: menuId }, token),
                             ).then(() => {}),
                           );
                           closeTrayMenu();
-                        }} />
+                        }}
+                      />
                     </Show>
                   )}
                 </For>
@@ -592,37 +730,72 @@ export function BarPopups(): NativeChild {
 
         if (entry.kind === "ime-menu") {
           return (
-            <PopupSurface name="ime-menu" parent={entry.target.parentSurface} anchorRect={entry.target.anchorRect}
-              width={imeWidth()} height="auto" minHeight={48} maxHeight={MENU_MAX_HEIGHT}
+            <PopupSurface
+              name="ime-menu"
+              parent={entry.target.parentSurface}
+              anchorRect={entry.target.anchorRect}
+              width={imeWidth()}
+              height="auto"
+              minHeight={48}
+              maxHeight={MENU_MAX_HEIGHT}
               geometryInsets={POPOVER_SHADOW_INSETS}
               inputRegion={cardNode() ? [cardNode()!] : []}
-              placement={geometry().placement} offset={geometry().offset} grab={initialGrab} blurRegion={cardNode() ? [cardNode()!] : "none"}
-              onDismiss={() => { presence.dismissInstant(); dismissBarPopupFromCompositor("ime"); }}>
-              <PopupContent label="Input method" header="Input method" cardTestId="ime-menu-card" position={position()} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity}
-                cardRef={setCardNode} onDismiss={closeImeMenu}>
-                <For each={ime.data()?.group_ims} keyed={im => im.unique_name}>
-                  {im => {
+              placement={geometry().placement}
+              offset={geometry().offset}
+              grab={initialGrab}
+              blurRegion={cardNode() ? [cardNode()!] : "none"}
+              onDismiss={() => {
+                presence.dismissInstant();
+                dismissBarPopupFromCompositor("ime");
+              }}
+            >
+              <PopupContent
+                label="Input method"
+                header="Input method"
+                cardTestId="ime-menu-card"
+                position={position()}
+                inert={!presence.present()}
+                spatial={presence.progress}
+                opacity={presence.opacity}
+                cardRef={setCardNode}
+                onDismiss={closeImeMenu}
+              >
+                <For each={ime.data()?.group_ims} keyed={(im) => im.unique_name}>
+                  {(im) => {
                     const isActive = () => im().unique_name === ime.data()?.active_im?.unique_name;
                     return (
-                      <MenuButton testId={`ime-im-${im().unique_name}`} label={im().label}
-                        toggle="radio" checked={isActive()} active={isActive()}
+                      <MenuButton
+                        testId={`ime-im-${im().unique_name}`}
+                        label={im().label}
+                        toggle="radio"
+                        checked={isActive()}
+                        active={isActive()}
                         activate={() => {
                           void invokePublic("ime.set-im", { unique_name: im().unique_name });
                           closeImeMenu();
-                        }} />
+                        }}
+                      />
                     );
                   }}
                 </For>
-                <Show when={(ime.data()?.group_ims.length ?? 0) > 0 && (ime.data()?.properties.length ?? 0) > 0}>
+                <Show
+                  when={
+                    (ime.data()?.group_ims.length ?? 0) > 0 &&
+                    (ime.data()?.properties.length ?? 0) > 0
+                  }
+                >
                   <box ariaHidden class={styles.separator} />
                 </Show>
-                <For each={ime.data()?.properties} keyed={prop => prop.key}>
-                  {prop => (
-                    <MenuButton testId={`ime-prop-${prop().key}`} label={prop().label}
+                <For each={ime.data()?.properties} keyed={(prop) => prop.key}>
+                  {(prop) => (
+                    <MenuButton
+                      testId={`ime-prop-${prop().key}`}
+                      label={prop().label}
                       activate={() => {
                         void invokePublic("ime.trigger-property", { key: prop().key });
                         closeImeMenu();
-                      }} />
+                      }}
+                    />
                   )}
                 </For>
               </PopupContent>
@@ -631,12 +804,25 @@ export function BarPopups(): NativeChild {
         }
 
         return (
-          <PopupSurface name="tray-overflow" parent={entry.target.parentSurface} anchorRect={entry.target.anchorRect}
-            width={overflowWidth()} height="auto" minHeight={50} maxHeight={TRAY_OVERFLOW_MAX_HEIGHT}
+          <PopupSurface
+            name="tray-overflow"
+            parent={entry.target.parentSurface}
+            anchorRect={entry.target.anchorRect}
+            width={overflowWidth()}
+            height="auto"
+            minHeight={50}
+            maxHeight={TRAY_OVERFLOW_MAX_HEIGHT}
             geometryInsets={POPOVER_SHADOW_INSETS}
             inputRegion={cardNode() ? [cardNode()!] : []}
-            placement={geometry().placement} offset={geometry().offset} grab={initialGrab} blurRegion={cardNode() ? [cardNode()!] : "none"}
-            onDismiss={() => { presence.dismissInstant(); dismissBarPopupFromCompositor("tray-overflow"); }}>
+            placement={geometry().placement}
+            offset={geometry().offset}
+            grab={initialGrab}
+            blurRegion={cardNode() ? [cardNode()!] : "none"}
+            onDismiss={() => {
+              presence.dismissInstant();
+              dismissBarPopupFromCompositor("tray-overflow");
+            }}
+          >
             <TrayOverflowCard
               overflowTarget={entry.target}
               rows={overflowRows()}

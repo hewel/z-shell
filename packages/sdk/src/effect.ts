@@ -12,10 +12,7 @@ import type * as Fiber from "effect/Fiber";
 import * as Scheduler from "effect/Scheduler";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import {
-  ZShellClient,
-  type ClientOptions,
-} from "./client.ts";
+import { ZShellClient, type ClientOptions } from "./client.ts";
 import {
   BusRpcError,
   type CommandInvokeResult,
@@ -158,8 +155,12 @@ export function makeSerialQueue(): SerialQueue {
  * Captures the current `Scope` and `Context` (including `Clock`, `TestClock`, `Scheduler`, and
  * services) so synchronous external callbacks can fork fibers owned by the enclosing `Scope`.
  */
-export function makeScopedForker<R = never>(): Effect.Effect<ScopedForker<R>, never, R | Scope.Scope> {
-  return Effect.gen(function*() {
+export function makeScopedForker<R = never>(): Effect.Effect<
+  ScopedForker<R>,
+  never,
+  R | Scope.Scope
+> {
+  return Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const context = yield* Effect.context<R>();
     const runFork = Effect.runForkWith(context);
@@ -221,7 +222,7 @@ export function connectClientScoped(
   options?: ClientOptions,
 ): Effect.Effect<ScopedBusConnection, BusError, Scope.Scope> {
   return Effect.acquireRelease(
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const closed = Deferred.makeUnsafe<void>();
       const transport = yield* Effect.try({
         try: openTransport,
@@ -230,7 +231,9 @@ export function connectClientScoped(
       const stopWatchingClose = transport.onClose(() => {
         Deferred.doneUnsafe(closed, Effect.void);
       });
-      const client = yield* busEffect(() => ZShellClient.connect(transport, clientName, options)).pipe(
+      const client = yield* busEffect(() =>
+        ZShellClient.connect(transport, clientName, options),
+      ).pipe(
         Effect.onError(() =>
           Effect.sync(() => {
             stopWatchingClose();
@@ -245,9 +248,7 @@ export function connectClientScoped(
         stopWatchingClose();
         client.close();
       }),
-  ).pipe(
-    Effect.map(({ client, transport, closed }) => ({ client, transport, closed })),
-  );
+  ).pipe(Effect.map(({ client, transport, closed }) => ({ client, transport, closed })));
 }
 
 export function invokeCommandEffect(
@@ -264,12 +265,10 @@ export function subscribeScoped<T = unknown, R = never>(
   topic: string,
   listenerOrOptions: EffectTopicListener<T, R> | EffectSubscribeOptions<T, R>,
 ): Effect.Effect<TopicSnapshot<T>, BusError, R | Scope.Scope> {
-  return Effect.gen(function*() {
+  return Effect.gen(function* () {
     const fork = yield* makeScopedForker<R>();
     const opts: EffectSubscribeOptions<T, R> =
-      typeof listenerOrOptions === "function"
-        ? { onUpdate: listenerOrOptions }
-        : listenerOrOptions;
+      typeof listenerOrOptions === "function" ? { onUpdate: listenerOrOptions } : listenerOrOptions;
     const { snapshot } = yield* Effect.acquireRelease(
       busEffect(() =>
         client.subscribe<T>(topic, {
@@ -303,7 +302,11 @@ export function registerTopicScoped(
   topic: string,
   initial: unknown,
   pluginId?: string,
-): Effect.Effect<{ readonly topic_instance_id: number; readonly revision: number }, BusError, Scope.Scope> {
+): Effect.Effect<
+  { readonly topic_instance_id: number; readonly revision: number },
+  BusError,
+  Scope.Scope
+> {
   return Effect.acquireRelease(
     busEffect(() => client.registerTopic(topic, initial, pluginId)),
     () => busEffect(() => client.unregisterTopic(topic)).pipe(Effect.ignore),
@@ -325,7 +328,7 @@ export function registerCommandScoped<E = never, R = never>(
   handler: EffectCommandHandler<E, R>,
   pluginId?: string,
 ): Effect.Effect<void, BusError, R | Scope.Scope> {
-  return Effect.gen(function*() {
+  return Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.acquireRelease(
       busEffect(() =>
@@ -347,7 +350,7 @@ export function registerLauncherProviderScoped<E = never, R = never>(
   prefix: string,
   handlers: EffectLauncherProviderHandlers<E, R>,
 ): Effect.Effect<void, BusError, R | Scope.Scope> {
-  return Effect.gen(function*() {
+  return Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.acquireRelease(
       busEffect(() =>
@@ -371,7 +374,7 @@ export function registerDisplayPowerProviderEffect<E = never, R = never>(
   contentDigest: string,
   handler: EffectDisplayPowerHandler<E, R>,
 ): Effect.Effect<DisplayPowerLease, BusError, R> {
-  return Effect.gen(function*() {
+  return Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     const release = yield* busEffect(() =>
       client.registerDisplayPowerProvider(pluginId, contentDigest, (mode) =>

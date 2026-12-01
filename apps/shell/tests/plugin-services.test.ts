@@ -6,13 +6,20 @@ import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type { ComposedServiceDescriptor } from "../src/plugins/composed.ts";
-import { createComposedServiceController, startComposedPluginServices } from "../src/plugins/services.ts";
+import {
+  createComposedServiceController,
+  startComposedPluginServices,
+} from "../src/plugins/services.ts";
 
 class TestServiceError extends Data.TaggedError("TestServiceError")<{
   readonly message: string;
 }> {}
 
-function makeServiceDescriptor(pluginId: string, importKey: string, settings: Record<string, unknown> = {}): ComposedServiceDescriptor {
+function makeServiceDescriptor(
+  pluginId: string,
+  importKey: string,
+  settings: Record<string, unknown> = {},
+): ComposedServiceDescriptor {
   return {
     pluginId,
     contentDigest: `sha256:${"a".repeat(64)}`,
@@ -44,8 +51,13 @@ describe("startComposedPluginServices", () => {
       },
       setup(ctx) {
         return Effect.acquireRelease(
-          Effect.sync(() => { events.push(`setup:sync:${ctx.config.threshold}`); }),
-          () => Effect.sync(() => { events.push("cleanup:sync"); }),
+          Effect.sync(() => {
+            events.push(`setup:sync:${ctx.config.threshold}`);
+          }),
+          () =>
+            Effect.sync(() => {
+              events.push("cleanup:sync");
+            }),
         ).pipe(Effect.asVoid);
       },
     });
@@ -74,10 +86,14 @@ describe("startComposedPluginServices", () => {
         defaults: {},
       },
       setup() {
-        return Effect.gen(function*() {
+        return Effect.gen(function* () {
           events.push("setup:deferred");
           yield* Deferred.await(deferredGate);
-          yield* Effect.addFinalizer(() => Effect.sync(() => { events.push("cleanup:deferred"); }));
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              events.push("cleanup:deferred");
+            }),
+          );
         });
       },
     });
@@ -131,8 +147,13 @@ describe("startComposedPluginServices", () => {
       },
       setup(ctx) {
         return Effect.acquireRelease(
-          Effect.sync(() => { events.push(`setup:alpha:${ctx.config.poll}`); }),
-          () => Effect.sync(() => { events.push(`cleanup:alpha:${ctx.config.poll}`); }),
+          Effect.sync(() => {
+            events.push(`setup:alpha:${ctx.config.poll}`);
+          }),
+          () =>
+            Effect.sync(() => {
+              events.push(`cleanup:alpha:${ctx.config.poll}`);
+            }),
         ).pipe(Effect.asVoid);
       },
     });
@@ -148,8 +169,13 @@ describe("startComposedPluginServices", () => {
       },
       setup(ctx) {
         return Effect.acquireRelease(
-          Effect.sync(() => { events.push(`setup:beta:${ctx.config.enabled}`); }),
-          () => Effect.sync(() => { events.push("cleanup:beta"); }),
+          Effect.sync(() => {
+            events.push(`setup:beta:${ctx.config.enabled}`);
+          }),
+          () =>
+            Effect.sync(() => {
+              events.push("cleanup:beta");
+            }),
         ).pipe(Effect.asVoid);
       },
     });
@@ -203,7 +229,9 @@ describe("startComposedPluginServices", () => {
         defaults: {},
       },
       setup() {
-        return Effect.yieldNow.pipe(Effect.andThen(Effect.fail(new TestServiceError({ message: "async setup failed" }))));
+        return Effect.yieldNow.pipe(
+          Effect.andThen(Effect.fail(new TestServiceError({ message: "async setup failed" }))),
+        );
       },
     });
 
@@ -217,10 +245,12 @@ describe("startComposedPluginServices", () => {
         defaults: { rev: 1 },
       },
       setup(ctx) {
-        return Effect.gen(function*() {
+        return Effect.gen(function* () {
           events.push(`setup:${ctx.config.rev}`);
           yield* Effect.addFinalizer(() =>
-            Effect.yieldNow.pipe(Effect.andThen(Effect.die(new Error(`async cleanup failed ${ctx.config.rev}`)))),
+            Effect.yieldNow.pipe(
+              Effect.andThen(Effect.die(new Error(`async cleanup failed ${ctx.config.rev}`))),
+            ),
           );
         });
       },
@@ -237,8 +267,13 @@ describe("startComposedPluginServices", () => {
       },
       setup() {
         return Effect.acquireRelease(
-          Effect.sync(() => { events.push("setup:healthy"); }),
-          () => Effect.sync(() => { events.push("cleanup:healthy"); }),
+          Effect.sync(() => {
+            events.push("setup:healthy");
+          }),
+          () =>
+            Effect.sync(() => {
+              events.push("cleanup:healthy");
+            }),
         ).pipe(Effect.asVoid);
       },
     });
@@ -252,7 +287,11 @@ describe("startComposedPluginServices", () => {
         },
         services: [
           makeServiceDescriptor("z-shell/async-setup-fail", "z-shell/async-setup-fail:service"),
-          makeServiceDescriptor("z-shell/async-cleanup-fail", "z-shell/async-cleanup-fail:service", { rev: 1 }),
+          makeServiceDescriptor(
+            "z-shell/async-cleanup-fail",
+            "z-shell/async-cleanup-fail:service",
+            { rev: 1 },
+          ),
           makeServiceDescriptor("z-shell/healthy", "z-shell/healthy:service"),
         ],
       },
@@ -266,7 +305,9 @@ describe("startComposedPluginServices", () => {
     );
 
     await Promise.resolve();
-    expect(errors).toEqual([{ entryId: "z-shell/async-setup-fail:service", message: "async setup failed" }]);
+    expect(errors).toEqual([
+      { entryId: "z-shell/async-setup-fail:service", message: "async setup failed" },
+    ]);
 
     controller.restartPlugin("z-shell/async-cleanup-fail", { rev: 2 });
     await Promise.resolve();
@@ -291,7 +332,7 @@ describe("startComposedPluginServices", () => {
     const firstSetup = Deferred.makeUnsafe<void>();
     let releaseCleanup!: () => void;
     const addCleanupFinalizer = Effect.addFinalizer(() =>
-      Effect.gen(function*() {
+      Effect.gen(function* () {
         events.push("unregister:start");
         const gate = Deferred.makeUnsafe<void>();
         releaseCleanup = () => {
@@ -302,22 +343,25 @@ describe("startComposedPluginServices", () => {
       }),
     );
     const client = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
-    const controller = createComposedServiceController({
-      services: [service],
-      entryImports: {
-        worker: {
-          default: {
-            setup(ctx: PluginContext) {
-              return Effect.gen(function*() {
-                events.push(`register:${ctx.config.generation ?? 0}`);
-                if (ctx.config.generation === undefined) yield* Deferred.await(firstSetup);
-                yield* addCleanupFinalizer;
-              });
+    const controller = createComposedServiceController(
+      {
+        services: [service],
+        entryImports: {
+          worker: {
+            default: {
+              setup(ctx: PluginContext) {
+                return Effect.gen(function* () {
+                  events.push(`register:${ctx.config.generation ?? 0}`);
+                  if (ctx.config.generation === undefined) yield* Deferred.await(firstSetup);
+                  yield* addCleanupFinalizer;
+                });
+              },
             },
           },
         },
       },
-    }, client);
+      client,
+    );
 
     controller.restartPlugin(service.pluginId, { generation: 1 });
     expect(events).toEqual(["register:0"]);
@@ -334,25 +378,52 @@ describe("startComposedPluginServices", () => {
     releaseCleanup();
     await Promise.resolve();
     expect(events).toEqual([
-      "register:0", "unregister:start", "unregister:done", "register:2", "unregister:start", "unregister:done",
+      "register:0",
+      "unregister:start",
+      "unregister:done",
+      "register:2",
+      "unregister:start",
+      "unregister:done",
     ]);
     client.close();
   });
 
   test("scopes host KDL and settings calls to the verified service identity and preserves Bus errors", async () => {
-    const service = { ...makeServiceDescriptor("test/plugin", "worker"), approvedBusPermissions: { kdlRead: ["niri"], kdlManage: ["niri"] } };
+    const service = {
+      ...makeServiceDescriptor("test/plugin", "worker"),
+      approvedBusPermissions: { kdlRead: ["niri"], kdlManage: ["niri"] },
+    };
     const publicTransport = new FixtureTransport(() => ({ result: {} }));
     const hostTransport = new FixtureTransport(({ params }) => {
       const { name } = params as { name: string };
       switch (name) {
         case "kdl.read":
-          return { result: { data: { root: "config.kdl", exists: false, revision: 4, valid: true, error: null, documents: [], user_nodes: [], includes: [] } } };
+          return {
+            result: {
+              data: {
+                root: "config.kdl",
+                exists: false,
+                revision: 4,
+                valid: true,
+                error: null,
+                documents: [],
+                user_nodes: [],
+                includes: [],
+              },
+            },
+          };
         case "kdl.dropin.stage":
           return { result: { data: { stage_id: "stage-1", changed: true } } };
         case "kdl.dropin.commit":
           return { result: { data: { commit_id: "commit-1", fragment: "rules", changed: true } } };
         case "kdl.dropin.rollback":
-          return { error: { code: "invalid_params", message: "managed KDL file changed on disk", data: { reason: "disk_conflict" } } };
+          return {
+            error: {
+              code: "invalid_params",
+              message: "managed KDL file changed on disk",
+              data: { reason: "disk_conflict" },
+            },
+          };
         default:
           return { result: {} };
       }
@@ -362,34 +433,50 @@ describe("startComposedPluginServices", () => {
     let ctx!: PluginContext;
     let toggleOverview: (() => void | Promise<void>) | undefined;
     const uiEvents: string[] = [];
-    const controller = createComposedServiceController({
-      services: [service],
-      entryImports: {
-        worker: {
-          default: {
-            setup(context: PluginContext) {
-              ctx = context;
-              return Effect.void;
+    const controller = createComposedServiceController(
+      {
+        services: [service],
+        entryImports: {
+          worker: {
+            default: {
+              setup(context: PluginContext) {
+                ctx = context;
+                return Effect.void;
+              },
             },
           },
         },
       },
-    }, client, undefined, {
-      hostClient: () => hostClient,
-      dismissShellOverlay: () => { uiEvents.push("dismissed"); },
-      registerOverviewHandler(handler) {
-        toggleOverview = handler;
-        return () => { toggleOverview = undefined; };
+      client,
+      undefined,
+      {
+        hostClient: () => hostClient,
+        dismissShellOverlay: () => {
+          uiEvents.push("dismissed");
+        },
+        registerOverviewHandler(handler) {
+          toggleOverview = handler;
+          return () => {
+            toggleOverview = undefined;
+          };
+        },
       },
-    });
+    );
     try {
       await Effect.runPromise(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           const kdl = ctx.kdl!;
           const { revision } = yield* kdl.read("niri");
-          const { stage_id } = yield* kdl.stage({ target: "niri", fragment: "rules", content: null, expectedRevision: revision });
+          const { stage_id } = yield* kdl.stage({
+            target: "niri",
+            fragment: "rules",
+            content: null,
+            expectedRevision: revision,
+          });
           const { commit_id } = yield* kdl.commit({ target: "niri", stageId: stage_id });
-          const rollbackOutcome = yield* kdl.rollback({ target: "niri", commitId: commit_id }).pipe(Effect.result);
+          const rollbackOutcome = yield* kdl
+            .rollback({ target: "niri", commitId: commit_id })
+            .pipe(Effect.result);
           expect(rollbackOutcome._tag).toBe("Failure");
           if (rollbackOutcome._tag === "Failure") {
             expect(rollbackOutcome.failure).toBeInstanceOf(BusRpcError);
@@ -400,9 +487,11 @@ describe("startComposedPluginServices", () => {
           }
           expect(yield* ctx.patchPluginSettings!({ sync: false })).toBe(true);
           yield* Effect.scoped(
-            Effect.gen(function*() {
+            Effect.gen(function* () {
               yield* ctx.registerOverviewHandler!(() => ctx.dismissShellOverlay!());
-              yield* Effect.promise(async () => { await toggleOverview?.(); });
+              yield* Effect.promise(async () => {
+                await toggleOverview?.();
+              });
             }),
           );
           expect(toggleOverview).toBeUndefined();
@@ -410,14 +499,26 @@ describe("startComposedPluginServices", () => {
         }),
       );
 
-      const scope = { target: "niri", plugin_id: service.pluginId, content_digest: service.contentDigest };
+      const scope = {
+        target: "niri",
+        plugin_id: service.pluginId,
+        content_digest: service.contentDigest,
+      };
       expect(publicTransport.sentFrames).toEqual([]);
-      expect(hostTransport.sentFrames.map(frame => frame.params)).toEqual([
+      expect(hostTransport.sentFrames.map((frame) => frame.params)).toEqual([
         { name: "kdl.read", args: [], payload: scope },
-        { name: "kdl.dropin.stage", args: [], payload: { ...scope, fragment: "rules", content: null, expected_revision: 4 } },
+        {
+          name: "kdl.dropin.stage",
+          args: [],
+          payload: { ...scope, fragment: "rules", content: null, expected_revision: 4 },
+        },
         { name: "kdl.dropin.commit", args: [], payload: { ...scope, stage_id: "stage-1" } },
         { name: "kdl.dropin.rollback", args: [], payload: { ...scope, commit_id: "commit-1" } },
-        { name: "settings.patch-plugin", args: [], payload: { plugin_id: service.pluginId, settings: { sync: false } } },
+        {
+          name: "settings.patch-plugin",
+          args: [],
+          payload: { plugin_id: service.pluginId, settings: { sync: false } },
+        },
       ]);
     } finally {
       controller.dispose();
@@ -427,7 +528,10 @@ describe("startComposedPluginServices", () => {
   });
 
   test("display power uses the verified Host lease and follows Host connection and service replacements", async () => {
-    const service = { ...makeServiceDescriptor("test/plugin", "worker"), approvedBusPermissions: { displayPower: true } };
+    const service = {
+      ...makeServiceDescriptor("test/plugin", "worker"),
+      approvedBusPermissions: { displayPower: true },
+    };
     const scope = { plugin_id: service.pluginId, content_digest: service.contentDigest };
     const seen: string[] = [];
     const errors: unknown[] = [];
@@ -435,9 +539,12 @@ describe("startComposedPluginServices", () => {
     const publicClient = new ZShellClient(publicTransport);
     function host(base: number) {
       let leaseId = base;
-      const emit = (request_id: number, lease_id: number, mode: "on" | "off") => transport.emitRaw({
-        jsonrpc: "2.0", method: "host.display-power.dispatch", params: { request_id, lease_id, mode },
-      });
+      const emit = (request_id: number, lease_id: number, mode: "on" | "off") =>
+        transport.emitRaw({
+          jsonrpc: "2.0",
+          method: "host.display-power.dispatch",
+          params: { request_id, lease_id, mode },
+        });
       const transport = new FixtureTransport(({ params }) => {
         const { name } = params as { name: string };
         if (name === "host.display-power.register") {
@@ -451,33 +558,43 @@ describe("startComposedPluginServices", () => {
       return {
         client: new ZShellClient(transport),
         emit,
-        frames: () => transport.sentFrames.map(frame => frame.params),
+        frames: () => transport.sentFrames.map((frame) => frame.params),
       };
     }
-    const first = host(10), second = host(20);
+    const first = host(10),
+      second = host(20);
     let hostClient: ZShellClient | undefined = first.client;
-    const controller = createComposedServiceController({
-      services: [service],
-      entryImports: {
-        worker: {
-          default: {
-            setup(ctx: PluginContext) {
-              return ctx.registerDisplayPowerProvider!((mode) => {
-                seen.push(`${ctx.config.generation ?? 0}:${mode}`);
-                return mode === "on"
-                  ? Effect.fail(new TestServiceError({ message: "backend rejected wake" }))
-                  : Effect.void;
-              });
+    const controller = createComposedServiceController(
+      {
+        services: [service],
+        entryImports: {
+          worker: {
+            default: {
+              setup(ctx: PluginContext) {
+                return ctx.registerDisplayPowerProvider!((mode) => {
+                  seen.push(`${ctx.config.generation ?? 0}:${mode}`);
+                  return mode === "on"
+                    ? Effect.fail(new TestServiceError({ message: "backend rejected wake" }))
+                    : Effect.void;
+                });
+              },
             },
           },
         },
       },
-    }, publicClient, (_, error) => errors.push(error), {
-      hostClient: () => hostClient,
-      dismissShellOverlay() {},
-      registerOverviewHandler: () => () => {},
+      publicClient,
+      (_, error) => errors.push(error),
+      {
+        hostClient: () => hostClient,
+        dismissShellOverlay() {},
+        registerOverviewHandler: () => () => {},
+      },
+    );
+    const rpc = (name: string, payload: unknown) => ({
+      name: `host.display-power.${name}`,
+      args: [],
+      payload,
     });
-    const rpc = (name: string, payload: unknown) => ({ name: `host.display-power.${name}`, args: [], payload });
     try {
       await setImmediate();
       expect(first.frames()).toEqual([
@@ -487,7 +604,9 @@ describe("startComposedPluginServices", () => {
       first.emit(2, 99, "on");
       first.emit(3, 11, "on");
       await setImmediate();
-      expect(first.frames().at(-1)).toEqual(rpc("reply", { request_id: 3, lease_id: 11, ok: false, error: "backend rejected wake" }));
+      expect(first.frames().at(-1)).toEqual(
+        rpc("reply", { request_id: 3, lease_id: 11, ok: false, error: "backend rejected wake" }),
+      );
 
       hostClient = second.client;
       controller.refreshHostClient();
@@ -495,7 +614,12 @@ describe("startComposedPluginServices", () => {
       await setImmediate();
       expect(first.frames().slice(-2)).toEqual([
         rpc("unregister", { lease_id: 11 }),
-        rpc("reply", { request_id: 4, lease_id: 11, ok: false, error: "display power provider is retiring" }),
+        rpc("reply", {
+          request_id: 4,
+          lease_id: 11,
+          ok: false,
+          error: "display power provider is retiring",
+        }),
       ]);
       expect(second.frames()).toEqual([
         rpc("register", scope),
@@ -522,37 +646,49 @@ describe("startComposedPluginServices", () => {
   });
 
   test("a failed setup retires its provider and does not rebind it to a new Host", async () => {
-    const service = { ...makeServiceDescriptor("test/power", "worker"), approvedBusPermissions: { displayPower: true } };
+    const service = {
+      ...makeServiceDescriptor("test/power", "worker"),
+      approvedBusPermissions: { displayPower: true },
+    };
     const retired = Promise.withResolvers<void>();
     const errors: unknown[] = [];
-    const oldHost = new ZShellClient(new FixtureTransport(({ params }) => {
-      const { name } = params as { name: string };
-      if (name === "host.display-power.unregister") retired.resolve();
-      return { result: { data: { lease_id: 1 } } };
+    const oldHost = new ZShellClient(
+      new FixtureTransport(({ params }) => {
+        const { name } = params as { name: string };
+        if (name === "host.display-power.unregister") retired.resolve();
+        return { result: { data: { lease_id: 1 } } };
+      }),
+    );
+    const replacementTransport = new FixtureTransport(() => ({
+      result: { data: { lease_id: 2 } },
     }));
-    const replacementTransport = new FixtureTransport(() => ({ result: { data: { lease_id: 2 } } }));
     const replacement = new ZShellClient(replacementTransport);
     const publicClient = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
     let hostClient = oldHost;
-    const controller = createComposedServiceController({
-      services: [service],
-      entryImports: {
-        worker: {
-          default: {
-            setup(ctx: PluginContext) {
-              return Effect.gen(function*() {
-                yield* ctx.registerDisplayPowerProvider!(() => Effect.void);
-                return yield* new TestServiceError({ message: "setup failed after registering" });
-              });
+    const controller = createComposedServiceController(
+      {
+        services: [service],
+        entryImports: {
+          worker: {
+            default: {
+              setup(ctx: PluginContext) {
+                return Effect.gen(function* () {
+                  yield* ctx.registerDisplayPowerProvider!(() => Effect.void);
+                  return yield* new TestServiceError({ message: "setup failed after registering" });
+                });
+              },
             },
           },
         },
       },
-    }, publicClient, (_, error) => errors.push(error), {
-      hostClient: () => hostClient,
-      dismissShellOverlay() {},
-      registerOverviewHandler: () => () => {},
-    });
+      publicClient,
+      (_, error) => errors.push(error),
+      {
+        hostClient: () => hostClient,
+        dismissShellOverlay() {},
+        registerOverviewHandler: () => () => {},
+      },
+    );
     try {
       await retired.promise;
       expect(errors).toEqual([new TestServiceError({ message: "setup failed after registering" })]);
@@ -569,29 +705,34 @@ describe("startComposedPluginServices", () => {
   });
 
   test("Host handoff retries retirement and waits for the shared authority before taking over", async () => {
-    const service = { ...makeServiceDescriptor("test/power", "worker"), approvedBusPermissions: { displayPower: true } };
+    const service = {
+      ...makeServiceDescriptor("test/power", "worker"),
+      approvedBusPermissions: { displayPower: true },
+    };
     const installed = Promise.withResolvers<void>();
     const released = Promise.withResolvers<void>();
     const handled = Promise.withResolvers<void>();
     const seen: string[] = [];
     let owner: "old" | "delayed" | "new" | undefined;
     let retireAttempts = 0;
-    const oldHost = new ZShellClient(new FixtureTransport(({ params }) => {
-      const { name } = params as { name: string };
-      if (name === "host.display-power.register") {
-        owner = "old";
-        return { result: { data: { lease_id: 1 } } };
-      }
-      if (name === "host.display-power.unregister") {
-        if (++retireAttempts === 1) {
-          seen.push("old:busy");
-          return { error: { code: "resource_exhausted", message: "try again" } };
+    const oldHost = new ZShellClient(
+      new FixtureTransport(({ params }) => {
+        const { name } = params as { name: string };
+        if (name === "host.display-power.register") {
+          owner = "old";
+          return { result: { data: { lease_id: 1 } } };
         }
-        seen.push("old:retired");
-        owner = "delayed";
-      }
-      return { result: {} };
-    }));
+        if (name === "host.display-power.unregister") {
+          if (++retireAttempts === 1) {
+            seen.push("old:busy");
+            return { error: { code: "resource_exhausted", message: "try again" } };
+          }
+          seen.push("old:retired");
+          owner = "delayed";
+        }
+        return { result: {} };
+      }),
+    );
     const replacementTransport = new FixtureTransport(({ params }) => {
       const { name } = params as { name: string };
       if (name === "host.display-power.register") {
@@ -603,7 +744,8 @@ describe("startComposedPluginServices", () => {
         seen.push("new:registered");
         owner = "new";
         replacementTransport.emitRaw({
-          jsonrpc: "2.0", method: "host.display-power.dispatch",
+          jsonrpc: "2.0",
+          method: "host.display-power.dispatch",
           params: { request_id: 3, lease_id: 2, mode: "on" },
         });
         return { result: { data: { lease_id: 2 } } };
@@ -617,27 +759,34 @@ describe("startComposedPluginServices", () => {
     const replacement = new ZShellClient(replacementTransport);
     const publicClient = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
     let hostClient = oldHost;
-    const controller = createComposedServiceController({
-      services: [service],
-      entryImports: {
-        worker: {
-          default: {
-            setup(ctx: PluginContext) {
-              return Effect.gen(function*() {
-                yield* ctx.registerDisplayPowerProvider!((mode) =>
-                  Effect.sync(() => { if (mode === "on") handled.resolve(); }),
-                );
-                installed.resolve();
-              });
+    const controller = createComposedServiceController(
+      {
+        services: [service],
+        entryImports: {
+          worker: {
+            default: {
+              setup(ctx: PluginContext) {
+                return Effect.gen(function* () {
+                  yield* ctx.registerDisplayPowerProvider!((mode) =>
+                    Effect.sync(() => {
+                      if (mode === "on") handled.resolve();
+                    }),
+                  );
+                  installed.resolve();
+                });
+              },
             },
           },
         },
       },
-    }, publicClient, undefined, {
-      hostClient: () => hostClient,
-      dismissShellOverlay() {},
-      registerOverviewHandler: () => () => {},
-    });
+      publicClient,
+      undefined,
+      {
+        hostClient: () => hostClient,
+        dismissShellOverlay() {},
+        registerOverviewHandler: () => () => {},
+      },
+    );
     try {
       await installed.promise;
       hostClient = replacement;

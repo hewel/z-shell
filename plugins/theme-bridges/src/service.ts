@@ -78,7 +78,10 @@ export interface ThemeBridgesHostAdapters {
     socketPath: string,
     payload: ShojiWmThemeRequest,
   ) => Effect.Effect<void, BridgeFailureError>;
-  readonly readFile?: (path: string, target: string) => Effect.Effect<string | null, BridgeFailureError>;
+  readonly readFile?: (
+    path: string,
+    target: string,
+  ) => Effect.Effect<string | null, BridgeFailureError>;
   readonly writeFileAtomic?: (
     path: string,
     content: string,
@@ -93,7 +96,10 @@ export interface ThemeBridgesHostService {
     socketPath: string,
     payload: ShojiWmThemeRequest,
   ) => Effect.Effect<void, BridgeFailureError>;
-  readonly readFile: (path: string, target: string) => Effect.Effect<string | null, BridgeFailureError>;
+  readonly readFile: (
+    path: string,
+    target: string,
+  ) => Effect.Effect<string | null, BridgeFailureError>;
   readonly writeFileAtomic: (
     path: string,
     content: string,
@@ -143,26 +149,37 @@ export function makeThemeBridgesHostLayer(
 ): Layer.Layer<ThemeBridgesHost> {
   return Layer.succeed(ThemeBridgesHost, {
     sendShojiWmTheme:
-      adapters.sendShojiWmTheme
-      ?? ((socketPath) =>
-        Effect.fail(new BridgeFailureError({ target: socketPath, message: "ShojiWM UDS adapter unavailable" }))),
+      adapters.sendShojiWmTheme ??
+      ((socketPath) =>
+        Effect.fail(
+          new BridgeFailureError({
+            target: socketPath,
+            message: "ShojiWM UDS adapter unavailable",
+          }),
+        )),
     readFile:
-      adapters.readFile
-      ?? ((_path, target) =>
-        Effect.fail(new BridgeFailureError({ target, message: "Zen Browser file adapter unavailable" }))),
+      adapters.readFile ??
+      ((_path, target) =>
+        Effect.fail(
+          new BridgeFailureError({ target, message: "Zen Browser file adapter unavailable" }),
+        )),
     writeFileAtomic:
-      adapters.writeFileAtomic
-      ?? ((_path, _content, target) =>
-        Effect.fail(new BridgeFailureError({ target, message: "Zen Browser file adapter unavailable" }))),
+      adapters.writeFileAtomic ??
+      ((_path, _content, target) =>
+        Effect.fail(
+          new BridgeFailureError({ target, message: "Zen Browser file adapter unavailable" }),
+        )),
     removeFile:
-      adapters.removeFile
-      ?? ((_path, target) =>
-        Effect.fail(new BridgeFailureError({ target, message: "Zen Browser file adapter unavailable" }))),
+      adapters.removeFile ??
+      ((_path, target) =>
+        Effect.fail(
+          new BridgeFailureError({ target, message: "Zen Browser file adapter unavailable" }),
+        )),
     hasZenApplyAdapters: adapters.readFile !== undefined && adapters.writeFileAtomic !== undefined,
     hasZenRevertAdapters:
-      adapters.readFile !== undefined
-      && adapters.writeFileAtomic !== undefined
-      && adapters.removeFile !== undefined,
+      adapters.readFile !== undefined &&
+      adapters.writeFileAtomic !== undefined &&
+      adapters.removeFile !== undefined,
     hashContent: adapters.hashContent ?? deterministicContentHash,
   });
 }
@@ -175,7 +192,7 @@ function joinPath(dir: string, leaf: string): string {
 function parseThemePayload(raw: unknown, topicRevision: number): ThemeTopicPayload | null {
   if (!Predicate.isObject(raw)) return null;
   const paletteObj = Predicate.isObject(raw.palette) ? raw.palette : raw;
-  const rolesRaw = Predicate.isObject(raw.scheme) ? raw.scheme : paletteObj.roles ?? raw.roles;
+  const rolesRaw = Predicate.isObject(raw.scheme) ? raw.scheme : (paletteObj.roles ?? raw.roles);
   if (!Predicate.isObject(rolesRaw)) return null;
   const roles: Record<string, string> = {};
   let count = 0;
@@ -318,7 +335,7 @@ export function createThemeBridgesPlugin(
     },
 
     setup(ctx: PluginContext<ThemeBridgesConfig>) {
-      return Effect.gen(function*() {
+      return Effect.gen(function* () {
         const enableShojiWm = ctx.config.enable_shojiwm === true;
         const enableZen = ctx.config.enable_zen_browser === true;
         const shojiSocket = Predicate.isString(ctx.config.shojiwm_socket)
@@ -341,7 +358,8 @@ export function createThemeBridgesPlugin(
         };
         let zenStatus: BridgeTargetStatus = {
           state: enableZen ? "idle" : "disabled",
-          target: enableZen && zenChromeDir.length > 0 ? joinPath(zenChromeDir, USER_CHROME_FILE) : null,
+          target:
+            enableZen && zenChromeDir.length > 0 ? joinPath(zenChromeDir, USER_CHROME_FILE) : null,
           lastRevision: null,
           message: enableZen ? null : "Zen Browser bridge disabled in settings",
         };
@@ -352,7 +370,10 @@ export function createThemeBridgesPlugin(
           zenBrowser: { ...zenStatus },
         });
 
-        const applyShojiWm = Effect.fnUntraced(function*(theme: ThemeTopicPayload, revision: number) {
+        const applyShojiWm = Effect.fnUntraced(function* (
+          theme: ThemeTopicPayload,
+          revision: number,
+        ) {
           if (!enableShojiWm) {
             return yield* new BridgeDisabledError({
               state: "disabled",
@@ -361,7 +382,10 @@ export function createThemeBridgesPlugin(
             });
           }
           if (shojiSocket.length === 0) {
-            return yield* new BridgeFailureError({ target: null, message: "shojiwm_socket setting is empty" });
+            return yield* new BridgeFailureError({
+              target: null,
+              message: "shojiwm_socket setting is empty",
+            });
           }
           const bridgeHost = yield* ThemeBridgesHost;
           yield* bridgeHost.sendShojiWmTheme(shojiSocket, {
@@ -376,7 +400,10 @@ export function createThemeBridgesPlugin(
           } satisfies BridgeTargetStatus;
         });
 
-        const applyZenBrowser = Effect.fnUntraced(function*(theme: ThemeTopicPayload, revision: number) {
+        const applyZenBrowser = Effect.fnUntraced(function* (
+          theme: ThemeTopicPayload,
+          revision: number,
+        ) {
           if (!enableZen) {
             return yield* new BridgeDisabledError({
               state: "disabled",
@@ -385,13 +412,19 @@ export function createThemeBridgesPlugin(
             });
           }
           if (zenChromeDir.length === 0) {
-            return yield* new BridgeFailureError({ target: null, message: "zen_chrome_dir setting is empty" });
+            return yield* new BridgeFailureError({
+              target: null,
+              message: "zen_chrome_dir setting is empty",
+            });
           }
           const cssPath = joinPath(zenChromeDir, USER_CHROME_FILE);
           const recoveryPath = joinPath(zenChromeDir, RECOVERY_FILE);
           const bridgeHost = yield* ThemeBridgesHost;
           if (!bridgeHost.hasZenApplyAdapters) {
-            return yield* new BridgeFailureError({ target: cssPath, message: "Zen Browser file adapter unavailable" });
+            return yield* new BridgeFailureError({
+              target: cssPath,
+              message: "Zen Browser file adapter unavailable",
+            });
           }
 
           const existingCss = yield* bridgeHost.readFile(cssPath, cssPath);
@@ -406,7 +439,10 @@ export function createThemeBridgesPlugin(
                 message: "recovery record is corrupted; refusing to overwrite userChrome.css",
               });
             }
-            if (existingCss !== null && bridgeHost.hashContent(existingCss) !== recovery.managedHash) {
+            if (
+              existingCss !== null &&
+              bridgeHost.hashContent(existingCss) !== recovery.managedHash
+            ) {
               return yield* new BridgeConflictError({
                 target: cssPath,
                 message: "userChrome.css was modified externally; refusing to overwrite",
@@ -421,7 +457,11 @@ export function createThemeBridgesPlugin(
             originalContent: recovery !== null ? recovery.originalContent : existingCss,
             managedHash: bridgeHost.hashContent(cssContent),
           };
-          yield* bridgeHost.writeFileAtomic(recoveryPath, `${JSON.stringify(nextRecord, null, 2)}\n`, cssPath);
+          yield* bridgeHost.writeFileAtomic(
+            recoveryPath,
+            `${JSON.stringify(nextRecord, null, 2)}\n`,
+            cssPath,
+          );
           yield* bridgeHost.writeFileAtomic(cssPath, cssContent, cssPath);
           return {
             state: "applied",
@@ -431,7 +471,7 @@ export function createThemeBridgesPlugin(
           } satisfies BridgeTargetStatus;
         });
 
-        const revertZenBrowser = Effect.fnUntraced(function*(force: boolean) {
+        const revertZenBrowser = Effect.fnUntraced(function* (force: boolean) {
           if (zenChromeDir.length === 0) {
             return yield* new BridgeDisabledError({
               state: enableZen ? "idle" : "disabled",
@@ -443,7 +483,10 @@ export function createThemeBridgesPlugin(
           const recoveryPath = joinPath(zenChromeDir, RECOVERY_FILE);
           const bridgeHost = yield* ThemeBridgesHost;
           if (!bridgeHost.hasZenRevertAdapters) {
-            return yield* new BridgeFailureError({ target: cssPath, message: "Zen Browser file adapter unavailable" });
+            return yield* new BridgeFailureError({
+              target: cssPath,
+              message: "Zen Browser file adapter unavailable",
+            });
           }
           const recoveryRaw = yield* bridgeHost.readFile(recoveryPath, cssPath);
           if (recoveryRaw === null) {
@@ -461,7 +504,11 @@ export function createThemeBridgesPlugin(
             });
           }
           const currentCss = yield* bridgeHost.readFile(cssPath, cssPath);
-          if (!force && currentCss !== null && bridgeHost.hashContent(currentCss) !== recovery.managedHash) {
+          if (
+            !force &&
+            currentCss !== null &&
+            bridgeHost.hashContent(currentCss) !== recovery.managedHash
+          ) {
             return yield* new BridgeConflictError({
               target: cssPath,
               message: "userChrome.css was modified externally; pass force=true to revert",
@@ -482,7 +529,7 @@ export function createThemeBridgesPlugin(
           } satisfies BridgeTargetStatus;
         });
 
-        const applyAll = Effect.fnUntraced(function*(theme: ThemeTopicPayload, revision: number) {
+        const applyAll = Effect.fnUntraced(function* (theme: ThemeTopicPayload, revision: number) {
           if (closed) return snapshotStatus();
           latestTheme = theme;
           lastThemeRevision = revision;
@@ -507,7 +554,9 @@ export function createThemeBridgesPlugin(
 
         const initialParsed = parseThemePayload(initialTheme.data, initialTheme.revision);
         if (initialParsed !== null) {
-          yield* queue.run(applyAll(initialParsed, initialParsed.revision ?? initialTheme.revision));
+          yield* queue.run(
+            applyAll(initialParsed, initialParsed.revision ?? initialTheme.revision),
+          );
         }
 
         yield* ctx.registerCommand(
@@ -515,12 +564,16 @@ export function createThemeBridgesPlugin(
           "Re-apply the latest committed shell theme to enabled external bridges",
           (): Effect.Effect<CommandInvokeResult, never, ThemeBridgesHost> =>
             queue.run(
-              Effect.gen(function*() {
-                const status = latestTheme === null
-                  ? snapshotStatus()
-                  : yield* applyAll(latestTheme, lastThemeRevision ?? 0);
+              Effect.gen(function* () {
+                const status =
+                  latestTheme === null
+                    ? snapshotStatus()
+                    : yield* applyAll(latestTheme, lastThemeRevision ?? 0);
                 return {
-                  message: latestTheme === null ? "no theme snapshot received yet" : "theme bridges reapplied",
+                  message:
+                    latestTheme === null
+                      ? "no theme snapshot received yet"
+                      : "theme bridges reapplied",
                   data: status,
                 };
               }),
@@ -531,9 +584,12 @@ export function createThemeBridgesPlugin(
           "revert",
           "Revert reversible Zen Browser chrome styling back to its pre-bridge state",
           ({ payload }): Effect.Effect<CommandInvokeResult, never, ThemeBridgesHost> => {
-            const force = Predicate.isObject(payload) && typeof payload.force === "boolean" ? payload.force : false;
+            const force =
+              Predicate.isObject(payload) && typeof payload.force === "boolean"
+                ? payload.force
+                : false;
             return queue.run(
-              Effect.gen(function*() {
+              Effect.gen(function* () {
                 zenStatus = yield* foldBridgeStatus(zenStatus, revertZenBrowser(force));
                 const next = snapshotStatus();
                 if (!closed) yield* ctx.publishTopic("status", next).pipe(Effect.ignore);
@@ -541,7 +597,7 @@ export function createThemeBridgesPlugin(
                   message:
                     next.zenBrowser.state === "reverted"
                       ? "Zen Browser theme reverted"
-                      : next.zenBrowser.message ?? "Zen Browser revert did not complete",
+                      : (next.zenBrowser.message ?? "Zen Browser revert did not complete"),
                   data: next,
                 };
               }),
@@ -552,7 +608,9 @@ export function createThemeBridgesPlugin(
         // Added last in LIFO scope so teardown marks closed and drains queued bridge I/O before
         // unregistering Bus commands and topics.
         yield* Effect.addFinalizer(() =>
-          Effect.sync(() => { closed = true; }).pipe(Effect.andThen(queue.drain)),
+          Effect.sync(() => {
+            closed = true;
+          }).pipe(Effect.andThen(queue.drain)),
         );
       }).pipe(Effect.provide(hostLayer));
     },

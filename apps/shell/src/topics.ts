@@ -29,7 +29,7 @@ export type MotionScheme = "standard" | "expressive" | "reduced";
 export type TrayDefaultAction = "show" | "collapse";
 export type TrayItemRule = "show" | "collapse" | "hide";
 export const BAR_PLUGIN_ZONES = ["left", "center", "right", "hidden"] as const;
-export type BarPluginZone = typeof BAR_PLUGIN_ZONES[number];
+export type BarPluginZone = (typeof BAR_PLUGIN_ZONES)[number];
 
 export interface BarPluginInstanceConfig {
   readonly entry: string;
@@ -365,19 +365,26 @@ export function hasTrayMenu(item: Pick<TrayItem, "has_menu" | "menu">): boolean 
   return Boolean(item.has_menu || item.menu);
 }
 
-export function isTrayActivateMenuFallback(result: { readonly data?: unknown } | undefined): boolean {
+export function isTrayActivateMenuFallback(
+  result: { readonly data?: unknown } | undefined,
+): boolean {
   return Boolean(
-    result?.data
-    && typeof result.data === "object"
-    && (result.data as { readonly fallback_menu?: unknown }).fallback_menu === true,
+    result?.data &&
+    typeof result.data === "object" &&
+    (result.data as { readonly fallback_menu?: unknown }).fallback_menu === true,
   );
 }
 
-export function isTraySubmenuNode(node: Pick<TrayMenuNode, "separator" | "is_submenu" | "children_display" | "children">): boolean {
-  return !node.separator && Boolean(
-    node.is_submenu
-    || node.children_display === "submenu"
-    || node.children.some(child => child.visible),
+export function isTraySubmenuNode(
+  node: Pick<TrayMenuNode, "separator" | "is_submenu" | "children_display" | "children">,
+): boolean {
+  return (
+    !node.separator &&
+    Boolean(
+      node.is_submenu ||
+      node.children_display === "submenu" ||
+      node.children.some((child) => child.visible),
+    )
   );
 }
 
@@ -522,10 +529,15 @@ export function isImeTrayItem(item: TrayItem): boolean {
   const appId = item.app_id?.trim().toLowerCase();
   if (appId === "fcitx" || appId === "fcitx5" || appId === "ibus") return true;
   const icon = item.icon_name?.trim().toLowerCase();
-  if (icon && (icon === "fcitx" || icon.startsWith("fcitx-") || icon === "ibus" || icon.startsWith("ibus-"))) {
+  if (
+    icon &&
+    (icon === "fcitx" || icon.startsWith("fcitx-") || icon === "ibus" || icon.startsWith("ibus-"))
+  ) {
     return true;
   }
-  return item.category === "SystemServices" && (item.title === "Input Method" || item.title === "输入法");
+  return (
+    item.category === "SystemServices" && (item.title === "Input Method" || item.title === "输入法")
+  );
 }
 
 /**
@@ -560,8 +572,9 @@ export function partitionTrayItems(
   const hidden: TrayItem[] = [];
   for (const item of items) {
     const key = trayRuleKey(item);
-    const rule = (key !== null && Object.hasOwn(tray.rules, key) ? tray.rules[key] : undefined)
-      ?? tray.default_action;
+    const rule =
+      (key !== null && Object.hasOwn(tray.rules, key) ? tray.rules[key] : undefined) ??
+      tray.default_action;
     if (rule === "hide") hidden.push(item);
     else if (rule === "collapse") collapsed.push(item);
     else visible.push(item);
@@ -607,7 +620,7 @@ export function groupNotificationPopups(
     }
   }
   const visibleKeys = orderedKeys.slice(0, Math.max(0, maxGroups));
-  const groups = visibleKeys.map(key => {
+  const groups = visibleKeys.map((key) => {
     const bucket = byKey.get(key)!;
     return { appKey: key, appName: bucket.appName, items: bucket.items };
   });
@@ -622,9 +635,9 @@ export function splitNotificationActions(actions: readonly NotificationAction[])
   readonly defaultAction: NotificationAction | undefined;
   readonly buttonActions: readonly NotificationAction[];
 } {
-  const defaultAction = actions.find(action => action.key === "default");
+  const defaultAction = actions.find((action) => action.key === "default");
   const buttonActions = actions.filter(
-    action => action.key !== "default" && action.label.trim().length > 0,
+    (action) => action.key !== "default" && action.label.trim().length > 0,
   );
   return { defaultAction, buttonActions };
 }
@@ -780,7 +793,11 @@ export interface SystemNetworkSnapshot {
     readonly active_connection: ActiveConnection | null;
   }[];
   readonly vpn: readonly ActiveConnection[];
-  readonly vpn_profiles?: readonly { readonly id: string; readonly name: string; readonly kind: string }[];
+  readonly vpn_profiles?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: string;
+  }[];
 }
 
 export interface BluetoothAdapter {
@@ -892,13 +909,18 @@ export interface PolkitSnapshot {
 
 export type PowerConfirmAction = "lock" | "suspend" | "reboot" | "poweroff" | "logout";
 
-export const POWER_DIALOG_COPY: Readonly<Record<PowerConfirmAction, {
-  readonly title: string;
-  readonly description: string;
-  readonly confirmLabel: string;
-  readonly destructive: boolean;
-  readonly icon: "lock" | "sleep" | "reboot" | "power" | "logout";
-}>> = {
+export const POWER_DIALOG_COPY: Readonly<
+  Record<
+    PowerConfirmAction,
+    {
+      readonly title: string;
+      readonly description: string;
+      readonly confirmLabel: string;
+      readonly destructive: boolean;
+      readonly icon: "lock" | "sleep" | "reboot" | "power" | "logout";
+    }
+  >
+> = {
   lock: {
     title: "Lock screen?",
     description: "Authentication will be required to return to this session.",
@@ -981,8 +1003,8 @@ export function formatPersistenceBadge(
   const { reason } = persistence;
   const lower = reason.toLowerCase();
   if (
-    reason === "history persistence is disabled in settings.toml"
-    || reason.startsWith("history persistence disabled")
+    reason === "history persistence is disabled in settings.toml" ||
+    reason.startsWith("history persistence disabled")
   ) {
     return {
       encrypted: false,
@@ -1012,12 +1034,12 @@ export function formatPersistenceBadge(
     };
   }
   if (
-    lower.includes("authentication failed")
-    || lower.includes("invalid encrypted history")
-    || lower.includes("invalid persisted notification history")
-    || lower.includes("unsafe encrypted history")
-    || lower.includes("snapshot is malformed")
-    || lower.includes("unsupported ")
+    lower.includes("authentication failed") ||
+    lower.includes("invalid encrypted history") ||
+    lower.includes("invalid persisted notification history") ||
+    lower.includes("unsafe encrypted history") ||
+    lower.includes("snapshot is malformed") ||
+    lower.includes("unsupported ")
   ) {
     return {
       encrypted: false,
@@ -1273,10 +1295,11 @@ export interface IdleSnapshot {
 }
 
 export function supportsTimedKeepAwake(idle: IdleSnapshot | undefined): boolean {
-  return idle !== undefined && (
-    idle.caffeine_scope !== undefined
-    || idle.caffeine_duration_seconds !== undefined
-    || idle.caffeine_expires_at_ms !== undefined
+  return (
+    idle !== undefined &&
+    (idle.caffeine_scope !== undefined ||
+      idle.caffeine_duration_seconds !== undefined ||
+      idle.caffeine_expires_at_ms !== undefined)
   );
 }
 
@@ -1358,24 +1381,34 @@ export interface PluginsTopicSnapshot {
   };
 }
 
-type PluginHostCapabilities = HostCapabilities & Required<Pick<HostCapabilities,
-  "commands" | "imagePrefixes" | "unixSockets" | "namedSockets" | "shellSurfaces" | "controlChannel"
->> & {
-  readonly clipboard?: { readonly readOutsideGesture: boolean };
-  readonly files?: { readonly directories: readonly string[] };
-  readonly sqlite?: { readonly databases: readonly string[] };
-  readonly networkOrigins?: readonly {
-    readonly origin: string;
-    readonly allowInsecureHttp?: boolean;
-    readonly allowPrivateNetworks?: boolean;
-  }[];
-};
+type PluginHostCapabilities = HostCapabilities &
+  Required<
+    Pick<
+      HostCapabilities,
+      | "commands"
+      | "imagePrefixes"
+      | "unixSockets"
+      | "namedSockets"
+      | "shellSurfaces"
+      | "controlChannel"
+    >
+  > & {
+    readonly clipboard?: { readonly readOutsideGesture: boolean };
+    readonly files?: { readonly directories: readonly string[] };
+    readonly sqlite?: { readonly databases: readonly string[] };
+    readonly networkOrigins?: readonly {
+      readonly origin: string;
+      readonly allowInsecureHttp?: boolean;
+      readonly allowPrivateNetworks?: boolean;
+    }[];
+  };
 
 export interface CapabilityBundle {
   readonly host: PluginHostCapabilities;
-  readonly bus: BusPermissions & Required<Pick<BusPermissions,
-    "topicsRead" | "topicsPublish" | "commandsRegister" | "inhibitors"
-  >>;
+  readonly bus: BusPermissions &
+    Required<
+      Pick<BusPermissions, "topicsRead" | "topicsPublish" | "commandsRegister" | "inhibitors">
+    >;
 }
 
 export interface CapabilityDiff {
@@ -1395,7 +1428,10 @@ export function describePluginHostCapabilities(host: PluginHostCapabilities): st
   for (const directory of host.files?.directories ?? []) list.push(`Files: ${directory}`);
   for (const database of host.sqlite?.databases ?? []) list.push(`SQLite: ${database}`);
   for (const { origin, allowInsecureHttp, allowPrivateNetworks } of host.networkOrigins ?? []) {
-    const policy = [allowInsecureHttp && "insecure HTTP", allowPrivateNetworks && "private networks"].filter(Boolean);
+    const policy = [
+      allowInsecureHttp && "insecure HTTP",
+      allowPrivateNetworks && "private networks",
+    ].filter(Boolean);
     list.push(`Network: ${origin}${policy.length ? ` (${policy.join(", ")})` : ""}`);
   }
   return list;
@@ -1573,7 +1609,10 @@ export function formatSurfaceName(prefix: string, id: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  const combined = `${cleanPrefix || "surface"}-${cleanId || "default"}`.slice(0, MAX_SURFACE_NAME_LEN);
+  const combined = `${cleanPrefix || "surface"}-${cleanId || "default"}`.slice(
+    0,
+    MAX_SURFACE_NAME_LEN,
+  );
   return combined === "main" ? "surface-main" : combined;
 }
 
@@ -1597,17 +1636,22 @@ export function resolveMonitorLogicalSize(
   outputs?: WaylandOutputsSnapshot,
 ): LogicalSize {
   const matched = outputs?.outputs.find(
-    output => output.name !== null
-      && (output.name === monitor.name || output.name === monitor.id)
-      && output.width !== null && output.width > 0
-      && output.height !== null && output.height > 0,
+    (output) =>
+      output.name !== null &&
+      (output.name === monitor.name || output.name === monitor.id) &&
+      output.width !== null &&
+      output.width > 0 &&
+      output.height !== null &&
+      output.height > 0,
   );
   if (matched && matched.width !== null && matched.height !== null) {
     return { width: matched.width, height: matched.height };
   }
   if (
-    monitor.logicalWidth !== undefined && monitor.logicalWidth > 0
-    && monitor.logicalHeight !== undefined && monitor.logicalHeight > 0
+    monitor.logicalWidth !== undefined &&
+    monitor.logicalWidth > 0 &&
+    monitor.logicalHeight !== undefined &&
+    monitor.logicalHeight > 0
   ) {
     return { width: monitor.logicalWidth, height: monitor.logicalHeight };
   }
@@ -1625,24 +1669,24 @@ export function resolveActiveMonitor(
 ): Monitor | undefined {
   if (monitors.length === 0) return undefined;
   if (options.preferredMonitorId) {
-    const preferred = monitors.find(monitor => monitor.id === options.preferredMonitorId);
+    const preferred = monitors.find((monitor) => monitor.id === options.preferredMonitorId);
     if (preferred) return preferred;
   }
-  const activated = options.windows?.windows.find(window => window.activated);
+  const activated = options.windows?.windows.find((window) => window.activated);
   if (activated && options.outputs) {
     for (const outputInstanceId of activated.output_instance_ids) {
       const output = options.outputs.outputs.find(
-        candidate => candidate.output_instance_id === outputInstanceId,
+        (candidate) => candidate.output_instance_id === outputInstanceId,
       );
       if (!output?.name) continue;
       const matched = monitors.find(
-        monitor => monitor.name === output.name || monitor.id === output.name,
+        (monitor) => monitor.name === output.name || monitor.id === output.name,
       );
       if (matched) return matched;
     }
   }
   if (options.lastMonitorId) {
-    const remembered = monitors.find(monitor => monitor.id === options.lastMonitorId);
+    const remembered = monitors.find((monitor) => monitor.id === options.lastMonitorId);
     if (remembered) return remembered;
   }
   return monitors[0];
@@ -1670,15 +1714,15 @@ export function resolvePinnedOutput<K>(
   }
   const sameSession = previous !== undefined && Object.is(previous.sessionKey, sessionKey);
   if (
-    sameSession && previous.outputId !== null
-    && monitors.some(monitor => monitor.id === previous.outputId)
+    sameSession &&
+    previous.outputId !== null &&
+    monitors.some((monitor) => monitor.id === previous.outputId)
   ) {
     return previous;
   }
   const candidate = resolveFallbackOutput();
-  const outputId = candidate !== null && monitors.some(monitor => monitor.id === candidate)
-    ? candidate
-    : null;
+  const outputId =
+    candidate !== null && monitors.some((monitor) => monitor.id === candidate) ? candidate : null;
   return sameSession && previous.outputId === outputId ? previous : { sessionKey, outputId };
 }
 
@@ -1769,12 +1813,14 @@ export function resolveBarLayout(
       width,
       height,
       exclusiveZone: TOP_BAR_HEIGHT + desiredTop,
-      inputRegion: [{
-        x: shadowBleed.left,
-        y: shadowBleed.top,
-        width: Math.max(1, width - shadowBleed.left - shadowBleed.right),
-        height: TOP_BAR_HEIGHT,
-      }],
+      inputRegion: [
+        {
+          x: shadowBleed.left,
+          y: shadowBleed.top,
+          width: Math.max(1, width - shadowBleed.left - shadowBleed.right),
+          height: TOP_BAR_HEIGHT,
+        },
+      ],
     };
   }
 
@@ -1819,12 +1865,14 @@ export function resolveBarLayout(
       width,
       height,
       exclusiveZone: VERTICAL_BAR_WIDTH + desiredLeft,
-      inputRegion: [{
-        x: shadowBleed.left,
-        y: shadowBleed.top,
-        width: VERTICAL_BAR_WIDTH,
-        height: Math.max(1, height - shadowBleed.top - shadowBleed.bottom),
-      }],
+      inputRegion: [
+        {
+          x: shadowBleed.left,
+          y: shadowBleed.top,
+          width: VERTICAL_BAR_WIDTH,
+          height: Math.max(1, height - shadowBleed.top - shadowBleed.bottom),
+        },
+      ],
     };
   }
 
@@ -1868,12 +1916,14 @@ export function resolveBarLayout(
     width,
     height,
     exclusiveZone: VERTICAL_BAR_WIDTH + desiredRight,
-    inputRegion: [{
-      x: shadowBleed.left,
-      y: shadowBleed.top,
-      width: VERTICAL_BAR_WIDTH,
-      height: Math.max(1, height - shadowBleed.top - shadowBleed.bottom),
-    }],
+    inputRegion: [
+      {
+        x: shadowBleed.left,
+        y: shadowBleed.top,
+        width: VERTICAL_BAR_WIDTH,
+        height: Math.max(1, height - shadowBleed.top - shadowBleed.bottom),
+      },
+    ],
   };
 }
 
@@ -1906,18 +1956,21 @@ export function filterWorkspacesForMonitor(
   outputsSnapshot: WaylandOutputsSnapshot | undefined,
   monitorName: string,
 ): readonly WaylandWorkspace[] {
-  const visible = workspacesSnapshot?.workspaces.filter(workspace => !workspace.hidden) ?? [];
-  const output = outputsSnapshot?.outputs.find(candidate => candidate.name === monitorName);
+  const visible = workspacesSnapshot?.workspaces.filter((workspace) => !workspace.hidden) ?? [];
+  const output = outputsSnapshot?.outputs.find((candidate) => candidate.name === monitorName);
   const groupIds = output
     ? new Set(
         workspacesSnapshot?.groups
-          .filter(group => group.output_instance_ids.includes(output.output_instance_id))
-          .map(group => group.group_id),
+          .filter((group) => group.output_instance_ids.includes(output.output_instance_id))
+          .map((group) => group.group_id),
       )
     : undefined;
-  const filtered = groupIds && groupIds.size > 0
-    ? visible.filter(workspace => workspace.group_id !== null && groupIds.has(workspace.group_id))
-    : visible;
+  const filtered =
+    groupIds && groupIds.size > 0
+      ? visible.filter(
+          (workspace) => workspace.group_id !== null && groupIds.has(workspace.group_id),
+        )
+      : visible;
   return filtered.sort(compareWorkspaces);
 }
 
@@ -1926,22 +1979,26 @@ export function findActiveWindowForMonitor(
   outputsSnapshot: WaylandOutputsSnapshot | undefined,
   monitorName: string,
 ): WaylandWindow | null {
-  const activated = windowsSnapshot?.windows.filter(window => window.activated) ?? [];
-  const output = outputsSnapshot?.outputs.find(candidate => candidate.name === monitorName);
+  const activated = windowsSnapshot?.windows.filter((window) => window.activated) ?? [];
+  const output = outputsSnapshot?.outputs.find((candidate) => candidate.name === monitorName);
   const matched = output
-    ? activated.find(window => window.output_instance_ids.includes(output.output_instance_id))
+    ? activated.find((window) => window.output_instance_ids.includes(output.output_instance_id))
     : undefined;
   return matched ?? activated[0] ?? null;
 }
 
-export function selectActiveMediaPlayer(media: DesktopMediaSnapshot | undefined): MediaPlayer | null {
+export function selectActiveMediaPlayer(
+  media: DesktopMediaSnapshot | undefined,
+): MediaPlayer | null {
   if (!media) {
     return null;
   }
-  return media.players.find(player => player.id === media.selected_player_id)
-    ?? media.players.find(player => player.playback_status === "playing")
-    ?? media.players[0]
-    ?? null;
+  return (
+    media.players.find((player) => player.id === media.selected_player_id) ??
+    media.players.find((player) => player.playback_status === "playing") ??
+    media.players[0] ??
+    null
+  );
 }
 
 /**
@@ -1953,7 +2010,7 @@ export function isDefaultSinkSilent(audio: SystemAudioSnapshot | undefined): boo
   if (!audio || audio.availability === "unavailable" || !audio.default_sink) {
     return false;
   }
-  const sink = audio.sinks.find(device => device.name === audio.default_sink);
+  const sink = audio.sinks.find((device) => device.name === audio.default_sink);
   if (!sink) {
     return false;
   }
@@ -1980,7 +2037,9 @@ export interface BarAnchorBox {
  * offsets create a clean gap outside the bar instead of overlapping inner pills.
  */
 export function resolveBarPopupAnchor(
-  layout: Pick<ResolvedBarLayout, "isVertical" | "width" | "height"> & { readonly shadowBleed?: BarShadowBleed },
+  layout: Pick<ResolvedBarLayout, "isVertical" | "width" | "height"> & {
+    readonly shadowBleed?: BarShadowBleed;
+  },
   options: {
     readonly align: "center" | "end" | "target";
     readonly targetRect?: BarAnchorBox | null;
@@ -1994,7 +2053,9 @@ export function resolveBarPopupAnchor(
     if (align === "center") {
       return {
         x: bleed.left,
-        y: targetRect ? targetRect.y : Math.max(bleed.top, bleed.top + Math.round(barHeight / 2) - 16),
+        y: targetRect
+          ? targetRect.y
+          : Math.max(bleed.top, bleed.top + Math.round(barHeight / 2) - 16),
         width: barWidth,
         height: targetRect ? Math.max(1, targetRect.height) : 32,
       };
@@ -2025,7 +2086,9 @@ export function resolveBarPopupAnchor(
   }
   if (align === "center") {
     return {
-      x: targetRect ? targetRect.x : Math.max(bleed.left, bleed.left + Math.round(barWidth / 2) - 1),
+      x: targetRect
+        ? targetRect.x
+        : Math.max(bleed.left, bleed.left + Math.round(barWidth / 2) - 1),
       y: bleed.top,
       width: targetRect ? Math.max(1, targetRect.width) : 2,
       height: barHeight,
@@ -2052,17 +2115,18 @@ export function hasWindowsOnMonitor(
   outputsSnapshot: WaylandOutputsSnapshot | undefined,
   monitorName: string,
 ): boolean {
-  const openWindows = windowsSnapshot?.windows.filter(window => !window.minimized) ?? [];
+  const openWindows = windowsSnapshot?.windows.filter((window) => !window.minimized) ?? [];
   if (openWindows.length === 0) {
     return false;
   }
-  const output = outputsSnapshot?.outputs.find(candidate => candidate.name === monitorName);
+  const output = outputsSnapshot?.outputs.find((candidate) => candidate.name === monitorName);
   if (!output) {
     return true;
   }
-  return openWindows.some(window =>
-    window.output_instance_ids.length === 0
-    || window.output_instance_ids.includes(output.output_instance_id),
+  return openWindows.some(
+    (window) =>
+      window.output_instance_ids.length === 0 ||
+      window.output_instance_ids.includes(output.output_instance_id),
   );
 }
 
@@ -2088,20 +2152,21 @@ export function resolveDesktopApp(
     return undefined;
   }
   const withDesktop = trimmed.toLowerCase().endsWith(".desktop") ? trimmed : `${trimmed}.desktop`;
-  const exact = catalog.find(entry => entry.id === trimmed || entry.id === withDesktop);
+  const exact = catalog.find((entry) => entry.id === trimmed || entry.id === withDesktop);
   if (exact) {
     return exact;
   }
 
   const normalized = normalizeDockAppId(trimmed);
-  const byId = catalog.find(entry => normalizeDockAppId(entry.id) === normalized);
+  const byId = catalog.find((entry) => normalizeDockAppId(entry.id) === normalized);
   if (byId) {
     return byId;
   }
 
-  const byWmClass = catalog.find(entry =>
-    entry.startup_wm_class !== undefined
-    && normalizeDockAppId(entry.startup_wm_class) === normalized,
+  const byWmClass = catalog.find(
+    (entry) =>
+      entry.startup_wm_class !== undefined &&
+      normalizeDockAppId(entry.startup_wm_class) === normalized,
   );
   if (byWmClass) {
     return byWmClass;
@@ -2111,13 +2176,15 @@ export function resolveDesktopApp(
   if (targetTail.length < 2) {
     return undefined;
   }
-  return catalog.find(entry => {
+  return catalog.find((entry) => {
     const entryTail = tailSegment(normalizeDockAppId(entry.id));
     if (entryTail === targetTail) {
       return true;
     }
-    return entry.startup_wm_class !== undefined
-      && tailSegment(normalizeDockAppId(entry.startup_wm_class)) === targetTail;
+    return (
+      entry.startup_wm_class !== undefined &&
+      tailSegment(normalizeDockAppId(entry.startup_wm_class)) === targetTail
+    );
   });
 }
 
@@ -2134,7 +2201,10 @@ export function buildDockItems(
     return normalizeDockAppId(resolved?.id ?? appId);
   };
 
-  const groups = new Map<string, { appId: string; app?: DesktopAppSummary | undefined; windows: WaylandWindow[] }>();
+  const groups = new Map<
+    string,
+    { appId: string; app?: DesktopAppSummary | undefined; windows: WaylandWindow[] }
+  >();
   for (const window of windows) {
     if (window.app_id === null) {
       continue;
@@ -2151,7 +2221,7 @@ export function buildDockItems(
   }
 
   const pinnedKeys = new Set(pinnedApps.map(canonicalKey));
-  const pinned = pinnedApps.map(appId => {
+  const pinned = pinnedApps.map((appId) => {
     const resolved = resolveDesktopApp(catalog, appId);
     const appWindows = groups.get(canonicalKey(appId))?.windows ?? [];
     return {
@@ -2161,7 +2231,7 @@ export function buildDockItems(
       ...(resolved?.icon ? { icon: resolved.icon } : {}),
       pinned: true,
       windows: appWindows,
-      focused: appWindows.some(window => window.activated),
+      focused: appWindows.some((window) => window.activated),
     };
   });
   const runningOnly: DockEntry[] = [];
@@ -2175,7 +2245,7 @@ export function buildDockItems(
       ...(group.app?.icon ? { icon: group.app.icon } : {}),
       pinned: false,
       windows: group.windows,
-      focused: group.windows.some(window => window.activated),
+      focused: group.windows.some((window) => window.activated),
     });
   }
   return { pinned, runningOnly };
@@ -2198,9 +2268,7 @@ export function clampOverlayPosition(
   }
 
   const belowY = spot.y + spot.h + 6;
-  const preferredY = belowY + popupHeight <= monitor.height - 8
-    ? belowY
-    : spot.y - popupHeight - 6;
+  const preferredY = belowY + popupHeight <= monitor.height - 8 ? belowY : spot.y - popupHeight - 6;
   return {
     x: Math.max(8, Math.min(spot.x, maxX)),
     y: Math.max(8, Math.min(preferredY, maxY)),
@@ -2208,8 +2276,29 @@ export function clampOverlayPosition(
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-const FULL_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+const FULL_WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
 const FULL_MONTHS = [
   "January",
   "February",
@@ -2280,8 +2369,8 @@ export function buildMonthCalendarGrid(
       year: cellYear,
       month: cellMonth,
       day: cellDay,
-      inMonth: date.getMonth() === firstOfMonth.getMonth()
-        && cellYear === firstOfMonth.getFullYear(),
+      inMonth:
+        date.getMonth() === firstOfMonth.getMonth() && cellYear === firstOfMonth.getFullYear(),
       isToday: cellYear === today.year && cellMonth === today.month && cellDay === today.day,
     });
   }
@@ -2437,21 +2526,30 @@ export interface MemoryBreakdown {
  * while clamping optional kernel cache (`cached + buffers + reclaimable`) strictly to the
  * remaining available headroom so `activePercent + cachePercent <= 100`.
  */
-export function computeMemoryBreakdown(memory: TelemetryMemory | null | undefined): MemoryBreakdown | null {
+export function computeMemoryBreakdown(
+  memory: TelemetryMemory | null | undefined,
+): MemoryBreakdown | null {
   if (!memory || memory.total_bytes <= 0) {
     return null;
   }
   const totalBytes = memory.total_bytes;
   const usedBytes = Math.max(0, Math.min(totalBytes, memory.used_bytes));
   const availableBytes = Math.max(0, Math.min(totalBytes, memory.available_bytes));
-  const hasCacheField = memory.cached_bytes != null || memory.buffers_bytes != null || memory.reclaimable_bytes != null;
+  const hasCacheField =
+    memory.cached_bytes != null || memory.buffers_bytes != null || memory.reclaimable_bytes != null;
   const cacheBytes = hasCacheField
-    ? Math.max(0, (memory.cached_bytes ?? 0) + (memory.buffers_bytes ?? 0) + (memory.reclaimable_bytes ?? 0))
+    ? Math.max(
+        0,
+        (memory.cached_bytes ?? 0) + (memory.buffers_bytes ?? 0) + (memory.reclaimable_bytes ?? 0),
+      )
     : null;
   const remainingHeadroom = Math.max(0, totalBytes - usedBytes);
   const visualCacheBytes = cacheBytes === null ? 0 : Math.min(cacheBytes, remainingHeadroom);
   const activePercent = Math.min(100, Math.max(0, (usedBytes / totalBytes) * 100));
-  const cachePercent = Math.min(100 - activePercent, Math.max(0, (visualCacheBytes / totalBytes) * 100));
+  const cachePercent = Math.min(
+    100 - activePercent,
+    Math.max(0, (visualCacheBytes / totalBytes) * 100),
+  );
   return {
     totalBytes,
     availableBytes,
@@ -2464,14 +2562,18 @@ export function computeMemoryBreakdown(memory: TelemetryMemory | null | undefine
   };
 }
 
-export function selectPrimaryGpu(gpus: readonly TelemetryGpuInfo[] | null | undefined): TelemetryGpuInfo | null {
+export function selectPrimaryGpu(
+  gpus: readonly TelemetryGpuInfo[] | null | undefined,
+): TelemetryGpuInfo | null {
   return gpus && gpus.length > 0 ? gpus[0]! : null;
 }
 
-export function selectHeadlineTempCelsius(snapshot: SystemTelemetrySnapshot | null | undefined): number | null {
+export function selectHeadlineTempCelsius(
+  snapshot: SystemTelemetrySnapshot | null | undefined,
+): number | null {
   if (!snapshot) return null;
   const sensors = snapshot.sensors ?? [];
-  const cpuSensor = sensors.find(sensor => sensor.category === "cpu");
+  const cpuSensor = sensors.find((sensor) => sensor.category === "cpu");
   if (cpuSensor) return Math.round(cpuSensor.temperature_millicelsius / 1000);
   if (sensors.length > 0) return Math.round(sensors[0]!.temperature_millicelsius / 1000);
   return maxThermalCelsius(snapshot.temperatures ?? []);
@@ -2505,11 +2607,12 @@ export function selectNetworkDisplay(
   if (agg) {
     const activeNames = agg.active_interfaces ?? [];
     const activeCount = agg.active_interface_count;
-    const label = activeCount > 1
-      ? `${activeCount} active`
-      : activeCount === 1
-        ? (activeNames[0] ?? net.active_interface ?? null)
-        : null;
+    const label =
+      activeCount > 1
+        ? `${activeCount} active`
+        : activeCount === 1
+          ? (activeNames[0] ?? net.active_interface ?? null)
+          : null;
     return {
       label,
       rxBytesPerSec: agg.rx_bytes_per_sec ?? null,
@@ -2571,7 +2674,7 @@ export function resolveClipboardSelection<T extends { readonly id: number }>(
 ): { readonly index: number; readonly entry: T | null } {
   if (entries.length === 0) return { index: -1, entry: null };
   if (selectedId !== null) {
-    const found = entries.findIndex(entry => entry.id === selectedId);
+    const found = entries.findIndex((entry) => entry.id === selectedId);
     if (found >= 0) return { index: found, entry: entries[found]! };
   }
   const index = Math.max(0, Math.min(fallbackIndex, entries.length - 1));
@@ -2646,7 +2749,7 @@ function takePluginBarWidget<T extends PluginBarWidgetRegistration>(
   };
   const exact = take(pluginBarWidgetKey(entry, instance, output));
   if (exact || output == null) return exact;
-  const monitor = monitors?.find(candidate => barPluginOutputMatches(output, candidate));
+  const monitor = monitors?.find((candidate) => barPluginOutputMatches(output, candidate));
   const alias = monitor?.id === output ? monitor.name : monitor?.id;
   return alias === undefined ? undefined : take(pluginBarWidgetKey(entry, instance, alias));
 }
@@ -2674,7 +2777,12 @@ export function buildPluginBarWidgetRows(
     if (!remaining.has(key)) remaining.set(key, slot);
   }
 
-  const rows: Record<BarPluginZone, PluginBarWidgetRow[]> = { left: [], center: [], right: [], hidden: [] };
+  const rows: Record<BarPluginZone, PluginBarWidgetRow[]> = {
+    left: [],
+    center: [],
+    right: [],
+    hidden: [],
+  };
   // As on the live bar, hiding wins if two authored selectors alias the same registration.
   for (const zone of PLUGIN_PLACEMENT_PRIORITY) {
     for (const rule of config?.[zone] ?? []) {
@@ -2682,8 +2790,13 @@ export function buildPluginBarWidgetRows(
       const slot = takePluginBarWidget(remaining, normalized, monitors);
       const { entry, instance, output, explicitInstance } = normalized;
       rows[zone].push({
-        key: pluginBarWidgetKey(entry, instance, output), entry, instance, explicitInstance,
-        zone, mounted: slot !== undefined, saved: true,
+        key: pluginBarWidgetKey(entry, instance, output),
+        entry,
+        instance,
+        explicitInstance,
+        zone,
+        mounted: slot !== undefined,
+        saved: true,
         ...(output != null ? { output } : {}),
         ...(slot?.title !== undefined ? { title: slot.title } : {}),
       });
@@ -2691,8 +2804,13 @@ export function buildPluginBarWidgetRows(
   }
   for (const [key, slot] of remaining) {
     rows.right.push({
-      key, entry: slot.entryId, instance: slot.instanceSlug ?? slot.id, explicitInstance: false,
-      zone: "right", mounted: true, saved: false,
+      key,
+      entry: slot.entryId,
+      instance: slot.instanceSlug ?? slot.id,
+      explicitInstance: false,
+      zone: "right",
+      mounted: true,
+      saved: false,
       ...(slot.scopedOutputId !== undefined ? { output: slot.scopedOutputId } : {}),
       ...(slot.title !== undefined ? { title: slot.title } : {}),
     });
@@ -2707,7 +2825,8 @@ function serializeBarPluginRow(row: PluginBarWidgetRow): BarPluginSlotConfig {
     : { entry, instance, ...(output !== undefined ? { output } : {}) };
 }
 
-export type PluginBarWidgetChange = { readonly kind: "move"; readonly zone: BarPluginZone }
+export type PluginBarWidgetChange =
+  | { readonly kind: "move"; readonly zone: BarPluginZone }
   | { readonly kind: "reorder"; readonly by: -1 | 1 }
   | { readonly kind: "reset" };
 
@@ -2720,7 +2839,7 @@ export function patchPluginBarWidgetLayout(
   const siblings = rows[row.zone];
   if (change.kind === "reorder") {
     if (!row.mounted || row.zone === "hidden") return undefined;
-    const from = siblings.findIndex(sibling => sibling.key === row.key);
+    const from = siblings.findIndex((sibling) => sibling.key === row.key);
     if (from < 0) return undefined;
     let to = from + change.by;
     while (siblings[to]?.mounted === false) to += change.by;
@@ -2732,18 +2851,23 @@ export function patchPluginBarWidgetLayout(
     const ordered: BarPluginSlotConfig[] = [];
     for (const [index, item] of siblings.entries()) {
       const swapped = index === from ? sibling : index === to ? row : item;
-      if (swapped.saved || index <= materializeThrough) ordered.push(serializeBarPluginRow(swapped));
+      if (swapped.saved || index <= materializeThrough)
+        ordered.push(serializeBarPluginRow(swapped));
     }
     return { [row.zone]: ordered };
   }
 
   if (change.kind === "move" && change.zone === row.zone) return undefined;
   const previous = row.saved
-    ? { [row.zone]: siblings.filter(sibling => sibling.saved && sibling.key !== row.key).map(serializeBarPluginRow) }
+    ? {
+        [row.zone]: siblings
+          .filter((sibling) => sibling.saved && sibling.key !== row.key)
+          .map(serializeBarPluginRow),
+      }
     : undefined;
   if (change.kind === "reset") return previous;
 
-  const target = rows[change.zone].filter(sibling => sibling.saved).map(serializeBarPluginRow);
+  const target = rows[change.zone].filter((sibling) => sibling.saved).map(serializeBarPluginRow);
   return { ...previous, [change.zone]: [...target, serializeBarPluginRow(row)] };
 }
 

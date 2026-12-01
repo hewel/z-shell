@@ -23,7 +23,9 @@ function walk(
     throw new Error(`digest walk escapes plugin root through a symlink: ${relativeDirectory}`);
   }
   if (ancestors.has(canonicalDirectory)) {
-    throw new Error(`digest walk encountered a symlink directory cycle: ${relativeDirectory || "."}`);
+    throw new Error(
+      `digest walk encountered a symlink directory cycle: ${relativeDirectory || "."}`,
+    );
   }
   const nextAncestors = new Set(ancestors).add(canonicalDirectory);
   for (const name of readdirSync(directory)) {
@@ -51,7 +53,8 @@ function walk(
 /** Computes the exact deterministic content digest from plugin-manifest-v1.md section 3. */
 export function computeContentDigest(pluginRoot: string): string {
   const root = realpathSync(pluginRoot);
-  if (!statSync(root).isDirectory()) throw new Error(`plugin root is not a directory: ${pluginRoot}`);
+  if (!statSync(root).isDirectory())
+    throw new Error(`plugin root is not a directory: ${pluginRoot}`);
   const files: DigestFile[] = [];
   walk(root, root, "", new Set(), files);
   files.sort((left, right) =>

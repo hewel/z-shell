@@ -104,10 +104,12 @@ export function SystemMonitorPanel(): NativeChild {
     const sensors = current?.sensors ?? [];
     const temp = headlineTemp();
     if (temp !== null || sensors.length > 0) {
-      const topSensors = sensors.slice(0, 2).map(s => `${s.label} ${Math.round(s.temperature_millicelsius / 1000)}°`);
+      const topSensors = sensors
+        .slice(0, 2)
+        .map((s) => `${s.label} ${Math.round(s.temperature_millicelsius / 1000)}°`);
       const fallbackZones = (current?.temperatures ?? [])
         .slice(0, 2)
-        .map(z => `${z.kind} ${Math.round(z.temperature_millicelsius / 1000)}°`);
+        .map((z) => `${z.kind} ${Math.round(z.temperature_millicelsius / 1000)}°`);
       tiles.push({
         id: "thermal",
         title: "Thermal",
@@ -119,9 +121,13 @@ export function SystemMonitorPanel(): NativeChild {
 
     const netDisplay = selectNetworkDisplay(current?.network, history60s());
     if (netDisplay) {
-      const rxLabel = netDisplay.rxBytesPerSec != null ? `↓ ${formatRateBytesPerSec(netDisplay.rxBytesPerSec)}` : "—";
+      const rxLabel =
+        netDisplay.rxBytesPerSec != null
+          ? `↓ ${formatRateBytesPerSec(netDisplay.rxBytesPerSec)}`
+          : "—";
       const detailParts: string[] = [];
-      if (netDisplay.txBytesPerSec != null) detailParts.push(`↑ ${formatRateBytesPerSec(netDisplay.txBytesPerSec)}`);
+      if (netDisplay.txBytesPerSec != null)
+        detailParts.push(`↑ ${formatRateBytesPerSec(netDisplay.txBytesPerSec)}`);
       if (netDisplay.label) detailParts.push(netDisplay.label);
       tiles.push({
         id: "network",
@@ -134,14 +140,15 @@ export function SystemMonitorPanel(): NativeChild {
 
     const storage = current?.storage;
     if (storage) {
-      const readLabel = storage.read_bytes_per_sec != null
-        ? formatRateBytesPerSec(storage.read_bytes_per_sec)
-        : "—";
+      const readLabel =
+        storage.read_bytes_per_sec != null
+          ? formatRateBytesPerSec(storage.read_bytes_per_sec)
+          : "—";
       const detailParts: string[] = [];
       if (storage.write_bytes_per_sec != null) {
         detailParts.push(`W ${formatRateBytesPerSec(storage.write_bytes_per_sec)}`);
       }
-      const rootMount = storage.mounts?.find(m => m.mount_point === "/") ?? storage.mounts?.[0];
+      const rootMount = storage.mounts?.find((m) => m.mount_point === "/") ?? storage.mounts?.[0];
       if (rootMount && rootMount.total_bytes > 0) {
         const pct = Math.round((rootMount.used_bytes / rootMount.total_bytes) * 100);
         detailParts.push(`${rootMount.mount_point} ${pct}%`);
@@ -180,13 +187,17 @@ export function SystemMonitorPanel(): NativeChild {
             <text role="heading" class={styles.headerTitle}>
               System monitor
             </text>
-            <text testId="sysmon-popover-subtitle" data-tabular="true" class={cx(styles.clipped, styles.subtitle)}>
+            <text
+              testId="sysmon-popover-subtitle"
+              data-tabular="true"
+              class={cx(styles.clipped, styles.subtitle)}
+            >
               {subtitle()}
             </text>
           </column>
           <row class={styles.headerActions}>
             <Show when={pollLabel()}>
-              {cadence => (
+              {(cadence) => (
                 <row testId="sysmon-poll-pill" class={styles.pollPill}>
                   <box ariaHidden class={styles.pollDot} />
                   <text data-tabular="true" class={styles.pollText}>
@@ -224,7 +235,7 @@ export function SystemMonitorPanel(): NativeChild {
             </text>
           </row>
           <Show when={cpuHistory()}>
-            {series => (
+            {(series) => (
               <AreaLineChart
                 testId="sysmon-popover-cpu-chart"
                 variant="popover"
@@ -241,7 +252,7 @@ export function SystemMonitorPanel(): NativeChild {
 
         {/* Memory Card */}
         <Show when={mem()}>
-          {breakdown => {
+          {(breakdown) => {
             const swap = () => snap()?.swap;
             const showSwap = () => Boolean(swap() && swap()!.total_bytes > 0);
             const activePct = () => breakdown().activePercent;
@@ -256,7 +267,11 @@ export function SystemMonitorPanel(): NativeChild {
                       {`${(breakdown().usedBytes / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(breakdown().totalBytes, 1)}`}
                     </text>
                   </row>
-                  <text testId="sysmon-memory-percent" data-tabular="true" class={styles.memoryPercent}>
+                  <text
+                    testId="sysmon-memory-percent"
+                    data-tabular="true"
+                    class={styles.memoryPercent}
+                  >
                     {`${Math.round(breakdown().usedPercent)}%`}
                   </text>
                 </row>
@@ -301,16 +316,14 @@ export function SystemMonitorPanel(): NativeChild {
         {/* Dynamic 2x2 Hardware Grid */}
         <Show when={hardwareRows().length > 0}>
           <column testId="sysmon-hardware-grid" class={styles.hardwareGrid}>
-            <For each={hardwareRows()} keyed={row => row.map(t => t.id).join("-")}>
-              {row => (
+            <For each={hardwareRows()} keyed={(row) => row.map((t) => t.id).join("-")}>
+              {(row) => (
                 <row class={styles.hardwareRow}>
-                  <For each={row()} keyed={tile => tile.id}>
-                    {tile => (
+                  <For each={row()} keyed={(tile) => tile.id}>
+                    {(tile) => (
                       <column testId={`sysmon-tile-${tile().id}`} class={styles.hardwareTile}>
                         <row class={styles.tileHeaderRow}>
-                          <text class={styles.tileTitle}>
-                            {tile().title}
-                          </text>
+                          <text class={styles.tileTitle}>{tile().title}</text>
                           <text
                             data-tabular="true"
                             class={cx(styles.clipped, styles.tileValue)}

@@ -21,7 +21,9 @@
   line-height: 24px;
 }
 
-.hint, .entryId, .empty {
+.hint,
+.entryId,
+.empty {
   font-size: 11px;
   line-height: 16px;
   color: var(--color-on-surface-variant);
@@ -95,7 +97,8 @@
   background-color: var(--color-surface-container-highest);
 }
 
-.actions, .orderActions {
+.actions,
+.orderActions {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;

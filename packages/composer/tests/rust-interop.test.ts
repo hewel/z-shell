@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -102,9 +111,18 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
           "",
         ].join("\n"),
       );
-      writeFileSync(join(pluginDir, "src", "collector.ts"), "export default function collector() {}\n");
-      writeFileSync(join(pluginDir, "src", "bar-ring.tsx"), "export default function barRing() { return null; }\n");
-      writeFileSync(join(pluginDir, "src", "search.ts"), 'throw new Error("Bus entry must not be imported");\n');
+      writeFileSync(
+        join(pluginDir, "src", "collector.ts"),
+        "export default function collector() {}\n",
+      );
+      writeFileSync(
+        join(pluginDir, "src", "bar-ring.tsx"),
+        "export default function barRing() { return null; }\n",
+      );
+      writeFileSync(
+        join(pluginDir, "src", "search.ts"),
+        'throw new Error("Bus entry must not be imported");\n',
+      );
 
       const runCli = (args: string[]) =>
         Bun.spawnSync(
@@ -201,7 +219,9 @@ describe("Rust z-shell plugin CLI -> @z-shell/composer interop", () => {
       });
       expect(services[0].approvedBusPermissions).not.toHaveProperty("displayPower");
       expect(Object.keys(entryImports)).not.toContain("z-shell/ai-usage:search");
-      expect(report.entryInstances.map(instance => instance.instanceId)).not.toContain("not-a-surface");
+      expect(report.entryInstances.map((instance) => instance.instanceId)).not.toContain(
+        "not-a-surface",
+      );
     } finally {
       removeTempTree(tempDir);
     }

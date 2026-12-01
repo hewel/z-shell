@@ -1,4 +1,12 @@
-import { Button, For, createEffect, createMemo, createSignal, cx, type NativeChild } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  type NativeChild,
+} from "@hewel/zgui";
 import { M3InteractiveCard, M3SegmentedControl, M3Slider } from "@z-shell/sdk/primitives";
 import { ShellIcon, type ShellIconName } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
@@ -15,12 +23,20 @@ import {
 import styles from "./BarLayoutPane.module.css";
 import { SettingsSwitch, muted, primary } from "./shared.tsx";
 
-const BAR_STYLES: readonly { readonly id: BarStyle; readonly label: string; readonly testId: string }[] = [
+const BAR_STYLES: readonly {
+  readonly id: BarStyle;
+  readonly label: string;
+  readonly testId: string;
+}[] = [
   { id: "floating", label: "Floating islands", testId: "settings-bar-style-floating" },
   { id: "docked", label: "Docked flush", testId: "settings-bar-style-docked" },
 ];
 
-const BAR_POSITIONS: readonly { readonly id: BarPosition; readonly label: string; readonly testId: string }[] = [
+const BAR_POSITIONS: readonly {
+  readonly id: BarPosition;
+  readonly label: string;
+  readonly testId: string;
+}[] = [
   { id: "top", label: "Top", testId: "settings-bar-pos-top" },
   { id: "left", label: "Left", testId: "settings-bar-pos-left" },
   { id: "right", label: "Right", testId: "settings-bar-pos-right" },
@@ -48,7 +64,9 @@ function BarRulesCard(props: {
         <text class={styles.rulesTitle}>{props.title}</text>
         <ShellIcon name="chevronRight" size={14} color={muted} />
       </row>
-      <text data-tabular="true" class={styles.rulesCounts}>{props.description}</text>
+      <text data-tabular="true" class={styles.rulesCounts}>
+        {props.description}
+      </text>
     </M3InteractiveCard>
   );
 }
@@ -60,10 +78,12 @@ export function BarLayoutPane(props: {
   const { settings, outputs, monitors, tray, ime, pluginBarWidgets, invokeHost } = useShellStore();
   const bar = () => settings.data()?.bar;
   const imeSettings = () => settings.data()?.ime;
-  const [lastEnabledImeMode, setLastEnabledImeMode] = createSignal<"indicator_only" | "kimpanel">("indicator_only");
+  const [lastEnabledImeMode, setLastEnabledImeMode] = createSignal<"indicator_only" | "kimpanel">(
+    "indicator_only",
+  );
   createEffect(
     () => imeSettings()?.mode,
-    mode => {
+    (mode) => {
       if (mode === "indicator_only" || mode === "kimpanel") {
         setLastEnabledImeMode(mode);
       }
@@ -72,9 +92,13 @@ export function BarLayoutPane(props: {
   const traySettings = () => bar()?.tray ?? DEFAULT_BAR_TRAY_SETTINGS;
   const showImeIndicator = () => Boolean(ime.data()?.available && ime.data()?.mode !== "disabled");
   const trayCounts = createMemo(() => {
-    const items = (tray.data()?.items ?? []).filter(item => !(showImeIndicator() && isImeTrayItem(item)));
+    const items = (tray.data()?.items ?? []).filter(
+      (item) => !(showImeIndicator() && isImeTrayItem(item)),
+    );
     const partitioned = partitionTrayItems(items, traySettings());
-    const savedHidden = Object.values(traySettings().rules).filter(rule => rule === "hide").length;
+    const savedHidden = Object.values(traySettings().rules).filter(
+      (rule) => rule === "hide",
+    ).length;
     return {
       visible: partitioned.visible.length,
       collapsed: partitioned.collapsed.length,
@@ -85,8 +109,11 @@ export function BarLayoutPane(props: {
     const snapshot = bar();
     if (snapshot === undefined) return "Loading…";
     const rows = buildPluginBarWidgetRows(pluginBarWidgets(), snapshot.plugins, monitors());
-    const visible = BAR_PLUGIN_ZONES.reduce((count, zone) =>
-      zone === "hidden" ? count : count + rows[zone].filter(row => row.mounted).length, 0);
+    const visible = BAR_PLUGIN_ZONES.reduce(
+      (count, zone) =>
+        zone === "hidden" ? count : count + rows[zone].filter((row) => row.mounted).length,
+      0,
+    );
     return `${visible} visible · ${rows.hidden.length} hidden`;
   });
   const style = (): BarStyle => bar()?.style ?? "floating";
@@ -109,7 +136,9 @@ export function BarLayoutPane(props: {
     const m = monitors()[0];
     return m ? `${m.name} · ${m.width}×${m.height}` : "No outputs detected";
   });
-  const sampleClock = () => formatBarClock(Date.now(), { clock24h: bar()?.clock_24h !== false, clockSeconds: false }).horizontal;
+  const sampleClock = () =>
+    formatBarClock(Date.now(), { clock24h: bar()?.clock_24h !== false, clockSeconds: false })
+      .horizontal;
   const imeEnabled = () => imeSettings()?.mode !== "disabled";
 
   return (
@@ -122,7 +151,7 @@ export function BarLayoutPane(props: {
               ariaLabel="Bar style"
               options={BAR_STYLES}
               value={style()}
-              onChange={next => patchBar({ style: next })}
+              onChange={(next) => patchBar({ style: next })}
             />
           </column>
 
@@ -132,7 +161,7 @@ export function BarLayoutPane(props: {
               ariaLabel="Screen edge"
               options={BAR_POSITIONS}
               value={position()}
-              onChange={next => patchBar({ position: next })}
+              onChange={(next) => patchBar({ position: next })}
             />
           </column>
         </row>
@@ -148,8 +177,8 @@ export function BarLayoutPane(props: {
               </text>
             </row>
             <row class={cx(styles.presetsRow)}>
-              <For each={GAP_PRESETS} keyed={v => v}>
-                {preset => {
+              <For each={GAP_PRESETS} keyed={(v) => v}>
+                {(preset) => {
                   const active = () => gaps() === preset();
                   return (
                     <Button
@@ -158,7 +187,9 @@ export function BarLayoutPane(props: {
                       onClick={() => patchBar({ gaps: preset() })}
                       class={cx(styles.presetButton)}
                     >
-                      <text data-tabular="true" class={cx(styles.tabularText)}>{preset()}</text>
+                      <text data-tabular="true" class={cx(styles.tabularText)}>
+                        {preset()}
+                      </text>
                     </Button>
                   );
                 }}
@@ -170,7 +201,7 @@ export function BarLayoutPane(props: {
               label="Outer & popover gaps"
               testId="settings-bar-gaps-slider"
               value={Math.round((gaps() / 64) * 100)}
-              onChange={pct => patchBar({ gaps: Math.round((pct / 100) * 64) })}
+              onChange={(pct) => patchBar({ gaps: Math.round((pct / 100) * 64) })}
             />
           </row>
         </column>
@@ -179,32 +210,64 @@ export function BarLayoutPane(props: {
       <column class={cx(styles.modulesCard)}>
         <text class={cx(styles.sectionTitle)}>Modules &amp; clock</text>
         <row class={cx(styles.switchRow)}>
-          <SettingsSwitch compact testId="settings-bar-launcher" label="Launcher trigger" detail="Material apps grid"
+          <SettingsSwitch
+            compact
+            testId="settings-bar-launcher"
+            label="Launcher trigger"
+            detail="Material apps grid"
             checked={bar()?.launcher_enabled !== false}
-            onToggle={() => patchBar({ launcher_enabled: !(bar()?.launcher_enabled !== false) })} />
-          <SettingsSwitch compact testId="settings-bar-dock" label="Bottom dock" detail="Auto-hide pinned apps"
+            onToggle={() => patchBar({ launcher_enabled: !(bar()?.launcher_enabled !== false) })}
+          />
+          <SettingsSwitch
+            compact
+            testId="settings-bar-dock"
+            label="Bottom dock"
+            detail="Auto-hide pinned apps"
             checked={bar()?.dock_enabled !== false}
-            onToggle={() => patchBar({ dock_enabled: !(bar()?.dock_enabled !== false) })} />
+            onToggle={() => patchBar({ dock_enabled: !(bar()?.dock_enabled !== false) })}
+          />
         </row>
         <row class={cx(styles.switchRow)}>
-          <SettingsSwitch compact testId="settings-bar-24h" label="24-hour clock" detail={sampleClock()}
+          <SettingsSwitch
+            compact
+            testId="settings-bar-24h"
+            label="24-hour clock"
+            detail={sampleClock()}
             checked={bar()?.clock_24h !== false}
-            onToggle={() => patchBar({ clock_24h: !(bar()?.clock_24h !== false) })} />
-          <SettingsSwitch compact testId="settings-bar-seconds" label="Show seconds" detail="Off in bar · On in Calendar"
+            onToggle={() => patchBar({ clock_24h: !(bar()?.clock_24h !== false) })}
+          />
+          <SettingsSwitch
+            compact
+            testId="settings-bar-seconds"
+            label="Show seconds"
+            detail="Off in bar · On in Calendar"
             checked={bar()?.clock_seconds === true}
-            onToggle={() => patchBar({ clock_seconds: !(bar()?.clock_seconds === true) })} />
+            onToggle={() => patchBar({ clock_seconds: !(bar()?.clock_seconds === true) })}
+          />
         </row>
         <row class={cx(styles.switchRow)}>
-          <SettingsSwitch compact testId="settings-ime-indicator" label="IME indicator" detail="Show layout badge + OSD"
+          <SettingsSwitch
+            compact
+            testId="settings-ime-indicator"
+            label="IME indicator"
+            detail="Show layout badge + OSD"
             checked={imeEnabled()}
-            onToggle={() => patchIme(
-              imeEnabled()
-                ? { mode: "disabled", switch_osd: false }
-                : { mode: lastEnabledImeMode(), switch_osd: true },
-            )} />
-          <SettingsSwitch compact testId="settings-bar-workspace-numbers" label="Workspace numbers" detail="Numbered active pill"
+            onToggle={() =>
+              patchIme(
+                imeEnabled()
+                  ? { mode: "disabled", switch_osd: false }
+                  : { mode: lastEnabledImeMode(), switch_osd: true },
+              )
+            }
+          />
+          <SettingsSwitch
+            compact
+            testId="settings-bar-workspace-numbers"
+            label="Workspace numbers"
+            detail="Numbered active pill"
             checked={bar()?.workspace_numbers !== false}
-            onToggle={() => patchBar({ workspace_numbers: !(bar()?.workspace_numbers !== false) })} />
+            onToggle={() => patchBar({ workspace_numbers: !(bar()?.workspace_numbers !== false) })}
+          />
         </row>
       </column>
 
@@ -228,10 +291,16 @@ export function BarLayoutPane(props: {
       <row class={cx(styles.monitorCard)}>
         <row class={cx(styles.monitorLead)}>
           <ShellIcon name="overview" size={16} color={primary} />
-          <text data-tabular="true" class={cx(styles.monitorLabel)}>{monitorLabel()}</text>
+          <text data-tabular="true" class={cx(styles.monitorLabel)}>
+            {monitorLabel()}
+          </text>
         </row>
         <box class={cx(styles.displayBadge)}>
-          <text>{monitors().length <= 1 ? "Primary · Bar visible" : `${monitors().length} displays · Bar visible`}</text>
+          <text>
+            {monitors().length <= 1
+              ? "Primary · Bar visible"
+              : `${monitors().length} displays · Bar visible`}
+          </text>
         </box>
       </row>
     </column>

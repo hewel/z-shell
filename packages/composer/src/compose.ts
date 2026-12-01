@@ -97,9 +97,14 @@ function record(value: unknown, context: string): Record<string, unknown> {
   return value;
 }
 
-function knownKeys(value: Record<string, unknown>, allowed: Record<string, true>, context: string): void {
+function knownKeys(
+  value: Record<string, unknown>,
+  allowed: Record<string, true>,
+  context: string,
+): void {
   for (const key of Object.keys(value)) {
-    if (!Object.hasOwn(allowed, key)) throw new Error(`unknown key ${JSON.stringify(key)} in ${context}`);
+    if (!Object.hasOwn(allowed, key))
+      throw new Error(`unknown key ${JSON.stringify(key)} in ${context}`);
   }
 }
 
@@ -168,7 +173,8 @@ function registrySource(value: unknown, context: string, schemaVersion: 1 | 2): 
     const rev = string(source.rev, `${context}.rev`);
     if (!GIT_REV_PATTERN.test(rev)) throw new Error(`${context}.rev must be a 40-hex commit SHA`);
     if (source.ref_name !== undefined) string(source.ref_name, `${context}.ref_name`);
-    if (source.subdir !== undefined && source.subdir !== null) string(source.subdir, `${context}.subdir`);
+    if (source.subdir !== undefined && source.subdir !== null)
+      string(source.subdir, `${context}.subdir`);
   } else if (kind === "archive") {
     knownKeys(source, { kind: true, url: true, archive_sha256: true, bundle_path: true }, context);
     string(source.url, `${context}.url`);
@@ -255,10 +261,14 @@ function registryPlugin(value: unknown, key: string, schemaVersion: 1 | 2): Regi
       enabled: boolean(input.enabled, `${context}.enabled`),
       revoked: boolean(input.revoked, `${context}.revoked`),
       migrationReapprovalRequired: false,
-      requestedCapabilities: capabilities(input.requested_capabilities, `${context}.requested_capabilities`),
-      approvedCapabilities: approved === null || approved === undefined
-        ? null
-        : capabilities(approved, `${context}.approved_capabilities`),
+      requestedCapabilities: capabilities(
+        input.requested_capabilities,
+        `${context}.requested_capabilities`,
+      ),
+      approvedCapabilities:
+        approved === null || approved === undefined
+          ? null
+          : capabilities(approved, `${context}.approved_capabilities`),
     };
   }
 
@@ -277,7 +287,10 @@ function registryPlugin(value: unknown, key: string, schemaVersion: 1 | 2): Regi
       input.migration_reapproval_required,
       `${context}.migration_reapproval_required`,
     ),
-    requestedCapabilities: capabilities(input.requested_capabilities, `${context}.requested_capabilities`),
+    requestedCapabilities: capabilities(
+      input.requested_capabilities,
+      `${context}.requested_capabilities`,
+    ),
     approvedCapabilities: registryApprovalV2(
       input.approval,
       contentDigest,
@@ -336,7 +349,10 @@ function compareUtf8(left: string, right: string): number {
   return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
 }
 
-function descriptor(entry: ParsedPluginEntry, settings: Record<string, unknown>): Record<string, unknown> {
+function descriptor(
+  entry: ParsedPluginEntry,
+  settings: Record<string, unknown>,
+): Record<string, unknown> {
   const result: Record<string, unknown> = {
     id: entry.id,
     entryId: entry.entryId,
@@ -358,25 +374,29 @@ interface EnabledPlugin {
 
 function generateModule(
   plugins: readonly EnabledPlugin[],
-  instances: readonly (ComposeEntryInstance & { readonly publicSettings: Record<string, unknown> })[],
+  instances: readonly (ComposeEntryInstance & {
+    readonly publicSettings: Record<string, unknown>;
+  })[],
 ): string {
   const serviceDescriptors = plugins.flatMap(({ registry, manifest, publicSettings }) =>
-    manifest.entries.filter((entry) => entry.kind === "service").map((entry) => {
-      const resolvedServiceSettings = redactSecretSettings(
-        entry.settings,
-        resolveSettings(entry.settings, {}, entry.entryId),
-      );
-      return {
-        pluginId: manifest.id,
-        contentDigest: registry.contentDigest,
-        // Composition already requires approval to cover every manifest permission.
-        approvedBusPermissions: manifest.busPermissions,
-        ...descriptor(entry, resolvedServiceSettings),
-        entryId: entry.entryId,
-        pluginSettings: publicSettings,
-        importKey: entry.entryId,
-      };
-    })
+    manifest.entries
+      .filter((entry) => entry.kind === "service")
+      .map((entry) => {
+        const resolvedServiceSettings = redactSecretSettings(
+          entry.settings,
+          resolveSettings(entry.settings, {}, entry.entryId),
+        );
+        return {
+          pluginId: manifest.id,
+          contentDigest: registry.contentDigest,
+          // Composition already requires approval to cover every manifest permission.
+          approvedBusPermissions: manifest.busPermissions,
+          ...descriptor(entry, resolvedServiceSettings),
+          entryId: entry.entryId,
+          pluginSettings: publicSettings,
+          importKey: entry.entryId,
+        };
+      }),
   );
   const usedEntryIds = new Set<string>([
     ...serviceDescriptors.map((entry) => entry.entryId),
@@ -392,7 +412,9 @@ function generateModule(
   const instanceDescriptors = instances.map((instance) => {
     const plugin = plugins.find((candidate) => candidate.manifest.id === instance.pluginId);
     if (!plugin) throw new Error(`internal plugin resolution failed for ${instance.pluginId}`);
-    const entry = plugin.manifest.entries.find((candidate) => candidate.entryId === instance.entryId);
+    const entry = plugin.manifest.entries.find(
+      (candidate) => candidate.entryId === instance.entryId,
+    );
     if (!entry) throw new Error(`internal entry resolution failed for ${instance.entryId}`);
     const result: Record<string, unknown> = {
       pluginId: instance.pluginId,
@@ -409,14 +431,18 @@ function generateModule(
     compareUtf8(
       `${left.pluginId as string}\0${left.entryId as string}\0${left.instanceId as string}`,
       `${right.pluginId as string}\0${right.entryId as string}\0${right.instanceId as string}`,
-    )
+    ),
   );
-  serviceDescriptors.sort((left, right) => compareUtf8(left.entryId as string, right.entryId as string));
+  serviceDescriptors.sort((left, right) =>
+    compareUtf8(left.entryId as string, right.entryId as string),
+  );
 
   const lines = [
     "// Generated by @z-shell/composer. Do not edit.",
     'import type { BusPermissions, PluginEntryKind } from "@z-shell/plugin-api";',
-    ...imports.map(({ path }, index) => `import * as pluginEntry${index} from ${JSON.stringify(path)};`),
+    ...imports.map(
+      ({ path }, index) => `import * as pluginEntry${index} from ${JSON.stringify(path)};`,
+    ),
     "",
     "export interface ComposedServiceDescriptor {",
     "  readonly pluginId: string;",
@@ -468,7 +494,9 @@ function generateModule(
 /** Statically validates enabled registry plugins and publishes candidate composition artifacts. */
 export function composePlugins(options: ComposePluginsOptions): ComposeReport {
   if (options.candidateId.length === 0) throw new Error("candidateId must be non-empty");
-  const registry = readRegistry(options.registryPath).sort((left, right) => compareUtf8(left.id, right.id));
+  const registry = readRegistry(options.registryPath).sort((left, right) =>
+    compareUtf8(left.id, right.id),
+  );
   const userSettings = readPluginSettings(options.settingsPath);
   const enabled: EnabledPlugin[] = [];
   for (const plugin of registry) {
@@ -476,7 +504,11 @@ export function composePlugins(options: ComposePluginsOptions): ComposeReport {
     if (plugin.migrationReapprovalRequired) {
       throw new Error(`plugin ${plugin.id} requires explicit re-approval after registry migration`);
     }
-    assertCapabilityApproval(plugin.requestedCapabilities, plugin.approvedCapabilities, plugin.revoked);
+    assertCapabilityApproval(
+      plugin.requestedCapabilities,
+      plugin.approvedCapabilities,
+      plugin.revoked,
+    );
     const manifest = parsePluginManifest(plugin.root);
     if (
       manifest.id !== plugin.id ||
@@ -495,7 +527,9 @@ export function composePlugins(options: ComposePluginsOptions): ComposeReport {
     }
     const liveDigest = computeContentDigest(plugin.root);
     if (liveDigest !== plugin.contentDigest) {
-      throw new Error(`content_digest mismatch for ${plugin.id}: expected ${plugin.contentDigest}, got ${liveDigest}`);
+      throw new Error(
+        `content_digest mismatch for ${plugin.id}: expected ${plugin.contentDigest}, got ${liveDigest}`,
+      );
     }
     const overrides = userSettings.get(plugin.id) ?? {};
     const settings = resolveSettings(manifest.settings, overrides, `plugin_settings.${plugin.id}`);
@@ -517,8 +551,11 @@ export function composePlugins(options: ComposePluginsOptions): ComposeReport {
   const seenInstances = new Set<string>();
   const resolvedInstances = (options.entryInstances ?? []).flatMap((instance) => {
     const plugin = enabledById.get(instance.pluginId);
-    if (!plugin) throw new Error(`entry instance targets disabled or unknown plugin ${instance.pluginId}`);
-    const entry = plugin.manifest.entries.find((candidate) => candidate.entryId === instance.entryId);
+    if (!plugin)
+      throw new Error(`entry instance targets disabled or unknown plugin ${instance.pluginId}`);
+    const entry = plugin.manifest.entries.find(
+      (candidate) => candidate.entryId === instance.entryId,
+    );
     if (!entry) throw new Error(`entry instance references unknown entry ${instance.entryId}`);
     if (entry.kind === "service" || entry.kind === "launcher_provider") return [];
     string(instance.instanceId, "entry instance instanceId");
@@ -534,11 +571,12 @@ export function composePlugins(options: ComposePluginsOptions): ComposeReport {
     return [{ ...instance, publicSettings: redactSecretSettings(entry.settings, settings) }];
   });
 
-  const pluginDigests = Object.fromEntries(enabled.map((plugin) => [
-    plugin.manifest.id,
-    plugin.registry.contentDigest,
-  ]));
-  const capabilityUnion = unionHostCapabilities(enabled.map((plugin) => plugin.registry.requestedCapabilities.host));
+  const pluginDigests = Object.fromEntries(
+    enabled.map((plugin) => [plugin.manifest.id, plugin.registry.contentDigest]),
+  );
+  const capabilityUnion = unionHostCapabilities(
+    enabled.map((plugin) => plugin.registry.requestedCapabilities.host),
+  );
   const report: ComposeReport = {
     candidateId: options.candidateId,
     status: "candidate_published",
@@ -550,7 +588,9 @@ export function composePlugins(options: ComposePluginsOptions): ComposeReport {
       name: manifest.name,
       version: manifest.version,
       settings: publicSettings,
-      entries: manifest.entries.map((entry) => descriptor(entry, resolveSettings(entry.settings, {}, entry.entryId))),
+      entries: manifest.entries.map((entry) =>
+        descriptor(entry, resolveSettings(entry.settings, {}, entry.entryId)),
+      ),
     })),
     entryInstances: resolvedInstances.map((instance) => ({
       pluginId: instance.pluginId,

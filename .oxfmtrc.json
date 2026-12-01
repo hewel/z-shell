@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "target/**",
+    ".claude/**",
+    ".agents/**",
+    ".impeccable/**",
+    "apps/shell/src/plugins/composed.ts",
+    "apps/shell/src/tabler-icons.generated.ts",
+    "**/*.md",
+    "**/*.toml",
+    "**/*.yml",
+    "**/*.yaml"
+  ]
+}

@@ -1,5 +1,24 @@
-import { Button, For, Show, TextField, createDelay, createEffect, createMemo, createSignal, cx, flush, type Accessor, type NativeChild } from "@hewel/zgui";
-import { M3Button, M3CardAction, M3InteractiveCard, M3SegmentedControl, M3Switch } from "@z-shell/sdk/primitives";
+import {
+  Button,
+  For,
+  Show,
+  TextField,
+  createDelay,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  flush,
+  type Accessor,
+  type NativeChild,
+} from "@hewel/zgui";
+import {
+  M3Button,
+  M3CardAction,
+  M3InteractiveCard,
+  M3SegmentedControl,
+  M3Switch,
+} from "@z-shell/sdk/primitives";
 import { createOpacityEnter, useMotionScheme } from "../../motion.ts";
 import { useShellStore } from "../../store.ts";
 import {
@@ -19,7 +38,7 @@ const KEEP_AWAKE_PRESETS = [
 
 function presetIdForDuration(seconds: number | null | undefined): string {
   if (seconds === null) return "indefinite";
-  const matched = KEEP_AWAKE_PRESETS.find(p => p.seconds === seconds);
+  const matched = KEEP_AWAKE_PRESETS.find((p) => p.seconds === seconds);
   return matched ? matched.id : "3600";
 }
 
@@ -34,7 +53,11 @@ const IDLE_ACTION_KINDS = [
   { id: "lock", label: "Lock", testId: "settings-idle-action-lock" },
   { id: "screen_off", label: "Screen off", testId: "settings-idle-action-screen_off" },
   { id: "suspend", label: "Suspend", testId: "settings-idle-action-suspend" },
-  { id: "lock_and_suspend", label: "Lock + sleep", testId: "settings-idle-action-lock_and_suspend" },
+  {
+    id: "lock_and_suspend",
+    label: "Lock + sleep",
+    testId: "settings-idle-action-lock_and_suspend",
+  },
   { id: "custom_command", label: "Command", testId: "settings-idle-action-custom_command" },
 ] as const;
 
@@ -48,7 +71,7 @@ interface EditableIdleRule {
   pre_action_fade_seconds: number;
 }
 
-function actionKindOf(action: IdleAction): typeof IDLE_ACTION_KINDS[number]["id"] {
+function actionKindOf(action: IdleAction): (typeof IDLE_ACTION_KINDS)[number]["id"] {
   return typeof action === "string" ? action : "custom_command";
 }
 
@@ -59,8 +82,10 @@ function customCommandOf(action: IdleAction): readonly string[] | null {
 function sameIdleAction(a: IdleAction, b: IdleAction): boolean {
   if (typeof a === "string" && typeof b === "string") return a === b;
   if (typeof a === "object" && typeof b === "object") {
-    return a.custom_command.length === b.custom_command.length
-      && a.custom_command.every((arg, idx) => arg === b.custom_command[idx]);
+    return (
+      a.custom_command.length === b.custom_command.length &&
+      a.custom_command.every((arg, idx) => arg === b.custom_command[idx])
+    );
   }
   return false;
 }
@@ -108,10 +133,13 @@ function RuleEditorCard(props: {
         compact
         options={IDLE_ACTION_KINDS}
         value={actionKindOf(props.rule().action)}
-        onChange={kind => {
-          const nextAction: IdleAction = kind === "custom_command"
-            ? (typeof props.rule().action === "object" ? props.rule().action : { custom_command: [] })
-            : kind;
+        onChange={(kind) => {
+          const nextAction: IdleAction =
+            kind === "custom_command"
+              ? typeof props.rule().action === "object"
+                ? props.rule().action
+                : { custom_command: [] }
+              : kind;
           props.onSelectAction(props.rule().name, nextAction);
         }}
       />
@@ -126,9 +154,12 @@ function RuleEditorCard(props: {
             ariaLabel="Action command"
             placeholder="e.g. brightnessctl -d *::kbd_backlight set 0"
             value={(customCommandOf(props.rule().action) ?? []).join(" ")}
-            onInput={ev => {
+            onInput={(ev) => {
               const parts = ev.value.trim().split(/\s+/).filter(Boolean);
-              props.onDraftUpdate(props.rule().name, r => ({ ...r, action: { custom_command: parts } }));
+              props.onDraftUpdate(props.rule().name, (r) => ({
+                ...r,
+                action: { custom_command: parts },
+              }));
             }}
             onBlur={props.onCommitField}
             class={cx(styles.commandInput)}
@@ -140,58 +171,86 @@ function RuleEditorCard(props: {
       <row class={cx(styles.fieldsRow)}>
         <column class={cx(styles.fieldCol)}>
           <text class={cx(styles.fieldLabel)}>After (seconds)</text>
-          <TextField ariaLabel="Idle timeout seconds" value={String(props.rule().timeout_seconds)}
-            onInput={ev => {
+          <TextField
+            ariaLabel="Idle timeout seconds"
+            value={String(props.rule().timeout_seconds)}
+            onInput={(ev) => {
               const n = Number.parseInt(ev.value, 10);
               if (Number.isFinite(n) && n >= 0 && n <= 86400) {
-                props.onDraftUpdate(props.rule().name, r => ({ ...r, timeout_seconds: n }));
+                props.onDraftUpdate(props.rule().name, (r) => ({ ...r, timeout_seconds: n }));
               }
             }}
             onBlur={props.onCommitField}
-            class={cx(styles.inputField)} />
+            class={cx(styles.inputField)}
+          />
         </column>
         <column class={cx(styles.fieldCol)}>
           <text class={cx(styles.fieldLabel)}>When locked (s)</text>
-          <TextField ariaLabel="Locked timeout seconds" value={props.rule().locked_timeout_seconds == null ? "" : String(props.rule().locked_timeout_seconds)}
+          <TextField
+            ariaLabel="Locked timeout seconds"
+            value={
+              props.rule().locked_timeout_seconds == null
+                ? ""
+                : String(props.rule().locked_timeout_seconds)
+            }
             placeholder="Optional"
-            onInput={ev => {
+            onInput={(ev) => {
               const trimmed = ev.value.trim();
               if (!trimmed) {
-                props.onDraftUpdate(props.rule().name, r => ({ ...r, locked_timeout_seconds: null }));
+                props.onDraftUpdate(props.rule().name, (r) => ({
+                  ...r,
+                  locked_timeout_seconds: null,
+                }));
                 return;
               }
               const n = Number.parseInt(trimmed, 10);
               if (Number.isFinite(n) && n >= 1 && n <= 86400) {
-                props.onDraftUpdate(props.rule().name, r => ({ ...r, locked_timeout_seconds: n }));
+                props.onDraftUpdate(props.rule().name, (r) => ({
+                  ...r,
+                  locked_timeout_seconds: n,
+                }));
               }
             }}
             onBlur={props.onCommitField}
-            class={cx(styles.inputField)} />
+            class={cx(styles.inputField)}
+          />
         </column>
         <column class={cx(styles.fieldCol)}>
           <text class={cx(styles.fieldLabel)}>Warning (0–60s)</text>
-          <TextField ariaLabel="Warning fade seconds" value={String(props.rule().pre_action_fade_seconds)}
-            onInput={ev => {
+          <TextField
+            ariaLabel="Warning fade seconds"
+            value={String(props.rule().pre_action_fade_seconds)}
+            onInput={(ev) => {
               const n = Number.parseInt(ev.value, 10);
               if (Number.isFinite(n) && n >= 0 && n <= 60) {
-                props.onDraftUpdate(props.rule().name, r => ({ ...r, pre_action_fade_seconds: n }));
+                props.onDraftUpdate(props.rule().name, (r) => ({
+                  ...r,
+                  pre_action_fade_seconds: n,
+                }));
               }
             }}
             onBlur={props.onCommitField}
-            class={cx(styles.inputField)} />
+            class={cx(styles.inputField)}
+          />
         </column>
       </row>
 
       <column class={cx(styles.commandSection)}>
         <text class={cx(styles.fieldLabel)}>Resume command (optional argv, space-separated)</text>
-        <TextField ariaLabel="Resume command" placeholder="e.g. niri msg action power-on-monitors"
+        <TextField
+          ariaLabel="Resume command"
+          placeholder="e.g. niri msg action power-on-monitors"
           value={props.rule().resume_command ? props.rule().resume_command!.join(" ") : ""}
-          onInput={ev => {
+          onInput={(ev) => {
             const parts = ev.value.trim().split(/\s+/).filter(Boolean);
-            props.onDraftUpdate(props.rule().name, r => ({ ...r, resume_command: parts.length > 0 ? parts : null }));
+            props.onDraftUpdate(props.rule().name, (r) => ({
+              ...r,
+              resume_command: parts.length > 0 ? parts : null,
+            }));
           }}
           onBlur={props.onCommitField}
-          class={cx(styles.inputField)} />
+          class={cx(styles.inputField)}
+        />
       </column>
 
       <Show when={props.dirty()}>
@@ -233,7 +292,7 @@ export function IdlePane(): NativeChild {
   const keepAwakeTimed = () => Boolean(caffeine() && idle.data()?.caffeine_expires_at_ms != null);
   const [nowMs, setNowMs] = createSignal(Date.now());
   const keepAwakeDelay = createDelay();
-  createEffect(keepAwakeTimed, active => {
+  createEffect(keepAwakeTimed, (active) => {
     if (!active) return;
     const tick = () => {
       const now = Date.now();
@@ -260,32 +319,42 @@ export function IdlePane(): NativeChild {
     if (!caffeine()) return "Manual sleep inhibit · Allow screen-off";
     const status = sleepBlockStatus();
     if (status?.status === "held") return "OS sleep block active · Screen-off & lock allowed";
-    if (status?.status === "unavailable") return "Local idle sleep only · OS sleep block unavailable";
-    if (!osSleepBlockSupported()) return "Local idle sleep inhibit · Update z-shelld for OS sleep block";
+    if (status?.status === "unavailable")
+      return "Local idle sleep only · OS sleep block unavailable";
+    if (!osSleepBlockSupported())
+      return "Local idle sleep inhibit · Update z-shelld for OS sleep block";
     return "Manual sleep inhibit · Allow screen-off";
   };
   const serviceStatus = () => idle.data()?.service_status?.status ?? "stopped";
   const screenOffUnavailable = () => {
     const snap = idle.data();
-    return snap?.screen_off_backend === "unavailable" && snap.rules.some(rule => rule.enabled && rule.action === "screen_off");
+    return (
+      snap?.screen_off_backend === "unavailable" &&
+      snap.rules.some((rule) => rule.enabled && rule.action === "screen_off")
+    );
   };
   const [draftRules, setDraftRules] = createSignal<EditableIdleRule[]>([]);
   const [selectedName, setSelectedName] = createSignal<string | null>(null);
   const [editorAnimated, setEditorAnimated] = createSignal(false);
   const [dirty, setDirty] = createSignal(false);
 
-  createEffect(() => idle.data()?.rules, rules => {
-    if (!rules || dirty()) return;
-    const cloned = rules.map(r => ({ ...r }));
-    setDraftRules(cloned);
-    if (cloned.length === 0) {
-      setSelectedName(null);
-    } else if (!selectedName() || !cloned.some(r => r.name === selectedName())) {
-      setSelectedName(cloned[0]!.name);
-    }
-  });
+  createEffect(
+    () => idle.data()?.rules,
+    (rules) => {
+      if (!rules || dirty()) return;
+      const cloned = rules.map((r) => ({ ...r }));
+      setDraftRules(cloned);
+      if (cloned.length === 0) {
+        setSelectedName(null);
+      } else if (!selectedName() || !cloned.some((r) => r.name === selectedName())) {
+        setSelectedName(cloned[0]!.name);
+      }
+    },
+  );
 
-  const selectedRule = createMemo(() => draftRules().find(r => r.name === selectedName()) ?? null);
+  const selectedRule = createMemo(
+    () => draftRules().find((r) => r.name === selectedName()) ?? null,
+  );
 
   function isRuleValidForCommit(rule: EditableIdleRule): boolean {
     const cmd = customCommandOf(rule.action);
@@ -298,7 +367,7 @@ export function IdlePane(): NativeChild {
       return;
     }
     setDirty(false);
-    const serialized = nextRules.map(rule => ({
+    const serialized = nextRules.map((rule) => ({
       name: rule.name,
       enabled: rule.enabled,
       timeout_seconds: rule.timeout_seconds,
@@ -316,27 +385,34 @@ export function IdlePane(): NativeChild {
     setSelectedName(name);
   }
 
-  function updateDraftRule(name: string, updater: (rule: EditableIdleRule) => EditableIdleRule): void {
-    setDraftRules(prev => prev.map(rule => (rule.name === name ? updater(rule) : rule)));
+  function updateDraftRule(
+    name: string,
+    updater: (rule: EditableIdleRule) => EditableIdleRule,
+  ): void {
+    setDraftRules((prev) => prev.map((rule) => (rule.name === name ? updater(rule) : rule)));
     setDirty(true);
   }
 
   function toggleRuleEnabled(name: string): void {
-    const next = draftRules().map(rule => (rule.name === name ? { ...rule, enabled: !rule.enabled } : rule));
+    const next = draftRules().map((rule) =>
+      rule.name === name ? { ...rule, enabled: !rule.enabled } : rule,
+    );
     setDraftRules(next);
     void persistRules(next);
   }
 
   function selectRuleAction(name: string, nextAction: IdleAction): void {
-    const current = draftRules().find(rule => rule.name === name);
+    const current = draftRules().find((rule) => rule.name === name);
     if (!current || sameIdleAction(current.action, nextAction)) return;
-    const next = draftRules().map(rule => (rule.name === name ? { ...rule, action: nextAction } : rule));
+    const next = draftRules().map((rule) =>
+      rule.name === name ? { ...rule, action: nextAction } : rule,
+    );
     flush(() => setDraftRules(next));
     void persistRules(next);
   }
 
   function addRule(): void {
-    const existing = new Set(draftRules().map(r => r.name));
+    const existing = new Set(draftRules().map((r) => r.name));
     let n = draftRules().length + 1;
     let name = `rule-${n}`;
     while (existing.has(name)) name = `rule-${++n}`;
@@ -358,7 +434,7 @@ export function IdlePane(): NativeChild {
   function removeSelected(): void {
     const current = selectedName();
     if (!current) return;
-    const next = draftRules().filter(r => r.name !== current);
+    const next = draftRules().filter((r) => r.name !== current);
     setDraftRules(next);
     setSelectedName(next[0]?.name ?? null);
     void persistRules(next);
@@ -370,7 +446,7 @@ export function IdlePane(): NativeChild {
     if (res) {
       const rules = idle.data()?.rules;
       if (rules) {
-        const cloned = rules.map(r => ({ ...r }));
+        const cloned = rules.map((r) => ({ ...r }));
         setDraftRules(cloned);
         setSelectedName(cloned[0]?.name ?? null);
       }
@@ -394,12 +470,21 @@ export function IdlePane(): NativeChild {
           <column class={cx(styles.keepAwakeTitleCol)}>
             <row class={cx(styles.keepAwakeTitleRow)}>
               <text class={cx(styles.sectionTitle)}>Keep awake</text>
-              <row class={cx(styles.serviceBadge)} data-running={serviceStatus() === "running" ? "true" : null}>
-                <box ariaHidden class={cx(styles.serviceDot)} data-running={serviceStatus() === "running" ? "true" : null} />
+              <row
+                class={cx(styles.serviceBadge)}
+                data-running={serviceStatus() === "running" ? "true" : null}
+              >
+                <box
+                  ariaHidden
+                  class={cx(styles.serviceDot)}
+                  data-running={serviceStatus() === "running" ? "true" : null}
+                />
                 <text>{serviceStatus() === "running" ? "Watching" : serviceStatus()}</text>
               </row>
             </row>
-            <text testId="settings-keep-awake-subtitle" class={cx(styles.keepAwakeSubtitle)}>{keepAwakeSubtitle()}</text>
+            <text testId="settings-keep-awake-subtitle" class={cx(styles.keepAwakeSubtitle)}>
+              {keepAwakeSubtitle()}
+            </text>
           </column>
           <row class={cx(styles.keepAwakeControls)}>
             <text
@@ -419,7 +504,7 @@ export function IdlePane(): NativeChild {
           </row>
         </row>
         <Show when={unavailableSleepBlockReason()}>
-          {reason => (
+          {(reason) => (
             <row testId="settings-keep-awake-os-block-warning" class={cx(styles.warningBanner)}>
               <text class={cx(styles.warningText)}>
                 {`OS sleep block unavailable: ${reason()}`}
@@ -435,13 +520,13 @@ export function IdlePane(): NativeChild {
             <M3SegmentedControl
               ariaLabel="Keep awake duration preset"
               compact
-              options={KEEP_AWAKE_PRESETS.map(preset => ({
+              options={KEEP_AWAKE_PRESETS.map((preset) => ({
                 ...preset,
                 disabled: !timedSupported(),
               }))}
               value={selectedPreset()}
-              onChange={id => {
-                const preset = KEEP_AWAKE_PRESETS.find(p => p.id === id);
+              onChange={(id) => {
+                const preset = KEEP_AWAKE_PRESETS.find((p) => p.id === id);
                 if (!preset) return;
                 void invokePublic("idle.caffeine", {
                   enabled: caffeine(),
@@ -471,11 +556,17 @@ export function IdlePane(): NativeChild {
         </row>
         <Show when={screenOffUnavailable()}>
           <row testId="settings-idle-screen-off-unavailable" class={cx(styles.warningBanner)}>
-            <text class={cx(styles.warningText)}>Screen off is configured, but no display-power backend is available.</text>
+            <text class={cx(styles.warningText)}>
+              Screen off is configured, but no display-power backend is available.
+            </text>
           </row>
         </Show>
-        <For each={draftRules()} keyed={rule => rule.name} fallback={<text class={cx(styles.emptyText)}>No declarative idle rules configured</text>}>
-          {rule => {
+        <For
+          each={draftRules()}
+          keyed={(rule) => rule.name}
+          fallback={<text class={cx(styles.emptyText)}>No declarative idle rules configured</text>}
+        >
+          {(rule) => {
             const selected = () => selectedName() === rule().name;
             return (
               <M3InteractiveCard
@@ -489,8 +580,14 @@ export function IdlePane(): NativeChild {
                 data-selected={selected() ? "true" : null}
               >
                 <column class={cx(styles.ruleTextCol)}>
-                  <text class={cx(styles.ruleTitle)}>{formatRuleTitle(rule().action, rule().name)}</text>
-                  <text data-tabular="true" class={cx(styles.ruleMeta)} data-selected={selected() ? "true" : null}>
+                  <text class={cx(styles.ruleTitle)}>
+                    {formatRuleTitle(rule().action, rule().name)}
+                  </text>
+                  <text
+                    data-tabular="true"
+                    class={cx(styles.ruleMeta)}
+                    data-selected={selected() ? "true" : null}
+                  >
                     {`after ${formatRuleDuration(rule().timeout_seconds)}${rule().locked_timeout_seconds ? ` · locked ${formatRuleDuration(rule().locked_timeout_seconds!)}` : ""}${rule().enabled ? "" : " · Disabled"}`}
                   </text>
                 </column>
@@ -509,9 +606,9 @@ export function IdlePane(): NativeChild {
       </column>
 
       <Show when={selectedName()} keyed>
-        {_name => (
+        {(_name) => (
           <Show when={selectedRule()}>
-            {rule => (
+            {(rule) => (
               <RuleEditorCard
                 rule={rule}
                 dirty={dirty}
@@ -530,10 +627,15 @@ export function IdlePane(): NativeChild {
       <Show when={(idle.data()?.active_inhibitors.length ?? 0) > 0}>
         <column class={cx(styles.inhibitorsCard)}>
           <text class={cx(styles.sectionTitle)}>Active inhibitors</text>
-          <For each={idle.data()?.active_inhibitors} keyed={item => `${item.source.source}:${item.scope}:${item.reason}`}>
-            {item => (
+          <For
+            each={idle.data()?.active_inhibitors}
+            keyed={(item) => `${item.source.source}:${item.scope}:${item.reason}`}
+          >
+            {(item) => (
               <row class={cx(styles.inhibitorRow)}>
-                <text class={cx(styles.inhibitorSource)}>{`${item().source.source} · ${item().scope}`}</text>
+                <text
+                  class={cx(styles.inhibitorSource)}
+                >{`${item().source.source} · ${item().scope}`}</text>
                 <text class={cx(styles.inhibitorReason)}>{item().reason}</text>
               </row>
             )}

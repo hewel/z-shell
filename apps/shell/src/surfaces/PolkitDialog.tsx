@@ -1,4 +1,20 @@
-import { Button, For, Show, TextField, createEffect, createMemo, createSignal, cx, focus, onCleanup, registerDismissLayer, type Accessor, type NativeChild, type NativeKeyEvent, type NativeNode } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Show,
+  TextField,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  focus,
+  onCleanup,
+  registerDismissLayer,
+  type Accessor,
+  type NativeChild,
+  type NativeKeyEvent,
+  type NativeNode,
+} from "@hewel/zgui";
 import { M3Button, M3DialogShell } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
@@ -12,7 +28,11 @@ import {
   type M3Spring,
 } from "../motion.ts";
 import { usePinnedOutput, useShellStore } from "../store.ts";
-import { isSessionLockActive, resolveMonitorLogicalSize, type PolkitPromptView } from "../topics.ts";
+import {
+  isSessionLockActive,
+  resolveMonitorLogicalSize,
+  type PolkitPromptView,
+} from "../topics.ts";
 import styles from "./PolkitDialog.module.css";
 
 function PolkitContent(props: {
@@ -33,7 +53,7 @@ function PolkitContent(props: {
   const errorText = () => localError() || props.active().error_message || null;
   const selectedIdentity = createMemo(() => {
     const list = props.active().identities;
-    return list.find(id => id.uid === props.active().selected_uid) ?? list[0] ?? null;
+    return list.find((id) => id.uid === props.active().selected_uid) ?? list[0] ?? null;
   });
 
   const shakeX = createM3Spring(() => 0, "fastSpatial", {
@@ -46,25 +66,36 @@ function PolkitContent(props: {
   let cancelButton: NativeNode | undefined;
   let commandRevision = 0;
 
-  createEffect(() => `${props.active().request_id}:${props.active().selected_uid}`, () => {
-    commandRevision++;
-    setResponse("");
-    setLocalError(undefined);
-    setRevealSecret(false);
-  });
-  createEffect(errorText, err => {
+  createEffect(
+    () => `${props.active().request_id}:${props.active().selected_uid}`,
+    () => {
+      commandRevision++;
+      setResponse("");
+      setLocalError(undefined);
+      setRevealSecret(false);
+    },
+  );
+  createEffect(errorText, (err) => {
     if (err) shakeX.impulse(280);
   });
-  createEffect(() => props.active().authenticating, authenticating => {
-    const target = authenticating ? cancelButton : input;
-    if (target) focus(target);
+  createEffect(
+    () => props.active().authenticating,
+    (authenticating) => {
+      const target = authenticating ? cancelButton : input;
+      if (target) focus(target);
+    },
+  );
+  onCleanup(() => {
+    commandRevision++;
   });
-  onCleanup(() => { commandRevision++; });
 
-  async function invoke(name: "host.polkit-cancel" | "host.polkit-respond", payload: {
-    request_id: number;
-    response?: string;
-  }): Promise<void> {
+  async function invoke(
+    name: "host.polkit-cancel" | "host.polkit-respond",
+    payload: {
+      request_id: number;
+      response?: string;
+    },
+  ): Promise<void> {
     const revision = ++commandRevision;
     setLocalError(undefined);
     const result = await invokeHostResult(name, payload);
@@ -90,7 +121,10 @@ function PolkitContent(props: {
   }
 
   function selectIdentity(uid: number): void {
-    void invokeHostResult("host.polkit-select-identity", { request_id: props.active().request_id, uid });
+    void invokeHostResult("host.polkit-select-identity", {
+      request_id: props.active().request_id,
+      uid,
+    });
   }
 
   const cardMotion = () => {
@@ -104,14 +138,18 @@ function PolkitContent(props: {
     if (scheme() === "reduced" || Math.abs(dx) < SPRING_EPSILON.px) return base;
     return {
       ...base,
-      transform: `translateX(${dx.toFixed(2)}px) ${base.transform === "none" ? "" : base.transform}`.trim(),
+      transform:
+        `translateX(${dx.toFixed(2)}px) ${base.transform === "none" ? "" : base.transform}`.trim(),
     };
   };
 
   const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
-  createEffect(cardNode, node => {
+  createEffect(cardNode, (node) => {
     if (!node) return;
-    const handle = registerDismissLayer(node, cancel, { layer: "modal", dismissOnOutsidePress: false });
+    const handle = registerDismissLayer(node, cancel, {
+      layer: "modal",
+      dismissOnOutsidePress: false,
+    });
     return () => handle.dispose();
   });
 
@@ -137,18 +175,24 @@ function PolkitContent(props: {
             <ShellIcon name="lock" size={22} color="var(--color-on-primary-container)" />
           </box>
           <column class={styles.headerText}>
-            <text role="heading" class={styles.headerTitle}>Authentication required</text>
+            <text role="heading" class={styles.headerTitle}>
+              Authentication required
+            </text>
             <text class={styles.headerSubtitle}>System privileges requested via Polkit</text>
           </column>
         </row>
 
         <column class={styles.sectionCard}>
-          <text testId="polkit-message" class={styles.messageText}>{props.active().message}</text>
-          <text testId="polkit-action-id" class={styles.actionId}>{props.active().action_id}</text>
+          <text testId="polkit-message" class={styles.messageText}>
+            {props.active().message}
+          </text>
+          <text testId="polkit-action-id" class={styles.actionId}>
+            {props.active().action_id}
+          </text>
           <Show when={detailEntries().length > 0} fallback={<box class={styles.hiddenSection} />}>
             <column class={styles.detailsList}>
-              <For each={detailEntries()} keyed={entry => entry[0]}>
-                {entry => (
+              <For each={detailEntries()} keyed={(entry) => entry[0]}>
+                {(entry) => (
                   <row class={styles.detailRow}>
                     <text class={styles.detailKey}>{entry()[0]}</text>
                     <text class={styles.detailValue}>{entry()[1]}</text>
@@ -160,22 +204,25 @@ function PolkitContent(props: {
         </column>
 
         <column class={styles.authCard}>
-          <Show when={props.active().identities.length > 1} fallback={
-            <Show when={selectedIdentity()} fallback={<box class={styles.hiddenSection} />}>
-              {identity => (
-                <row testId={`polkit-identity-${identity().uid}`} class={styles.identityRow}>
-                  <box ariaHidden class={styles.identityAvatar}>
-                    <ShellIcon name="person" size={14} color="var(--color-primary)" />
-                  </box>
-                  <text class={styles.identityName}>{identity().username}</text>
-                  <text class={styles.identityUid}>{`uid ${identity().uid}`}</text>
-                </row>
-              )}
-            </Show>
-          }>
+          <Show
+            when={props.active().identities.length > 1}
+            fallback={
+              <Show when={selectedIdentity()} fallback={<box class={styles.hiddenSection} />}>
+                {(identity) => (
+                  <row testId={`polkit-identity-${identity().uid}`} class={styles.identityRow}>
+                    <box ariaHidden class={styles.identityAvatar}>
+                      <ShellIcon name="person" size={14} color="var(--color-primary)" />
+                    </box>
+                    <text class={styles.identityName}>{identity().username}</text>
+                    <text class={styles.identityUid}>{`uid ${identity().uid}`}</text>
+                  </row>
+                )}
+              </Show>
+            }
+          >
             <row class={styles.identityList}>
-              <For each={props.active().identities} keyed={item => item.uid}>
-                {identity => {
+              <For each={props.active().identities} keyed={(item) => item.uid}>
+                {(identity) => {
                   const selected = () => identity().uid === selectedIdentity()?.uid;
                   return (
                     <Button
@@ -189,7 +236,11 @@ function PolkitContent(props: {
                       <ShellIcon
                         name="person"
                         size={13}
-                        color={selected() ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)"}
+                        color={
+                          selected()
+                            ? "var(--color-on-primary-container)"
+                            : "var(--color-on-surface-variant)"
+                        }
                       />
                       <text>{identity().username}</text>
                     </Button>
@@ -213,16 +264,19 @@ function PolkitContent(props: {
               secure={!props.active().echo_on && !revealSecret()}
               disabled={props.active().authenticating}
               value={response()}
-              onInput={event => setResponse(event.value)}
+              onInput={(event) => setResponse(event.value)}
               onFocus={() => setInputFocused(true)}
               onBlur={() => setInputFocused(false)}
               onKeyDown={handleKeyDown}
-              ref={node => { input = node; focus(node); }}
+              ref={(node) => {
+                input = node;
+                focus(node);
+              }}
             />
             <Button
               ariaLabel={revealSecret() ? "Hide password" : "Show password"}
               disabled={props.active().echo_on}
-              onClick={() => setRevealSecret(v => !v)}
+              onClick={() => setRevealSecret((v) => !v)}
               class={styles.revealButton}
             >
               <ShellIcon
@@ -235,17 +289,38 @@ function PolkitContent(props: {
         </column>
 
         <Show when={props.active().info_message} fallback={<box class={styles.hiddenSection} />}>
-          {message => <text role="status" class={styles.infoText}>{message()}</text>}
+          {(message) => (
+            <text role="status" class={styles.infoText}>
+              {message()}
+            </text>
+          )}
         </Show>
         <Show when={errorText()} fallback={<box class={styles.hiddenSection} />}>
-          {message => <text testId="polkit-error" role="alert" class={styles.errorText}>{message()}</text>}
+          {(message) => (
+            <text testId="polkit-error" role="alert" class={styles.errorText}>
+              {message()}
+            </text>
+          )}
         </Show>
 
         <row class={styles.actionsRow}>
-          <M3Button testId="polkit-cancel" variant="outlined" neutral onClick={cancel} ref={node => { cancelButton = node; }}>
+          <M3Button
+            testId="polkit-cancel"
+            variant="outlined"
+            neutral
+            onClick={cancel}
+            ref={(node) => {
+              cancelButton = node;
+            }}
+          >
             Cancel
           </M3Button>
-          <M3Button testId="polkit-submit" variant="filled" disabled={props.active().authenticating} onClick={submit}>
+          <M3Button
+            testId="polkit-submit"
+            variant="filled"
+            disabled={props.active().authenticating}
+            onClick={submit}
+          >
             Authenticate
           </M3Button>
         </row>
@@ -257,8 +332,11 @@ function PolkitContent(props: {
 export function PolkitDialog(): NativeChild {
   const { monitors, outputs, polkit, sessionLock } = useShellStore();
   const scheme = useMotionScheme();
-  const locked = () => polkit.data()?.locked_suppressed === true || isSessionLockActive(sessionLock.data());
-  const pinnedOutput = usePinnedOutput(() => (locked() ? null : polkit.data()?.active?.request_id ?? null));
+  const locked = () =>
+    polkit.data()?.locked_suppressed === true || isSessionLockActive(sessionLock.data());
+  const pinnedOutput = usePinnedOutput(() =>
+    locked() ? null : (polkit.data()?.active?.request_id ?? null),
+  );
   const target = createMemo(() => {
     const output = pinnedOutput();
     const prompt = polkit.data()?.active;
@@ -275,18 +353,33 @@ export function PolkitDialog(): NativeChild {
 
   return (
     <Show when={presence.value()?.output} keyed>
-      {output => {
+      {(output) => {
         const size = createMemo(() => {
-          const monitor = monitors().find(candidate => candidate.id === output);
-          return monitor ? resolveMonitorLogicalSize(monitor, outputs.data()) : { width: 1280, height: 720 };
+          const monitor = monitors().find((candidate) => candidate.id === output);
+          return monitor
+            ? resolveMonitorLogicalSize(monitor, outputs.data())
+            : { width: 1280, height: 720 };
         });
         return (
           <Show when={presence.value()}>
-            {entry => (
-              <ShellLayerSurface namespace="z-shell-overlay" name="polkit-dialog" output={output} layer="overlay"
-                anchor={["top", "bottom", "left", "right"]} width={size().width} height={size().height}
-                exclusiveZone={-1} keyboard="exclusive">
-                <PolkitContent active={() => entry().prompt} inert={!presence.present()} spatial={presence.progress} opacity={presence.opacity} />
+            {(entry) => (
+              <ShellLayerSurface
+                namespace="z-shell-overlay"
+                name="polkit-dialog"
+                output={output}
+                layer="overlay"
+                anchor={["top", "bottom", "left", "right"]}
+                width={size().width}
+                height={size().height}
+                exclusiveZone={-1}
+                keyboard="exclusive"
+              >
+                <PolkitContent
+                  active={() => entry().prompt}
+                  inert={!presence.present()}
+                  spatial={presence.progress}
+                  opacity={presence.opacity}
+                />
               </ShellLayerSurface>
             )}
           </Show>

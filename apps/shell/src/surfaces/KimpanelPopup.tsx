@@ -1,18 +1,29 @@
-import { Button, For, Show, createMemo, cx, type Accessor, type Monitor, type NativeChild } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Show,
+  createMemo,
+  cx,
+  type Accessor,
+  type Monitor,
+  type NativeChild,
+} from "@hewel/zgui";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
-import { clampOverlayPosition, resolveMonitorLogicalSize, type DesktopImePanelSnapshot, type ImeLookupTable } from "../topics.ts";
+import {
+  clampOverlayPosition,
+  resolveMonitorLogicalSize,
+  type DesktopImePanelSnapshot,
+  type ImeLookupTable,
+} from "../topics.ts";
 import styles from "./KimpanelPopup.module.css";
 
 const candidateHeight = 30;
 const candidateGap = 4;
 
-function CandidateButtons(props: {
-  table: ImeLookupTable;
-  vertical?: boolean;
-}) {
+function CandidateButtons(props: { table: ImeLookupTable; vertical?: boolean }) {
   const { invokePublic } = useShellStore();
   return (
     <For each={props.table.texts} keyed={false}>
@@ -65,7 +76,8 @@ function CandidateCard(props: {
   });
   const page = (down: boolean) => void invokePublic(down ? "ime.page-down" : "ime.page-up", {});
   const hasPager = () => table().has_prev || table().has_next;
-  const inlineHorizontalPager = () => !props.vertical() && hasPager() && props.panel().preedit.length > 0;
+  const inlineHorizontalPager = () =>
+    !props.vertical() && hasPager() && props.panel().preedit.length > 0;
   const cursorLabel = () => {
     const count = table().texts.length;
     if (count === 0) return "";
@@ -79,14 +91,22 @@ function CandidateCard(props: {
       data-layout={props.vertical() ? "vertical" : "horizontal"}
       class={styles.card}
       style={{ width: `${props.width}px`, height: `${props.height}px` }}
-      onWheel={event => {
+      onWheel={(event) => {
         if (event.delta.y !== 0) page(event.delta.y > 0);
       }}
     >
       <Show when={props.panel().preedit.length > 0 || props.panel().aux.length > 0}>
-        <column class={cx(styles.header, props.vertical() && table().texts.length > 0 && styles.headerVerticalWithCandidates)}>
+        <column
+          class={cx(
+            styles.header,
+            props.vertical() && table().texts.length > 0 && styles.headerVerticalWithCandidates,
+          )}
+        >
           <Show when={props.panel().preedit.length > 0}>
-            <row class={styles.preeditRow} data-inline-pager={inlineHorizontalPager() ? "true" : "false"}>
+            <row
+              class={styles.preeditRow}
+              data-inline-pager={inlineHorizontalPager() ? "true" : "false"}
+            >
               <row testId="kimpanel-preedit" class={styles.preedit}>
                 <text class={styles.preeditText}>{preedit().before}</text>
                 <box ariaHidden class={styles.caret} />
@@ -122,16 +142,25 @@ function CandidateCard(props: {
             </row>
           </Show>
           <Show when={props.panel().aux.length > 0}>
-            <text testId="kimpanel-aux" class={styles.auxText}>{props.panel().aux}</text>
+            <text testId="kimpanel-aux" class={styles.auxText}>
+              {props.panel().aux}
+            </text>
           </Show>
         </column>
       </Show>
       <Show when={table().texts.length > 0}>
         <scroll class={styles.candidatesScroll}>
-          <Show when={props.vertical()} fallback={
-            <row class={styles.candidatesList}><CandidateButtons table={table()} /></row>
-          }>
-            <column class={styles.candidatesList}><CandidateButtons table={table()} vertical /></column>
+          <Show
+            when={props.vertical()}
+            fallback={
+              <row class={styles.candidatesList}>
+                <CandidateButtons table={table()} />
+              </row>
+            }
+          >
+            <column class={styles.candidatesList}>
+              <CandidateButtons table={table()} vertical />
+            </column>
           </Show>
         </scroll>
       </Show>
@@ -178,7 +207,12 @@ function PopupOnMonitor(props: { monitor: Monitor; panel: Accessor<DesktopImePan
     const auxH = panel.aux.length > 0 ? 18 : 0;
     const baseHeader = preeditH + auxH + (preeditH > 0 && auxH > 0 ? 4 : 0);
     const header = baseHeader + (vertical() && baseHeader > 0 && count > 0 ? 5 : 0);
-    const list = count === 0 ? 0 : vertical() ? count * (candidateHeight + candidateGap) - candidateGap : candidateHeight;
+    const list =
+      count === 0
+        ? 0
+        : vertical()
+          ? count * (candidateHeight + candidateGap) - candidateGap
+          : candidateHeight;
     const pager = hasPager && !inlineHorizontalPager ? 24 : 0;
     const sections = Number(header > 0) + Number(list > 0) + Number(pager > 0);
     const width = vertical() ? 240 : Math.max(200, Math.min(640, 26 + count * 96));
@@ -190,25 +224,40 @@ function PopupOnMonitor(props: { monitor: Monitor; panel: Accessor<DesktopImePan
   });
 
   return (
-    <ShellLayerSurface namespace="z-shell-kimpanel" name="kimpanel-popup" output={props.monitor.id} layer="overlay" anchor={["top", "left"]}
-      margin={placement().margin} width={placement().popupWidth} height={placement().popupHeight} keyboard="none">
-      <CandidateCard panel={props.panel} vertical={vertical} width={placement().popupWidth} height={placement().popupHeight} />
+    <ShellLayerSurface
+      namespace="z-shell-kimpanel"
+      name="kimpanel-popup"
+      output={props.monitor.id}
+      layer="overlay"
+      anchor={["top", "left"]}
+      margin={placement().margin}
+      width={placement().popupWidth}
+      height={placement().popupHeight}
+      keyboard="none"
+    >
+      <CandidateCard
+        panel={props.panel}
+        vertical={vertical}
+        width={placement().popupWidth}
+        height={placement().popupHeight}
+      />
     </ShellLayerSurface>
   );
 }
 
 export function KimpanelPopup(): NativeChild {
   const { activeMonitor, ime, imePanel, monitors } = useShellStore();
-  const targetMonitorId = () => ime.data()?.mode === "kimpanel" && imePanel.data()?.visible === true
-    ? activeMonitor()?.id
-    : undefined;
+  const targetMonitorId = () =>
+    ime.data()?.mode === "kimpanel" && imePanel.data()?.visible === true
+      ? activeMonitor()?.id
+      : undefined;
   return (
     <Show when={targetMonitorId()} keyed>
-      {output => (
-        <Show when={monitors().find(candidate => candidate.id === output)}>
-          {monitor => (
+      {(output) => (
+        <Show when={monitors().find((candidate) => candidate.id === output)}>
+          {(monitor) => (
             <Show when={imePanel.data()?.visible === true && imePanel.data()}>
-              {panel => <PopupOnMonitor monitor={monitor()} panel={panel} />}
+              {(panel) => <PopupOnMonitor monitor={monitor()} panel={panel} />}
             </Show>
           )}
         </Show>

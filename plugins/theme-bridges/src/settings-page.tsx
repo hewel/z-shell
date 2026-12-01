@@ -39,9 +39,7 @@ function BridgeTargetCard(props: {
           />
         </row>
       </row>
-      <text class={styles.targetPath}>
-        {props.status?.target ?? "No target configured"}
-      </text>
+      <text class={styles.targetPath}>{props.status?.target ?? "No target configured"}</text>
       <row
         data-composite-input="true"
         data-focused={pathFocused() ? "true" : null}
@@ -54,36 +52,47 @@ function BridgeTargetCard(props: {
           value={props.pathValue}
           onFocus={() => setPathFocused(true)}
           onBlur={() => setPathFocused(false)}
-          onInput={ev => props.onPathChange(ev.value)}
+          onInput={(ev) => props.onPathChange(ev.value)}
         />
-        <M3Button variant="neutral-tonal" size="sm" onClick={props.onPathSave} class={styles.saveBtn}>
+        <M3Button
+          variant="neutral-tonal"
+          size="sm"
+          onClick={props.onPathSave}
+          class={styles.saveBtn}
+        >
           <text>Save</text>
         </M3Button>
       </row>
       <Show when={props.status?.message} fallback={<box class={styles.hidden} />}>
-        {message => <text class={styles.statusMessage}>{message()}</text>}
+        {(message) => <text class={styles.statusMessage}>{message()}</text>}
       </Show>
     </column>
   );
 }
 
 export default function ThemeBridgesSettingsPage(props: PluginSettingsProps): NativeChild {
-  const { data: status } = useTopic<ThemeBridgesStatus>(() => props.client(), "plugin.z-shell.theme-bridges.status");
+  const { data: status } = useTopic<ThemeBridgesStatus>(
+    () => props.client(),
+    "plugin.z-shell.theme-bridges.status",
+  );
   const [commandError, setCommandError] = createSignal<string>();
   const [enableShoji, setEnableShoji] = createSignal(false);
   const [enableZen, setEnableZen] = createSignal(false);
   const [shojiSocket, setShojiSocket] = createSignal("");
   const [zenDir, setZenDir] = createSignal("");
 
-  createEffect(() => props.readSettings, reader => {
-    if (!reader) return;
-    void reader().then(values => {
-      if (typeof values.enable_shojiwm === "boolean") setEnableShoji(values.enable_shojiwm);
-      if (typeof values.enable_zen_browser === "boolean") setEnableZen(values.enable_zen_browser);
-      if (typeof values.shojiwm_socket === "string") setShojiSocket(values.shojiwm_socket);
-      if (typeof values.zen_chrome_dir === "string") setZenDir(values.zen_chrome_dir);
-    });
-  });
+  createEffect(
+    () => props.readSettings,
+    (reader) => {
+      if (!reader) return;
+      void reader().then((values) => {
+        if (typeof values.enable_shojiwm === "boolean") setEnableShoji(values.enable_shojiwm);
+        if (typeof values.enable_zen_browser === "boolean") setEnableZen(values.enable_zen_browser);
+        if (typeof values.shojiwm_socket === "string") setShojiSocket(values.shojiwm_socket);
+        if (typeof values.zen_chrome_dir === "string") setZenDir(values.zen_chrome_dir);
+      });
+    },
+  );
 
   async function invoke(action: "reapply" | "revert"): Promise<void> {
     const client = props.client();
@@ -106,19 +115,33 @@ export default function ThemeBridgesSettingsPage(props: PluginSettingsProps): Na
           </text>
         </column>
         <row class={styles.headerActions}>
-          <M3Button testId="theme-bridges-reapply" variant="accent-tonal" size="sm"
-            disabled={!props.client()} onClick={() => void invoke("reapply")}>
+          <M3Button
+            testId="theme-bridges-reapply"
+            variant="accent-tonal"
+            size="sm"
+            disabled={!props.client()}
+            onClick={() => void invoke("reapply")}
+          >
             <text>Reapply all</text>
           </M3Button>
-          <M3Button testId="theme-bridges-revert" variant="neutral-tonal" size="sm"
-            disabled={!props.client()} onClick={() => void invoke("revert")}>
+          <M3Button
+            testId="theme-bridges-revert"
+            variant="neutral-tonal"
+            size="sm"
+            disabled={!props.client()}
+            onClick={() => void invoke("revert")}
+          >
             <text>Revert</text>
           </M3Button>
         </row>
       </row>
 
       <Show when={commandError()} fallback={<box class={styles.hidden} />}>
-        {message => <text role="alert" class={styles.errorText}>{message()}</text>}
+        {(message) => (
+          <text role="alert" class={styles.errorText}>
+            {message()}
+          </text>
+        )}
       </Show>
 
       <column class={styles.targetsCard}>

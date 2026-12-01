@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,29 +56,35 @@ function writeApprovedRegistry(
   });
   const requested = options.expandRequested
     ? normalizeCapabilities({
-        host: { ...approved.host, commands: [...(approved.host.commands ?? []), "unapproved-command"] },
+        host: {
+          ...approved.host,
+          commands: [...(approved.host.commands ?? []), "unapproved-command"],
+        },
         bus: approved.bus,
       })
     : approved;
   mkdirSync(join(registryPath, ".."), { recursive: true });
-  writeFileSync(registryPath, JSON.stringify({
-    schema_version: 1,
-    plugins: {
-      [manifest.id]: {
-        id: manifest.id,
-        name: manifest.name,
-        version: manifest.version,
-        plugin_api: manifest.pluginApi,
-        source: { kind: "path", root },
-        content_digest: options.digest ?? computeContentDigest(root),
-        enabled: options.enabled ?? true,
-        revoked: options.revoked ?? false,
-        requested_capabilities: requested,
-        approved_capabilities: options.approved === false ? null : approved,
-        accepted_build_id: null,
+  writeFileSync(
+    registryPath,
+    JSON.stringify({
+      schema_version: 1,
+      plugins: {
+        [manifest.id]: {
+          id: manifest.id,
+          name: manifest.name,
+          version: manifest.version,
+          plugin_api: manifest.pluginApi,
+          source: { kind: "path", root },
+          content_digest: options.digest ?? computeContentDigest(root),
+          enabled: options.enabled ?? true,
+          revoked: options.revoked ?? false,
+          requested_capabilities: requested,
+          approved_capabilities: options.approved === false ? null : approved,
+          accepted_build_id: null,
+        },
       },
-    },
-  }));
+    }),
+  );
 }
 
 const validManifest = `
@@ -125,7 +139,10 @@ afterEach(() => {
 describe("capabilities", () => {
   test("KDL read approval does not cover KDL management or launcher registration", () => {
     const approved = { host: {}, bus: { kdlRead: ["niri"] } };
-    const requested = { host: {}, bus: { kdlManage: ["niri"], launcherProviders: ["acme/tools:search"] } };
+    const requested = {
+      host: {},
+      bus: { kdlManage: ["niri"], launcherProviders: ["acme/tools:search"] },
+    };
     expect(diffCapabilities(approved, requested)).toEqual({
       added: requested,
       removed: approved,
@@ -134,21 +151,25 @@ describe("capabilities", () => {
   });
 
   test("normalizes, sorts, deduplicates, and unions only non-default authority", () => {
-    expect(normalizeHostCapabilities({
-      commands: ["zsh", "notify-send", "zsh"],
-      imagePrefixes: ["/tmp/images", "/tmp/images"],
-      unixSockets: [],
-      shellSurfaces: false,
-      controlChannel: true,
-    })).toEqual({
+    expect(
+      normalizeHostCapabilities({
+        commands: ["zsh", "notify-send", "zsh"],
+        imagePrefixes: ["/tmp/images", "/tmp/images"],
+        unixSockets: [],
+        shellSurfaces: false,
+        controlChannel: true,
+      }),
+    ).toEqual({
       commands: ["notify-send", "zsh"],
       imagePrefixes: ["/tmp/images"],
       controlChannel: true,
     });
-    expect(unionHostCapabilities([
-      { commands: ["zsh"], shellSurfaces: true },
-      { commands: ["notify-send"], imagePrefixes: ["/"] },
-    ])).toEqual({
+    expect(
+      unionHostCapabilities([
+        { commands: ["zsh"], shellSurfaces: true },
+        { commands: ["notify-send"], imagePrefixes: ["/"] },
+      ]),
+    ).toEqual({
       commands: ["notify-send", "zsh"],
       imagePrefixes: ["/"],
       shellSurfaces: true,
@@ -157,13 +178,16 @@ describe("capabilities", () => {
   });
 
   test("accepts schema-compliant named sockets and rejects invalid names", () => {
-    expect(normalizeHostCapabilities({
-      namedSockets: ["niri", "hyprland_ipc-1", "niri"],
-    })).toEqual({ namedSockets: ["hyprland_ipc-1", "niri"] });
+    expect(
+      normalizeHostCapabilities({
+        namedSockets: ["niri", "hyprland_ipc-1", "niri"],
+      }),
+    ).toEqual({ namedSockets: ["hyprland_ipc-1", "niri"] });
 
     for (const name of ["1bad", "bad name", `a${"1".repeat(64)}`]) {
-      expect(() => normalizeHostCapabilities({ namedSockets: [name] }))
-        .toThrow(/host\.namedSockets.*schema-compliant/);
+      expect(() => normalizeHostCapabilities({ namedSockets: [name] })).toThrow(
+        /host\.namedSockets.*schema-compliant/,
+      );
     }
   });
 
@@ -187,17 +211,20 @@ describe("capabilities", () => {
         [property]: [...validPaths].sort(),
       });
       for (const path of invalidPaths) {
-        expect(() => normalizeHostCapabilities({ [property]: [path] }))
-          .toThrow(new RegExp(`host\\.${property}.*schema-compliant`));
+        expect(() => normalizeHostCapabilities({ [property]: [path] })).toThrow(
+          new RegExp(`host\\.${property}.*schema-compliant`),
+        );
       }
     }
   });
 
   test("merges, deduplicates, and sorts named sockets across plugins", () => {
-    expect(unionHostCapabilities([
-      { namedSockets: ["niri", "shared_socket"] },
-      { namedSockets: ["hyprland_ipc-1", "shared_socket"] },
-    ])).toEqual({
+    expect(
+      unionHostCapabilities([
+        { namedSockets: ["niri", "shared_socket"] },
+        { namedSockets: ["hyprland_ipc-1", "shared_socket"] },
+      ]),
+    ).toEqual({
       namedSockets: ["hyprland_ipc-1", "niri", "shared_socket"],
     });
   });
@@ -216,11 +243,12 @@ describe("capabilities", () => {
     expect(diff.added.host.namedSockets).toEqual(["hyprland_ipc-1"]);
     expect(diff.removed.host.namedSockets).toEqual(["old_socket"]);
     expect(diff.requiresApproval).toBe(true);
-    expect(() => assertCapabilityApproval(requested, approved)).toThrow(/unapproved capability expansion/);
-    expect(() => assertCapabilityApproval(
-      { host: { namedSockets: ["niri"] }, bus: {} },
-      approved,
-    )).not.toThrow();
+    expect(() => assertCapabilityApproval(requested, approved)).toThrow(
+      /unapproved capability expansion/,
+    );
+    expect(() =>
+      assertCapabilityApproval({ host: { namedSockets: ["niri"] }, bus: {} }, approved),
+    ).not.toThrow();
   });
 
   test("requires approval for host or bus expansion but not removal", () => {
@@ -245,11 +273,9 @@ describe("capabilities", () => {
   });
 
   test("always rejects revoked plugins even with empty requested capabilities", () => {
-    expect(() => assertCapabilityApproval(
-      { host: {}, bus: {} },
-      { host: {}, bus: {} },
-      true,
-    )).toThrow(/revoked/i);
+    expect(() =>
+      assertCapabilityApproval({ host: {}, bus: {} }, { host: {}, bus: {} }, true),
+    ).toThrow(/revoked/i);
   });
 });
 
@@ -257,10 +283,12 @@ describe("buildShellApplication", () => {
   test("rejects session lock capabilities before invoking the build", async () => {
     for (const key of ["sessionLock", "session_lock"] as const) {
       const extraCapabilities = { namedSockets: ["niri"], [key]: true };
-      await expect(buildShellApplication({
-        appDirectory: "/unused",
-        extraCapabilities,
-      })).rejects.toThrow("sessionLock is never grantable through plugin composition");
+      await expect(
+        buildShellApplication({
+          appDirectory: "/unused",
+          extraCapabilities,
+        }),
+      ).rejects.toThrow("sessionLock is never grantable through plugin composition");
     }
   });
 });
@@ -296,11 +324,19 @@ describe("computeContentDigest", () => {
 describe("parsePluginManifest", () => {
   test("validates KDL target slugs and limits launcher grants to local launcher entries", () => {
     const root = temporaryDirectory();
-    const manifest = (permissions: string) => validManifest.replace("[bus_permissions]", `[bus_permissions]\n${permissions}`)
-      + '\n[[launcher_provider]]\nid = "search"\nentry = "src/worker.ts"\n';
-    writePlugin(root, manifest('kdl_read = ["_a1-b_"]\nkdl_manage = ["niri"]\nlauncher_providers = ["z-shell/example:search"]'));
+    const manifest = (permissions: string) =>
+      validManifest.replace("[bus_permissions]", `[bus_permissions]\n${permissions}`) +
+      '\n[[launcher_provider]]\nid = "search"\nentry = "src/worker.ts"\n';
+    writePlugin(
+      root,
+      manifest(
+        'kdl_read = ["_a1-b_"]\nkdl_manage = ["niri"]\nlauncher_providers = ["z-shell/example:search"]',
+      ),
+    );
     expect(parsePluginManifest(root).busPermissions).toMatchObject({
-      kdlRead: ["_a1-b_"], kdlManage: ["niri"], launcherProviders: ["z-shell/example:search"],
+      kdlRead: ["_a1-b_"],
+      kdlManage: ["niri"],
+      launcherProviders: ["z-shell/example:search"],
     });
     for (const permission of [
       'kdl_read = ["../niri"]',
@@ -311,7 +347,9 @@ describe("parsePluginManifest", () => {
       'launcher_providers = ["z-shell/example:undeclared"]',
     ]) {
       writePlugin(root, manifest(permission));
-      expect(() => parsePluginManifest(root)).toThrow(`bus_permissions.${permission.split(" ")[0]}`);
+      expect(() => parsePluginManifest(root)).toThrow(
+        `bus_permissions.${permission.split(" ")[0]}`,
+      );
     }
   });
 
@@ -328,17 +366,24 @@ describe("parsePluginManifest", () => {
       "z-shell/example:indicator",
     ]);
     expect(manifest.settings[0]?.min).toBe(30);
-    expect(redactSecretSettings(manifest.settings, {
-      refresh_seconds: 60,
-      token: "private-value",
-    })).toEqual({ refresh_seconds: 60 });
+    expect(
+      redactSecretSettings(manifest.settings, {
+        refresh_seconds: 60,
+        token: "private-value",
+      }),
+    ).toEqual({ refresh_seconds: 60 });
   });
 
   test("rejects session_lock and sessionLock host capabilities", () => {
     for (const key of ["session_lock", "sessionLock"]) {
       const root = temporaryDirectory();
-      writePlugin(root, validManifest.replace("[host_capabilities]", `[host_capabilities]\n${key} = true`));
-      expect(() => parsePluginManifest(root)).toThrow(/unknown.*host_capabilities|session_?[Ll]ock/i);
+      writePlugin(
+        root,
+        validManifest.replace("[host_capabilities]", `[host_capabilities]\n${key} = true`),
+      );
+      expect(() => parsePluginManifest(root)).toThrow(
+        /unknown.*host_capabilities|session_?[Ll]ock/i,
+      );
     }
   });
 
@@ -361,13 +406,16 @@ describe("parsePluginManifest", () => {
       `${validManifest}\n[[panel]]\nid = "compact-pop"\nentry = "src/indicator.tsx"\nwidth_tier = "compact"\n`,
     );
     const manifest = parsePluginManifest(root);
-    const panel = manifest.entries.find(entry => entry.id === "compact-pop");
+    const panel = manifest.entries.find((entry) => entry.id === "compact-pop");
     expect(panel?.widthTier).toBe("compact");
 
     const badWidget = temporaryDirectory();
     writePlugin(
       badWidget,
-      validManifest.replace('entry = "src/indicator.tsx"', 'entry = "src/indicator.tsx"\nwidth_tier = "compact"'),
+      validManifest.replace(
+        'entry = "src/indicator.tsx"',
+        'entry = "src/indicator.tsx"\nwidth_tier = "compact"',
+      ),
     );
     expect(() => parsePluginManifest(badWidget)).toThrow(/width_tier/i);
 
@@ -389,11 +437,14 @@ describe("composePlugins", () => {
     const settingsPath = join(state, "settings.toml");
     writePlugin(root, validManifest);
     writeApprovedRegistry(registryPath, root);
-    writeFileSync(settingsPath, `
+    writeFileSync(
+      settingsPath,
+      `
 [plugin_settings."z-shell/example"]
 refresh_seconds = 60
 token = "instance-secret"
-`);
+`,
+    );
 
     const report = composePlugins({
       registryPath,
@@ -438,15 +489,16 @@ token = "instance-secret"
         imagePrefixes: ["/tmp/plugin-images"],
       },
     });
-    expect(readFileSync(join(outDir, "compose-report.json"), "utf8")).not.toContain("instance-secret");
+    expect(readFileSync(join(outDir, "compose-report.json"), "utf8")).not.toContain(
+      "instance-secret",
+    );
 
     // Runtime-selected generated artifact: this test intentionally exercises the module-loading boundary.
     const generated = await import(join(outDir, "composed-plugins.ts"));
     expect(generated.default.services).toHaveLength(1);
-    expect(generated.default.entryInstances.map((instance: { outputId: string }) => instance.outputId)).toEqual([
-      "DP-1",
-      "HDMI-A-1",
-    ]);
+    expect(
+      generated.default.entryInstances.map((instance: { outputId: string }) => instance.outputId),
+    ).toEqual(["DP-1", "HDMI-A-1"]);
     expect(generated.default.entryInstances[0].settings).toEqual({ compact: false });
     expect(generated.default.entryInstances[1].settings).toEqual({ compact: true });
     expect(generated.default.services[0].pluginSettings).toEqual({ refresh_seconds: 60 });
@@ -489,11 +541,13 @@ token = "instance-secret"
       });
       if (mode === "tampered") writeFileSync(join(root, "src", "worker.ts"), "tampered\n");
 
-      expect(() => composePlugins({
-        registryPath,
-        outDir: join(state, "out"),
-        candidateId: `candidate-${mode}`,
-      })).toThrow(/unapproved|revoked|digest/i);
+      expect(() =>
+        composePlugins({
+          registryPath,
+          outDir: join(state, "out"),
+          candidateId: `candidate-${mode}`,
+        }),
+      ).toThrow(/unapproved|revoked|digest/i);
     }
   });
 
@@ -505,23 +559,32 @@ token = "instance-secret"
       const settingsPath = join(state, "settings.toml");
       writePlugin(root, validManifest);
       writeApprovedRegistry(registryPath, root);
-      writeFileSync(settingsPath, instanceOverride ? "" : `
+      writeFileSync(
+        settingsPath,
+        instanceOverride
+          ? ""
+          : `
 [plugin_settings."z-shell/example"]
 undeclared = true
-`);
+`,
+      );
 
-      expect(() => composePlugins({
-        registryPath,
-        outDir: join(state, "out"),
-        candidateId: "candidate-settings",
-        settingsPath,
-        entryInstances: [{
-          pluginId: "z-shell/example",
-          entryId: "z-shell/example:indicator",
-          instanceId: "bar",
-          settings: instanceOverride ? { undeclared: true } : {},
-        }],
-      })).toThrow(/undeclared|unknown.*setting/i);
+      expect(() =>
+        composePlugins({
+          registryPath,
+          outDir: join(state, "out"),
+          candidateId: "candidate-settings",
+          settingsPath,
+          entryInstances: [
+            {
+              pluginId: "z-shell/example",
+              entryId: "z-shell/example:indicator",
+              instanceId: "bar",
+              settings: instanceOverride ? { undeclared: true } : {},
+            },
+          ],
+        }),
+      ).toThrow(/undeclared|unknown.*setting/i);
     }
   });
 
@@ -530,25 +593,44 @@ undeclared = true
     const state = temporaryDirectory();
     const registryPath = join(state, "registry.json");
     const outDir = join(state, "out");
-    writePlugin(root, validManifest.replace(
-      'image_prefixes = ["/tmp/plugin-images"]',
-      'image_prefixes = ["/", "/tmp/plugin-images"]\nunix_sockets = ["/run/user/1000/plugin.sock"]',
-    ));
+    writePlugin(
+      root,
+      validManifest.replace(
+        'image_prefixes = ["/tmp/plugin-images"]',
+        'image_prefixes = ["/", "/tmp/plugin-images"]\nunix_sockets = ["/run/user/1000/plugin.sock"]',
+      ),
+    );
     writeApprovedRegistry(registryPath, root);
     composePlugins({ registryPath, outDir, candidateId: "candidate-schema" });
 
     const appDirectory = temporaryDirectory();
     mkdirSync(join(appDirectory, "src"));
-    symlinkSync(join(import.meta.dir, "../../../node_modules"), join(appDirectory, "node_modules"), "dir");
-    writeFileSync(join(appDirectory, "tsconfig.json"), JSON.stringify({
-      compilerOptions: { target: "ES2022", module: "ESNext", moduleResolution: "Bundler", types: [], skipLibCheck: true },
-      include: ["src"],
-    }));
-    writeFileSync(join(appDirectory, "src/main.tsx"), `
+    symlinkSync(
+      join(import.meta.dir, "../../../node_modules"),
+      join(appDirectory, "node_modules"),
+      "dir",
+    );
+    writeFileSync(
+      join(appDirectory, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          types: [],
+          skipLibCheck: true,
+        },
+        include: ["src"],
+      }),
+    );
+    writeFileSync(
+      join(appDirectory, "src/main.tsx"),
+      `
 import { createSignal } from "solid-js";
 export const hostApiVersion = 1;
 export function mount() { createSignal(0); }
-`);
+`,
+    );
 
     const capabilitiesFile = join(outDir, "manifest-capabilities.json");
     const build = () => buildShellApplication({ appDirectory, capabilitiesFile });
@@ -584,62 +666,70 @@ export function mount() { createSignal(0); }
     const digest = computeContentDigest(bundleRoot);
     const sourceIdentity = `path:${root}`;
 
-    writeFileSync(registryPath, JSON.stringify({
-      schema_version: 2,
-      desired_revision: 3,
-      plugins: {
-        [manifest.id]: {
-          id: manifest.id,
-          name: manifest.name,
-          version: manifest.version,
-          plugin_api: manifest.pluginApi,
-          shared_runtime_abi: "1.0",
-          source: { kind: "path", root, bundle_path: bundleRoot },
-          source_identity: sourceIdentity,
-          content_digest: digest,
-          enabled: true,
-          revoked: false,
-          migration_reapproval_required: false,
-          requested_capabilities: caps,
-          approval: {
-            content_digest: digest,
+    writeFileSync(
+      registryPath,
+      JSON.stringify({
+        schema_version: 2,
+        desired_revision: 3,
+        plugins: {
+          [manifest.id]: {
+            id: manifest.id,
+            name: manifest.name,
+            version: manifest.version,
+            plugin_api: manifest.pluginApi,
+            shared_runtime_abi: "1.0",
+            source: { kind: "path", root, bundle_path: bundleRoot },
             source_identity: sourceIdentity,
-            capabilities: caps,
+            content_digest: digest,
+            enabled: true,
+            revoked: false,
+            migration_reapproval_required: false,
+            requested_capabilities: caps,
+            approval: {
+              content_digest: digest,
+              source_identity: sourceIdentity,
+              capabilities: caps,
+            },
           },
         },
-      },
-    }));
+      }),
+    );
 
     const report = composePlugins({ registryPath, outDir, candidateId: "candidate-v2" });
     expect(report.plugins).toHaveLength(1);
     expect(report.plugins[0]?.id).toBe("z-shell/example");
 
-    writeFileSync(registryPath, JSON.stringify({
-      schema_version: 2,
-      desired_revision: 4,
-      plugins: {
-        [manifest.id]: {
-          id: manifest.id,
-          name: manifest.name,
-          version: manifest.version,
-          plugin_api: manifest.pluginApi,
-          shared_runtime_abi: "1.0",
-          source: { kind: "path", root, bundle_path: bundleRoot },
-          source_identity: sourceIdentity,
-          content_digest: digest,
-          enabled: true,
-          revoked: false,
-          migration_reapproval_required: true,
-          requested_capabilities: caps,
-          approval: null,
-        },
-      },
-    }));
-
-    expect(() => composePlugins({
+    writeFileSync(
       registryPath,
-      outDir: join(state, "out-migrated"),
-      candidateId: "candidate-v2-migrated",
-    })).toThrow(/migration/i);
+      JSON.stringify({
+        schema_version: 2,
+        desired_revision: 4,
+        plugins: {
+          [manifest.id]: {
+            id: manifest.id,
+            name: manifest.name,
+            version: manifest.version,
+            plugin_api: manifest.pluginApi,
+            shared_runtime_abi: "1.0",
+            source: { kind: "path", root, bundle_path: bundleRoot },
+            source_identity: sourceIdentity,
+            content_digest: digest,
+            enabled: true,
+            revoked: false,
+            migration_reapproval_required: true,
+            requested_capabilities: caps,
+            approval: null,
+          },
+        },
+      }),
+    );
+
+    expect(() =>
+      composePlugins({
+        registryPath,
+        outDir: join(state, "out-migrated"),
+        candidateId: "candidate-v2-migrated",
+      }),
+    ).toThrow(/migration/i);
   });
 });

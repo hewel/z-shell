@@ -194,7 +194,12 @@ export function scrimBackdrop(maxPercent: number, progress: number, dark = true)
 
 export function dialogMotionStyle(
   spatialProgress: number,
-  options?: { readonly opacity?: number; readonly reduced?: boolean; readonly fromScale?: number; readonly fromY?: number },
+  options?: {
+    readonly opacity?: number;
+    readonly reduced?: boolean;
+    readonly fromScale?: number;
+    readonly fromY?: number;
+  },
 ): MotionStyle {
   const opacity = Math.max(0, Math.min(1, options?.opacity ?? spatialProgress));
   if (options?.reduced) {
@@ -262,7 +267,7 @@ export function createRetainedPresence<T>(
     settled: () => retired() || (opacity.settled() && opacity() <= SPRING_EPSILON.unit),
   });
 
-  createEffect(visible, isVisible => {
+  createEffect(visible, (isVisible) => {
     if (isVisible) {
       skipNextExit = false;
       setRetired(false);
@@ -270,7 +275,10 @@ export function createRetainedPresence<T>(
     }
     const instant = skipNextExit || Boolean(options.instantExit?.());
     skipNextExit = false;
-    if (instant || (!hasCssSurface && untrack(opacity.settled) && untrack(opacity) <= SPRING_EPSILON.unit)) {
+    if (
+      instant ||
+      (!hasCssSurface && untrack(opacity.settled) && untrack(opacity) <= SPRING_EPSILON.unit)
+    ) {
       setRetired(true);
       progress.jump(0);
       opacity.jump(0);
@@ -297,7 +305,7 @@ export function createRetainedPresence<T>(
     progress,
     opacity,
     dismissInstant,
-    ref: node => {
+    ref: (node) => {
       hasCssSurface = true;
       retained.ref(node);
     },

@@ -42,7 +42,9 @@ describe("@z-shell/plugin-api", () => {
 
     expect(formatPluginEntryId("z-shell/ai-usage", "bar-ring")).toBe("z-shell/ai-usage:bar-ring");
     expect(pluginTopicName("z-shell/ai-usage", "quotas")).toBe("plugin.z-shell.ai-usage.quotas");
-    expect(pluginCommandName("z-shell/ai-usage", "refresh")).toBe("plugin.z-shell.ai-usage.refresh");
+    expect(pluginCommandName("z-shell/ai-usage", "refresh")).toBe(
+      "plugin.z-shell.ai-usage.refresh",
+    );
   });
 
   test("freezes returned PluginDefinition and rejects duplicate entries or bad pluginApi", () => {
@@ -121,7 +123,7 @@ describe("@z-shell/plugin-api", () => {
 
     await Effect.runPromise(
       Effect.scoped(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           yield* ctx.registerTopic("quotas", { refreshSeconds: ctx.config.refreshSeconds });
           const regFrame = fixture.sentFrames.find((f) => f.method === METHODS.TOPIC_REGISTER);
           expect(regFrame?.params).toEqual({
@@ -130,7 +132,9 @@ describe("@z-shell/plugin-api", () => {
             initial: { refreshSeconds: 60 },
           });
 
-          yield* ctx.registerCommand("refresh", "Refresh quotas", () => Effect.succeed({ message: "ok" }));
+          yield* ctx.registerCommand("refresh", "Refresh quotas", () =>
+            Effect.succeed({ message: "ok" }),
+          );
           const cmdFrame = fixture.sentFrames.find((f) => f.method === METHODS.COMMAND_REGISTER);
           expect(cmdFrame?.params).toEqual({
             name: "plugin.z-shell.ai-usage.refresh",
@@ -148,7 +152,9 @@ describe("@z-shell/plugin-api", () => {
   });
 
   test("qualifies launcher entry IDs and defaults the provider prefix to empty", async () => {
-    const transport = new FixtureTransport(() => ({ result: { data: { provider_id: "provider-1" } } }));
+    const transport = new FixtureTransport(() => ({
+      result: { data: { provider_id: "provider-1" } },
+    }));
     const client = new ZShellClient(transport);
     const ctx = createPluginContext("test/plugin", client, {});
     await Effect.runPromise(
@@ -160,14 +166,20 @@ describe("@z-shell/plugin-api", () => {
       ),
     );
     expect(transport.sentFrames.map((frame) => frame.params)).toEqual([
-      { name: "launcher.register-provider", args: [], payload: { entry: "test/plugin:search", prefix: "" } },
+      {
+        name: "launcher.register-provider",
+        args: [],
+        payload: { entry: "test/plugin:search", prefix: "" },
+      },
       { name: "launcher.unregister-provider", args: [], payload: { provider_id: "provider-1" } },
     ]);
     client.close();
   });
 
   test("enforces approved launcher entries before sending a registration", async () => {
-    const transport = new FixtureTransport(() => ({ result: { data: { provider_id: "provider-1" } } }));
+    const transport = new FixtureTransport(() => ({
+      result: { data: { provider_id: "provider-1" } },
+    }));
     const client = new ZShellClient(transport);
     try {
       const ctx = createPluginContext("test/plugin", client, {}, undefined, undefined, {
@@ -200,10 +212,16 @@ describe("@z-shell/plugin-api", () => {
       expect(transport.sentFrames).toEqual([]);
 
       const scope = Scope.makeUnsafe("sequential");
-      await Effect.runPromise(Scope.provide(ctx.registerLauncherProvider("search", handlers), scope));
-      expect(transport.sentFrames[0]?.params).toMatchObject({ payload: { entry: "test/plugin:search" } });
+      await Effect.runPromise(
+        Scope.provide(ctx.registerLauncherProvider("search", handlers), scope),
+      );
+      expect(transport.sentFrames[0]?.params).toMatchObject({
+        payload: { entry: "test/plugin:search" },
+      });
       await Effect.runPromise(Scope.close(scope, Exit.void));
-      expect(transport.sentFrames[1]?.params).toMatchObject({ name: "launcher.unregister-provider" });
+      expect(transport.sentFrames[1]?.params).toMatchObject({
+        name: "launcher.unregister-provider",
+      });
     } finally {
       client.close();
     }

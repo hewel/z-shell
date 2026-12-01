@@ -130,9 +130,14 @@ function requireRecord(value: unknown, context: string): Record<string, unknown>
   return value;
 }
 
-function assertKnownKeys(record: Record<string, unknown>, allowed: Record<string, true>, context: string): void {
+function assertKnownKeys(
+  record: Record<string, unknown>,
+  allowed: Record<string, true>,
+  context: string,
+): void {
   for (const key of Object.keys(record)) {
-    if (!Object.hasOwn(allowed, key)) throw new Error(`unknown key ${JSON.stringify(key)} in ${context}`);
+    if (!Object.hasOwn(allowed, key))
+      throw new Error(`unknown key ${JSON.stringify(key)} in ${context}`);
   }
 }
 
@@ -143,11 +148,19 @@ function requireString(value: unknown, context: string, nonEmpty = false): strin
   return value;
 }
 
-function optionalString(record: Record<string, unknown>, key: string, context: string): string | undefined {
+function optionalString(
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+): string | undefined {
   return record[key] === undefined ? undefined : requireString(record[key], `${context}.${key}`);
 }
 
-function optionalBoolean(record: Record<string, unknown>, key: string, context: string): boolean | undefined {
+function optionalBoolean(
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+): boolean | undefined {
   const value = record[key];
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") throw new Error(`${context}.${key} must be a boolean`);
@@ -185,7 +198,9 @@ function parseHostCapabilities(value: unknown): HostCapabilities {
   }
   for (const name of namedSockets) {
     if (!HOST_NAMED_SOCKET_PATTERN.test(name)) {
-      throw new Error(`host_capabilities.named_sockets contains invalid socket name ${JSON.stringify(name)}`);
+      throw new Error(
+        `host_capabilities.named_sockets contains invalid socket name ${JSON.stringify(name)}`,
+      );
     }
   }
 
@@ -208,12 +223,18 @@ function parseHostCapabilities(value: unknown): HostCapabilities {
   return result;
 }
 
-function parseBusPermissions(value: unknown, entries: readonly ParsedPluginEntry[]): BusPermissions {
+function parseBusPermissions(
+  value: unknown,
+  entries: readonly ParsedPluginEntry[],
+): BusPermissions {
   const record = requireRecord(value ?? {}, "bus_permissions");
   assertKnownKeys(record, BUS_PERMISSION_KEYS, "bus_permissions");
   const topicsRead = stringArray(record.topics_read, "bus_permissions.topics_read");
   const topicsPublish = stringArray(record.topics_publish, "bus_permissions.topics_publish");
-  const commandsRegister = stringArray(record.commands_register, "bus_permissions.commands_register");
+  const commandsRegister = stringArray(
+    record.commands_register,
+    "bus_permissions.commands_register",
+  );
   for (const [context, names] of [
     ["bus_permissions.topics_publish", topicsPublish],
     ["bus_permissions.commands_register", commandsRegister],
@@ -232,10 +253,17 @@ function parseBusPermissions(value: unknown, entries: readonly ParsedPluginEntry
   };
   const kdlRead = kdlTargets("kdl_read");
   const kdlManage = kdlTargets("kdl_manage");
-  const launcherProviders = stringArray(record.launcher_providers, "bus_permissions.launcher_providers");
+  const launcherProviders = stringArray(
+    record.launcher_providers,
+    "bus_permissions.launcher_providers",
+  );
   for (const provider of launcherProviders) {
-    if (!entries.some(entry => entry.kind === "launcher_provider" && entry.entryId === provider)) {
-      throw new Error("bus_permissions.launcher_providers expects an author/plugin:entry declared as a launcher provider in this manifest");
+    if (
+      !entries.some((entry) => entry.kind === "launcher_provider" && entry.entryId === provider)
+    ) {
+      throw new Error(
+        "bus_permissions.launcher_providers expects an author/plugin:entry declared as a launcher provider in this manifest",
+      );
     }
   }
 
@@ -261,7 +289,11 @@ function parseBusPermissions(value: unknown, entries: readonly ParsedPluginEntry
   return result;
 }
 
-function validateSettingValue(value: unknown, type: PluginSettingType, context: string): PluginSettingValue {
+function validateSettingValue(
+  value: unknown,
+  type: PluginSettingType,
+  context: string,
+): PluginSettingValue {
   if (type === "string" && typeof value === "string") return value;
   if (type === "boolean" && typeof value === "boolean") return value;
   if (type === "integer" && typeof value === "number" && Number.isSafeInteger(value)) return value;
@@ -278,7 +310,8 @@ function parseSettings(value: unknown, context: string): PluginSettingSchema[] {
     const record = requireRecord(item, itemContext);
     assertKnownKeys(record, SETTING_KEYS, itemContext);
     const key = requireString(record.key, `${itemContext}.key`, true);
-    if (seen.has(key)) throw new Error(`duplicate setting key ${JSON.stringify(key)} in ${context}`);
+    if (seen.has(key))
+      throw new Error(`duplicate setting key ${JSON.stringify(key)} in ${context}`);
     seen.add(key);
     const type = requireString(record.type, `${itemContext}.type`);
     if (type !== "string" && type !== "integer" && type !== "number" && type !== "boolean") {
@@ -402,7 +435,9 @@ function parseEntries(
           throw new Error(`${context}.width_tier is only valid on [[panel]] entries`);
         }
         if (widthTier !== "compact" && widthTier !== "standard") {
-          throw new Error(`${context}.width_tier must be "compact" or "standard", got ${JSON.stringify(widthTier)}`);
+          throw new Error(
+            `${context}.width_tier must be "compact" or "standard", got ${JSON.stringify(widthTier)}`,
+          );
         }
         result.widthTier = widthTier;
       }
@@ -485,7 +520,8 @@ export function resolveSettings(
 ): Record<string, PluginSettingValue> {
   const byKey = new Map(schemas.map((schema) => [schema.key, schema]));
   for (const key of Object.keys(overrides)) {
-    if (!byKey.has(key)) throw new Error(`undeclared setting override ${JSON.stringify(key)} in ${context}`);
+    if (!byKey.has(key))
+      throw new Error(`undeclared setting override ${JSON.stringify(key)} in ${context}`);
   }
   const resolved: Record<string, PluginSettingValue> = {};
   for (const schema of schemas) {

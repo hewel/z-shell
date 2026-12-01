@@ -29,7 +29,9 @@ export const zguiThemeBridgesHostLayer = makeThemeBridgesHostLayer({
           });
           socket.send(JSON.stringify(payload));
         } catch (cause) {
-          resume(Effect.fail(new BridgeFailureError({ target: socketPath, message: errorText(cause) })));
+          resume(
+            Effect.fail(new BridgeFailureError({ target: socketPath, message: errorText(cause) })),
+          );
         }
       }).pipe(
         Effect.timeoutOrElse({
@@ -42,7 +44,11 @@ export const zguiThemeBridgesHostLayer = makeThemeBridgesHostLayer({
               }),
             ),
         }),
-        Effect.ensuring(Effect.sync(() => { socket?.close(); })),
+        Effect.ensuring(
+          Effect.sync(() => {
+            socket?.close();
+          }),
+        ),
       );
     }),
 });

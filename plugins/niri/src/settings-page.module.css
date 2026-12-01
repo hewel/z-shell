@@ -7,7 +7,8 @@
   color: var(--color-on-surface);
 }
 
-.card, .confirmation {
+.card,
+.confirmation {
   width: 100%;
   flex-shrink: 0;
   gap: 10px;
@@ -21,7 +22,10 @@
   color: var(--color-on-primary-container);
 }
 
-.onboarding, .form { gap: 8px; }
+.onboarding,
+.form {
+  gap: 8px;
+}
 
 .title {
   font-size: 16px;
@@ -29,11 +33,29 @@
   line-height: 22px;
 }
 
-.grow { flex: 1 1 0px; min-width: 0px; }
-.line { width: 100%; min-height: 28px; align-items: center; gap: 8px; }
-.actions { align-items: center; flex-wrap: wrap; gap: 6px; }
-.detail { font-size: 12px; line-height: 16px; color: var(--color-on-surface-variant); }
-.alert { color: var(--color-error); }
+.grow {
+  flex: 1 1 0px;
+  min-width: 0px;
+}
+.line {
+  width: 100%;
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+}
+.actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.detail {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+.alert {
+  color: var(--color-error);
+}
 
 .pill {
   padding: 3px 8px;
@@ -45,7 +67,9 @@
   white-space: nowrap;
 }
 
-.snippet, .metric, .numeric {
+.snippet,
+.metric,
+.numeric {
   font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -68,4 +92,6 @@
   color: var(--color-on-surface);
 }
 
-.apply { margin-left: auto; }
+.apply {
+  margin-left: auto;
+}

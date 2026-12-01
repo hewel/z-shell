@@ -1,4 +1,13 @@
-import { Button, For, Image, Show, createMemo, createSignal, cx, type NativeChild } from "@hewel/zgui";
+import {
+  Button,
+  For,
+  Image,
+  Show,
+  createMemo,
+  createSignal,
+  cx,
+  type NativeChild,
+} from "@hewel/zgui";
 import { M3Button, M3SegmentedControl } from "@z-shell/sdk/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
@@ -14,7 +23,11 @@ import {
 import styles from "./TrayRulesView.module.css";
 import { muted, onSurface } from "./shared.tsx";
 
-const DEFAULT_ACTIONS: readonly { readonly id: TrayDefaultAction; readonly label: string; readonly testId: string }[] = [
+const DEFAULT_ACTIONS: readonly {
+  readonly id: TrayDefaultAction;
+  readonly label: string;
+  readonly testId: string;
+}[] = [
   { id: "show", label: "Show in bar", testId: "tray-rules-default-show" },
   { id: "collapse", label: "Collapse", testId: "tray-rules-default-collapse" },
 ];
@@ -37,26 +50,34 @@ interface TrayRuleEntry {
 
 function TrayRuleIcon(props: { readonly entry: TrayRuleEntry }): NativeChild {
   const { hostClient } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.entry.activeItem?.icon, { fetchCommand: "tray.fetch-blob" });
+  const { src } = useDaemonMedia(hostClient, () => props.entry.activeItem?.icon, {
+    fetchCommand: "tray.fetch-blob",
+  });
   const fallbackLetter = () => {
     const first = Array.from(props.entry.label.trim())[0];
     return first && /^[\p{L}\p{N}]$/u.test(first) ? first.toUpperCase() : null;
   };
   return (
-    <Show when={src()} fallback={
-      <Show when={!props.entry.imeManaged && fallbackLetter()} fallback={
-        <box class={cx(styles.iconWell)}>
-          <ShellIcon name="apps" size={14} color={muted} />
-        </box>
-      }>
-        {letter => (
-          <box class={cx(styles.letterWell)}>
-            <text>{letter()}</text>
-          </box>
-        )}
-      </Show>
-    }>
-      {image => <Image src={image()} class={cx(styles.trayIconImage)} />}
+    <Show
+      when={src()}
+      fallback={
+        <Show
+          when={!props.entry.imeManaged && fallbackLetter()}
+          fallback={
+            <box class={cx(styles.iconWell)}>
+              <ShellIcon name="apps" size={14} color={muted} />
+            </box>
+          }
+        >
+          {(letter) => (
+            <box class={cx(styles.letterWell)}>
+              <text>{letter()}</text>
+            </box>
+          )}
+        </Show>
+      }
+    >
+      {(image) => <Image src={image()} class={cx(styles.trayIconImage)} />}
     </Show>
   );
 }
@@ -97,8 +118,10 @@ export function TrayRulesView(props: { readonly onBack: () => void }): NativeChi
   const isDefaultTray = () =>
     traySettings().default_action === "show" && Object.keys(traySettings().rules).length === 0;
 
-  const runningCount = createMemo(() =>
-    (tray.data()?.items ?? []).filter(item => !(showImeIndicator() && isImeTrayItem(item))).length,
+  const runningCount = createMemo(
+    () =>
+      (tray.data()?.items ?? []).filter((item) => !(showImeIndicator() && isImeTrayItem(item)))
+        .length,
   );
 
   const rows = createMemo((): readonly TrayRuleEntry[] => {
@@ -183,7 +206,7 @@ export function TrayRulesView(props: { readonly onBack: () => void }): NativeChi
       </row>
 
       <Show when={errorMessage()}>
-        {msg => (
+        {(msg) => (
           <row testId="settings-tray-rules-error" class={cx(styles.errorBanner)}>
             <ShellIcon name="warning" size={16} color="var(--color-on-error-container)" />
             <text class={cx(styles.errorText)}>{msg()}</text>
@@ -207,7 +230,7 @@ export function TrayRulesView(props: { readonly onBack: () => void }): NativeChi
                   compact
                   options={DEFAULT_ACTIONS}
                   value={traySettings().default_action}
-                  onChange={next => setDefaultAction(next)}
+                  onChange={(next) => setDefaultAction(next)}
                 />
               </box>
             </row>
@@ -223,31 +246,31 @@ export function TrayRulesView(props: { readonly onBack: () => void }): NativeChi
 
             <For
               each={rows()}
-              keyed={row => row.rowKey}
+              keyed={(row) => row.rowKey}
               fallback={
                 <text class={cx(styles.emptyText)}>
                   No active tray applications or saved rules.
                 </text>
               }
             >
-              {entry => {
-                const effectiveRule = (): TrayItemRule => entry().savedRule ?? traySettings().default_action;
+              {(entry) => {
+                const effectiveRule = (): TrayItemRule =>
+                  entry().savedRule ?? traySettings().default_action;
                 return (
-                  <row testId={`tray-rule-row-${entry().ruleKey ?? "transient"}`} class={cx(styles.ruleRow)}>
+                  <row
+                    testId={`tray-rule-row-${entry().ruleKey ?? "transient"}`}
+                    class={cx(styles.ruleRow)}
+                  >
                     <TrayRuleIcon entry={entry()} />
                     <column class={cx(styles.ruleTextCol)}>
                       <text class={cx(styles.ruleLabel)}>{entry().label}</text>
-                      <text class={cx(styles.ruleSubtitle)}>
-                        {entry().subtitle}
-                      </text>
+                      <text class={cx(styles.ruleSubtitle)}>{entry().subtitle}</text>
                     </column>
                     <Show
                       when={!entry().imeManaged}
                       fallback={
                         <box testId="tray-rule-ime-badge" class={cx(styles.statusBadge)}>
-                          <text class={cx(styles.statusBadgeText)}>
-                            Managed by IME
-                          </text>
+                          <text class={cx(styles.statusBadgeText)}>Managed by IME</text>
                         </box>
                       }
                     >
@@ -261,18 +284,18 @@ export function TrayRulesView(props: { readonly onBack: () => void }): NativeChi
                           </box>
                         }
                       >
-                        {key => (
+                        {(key) => (
                           <row class={cx(styles.ruleControls)}>
                             <box class={cx(styles.itemRuleSegmented)}>
                               <M3SegmentedControl
                                 ariaLabel={`Rule for ${entry().label}`}
                                 compact
-                                options={ITEM_RULE_OPTIONS.map(opt => ({
+                                options={ITEM_RULE_OPTIONS.map((opt) => ({
                                   ...opt,
                                   testId: `tray-rule-set-${key()}-${opt.id}`,
                                 }))}
                                 value={effectiveRule()}
-                                onChange={next => setAppRule(key(), next)}
+                                onChange={(next) => setAppRule(key(), next)}
                               />
                             </box>
                             <Show when={entry().savedRule !== null}>
@@ -298,9 +321,7 @@ export function TrayRulesView(props: { readonly onBack: () => void }): NativeChi
       </scroll>
 
       <row class={cx(styles.footerRow)}>
-        <text class={cx(styles.footerHint)}>
-          Rules sync live to [bar.tray] in settings.toml
-        </text>
+        <text class={cx(styles.footerHint)}>Rules sync live to [bar.tray] in settings.toml</text>
         <M3Button
           testId="tray-rules-reset-all"
           variant="text"

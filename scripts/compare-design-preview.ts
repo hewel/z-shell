@@ -246,31 +246,36 @@ const INTERACTIVE_STATE_SPECS: readonly StateCaptureSpec[] = [
     id: "idle-rule-hover",
     name: "Idle Rule Hover (Anti-Sharp-Box)",
     description: "Unselected rule row hover clipped to R=10px",
-    previewRelPath: "z-shell-preview-design-interactive/out/captures/surfaces/settings-window/idle-rule-hover.png",
+    previewRelPath:
+      "z-shell-preview-design-interactive/out/captures/surfaces/settings-window/idle-rule-hover.png",
   },
   {
     id: "media-unseekable-hover",
     name: "Unseekable Media Hover (Zero-Diff)",
     description: "progressIndicator hover paints zero gray box",
-    previewRelPath: "z-shell-preview-design-interactive/out/captures/surfaces/panel-media/media-unseekable-hover.png",
+    previewRelPath:
+      "z-shell-preview-design-interactive/out/captures/surfaces/panel-media/media-unseekable-hover.png",
   },
   {
     id: "toast-16x9",
     name: "16:9 Screenshot Toast Icon",
     description: "object-fit: cover fills rounded 36×36 tile",
-    previewRelPath: "z-shell-preview-design-interactive/out/captures/surfaces/notification-toasts/toast-16x9.png",
+    previewRelPath:
+      "z-shell-preview-design-interactive/out/captures/surfaces/notification-toasts/toast-16x9.png",
   },
   {
     id: "bar-ws-t60",
     name: "Workspace Spring Mid-Flight (t=60ms)",
     description: "Shared primary pill gliding ws-1 -> ws-3",
-    previewRelPath: "z-shell-preview-design-interactive/out/captures/surfaces/bar-dp-1/bar-ws-t60.png",
+    previewRelPath:
+      "z-shell-preview-design-interactive/out/captures/surfaces/bar-dp-1/bar-ws-t60.png",
   },
   {
     id: "cal-chaos",
     name: "Calendar 17+ Notifications",
     description: "Isolated list scroll + Ghostty empty default hidden",
-    previewRelPath: "z-shell-preview-design-chaos/out/captures/surfaces/panel-calendar/cal-chaos.png",
+    previewRelPath:
+      "z-shell-preview-design-chaos/out/captures/surfaces/panel-calendar/cal-chaos.png",
   },
   {
     id: "bar-chaos",
@@ -282,67 +287,81 @@ const INTERACTIVE_STATE_SPECS: readonly StateCaptureSpec[] = [
     id: "qs-chaos",
     name: "QS Ethernet + Wi-Fi Disconnected",
     description: "Neutral Wi-Fi tile + visible avatar fallback",
-    previewRelPath: "z-shell-preview-design-chaos/out/captures/surfaces/panel-quick-settings/qs-chaos.png",
+    previewRelPath:
+      "z-shell-preview-design-chaos/out/captures/surfaces/panel-quick-settings/qs-chaos.png",
   },
   {
     id: "media-idle",
     name: "14B · Media Idle State",
     description: "Nothing playing card with accessible output sink chip",
-    previewRelPath: "z-shell-preview-design-new-states/out/captures/surfaces/panel-media/media-idle.png",
+    previewRelPath:
+      "z-shell-preview-design-new-states/out/captures/surfaces/panel-media/media-idle.png",
   },
   {
     id: "ime-menu-09e",
     name: "09E · IME Switcher Popup",
     description: "INPUT METHOD header + active primary-container IM row",
-    previewRelPath: "z-shell-preview-design-new-states/out/captures/surfaces/ime-menu/ime-menu-09e.png",
+    previewRelPath:
+      "z-shell-preview-design-new-states/out/captures/surfaces/ime-menu/ime-menu-09e.png",
   },
   {
     id: "cal-empty",
     name: "13B · Calendar Empty Notifications",
     description: "Centered All caught up card",
-    previewRelPath: "z-shell-preview-design-new-states/out/captures/surfaces/panel-calendar/cal-empty.png",
+    previewRelPath:
+      "z-shell-preview-design-new-states/out/captures/surfaces/panel-calendar/cal-empty.png",
   },
   {
     id: "launcher-empty",
     name: "18B · Launcher Empty Search",
     description: "Centered No matching apps card",
-    previewRelPath: "z-shell-preview-design-new-states/out/captures/surfaces/launcher-overlay/launcher-empty.png",
+    previewRelPath:
+      "z-shell-preview-design-new-states/out/captures/surfaces/launcher-overlay/launcher-empty.png",
   },
   {
     id: "toast-stack-collapsed-12c",
     name: "12C · Live Notification Stream (3-App Cap & +N Peek)",
-    description: "Max 3 distinct app groups live; stacked app cards + tucked deck + in-place +N expand",
-    previewRelPath: "z-shell-preview-design-toast-stack/out/captures/surfaces/notification-toasts/toast-stack-collapsed.png",
+    description:
+      "Max 3 distinct app groups live; stacked app cards + tucked deck + in-place +N expand",
+    previewRelPath:
+      "z-shell-preview-design-toast-stack/out/captures/surfaces/notification-toasts/toast-stack-collapsed.png",
   },
   {
     id: "tray-overflow-09e",
     name: "09E · Tray Overflow Popover",
     description: "248px tray overflow card with 3-col 54px tiles and Tray Rules gear action",
-    previewRelPath: "z-shell-preview-design-tray-keepawake/out/captures/surfaces/tray-overflow/tray-overflow-09e.png",
+    previewRelPath:
+      "z-shell-preview-design-tray-keepawake/out/captures/surfaces/tray-overflow/tray-overflow-09e.png",
   },
   {
     id: "tray-rules-22b2",
     name: "22B-2 · System Tray Rules",
-    description: "Default Show/Collapse segmented control, per-app rules, and session-only transient badges",
-    previewRelPath: "z-shell-preview-design-tray-keepawake/out/captures/surfaces/settings-window/tray-rules-22b2.png",
+    description:
+      "Default Show/Collapse segmented control, per-app rules, and session-only transient badges",
+    previewRelPath:
+      "z-shell-preview-design-tray-keepawake/out/captures/surfaces/settings-window/tray-rules-22b2.png",
   },
   {
     id: "idle-keep-awake-22cb",
     name: "22C / 22C-B · Keep Awake Presets",
     description: "Built-in sleep-only Keep awake card with 30m/1h/2h/∞ presets & countdown",
-    previewRelPath: "z-shell-preview-design-tray-keepawake/out/captures/surfaces/settings-window/idle-keep-awake-22cb.png",
+    previewRelPath:
+      "z-shell-preview-design-tray-keepawake/out/captures/surfaces/settings-window/idle-keep-awake-22cb.png",
   },
   {
     id: "plugins-store-22i",
     name: "22I · Plugin Store",
     description: "Installed & Discover tabs with real PNG icons and honest Pending apply banner",
-    previewRelPath: "z-shell-preview-design-store-12c/out/captures/surfaces/settings-window/plugins-store-22i.png",
+    previewRelPath:
+      "z-shell-preview-design-store-12c/out/captures/surfaces/settings-window/plugins-store-22i.png",
   },
   {
     id: "plugin-detail-22k",
     name: "22K · Plugin Detail & Trust Audit",
-    description: "Catalog detail view with screenshots, capability diff, and Review & approve modal",
-    previewRelPath: "z-shell-preview-design-store-12c/out/captures/surfaces/settings-window/plugin-detail-22k.png",
+    description:
+      "Catalog detail view with screenshots, capability diff, and Review & approve modal",
+    previewRelPath:
+      "z-shell-preview-design-store-12c/out/captures/surfaces/settings-window/plugin-detail-22k.png",
   },
 ];
 
@@ -407,14 +426,14 @@ function buildHtml(
   sheetFiles: readonly string[],
 ): string {
   const counts = {
-    paired: items.filter(item => item.status === "paired").length,
-    previewOnly: items.filter(item => item.status === "preview-only").length,
-    paperOnly: items.filter(item => item.status === "paper-only").length,
-    missing: items.filter(item => item.status === "missing").length,
+    paired: items.filter((item) => item.status === "paired").length,
+    previewOnly: items.filter((item) => item.status === "preview-only").length,
+    paperOnly: items.filter((item) => item.status === "paper-only").length,
+    missing: items.filter((item) => item.status === "missing").length,
   };
 
   const cards = items
-    .map(item => {
+    .map((item) => {
       const refMarkup = item.refAsset
         ? `<img src="${escapeHtml(item.refAsset)}" alt="Paper ${escapeHtml(item.name)}" loading="lazy" />`
         : `<div class="placeholder">Missing Paper ref<br/><code>${escapeHtml(item.refFile)}</code><br/>Paper node <code>${escapeHtml(item.nodeId)}</code></div>`;
@@ -452,12 +471,14 @@ function buildHtml(
     })
     .join("\n");
 
-  const sheetLinks = sheetFiles.length > 0
-    ? `<div class="sheets">Contact sheets: ${sheetFiles.map(file => `<a href="sheets/${escapeHtml(file)}">${escapeHtml(file)}</a>`).join(" · ")}</div>`
-    : "";
+  const sheetLinks =
+    sheetFiles.length > 0
+      ? `<div class="sheets">Contact sheets: ${sheetFiles.map((file) => `<a href="sheets/${escapeHtml(file)}">${escapeHtml(file)}</a>`).join(" · ")}</div>`
+      : "";
 
-  const hoverAtlasMarkup = hoverCards.length > 0
-    ? `<section class="card states-section" data-theme="dark" data-status="hover-atlas">
+  const hoverAtlasMarkup =
+    hoverCards.length > 0
+      ? `<section class="card states-section" data-theme="dark" data-status="hover-atlas">
   <header class="card-header">
     <div>
       <h2>Hover Atlas — Rest vs Hover (${hoverCards.length})</h2>
@@ -470,7 +491,7 @@ function buildHtml(
   </header>
   <div class="hover-grid">
     ${hoverCards
-      .map(card => {
+      .map((card) => {
         const diffBadge = card.expectZeroDiff
           ? `<span class="badge ${card.diffPx === 0 ? "status-paired" : "status-paper-only"}">${card.diffPx} px diff</span>`
           : `<span class="badge status-preview-only">${card.diffPx} px diff</span>`;
@@ -482,11 +503,12 @@ function buildHtml(
       .join("\n")}
   </div>
 </section>`
-    : "";
+      : "";
 
-  const availableStates = states.filter(state => state.previewAsset);
-  const stateStripMarkup = availableStates.length > 0
-    ? `<section class="card states-section" data-theme="dark" data-status="states">
+  const availableStates = states.filter((state) => state.previewAsset);
+  const stateStripMarkup =
+    availableStates.length > 0
+      ? `<section class="card states-section" data-theme="dark" data-status="states">
   <header class="card-header">
     <div>
       <h2>Interactive &amp; Chaos States (${availableStates.length})</h2>
@@ -500,7 +522,7 @@ function buildHtml(
   <div class="state-strip">
     ${availableStates
       .map(
-        state => `<figure class="pane state-card">
+        (state) => `<figure class="pane state-card">
       <figcaption><strong>${escapeHtml(state.name)}</strong><span>${escapeHtml(state.description)}</span></figcaption>
       <div class="stage"><img src="${escapeHtml(state.previewAsset!)}" alt="${escapeHtml(state.name)}" loading="lazy" /></div>
     </figure>`,
@@ -508,7 +530,7 @@ function buildHtml(
       .join("\n")}
   </div>
 </section>`
-    : "";
+      : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -614,7 +636,7 @@ ${cards}
 }
 
 function generateContactSheets(outDir: string, items: readonly ResolvedSurface[]): string[] {
-  const paired = items.filter(item => item.refPath && item.previewPath);
+  const paired = items.filter((item) => item.refPath && item.previewPath);
   if (paired.length === 0) return [];
   const sheetsDir = join(outDir, "sheets");
   mkdirSync(sheetsDir, { recursive: true });
@@ -677,7 +699,9 @@ print(json.dumps(created))
     encoding: "utf8",
   });
   if (proc.status !== 0) {
-    console.warn(`[design:compare] Pillow contact sheet skipped (${proc.stderr.trim() || "python3/PIL unavailable"}).`);
+    console.warn(
+      `[design:compare] Pillow contact sheet skipped (${proc.stderr.trim() || "python3/PIL unavailable"}).`,
+    );
     return [];
   }
   try {
@@ -687,8 +711,11 @@ print(json.dumps(created))
   }
 }
 
-function generateStateSheet(outDir: string, states: readonly ResolvedStateCapture[]): string | null {
-  const present = states.filter(state => state.previewPath);
+function generateStateSheet(
+  outDir: string,
+  states: readonly ResolvedStateCapture[],
+): string | null {
+  const present = states.filter((state) => state.previewPath);
   if (present.length === 0) return null;
   const sheetsDir = join(outDir, "sheets");
   mkdirSync(sheetsDir, { recursive: true });
@@ -744,7 +771,9 @@ print("states.png")
     encoding: "utf8",
   });
   if (proc.status !== 0) {
-    console.warn(`[design:compare] Pillow states sheet skipped (${proc.stderr.trim() || "python3/PIL unavailable"}).`);
+    console.warn(
+      `[design:compare] Pillow states sheet skipped (${proc.stderr.trim() || "python3/PIL unavailable"}).`,
+    );
     return null;
   }
   return "states.png";
@@ -930,7 +959,9 @@ print(json.dumps({"sheet": "hover-atlas.png", "cards": rendered}))
     encoding: "utf8",
   });
   if (proc.status !== 0) {
-    console.warn(`[design:compare] Pillow hover-atlas skipped (${proc.stderr.trim() || "python3/PIL unavailable"}).`);
+    console.warn(
+      `[design:compare] Pillow hover-atlas skipped (${proc.stderr.trim() || "python3/PIL unavailable"}).`,
+    );
     return { sheet: null, cards: [] };
   }
   try {
@@ -961,10 +992,12 @@ if (opts.runPreview || !existsSync(opts.previewDir)) {
 const assetsDir = join(opts.outDir, "assets");
 mkdirSync(assetsDir, { recursive: true });
 
-const resolved: ResolvedSurface[] = manifest.surfaces.map(surface => {
+const resolved: ResolvedSurface[] = manifest.surfaces.map((surface) => {
   const candidateRef = join(opts.refsDir, surface.refFile);
   const refPath = existsSync(candidateRef) ? candidateRef : null;
-  const candidatePreview = surface.previewRelPath ? join(opts.previewDir, surface.previewRelPath) : null;
+  const candidatePreview = surface.previewRelPath
+    ? join(opts.previewDir, surface.previewRelPath)
+    : null;
   const previewPath = candidatePreview && existsSync(candidatePreview) ? candidatePreview : null;
 
   let refAsset: string | null = null;
@@ -993,7 +1026,7 @@ const resolved: ResolvedSurface[] = manifest.surfaces.map(surface => {
   return { ...surface, refPath, previewPath, refAsset, previewAsset, status };
 });
 
-const resolvedStates: ResolvedStateCapture[] = INTERACTIVE_STATE_SPECS.map(spec => {
+const resolvedStates: ResolvedStateCapture[] = INTERACTIVE_STATE_SPECS.map((spec) => {
   const candidate = join(opts.previewDir, spec.previewRelPath);
   const previewPath = existsSync(candidate) ? candidate : null;
   let previewAsset: string | null = null;
@@ -1005,7 +1038,7 @@ const resolvedStates: ResolvedStateCapture[] = INTERACTIVE_STATE_SPECS.map(spec 
   return { ...spec, previewPath, previewAsset };
 });
 
-const resolvedHoverPairs: ResolvedHoverPair[] = HOVER_ATLAS_SPECS.flatMap(spec => {
+const resolvedHoverPairs: ResolvedHoverPair[] = HOVER_ATLAS_SPECS.flatMap((spec) => {
   const restPath = join(opts.previewDir, spec.restRelPath);
   const hoverPath = join(opts.previewDir, spec.hoverRelPath);
   const treePath = hoverPath.replace(/\.png$/, ".tree.json");
@@ -1016,12 +1049,17 @@ const resolvedHoverPairs: ResolvedHoverPair[] = HOVER_ATLAS_SPECS.flatMap(spec =
 const sheetFiles = opts.sheets ? generateContactSheets(opts.outDir, resolved) : [];
 const stateSheet = opts.sheets ? generateStateSheet(opts.outDir, resolvedStates) : null;
 if (stateSheet) sheetFiles.push(stateSheet);
-const hoverAtlas = opts.sheets ? generateHoverAtlas(opts.outDir, assetsDir, resolvedHoverPairs) : { sheet: null, cards: [] };
+const hoverAtlas = opts.sheets
+  ? generateHoverAtlas(opts.outDir, assetsDir, resolvedHoverPairs)
+  : { sheet: null, cards: [] };
 if (hoverAtlas.sheet) sheetFiles.push(hoverAtlas.sheet);
 const htmlPath = join(opts.outDir, "index.html");
 const reportJsonPath = join(opts.outDir, "manifest.json");
 
-writeFileSync(htmlPath, buildHtml(manifest, resolved, resolvedStates, hoverAtlas.cards, sheetFiles));
+writeFileSync(
+  htmlPath,
+  buildHtml(manifest, resolved, resolvedStates, hoverAtlas.cards, sheetFiles),
+);
 writeFileSync(
   reportJsonPath,
   JSON.stringify(
@@ -1030,7 +1068,7 @@ writeFileSync(
       paperFileId: manifest.paperFileId,
       refsDir: opts.refsDir,
       previewDir: opts.previewDir,
-      sheets: sheetFiles.map(file => join(opts.outDir, "sheets", basename(file))),
+      sheets: sheetFiles.map((file) => join(opts.outDir, "sheets", basename(file))),
       surfaces: resolved,
       states: resolvedStates,
       hoverAtlas: hoverAtlas.cards,
@@ -1040,10 +1078,10 @@ writeFileSync(
   ),
 );
 
-const pairedCount = resolved.filter(item => item.status === "paired").length;
-const previewOnlyCount = resolved.filter(item => item.status === "preview-only").length;
-const paperOnlyCount = resolved.filter(item => item.status === "paper-only").length;
-const stateCount = resolvedStates.filter(item => item.previewPath).length;
+const pairedCount = resolved.filter((item) => item.status === "paired").length;
+const previewOnlyCount = resolved.filter((item) => item.status === "preview-only").length;
+const paperOnlyCount = resolved.filter((item) => item.status === "paper-only").length;
+const stateCount = resolvedStates.filter((item) => item.previewPath).length;
 console.log(
   `[design:compare] Wrote ${htmlPath} (${pairedCount} paired, ${previewOnlyCount} preview-only, ${paperOnlyCount} paper-only, ${stateCount} interactive/chaos states, ${hoverAtlas.cards.length} hover-atlas pairs, ${sheetFiles.length} contact sheets)`,
 );

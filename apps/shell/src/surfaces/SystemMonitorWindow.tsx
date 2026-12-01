@@ -1,7 +1,15 @@
 import {
-  Button, For, Match, Show, Switch,
-  createEffect, createMemo, createSignal, cx,
-  type Accessor, type NativeChild,
+  Button,
+  For,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  createSignal,
+  cx,
+  type Accessor,
+  type NativeChild,
 } from "@hewel/zgui";
 import { M3SegmentedControl, type M3SegmentedOption } from "@z-shell/sdk/primitives";
 import { AreaLineChart, DualLineChart, PerCoreBarChart } from "../charts/TelemetryCharts.tsx";
@@ -44,7 +52,9 @@ interface MonitorNavItem {
 }
 
 function percentText(value: number | null | undefined): string {
-  return value === null || value === undefined || !Number.isFinite(value) ? "—" : `${Math.round(value)}%`;
+  return value === null || value === undefined || !Number.isFinite(value)
+    ? "—"
+    : `${Math.round(value)}%`;
 }
 
 function formatCompactModel(model: string | null | undefined): string {
@@ -95,11 +105,7 @@ function SimpleProgressBar(props: {
 }): NativeChild {
   const clamped = () => Math.max(0, Math.min(100, props.percent));
   return (
-    <box
-      ariaHidden
-      class={styles.progressTrack}
-      style={{ height: `${props.height ?? 6}px` }}
-    >
+    <box ariaHidden class={styles.progressTrack} style={{ height: `${props.height ?? 6}px` }}>
       <Show when={clamped() > 0.5}>
         <box
           data-percent-fill="true"
@@ -113,25 +119,32 @@ function SimpleProgressBar(props: {
   );
 }
 
-function MountRow(props: { readonly mount: TelemetryMount; readonly primaryFill: boolean }): NativeChild {
-  const pct = () => props.mount.total_bytes > 0
-    ? Math.round((props.mount.used_bytes / props.mount.total_bytes) * 100)
-    : 0;
-  const label = () => (props.mount.mount_point === "/" && props.mount.device
-    ? `/ (${props.mount.device})`
-    : props.mount.mount_point);
+function MountRow(props: {
+  readonly mount: TelemetryMount;
+  readonly primaryFill: boolean;
+}): NativeChild {
+  const pct = () =>
+    props.mount.total_bytes > 0
+      ? Math.round((props.mount.used_bytes / props.mount.total_bytes) * 100)
+      : 0;
+  const label = () =>
+    props.mount.mount_point === "/" && props.mount.device
+      ? `/ (${props.mount.device})`
+      : props.mount.mount_point;
   const freeStr = () => `${formatBytesShort(props.mount.available_bytes)} free`;
   return (
     <column class={styles.mountRow}>
       <row class={styles.mountHeader}>
-        <text class={styles.mountLabel}>
-          {label()}
-        </text>
+        <text class={styles.mountLabel}>{label()}</text>
         <text data-tabular="true" class={styles.monoSmallMutedShrink0}>
           {`${pct()}% · ${freeStr()}`}
         </text>
       </row>
-      <SimpleProgressBar percent={pct()} tone={props.primaryFill ? "primary" : "primary-container"} height={6} />
+      <SimpleProgressBar
+        percent={pct()}
+        tone={props.primaryFill ? "primary" : "primary-container"}
+        height={6}
+      />
     </column>
   );
 }
@@ -168,7 +181,7 @@ function OverviewPane(props: PaneChartProps): NativeChild {
   const thermalStrip = createMemo(() => {
     const sensors = props.snap()?.sensors ?? [];
     if (sensors.length > 0) {
-      return sensors.slice(0, 4).map(s => ({
+      return sensors.slice(0, 4).map((s) => ({
         label: s.label,
         temp: `${Math.round(s.temperature_millicelsius / 1000)}°C`,
         highlight: s.category === "cpu",
@@ -230,7 +243,7 @@ function OverviewPane(props: PaneChartProps): NativeChild {
       {/* Row 2: Memory & Swap | GPU */}
       <row class={styles.cardRow}>
         <Show when={mem()}>
-          {breakdown => {
+          {(breakdown) => {
             const swap = () => props.snap()?.swap;
             return (
               <column class={cx(styles.card, styles.grow, styles.spaceBetween)}>
@@ -245,7 +258,11 @@ function OverviewPane(props: PaneChartProps): NativeChild {
                     ? `${(breakdown().usedBytes / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(breakdown().totalBytes, 1)} active · ${formatBytesDecimalGB(breakdown().cacheBytes!, 1)} cache`
                     : `${(breakdown().usedBytes / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(breakdown().totalBytes, 1)} used`}
                 </text>
-                <MemorySegmentedBar activePct={breakdown().activePercent} cachePct={breakdown().cachePercent} height={8} />
+                <MemorySegmentedBar
+                  activePct={breakdown().activePercent}
+                  cachePct={breakdown().cachePercent}
+                  height={8}
+                />
                 <row class={styles.cardFooterRow}>
                   <text data-tabular="true" class={cx(styles.clipped, styles.monoSmallMuted)}>
                     {swap() && swap()!.total_bytes > 0
@@ -262,7 +279,7 @@ function OverviewPane(props: PaneChartProps): NativeChild {
         </Show>
 
         <Show when={gpu()}>
-          {card => {
+          {(card) => {
             const vramPct = () => {
               const u = card().vram_used_bytes;
               const t = card().vram_total_bytes;
@@ -270,8 +287,14 @@ function OverviewPane(props: PaneChartProps): NativeChild {
             };
             const gpuMetrics = () => {
               const parts: string[] = [];
-              if (card().vram_used_bytes != null && card().vram_total_bytes != null && card().vram_total_bytes! > 0) {
-                parts.push(`VRAM ${(card().vram_used_bytes! / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(card().vram_total_bytes!, 1)}`);
+              if (
+                card().vram_used_bytes != null &&
+                card().vram_total_bytes != null &&
+                card().vram_total_bytes! > 0
+              ) {
+                parts.push(
+                  `VRAM ${(card().vram_used_bytes! / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(card().vram_total_bytes!, 1)}`,
+                );
               }
               if (card().power_milliwatts != null) {
                 parts.push(`${(card().power_milliwatts! / 1000).toFixed(1)} W`);
@@ -282,7 +305,10 @@ function OverviewPane(props: PaneChartProps): NativeChild {
               return parts.join(" · ") || "DRM telemetry";
             };
             return (
-              <column testId="sysmon-overview-gpu" class={cx(styles.card, styles.grow, styles.spaceBetween)}>
+              <column
+                testId="sysmon-overview-gpu"
+                class={cx(styles.card, styles.grow, styles.spaceBetween)}
+              >
                 <row class={styles.cardHeader}>
                   <text class={cx(styles.clipped, styles.cardTitle)}>
                     {card().name ? `GPU · ${card().name}` : `GPU · ${card().driver ?? card().id}`}
@@ -297,7 +323,9 @@ function OverviewPane(props: PaneChartProps): NativeChild {
                 <SimpleProgressBar percent={vramPct()} tone="primary" height={8} />
                 <row class={styles.cardFooterRow}>
                   <text data-tabular="true" class={cx(styles.clipped, styles.monoSmallMuted)}>
-                    {card().clock_mhz != null ? `SCLK ${card().clock_mhz} MHz` : (card().pci_slot ?? card().id)}
+                    {card().clock_mhz != null
+                      ? `SCLK ${card().clock_mhz} MHz`
+                      : (card().pci_slot ?? card().id)}
                   </text>
                   <text class={styles.monoSmallMutedShrink0}>
                     {card().driver ? `drm / ${card().driver}` : "drm"}
@@ -313,7 +341,7 @@ function OverviewPane(props: PaneChartProps): NativeChild {
       <Show when={Boolean(netDisplay() || props.snap()?.storage)}>
         <row class={styles.cardRow}>
           <Show when={netDisplay()}>
-            {net => (
+            {(net) => (
               <column class={cx(styles.card, styles.grow, styles.spaceBetween)}>
                 <row class={styles.cardHeader}>
                   <text testId="sysmon-win-net-title" class={cx(styles.clipped, styles.cardTitle)}>
@@ -349,7 +377,7 @@ function OverviewPane(props: PaneChartProps): NativeChild {
           </Show>
 
           <Show when={props.snap()?.storage}>
-            {storage => (
+            {(storage) => (
               <column class={cx(styles.card, styles.grow, styles.spaceBetween)}>
                 <row class={styles.cardHeaderTight}>
                   <text class={styles.cardTitleShrink0}>Disk I/O & Storage</text>
@@ -357,23 +385,26 @@ function OverviewPane(props: PaneChartProps): NativeChild {
                     {`R ${formatRateBytesPerSec(storage().read_bytes_per_sec)} · W ${formatRateBytesPerSec(storage().write_bytes_per_sec)}`}
                   </text>
                 </row>
-                <Show when={mounts().length > 0} fallback={
-                  <DualLineChart
-                    testId="sysmon-win-disk-chart"
-                    compact
-                    wide={!props.snap()?.network}
-                    primarySeries={props.history()?.disk_read_bytes_per_sec}
-                    secondarySeries={props.history()?.disk_write_bytes_per_sec}
-                    bucketSeconds={props.history()?.bucket_seconds}
-                    latestBucketId={props.history()?.latest_bucket_id}
-                    resetKey={props.timeRange()}
-                    sourceBaseline={props.sourceBaseline()}
-                    revision={props.revision()}
-                    emptyLabel="No local mount summaries"
-                  />
-                }>
+                <Show
+                  when={mounts().length > 0}
+                  fallback={
+                    <DualLineChart
+                      testId="sysmon-win-disk-chart"
+                      compact
+                      wide={!props.snap()?.network}
+                      primarySeries={props.history()?.disk_read_bytes_per_sec}
+                      secondarySeries={props.history()?.disk_write_bytes_per_sec}
+                      bucketSeconds={props.history()?.bucket_seconds}
+                      latestBucketId={props.history()?.latest_bucket_id}
+                      resetKey={props.timeRange()}
+                      sourceBaseline={props.sourceBaseline()}
+                      revision={props.revision()}
+                      emptyLabel="No local mount summaries"
+                    />
+                  }
+                >
                   <column class={styles.mountListOverview}>
-                    <For each={mounts()} keyed={m => m.mount_point}>
+                    <For each={mounts()} keyed={(m) => m.mount_point}>
                       {(m, idx) => <MountRow mount={m()} primaryFill={idx() === 0} />}
                     </For>
                   </column>
@@ -389,8 +420,8 @@ function OverviewPane(props: PaneChartProps): NativeChild {
         <row testId="sysmon-thermals-strip" class={styles.thermalsStrip}>
           <text class={styles.thermalsTitle}>Thermals</text>
           <row class={styles.thermalsItems}>
-            <For each={thermalStrip()} keyed={s => s.label}>
-              {sensor => (
+            <For each={thermalStrip()} keyed={(s) => s.label}>
+              {(sensor) => (
                 <row class={styles.thermalItem}>
                   <text class={styles.thermalLabel}>{sensor().label}</text>
                   <text
@@ -421,15 +452,17 @@ function CpuThermalPane(props: PaneChartProps): NativeChild {
       <column class={styles.card}>
         <row class={styles.cardHeaderFlush}>
           <column class={cx(styles.titleCol, styles.grow)}>
-            <text class={styles.detailCardTitle}>
-              {cpu()?.model_name ?? "Processor"}
-            </text>
+            <text class={styles.detailCardTitle}>{cpu()?.model_name ?? "Processor"}</text>
             <text data-tabular="true" class={styles.detailMetaMono}>
               {[
                 cpu()?.core_count ? `${cpu()!.core_count} logical cores` : "",
                 formatFrequencyMhz(cpu()?.frequency_mhz, 2),
-                formatUptimeCompact(cpu()?.uptime_seconds) ? `Up ${formatUptimeCompact(cpu()?.uptime_seconds)}` : "",
-              ].filter(Boolean).join(" · ") || "CPU telemetry"}
+                formatUptimeCompact(cpu()?.uptime_seconds)
+                  ? `Up ${formatUptimeCompact(cpu()?.uptime_seconds)}`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "CPU telemetry"}
             </text>
           </column>
           <text data-tabular="true" class={styles.detailHeroPct}>
@@ -448,14 +481,17 @@ function CpuThermalPane(props: PaneChartProps): NativeChild {
           revision={props.revision()}
         />
         <Show when={cpu()?.load_average}>
-          {load => (
+          {(load) => (
             <row class={styles.statRow}>
-              <For each={[
-                { label: "Load 1m", value: load()[0].toFixed(2) },
-                { label: "Load 5m", value: load()[1].toFixed(2) },
-                { label: "Load 15m", value: load()[2].toFixed(2) },
-              ]} keyed={item => item.label}>
-                {item => (
+              <For
+                each={[
+                  { label: "Load 1m", value: load()[0].toFixed(2) },
+                  { label: "Load 5m", value: load()[1].toFixed(2) },
+                  { label: "Load 15m", value: load()[2].toFixed(2) },
+                ]}
+                keyed={(item) => item.label}
+              >
+                {(item) => (
                   <row class={styles.loadStatItem}>
                     <text class={styles.loadStatLabel}>{item().label}</text>
                     <text data-tabular="true" class={styles.loadStatValue}>
@@ -486,29 +522,30 @@ function CpuThermalPane(props: PaneChartProps): NativeChild {
       <Show when={sensors().length > 0 || zones().length > 0}>
         <column class={styles.card}>
           <text class={styles.cardTitle}>Thermal sensors</text>
-          <Show when={sensors().length > 0} fallback={
+          <Show
+            when={sensors().length > 0}
+            fallback={
+              <column class={styles.subList}>
+                <For each={zones()} keyed={(z) => z.zone}>
+                  {(z) => (
+                    <row class={styles.subRow}>
+                      <text class={styles.zoneLabel}>{z().kind}</text>
+                      <text data-tabular="true" class={styles.zoneValue}>
+                        {`${Math.round(z().temperature_millicelsius / 1000)}°C`}
+                      </text>
+                    </row>
+                  )}
+                </For>
+              </column>
+            }
+          >
             <column class={styles.subList}>
-              <For each={zones()} keyed={z => z.zone}>
-                {z => (
-                  <row class={styles.subRow}>
-                    <text class={styles.zoneLabel}>{z().kind}</text>
-                    <text data-tabular="true" class={styles.zoneValue}>
-                      {`${Math.round(z().temperature_millicelsius / 1000)}°C`}
-                    </text>
-                  </row>
-                )}
-              </For>
-            </column>
-          }>
-            <column class={styles.subList}>
-              <For each={sensors()} keyed={s => `${s.label}:${s.source}`}>
-                {s => (
+              <For each={sensors()} keyed={(s) => `${s.label}:${s.source}`}>
+                {(s) => (
                   <row class={styles.subRow}>
                     <row class={styles.sensorLeft}>
                       <text class={styles.sensorLabel}>{s().label}</text>
-                      <text class={styles.sensorSource}>
-                        {s().source}
-                      </text>
+                      <text class={styles.sensorSource}>{s().source}</text>
                     </row>
                     <text
                       data-tabular="true"
@@ -535,12 +572,15 @@ function MemoryPane(props: PaneChartProps): NativeChild {
 
   return (
     <column testId="sysmon-memory-pane" class={styles.paneStack}>
-      <Show when={mem()} fallback={
-        <box class={cx(styles.card, styles.emptyCard)}>
-          <text class={styles.emptyText}>Memory telemetry unavailable</text>
-        </box>
-      }>
-        {breakdown => (
+      <Show
+        when={mem()}
+        fallback={
+          <box class={cx(styles.card, styles.emptyCard)}>
+            <text class={styles.emptyText}>Memory telemetry unavailable</text>
+          </box>
+        }
+      >
+        {(breakdown) => (
           <>
             <column class={styles.card}>
               <row class={styles.cardHeaderFlush}>
@@ -565,14 +605,31 @@ function MemoryPane(props: PaneChartProps): NativeChild {
                 sourceBaseline={props.sourceBaseline()}
                 revision={props.revision()}
               />
-              <MemorySegmentedBar activePct={breakdown().activePercent} cachePct={breakdown().cachePercent} height={10} />
+              <MemorySegmentedBar
+                activePct={breakdown().activePercent}
+                cachePct={breakdown().cachePercent}
+                height={10}
+              />
               <row class={styles.statRow}>
-                <For each={[
-                  { label: "Active", value: formatBytesDecimalGB(breakdown().usedBytes, 1) },
-                  { label: "Available", value: formatBytesDecimalGB(breakdown().availableBytes, 1) },
-                  ...(breakdown().cacheBytes !== null ? [{ label: "Page cache", value: formatBytesDecimalGB(breakdown().cacheBytes!, 1) }] : []),
-                ]} keyed={item => item.label}>
-                  {item => (
+                <For
+                  each={[
+                    { label: "Active", value: formatBytesDecimalGB(breakdown().usedBytes, 1) },
+                    {
+                      label: "Available",
+                      value: formatBytesDecimalGB(breakdown().availableBytes, 1),
+                    },
+                    ...(breakdown().cacheBytes !== null
+                      ? [
+                          {
+                            label: "Page cache",
+                            value: formatBytesDecimalGB(breakdown().cacheBytes!, 1),
+                          },
+                        ]
+                      : []),
+                  ]}
+                  keyed={(item) => item.label}
+                >
+                  {(item) => (
                     <column class={styles.statTile}>
                       <text class={styles.statTileLabel}>{item().label}</text>
                       <text data-tabular="true" class={styles.statTileValueLg}>
@@ -660,7 +717,13 @@ function GpuCardDetail(props: {
             {props.gpu.name ?? props.gpu.driver ?? props.gpu.id}
           </text>
           <text class={styles.detailSubMono}>
-            {[props.gpu.id, props.gpu.driver ? `drm / ${props.gpu.driver}` : "", props.gpu.pci_slot ?? ""].filter(Boolean).join(" · ")}
+            {[
+              props.gpu.id,
+              props.gpu.driver ? `drm / ${props.gpu.driver}` : "",
+              props.gpu.pci_slot ?? "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </text>
         </column>
         <text data-tabular="true" class={styles.cpuHeroPct}>
@@ -728,7 +791,7 @@ function GpuPane(props: PaneChartProps): NativeChild {
   const gpus = () => props.snap()?.gpus ?? [];
   return (
     <column testId="sysmon-gpu-pane" class={styles.paneStack}>
-      <For each={gpus()} keyed={g => g.id}>
+      <For each={gpus()} keyed={(g) => g.id}>
         {(gpu, idx) => (
           <GpuCardDetail
             gpu={gpu()}
@@ -753,13 +816,17 @@ function DiskNetworkPane(props: PaneChartProps): NativeChild {
   return (
     <column testId="sysmon-storage-pane" class={styles.paneStack}>
       <Show when={netDisplay()}>
-        {nd => (
+        {(nd) => (
           <column class={styles.card}>
             <row class={styles.cardHeaderFlush}>
               <text testId="sysmon-detail-net-title" class={styles.detailCardTitle}>
                 {nd().label ? `Network · ${nd().label}` : "Network"}
               </text>
-              <text testId="sysmon-detail-net-rates" data-tabular="true" class={styles.detailRateAccent}>
+              <text
+                testId="sysmon-detail-net-rates"
+                data-tabular="true"
+                class={styles.detailRateAccent}
+              >
                 {`↓ ${formatRateBytesPerSec(nd().rxBytesPerSec)} · ↑ ${formatRateBytesPerSec(nd().txBytesPerSec)}`}
               </text>
             </row>
@@ -776,8 +843,8 @@ function DiskNetworkPane(props: PaneChartProps): NativeChild {
             />
             <Show when={(net()?.interfaces?.length ?? 0) > 0}>
               <column class={styles.subList}>
-                <For each={net()?.interfaces ?? []} keyed={iface => iface.name}>
-                  {iface => (
+                <For each={net()?.interfaces ?? []} keyed={(iface) => iface.name}>
+                  {(iface) => (
                     <row class={styles.subRowGap}>
                       <row class={styles.ifaceLeft}>
                         <box
@@ -785,9 +852,7 @@ function DiskNetworkPane(props: PaneChartProps): NativeChild {
                           class={styles.ifaceDot}
                           data-up={iface().up ? "true" : "false"}
                         />
-                        <text class={styles.ifaceName}>
-                          {iface().name}
-                        </text>
+                        <text class={styles.ifaceName}>{iface().name}</text>
                       </row>
                       <text data-tabular="true" class={styles.monoSmallMuted}>
                         {`↓ ${formatRateBytesPerSec(iface().rx_bytes_per_sec)} · ↑ ${formatRateBytesPerSec(iface().tx_bytes_per_sec)} · Total ↓${formatBytesShort(iface().session_rx_bytes, true)} ↑${formatBytesShort(iface().session_tx_bytes, true)}`}
@@ -802,7 +867,7 @@ function DiskNetworkPane(props: PaneChartProps): NativeChild {
       </Show>
 
       <Show when={storage()}>
-        {st => (
+        {(st) => (
           <column class={styles.card}>
             <row class={styles.cardHeaderFlush}>
               <text class={styles.detailCardTitle}>Disk I/O & local storage</text>
@@ -823,7 +888,7 @@ function DiskNetworkPane(props: PaneChartProps): NativeChild {
             />
             <Show when={(st().mounts?.length ?? 0) > 0}>
               <column class={styles.mountListDetail}>
-                <For each={st().mounts ?? []} keyed={m => m.mount_point}>
+                <For each={st().mounts ?? []} keyed={(m) => m.mount_point}>
                   {(m, idx) => <MountRow mount={m()} primaryFill={idx() === 0} />}
                 </For>
               </column>
@@ -858,8 +923,20 @@ function SystemMonitorWindowContent(): NativeChild {
   const navItems = createMemo((): readonly MonitorNavItem[] => {
     const items: MonitorNavItem[] = [
       { id: "overview", label: "Overview", heading: "Hardware overview", icon: "dashboard" },
-      { id: "cpu", label: "CPU & Thermal", heading: "CPU & thermal", icon: "cpu", readout: percentText(snap()?.cpu_usage_percent) },
-      { id: "memory", label: "Memory", heading: "Memory & swap", icon: "memory", readout: mem() ? `${Math.round(mem()!.usedPercent)}%` : "—" },
+      {
+        id: "cpu",
+        label: "CPU & Thermal",
+        heading: "CPU & thermal",
+        icon: "cpu",
+        readout: percentText(snap()?.cpu_usage_percent),
+      },
+      {
+        id: "memory",
+        label: "Memory",
+        heading: "Memory & swap",
+        icon: "memory",
+        readout: mem() ? `${Math.round(mem()!.usedPercent)}%` : "—",
+      },
     ];
     if (hasGpu()) {
       items.push({
@@ -870,7 +947,12 @@ function SystemMonitorWindowContent(): NativeChild {
         readout: percentText(primaryGpu()?.utilization_percent),
       });
     }
-    items.push({ id: "storage", label: "Disk & Network", heading: "Disk & network", icon: "storage" });
+    items.push({
+      id: "storage",
+      label: "Disk & Network",
+      heading: "Disk & network",
+      icon: "storage",
+    });
     return items;
   });
 
@@ -889,8 +971,12 @@ function SystemMonitorWindowContent(): NativeChild {
     setAnimatePane(true);
   });
 
-  const activeNavIndex = createMemo(() => navItems().findIndex(item => item.id === effectiveTab()));
-  const activeNavItem = createMemo(() => navItems()[Math.max(0, activeNavIndex())] ?? navItems()[0]!);
+  const activeNavIndex = createMemo(() =>
+    navItems().findIndex((item) => item.id === effectiveTab()),
+  );
+  const activeNavItem = createMemo(
+    () => navItems()[Math.max(0, activeNavIndex())] ?? navItems()[0]!,
+  );
 
   const hardwareIdentity = createMemo(() => {
     const parts: string[] = [];
@@ -924,9 +1010,7 @@ function SystemMonitorWindowContent(): NativeChild {
             </box>
             <column class={styles.brandTextCol}>
               <text class={styles.brandTitle}>System Monitor</text>
-              <text class={styles.brandSubtitle}>
-                z-shell · telemetry
-              </text>
+              <text class={styles.brandSubtitle}>z-shell · telemetry</text>
             </column>
           </row>
 
@@ -936,8 +1020,8 @@ function SystemMonitorWindowContent(): NativeChild {
             </box>
             <column class={styles.navTrack}>
               <SlidingNavPill activeIndex={activeNavIndex} itemCount={() => navItems().length} />
-              <For each={navItems()} keyed={item => item.id}>
-                {item => {
+              <For each={navItems()} keyed={(item) => item.id}>
+                {(item) => {
                   const active = () => effectiveTab() === item().id;
                   return (
                     <Button
@@ -951,11 +1035,15 @@ function SystemMonitorWindowContent(): NativeChild {
                       <ShellIcon
                         name={item().icon}
                         size={15}
-                        color={active() ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)"}
+                        color={
+                          active()
+                            ? "var(--color-on-primary-container)"
+                            : "var(--color-on-surface-variant)"
+                        }
                       />
                       <text class={cx(styles.grow, styles.clipped)}>{item().label}</text>
                       <Show when={item().readout}>
-                        {val => (
+                        {(val) => (
                           <text
                             data-tabular="true"
                             class={styles.navReadout}
@@ -1018,34 +1106,72 @@ function SystemMonitorWindowContent(): NativeChild {
         </row>
 
         <scroll testId="sysmon-content-scroll" class={styles.contentScroll}>
-          <Switch fallback={
-            <FadeThroughPane animate={animatePane()}>
-              <OverviewPane snap={snap} history={activeHistory} timeRange={timeRange} sourceBaseline={telemetry.sourceBaseline} revision={telemetry.revision} />
-            </FadeThroughPane>
-          }>
+          <Switch
+            fallback={
+              <FadeThroughPane animate={animatePane()}>
+                <OverviewPane
+                  snap={snap}
+                  history={activeHistory}
+                  timeRange={timeRange}
+                  sourceBaseline={telemetry.sourceBaseline}
+                  revision={telemetry.revision}
+                />
+              </FadeThroughPane>
+            }
+          >
             <Match when={effectiveTab() === "overview"}>
               <FadeThroughPane animate={animatePane()}>
-                <OverviewPane snap={snap} history={activeHistory} timeRange={timeRange} sourceBaseline={telemetry.sourceBaseline} revision={telemetry.revision} />
+                <OverviewPane
+                  snap={snap}
+                  history={activeHistory}
+                  timeRange={timeRange}
+                  sourceBaseline={telemetry.sourceBaseline}
+                  revision={telemetry.revision}
+                />
               </FadeThroughPane>
             </Match>
             <Match when={effectiveTab() === "cpu"}>
               <FadeThroughPane animate={animatePane()}>
-                <CpuThermalPane snap={snap} history={activeHistory} timeRange={timeRange} sourceBaseline={telemetry.sourceBaseline} revision={telemetry.revision} />
+                <CpuThermalPane
+                  snap={snap}
+                  history={activeHistory}
+                  timeRange={timeRange}
+                  sourceBaseline={telemetry.sourceBaseline}
+                  revision={telemetry.revision}
+                />
               </FadeThroughPane>
             </Match>
             <Match when={effectiveTab() === "memory"}>
               <FadeThroughPane animate={animatePane()}>
-                <MemoryPane snap={snap} history={activeHistory} timeRange={timeRange} sourceBaseline={telemetry.sourceBaseline} revision={telemetry.revision} />
+                <MemoryPane
+                  snap={snap}
+                  history={activeHistory}
+                  timeRange={timeRange}
+                  sourceBaseline={telemetry.sourceBaseline}
+                  revision={telemetry.revision}
+                />
               </FadeThroughPane>
             </Match>
             <Match when={effectiveTab() === "gpu"}>
               <FadeThroughPane animate={animatePane()}>
-                <GpuPane snap={snap} history={activeHistory} timeRange={timeRange} sourceBaseline={telemetry.sourceBaseline} revision={telemetry.revision} />
+                <GpuPane
+                  snap={snap}
+                  history={activeHistory}
+                  timeRange={timeRange}
+                  sourceBaseline={telemetry.sourceBaseline}
+                  revision={telemetry.revision}
+                />
               </FadeThroughPane>
             </Match>
             <Match when={effectiveTab() === "storage"}>
               <FadeThroughPane animate={animatePane()}>
-                <DiskNetworkPane snap={snap} history={activeHistory} timeRange={timeRange} sourceBaseline={telemetry.sourceBaseline} revision={telemetry.revision} />
+                <DiskNetworkPane
+                  snap={snap}
+                  history={activeHistory}
+                  timeRange={timeRange}
+                  sourceBaseline={telemetry.sourceBaseline}
+                  revision={telemetry.revision}
+                />
               </FadeThroughPane>
             </Match>
           </Switch>

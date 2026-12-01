@@ -1,10 +1,5 @@
 {
-  "valid_topics": [
-    "settings",
-    "daemon.status",
-    "plugin.z-shell.ai_usage.quotas",
-    "a.b.c"
-  ],
+  "valid_topics": ["settings", "daemon.status", "plugin.z-shell.ai_usage.quotas", "a.b.c"],
   "invalid_topics": [
     "",
     ".leading",
@@ -17,11 +12,7 @@
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   ],
-  "valid_plugin_ids": [
-    "z-shell/ai-usage",
-    "me/hello",
-    "a1/b_2"
-  ],
+  "valid_plugin_ids": ["z-shell/ai-usage", "me/hello", "a1/b_2"],
   "invalid_plugin_ids": [
     "",
     "single",

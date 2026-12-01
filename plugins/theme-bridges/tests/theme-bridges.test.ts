@@ -87,7 +87,9 @@ function createThemeBusHarness(initialTheme: unknown) {
         return { result: { revision } };
       }
       default:
-        return { error: { code: "method_not_found", message: `unexpected method: ${frame.method}` } };
+        return {
+          error: { code: "method_not_found", message: `unexpected method: ${frame.method}` },
+        };
     }
   });
 
@@ -145,14 +147,20 @@ describe("z-shell/theme-bridges plugin", () => {
     let called = false;
     const plugin = createThemeBridgesPlugin(
       makeThemeBridgesHostLayer({
-        sendShojiWmTheme: () => Effect.sync(() => { called = true; }),
-        writeFileAtomic: () => Effect.sync(() => { called = true; }),
+        sendShojiWmTheme: () =>
+          Effect.sync(() => {
+            called = true;
+          }),
+        writeFileAtomic: () =>
+          Effect.sync(() => {
+            called = true;
+          }),
       }),
     );
     const ctx = createPluginContext("z-shell/theme-bridges", client, THEME_BRIDGES_DEFAULTS);
     await Effect.runPromise(
       Effect.scoped(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           yield* plugin.setup(ctx);
           const status = harness.topics.get("plugin.z-shell.theme-bridges.status")
             ?.data as ThemeBridgesStatus;
@@ -181,15 +189,24 @@ describe("z-shell/theme-bridges plugin", () => {
     const plugin = createThemeBridgesPlugin(
       makeThemeBridgesHostLayer({
         sendShojiWmTheme: (socketPath, payload) =>
-          Effect.gen(function*() {
+          Effect.gen(function* () {
             shojiRequests.push({ socket: socketPath, payload });
             if (failShoji) {
-              return yield* new BridgeFailureError({ target: socketPath, message: "shojiwm socket ENOENT" });
+              return yield* new BridgeFailureError({
+                target: socketPath,
+                message: "shojiwm socket ENOENT",
+              });
             }
           }),
         readFile: (path) => Effect.sync(() => files.get(path) ?? null),
-        writeFileAtomic: (path, content) => Effect.sync(() => { files.set(path, content); }),
-        removeFile: (path) => Effect.sync(() => { files.delete(path); }),
+        writeFileAtomic: (path, content) =>
+          Effect.sync(() => {
+            files.set(path, content);
+          }),
+        removeFile: (path) =>
+          Effect.sync(() => {
+            files.delete(path);
+          }),
       }),
     );
 
@@ -202,7 +219,7 @@ describe("z-shell/theme-bridges plugin", () => {
 
     await Effect.runPromise(
       Effect.scoped(
-        Effect.gen(function*() {
+        Effect.gen(function* () {
           yield* plugin.setup(ctx);
 
           // ShojiWM failed, yet Zen Browser still applied cleanly and preserved original backup!
@@ -211,7 +228,9 @@ describe("z-shell/theme-bridges plugin", () => {
           expect(status1.shojiwm.state).toBe("error");
           expect(status1.shojiwm.message).toContain("ENOENT");
           expect(status1.zenBrowser.state).toBe("applied");
-          expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toContain("--zen-primary-color: #d0bcff;");
+          expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toContain(
+            "--zen-primary-color: #d0bcff;",
+          );
           expect(files.has("/tmp/zen-profile/chrome/z-shell-theme-recovery.json")).toBe(true);
 
           // Recover ShojiWM and push live theme update -> both bridges apply!
@@ -228,27 +247,38 @@ describe("z-shell/theme-bridges plugin", () => {
           expect(shojiRequests.at(-1)?.payload.method).toBe("theme.set");
           expect(shojiRequests.at(-1)?.payload.params.mode).toBe("light");
           expect(status2.zenBrowser.state).toBe("applied");
-          expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toContain("--zen-primary-color: #6750a4;");
+          expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toContain(
+            "--zen-primary-color: #6750a4;",
+          );
 
           // Simulate external user edit to userChrome.css -> reapply must detect conflict and refuse clobber!
           const customUserCss = "/* manual edit by user */\n";
           files.set("/tmp/zen-profile/chrome/userChrome.css", customUserCss);
-          const conflictReply = yield* harness.dispatchCommand("plugin.z-shell.theme-bridges.reapply");
+          const conflictReply = yield* harness.dispatchCommand(
+            "plugin.z-shell.theme-bridges.reapply",
+          );
           const conflictStatus = conflictReply.data as ThemeBridgesStatus;
           expect(conflictStatus.zenBrowser.state).toBe("conflict");
           expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toBe(customUserCss);
 
           // Non-forced revert also refuses to overwrite externally edited file!
-          const blockedRevert = yield* harness.dispatchCommand("plugin.z-shell.theme-bridges.revert");
+          const blockedRevert = yield* harness.dispatchCommand(
+            "plugin.z-shell.theme-bridges.revert",
+          );
           expect((blockedRevert.data as ThemeBridgesStatus).zenBrowser.state).toBe("conflict");
           expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toBe(customUserCss);
 
           // Forced revert restores the original pre-bridge userChrome.css and removes recovery record!
-          const forcedRevert = yield* harness.dispatchCommand("plugin.z-shell.theme-bridges.revert", {
-            force: true,
-          });
+          const forcedRevert = yield* harness.dispatchCommand(
+            "plugin.z-shell.theme-bridges.revert",
+            {
+              force: true,
+            },
+          );
           expect((forcedRevert.data as ThemeBridgesStatus).zenBrowser.state).toBe("reverted");
-          expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toBe("/* user original css */\n");
+          expect(files.get("/tmp/zen-profile/chrome/userChrome.css")).toBe(
+            "/* user original css */\n",
+          );
           expect(files.has("/tmp/zen-profile/chrome/z-shell-theme-recovery.json")).toBe(false);
         }),
       ),

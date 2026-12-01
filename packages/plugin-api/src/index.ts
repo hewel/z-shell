@@ -115,7 +115,11 @@ export interface EntryInstanceScope {
 }
 
 /** Numbers retain their original KDL spelling, including values outside JS's exact range. */
-export type KdlValueAst = string | boolean | null | { readonly kind: "number"; readonly raw: string };
+export type KdlValueAst =
+  | string
+  | boolean
+  | null
+  | { readonly kind: "number"; readonly raw: string };
 
 export interface KdlEntryAst {
   readonly name: string | null;
@@ -214,8 +218,9 @@ export type {
  * Scoped Effect plugin runtime handle: omits raw `ZShellClient` so plugins interact only through
  * namespace-prefixed, `Scope`-managed operations whose Bus registrations clean up automatically.
  */
-export interface PluginContext<TConfig extends Record<string, unknown> = Record<string, unknown>>
-  extends Omit<PluginRuntimeHooks, "approvedBusPermissions"> {
+export interface PluginContext<
+  TConfig extends Record<string, unknown> = Record<string, unknown>,
+> extends Omit<PluginRuntimeHooks, "approvedBusPermissions"> {
   readonly pluginId: string;
   readonly config: Readonly<TConfig>;
   readonly instance?: EntryInstanceScope;
@@ -226,8 +231,15 @@ export interface PluginContext<TConfig extends Record<string, unknown> = Record<
   registerTopic(
     subtopic: string,
     initial: unknown,
-  ): Effect.Effect<{ readonly topic_instance_id: number; readonly revision: number }, BusError, Scope.Scope>;
-  publishTopic(subtopic: string, data: unknown): Effect.Effect<{ readonly revision: number }, BusError>;
+  ): Effect.Effect<
+    { readonly topic_instance_id: number; readonly revision: number },
+    BusError,
+    Scope.Scope
+  >;
+  publishTopic(
+    subtopic: string,
+    data: unknown,
+  ): Effect.Effect<{ readonly revision: number }, BusError>;
   registerCommand<E = never, R = never>(
     subcommand: string,
     description: string,
@@ -243,7 +255,10 @@ export interface PluginContext<TConfig extends Record<string, unknown> = Record<
     args?: readonly string[],
     payload?: unknown,
   ): Effect.Effect<CommandInvokeResult, BusError>;
-  acquireInhibitor(scope: InhibitorScope, reason: string): Effect.Effect<{ readonly cookie: number }, BusError>;
+  acquireInhibitor(
+    scope: InhibitorScope,
+    reason: string,
+  ): Effect.Effect<{ readonly cookie: number }, BusError>;
   releaseInhibitor(cookie: number): Effect.Effect<void, BusError>;
 }
 
@@ -320,11 +335,7 @@ export function pluginCommandName(pluginId: string, subcommand: string): string 
 }
 
 /** Validates manifest identifiers and returns a deeply frozen [`PluginDefinition`]. */
-export function definePlugin<
-  TConfig extends Record<string, unknown>,
-  E = Error,
-  R = never,
->(
+export function definePlugin<TConfig extends Record<string, unknown>, E = Error, R = never>(
   definition: PluginDefinition<TConfig, E, R>,
 ): PluginDefinition<TConfig, E, R> {
   const { manifest } = definition;
@@ -370,7 +381,8 @@ export function createPluginContext<TConfig extends Record<string, unknown>>(
   }
   const config = Object.freeze({ ...defaults, ...overrides }) as Readonly<TConfig>;
   const { approvedBusPermissions, registerDisplayPowerProvider, ...runtimeHooks } = hooks ?? {};
-  const launcherEntries = approvedBusPermissions && new Set(approvedBusPermissions.launcherProviders);
+  const launcherEntries =
+    approvedBusPermissions && new Set(approvedBusPermissions.launcherProviders);
   const ctxBase: PluginContext<TConfig> = {
     pluginId,
     config,
@@ -378,9 +390,15 @@ export function createPluginContext<TConfig extends Record<string, unknown>>(
     ...runtimeHooks,
     ...(registerDisplayPowerProvider
       ? {
-          registerDisplayPowerProvider<E = never, R = never>(handler: EffectDisplayPowerHandler<E, R>) {
+          registerDisplayPowerProvider<E = never, R = never>(
+            handler: EffectDisplayPowerHandler<E, R>,
+          ) {
             if (approvedBusPermissions && approvedBusPermissions.displayPower !== true) {
-              return Effect.fail(new PluginPermissionError({ message: `Display power provider is not approved: ${pluginId}` }));
+              return Effect.fail(
+                new PluginPermissionError({
+                  message: `Display power provider is not approved: ${pluginId}`,
+                }),
+              );
             }
             return registerDisplayPowerProvider(handler);
           },
@@ -405,16 +423,22 @@ export function createPluginContext<TConfig extends Record<string, unknown>>(
       return Effect.try({
         try: () => pluginCommandName(pluginId, subcommand),
         catch: toBusError,
-      }).pipe(Effect.flatMap((name) => registerCommandScoped(client, name, description, handler, pluginId)));
+      }).pipe(
+        Effect.flatMap((name) =>
+          registerCommandScoped(client, name, description, handler, pluginId),
+        ),
+      );
     },
     registerLauncherProvider(entryName, handlers, prefix = "") {
-      return Effect.gen(function*() {
+      return Effect.gen(function* () {
         const entryId = yield* Effect.try({
           try: () => formatPluginEntryId(pluginId, entryName),
           catch: toBusError,
         });
         if (launcherEntries && !launcherEntries.has(entryId)) {
-          return yield* new PluginPermissionError({ message: `Launcher provider is not approved: ${entryId}` });
+          return yield* new PluginPermissionError({
+            message: `Launcher provider is not approved: ${entryId}`,
+          });
         }
         yield* registerLauncherProviderScoped(client, entryId, prefix, handlers);
       });

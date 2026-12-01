@@ -1,7 +1,31 @@
-import { Button, For, Match, Show, Switch, TextField, createMemo, createSignal, cx, type Accessor, type NativeChild } from "@hewel/zgui";
-import { M3Button, M3CardAction, M3Collapsible, M3InteractiveCard, M3Switch } from "@z-shell/sdk/primitives";
+import {
+  Button,
+  For,
+  Match,
+  Show,
+  Switch,
+  TextField,
+  createMemo,
+  createSignal,
+  cx,
+  type Accessor,
+  type NativeChild,
+} from "@hewel/zgui";
+import {
+  M3Button,
+  M3CardAction,
+  M3Collapsible,
+  M3InteractiveCard,
+  M3Switch,
+} from "@z-shell/sdk/primitives";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
-import { SPRING_EPSILON, createEnterProgress, createM3Spring, sharedAxisXStyle, useMotionScheme } from "../motion.ts";
+import {
+  SPRING_EPSILON,
+  createEnterProgress,
+  createM3Spring,
+  sharedAxisXStyle,
+  useMotionScheme,
+} from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import { PANEL_MAX_HEIGHTS, type AudioDevice, type BluetoothDevice } from "../topics.ts";
 import { BatteryPowerContent } from "./BatteryPanel.tsx";
@@ -11,13 +35,19 @@ import styles from "./QuickSettingsSubpages.module.css";
 type Subpage = Exclude<QuickSettingsPage, "main">;
 
 const titles: Record<Exclude<Subpage, "battery">, string> = {
-  wifi: "Network", bluetooth: "Bluetooth", sound: "Sound",
+  wifi: "Network",
+  bluetooth: "Bluetooth",
+  sound: "Sound",
 };
 const primary = "var(--color-primary)";
 const muted = "var(--color-on-surface-variant)";
 const selectedInk = "var(--color-on-primary-container)";
 
-export function QuickSettingsScroll(props: { testId?: string | null; label: string; children: NativeChild }): NativeChild {
+export function QuickSettingsScroll(props: {
+  testId?: string | null;
+  label: string;
+  children: NativeChild;
+}): NativeChild {
   return (
     <scroll
       testId={props.testId ?? null}
@@ -62,8 +92,13 @@ export function QuickSettingsIconButton(props: {
 }
 
 function Action(props: {
-  label: string; testId?: string; ariaLabel?: string; active?: boolean; disabled?: boolean;
-  checked?: boolean; onClick: () => void;
+  label: string;
+  testId?: string;
+  ariaLabel?: string;
+  active?: boolean;
+  disabled?: boolean;
+  checked?: boolean;
+  onClick: () => void;
 }): NativeChild {
   return (
     <M3Button
@@ -80,7 +115,12 @@ function Action(props: {
   );
 }
 
-function Toggle(props: { label: string; checked: boolean; disabled?: boolean; onClick: () => void }): NativeChild {
+function Toggle(props: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}): NativeChild {
   return (
     <row class={cx(styles.row, styles.toggleRow)}>
       <text class={styles.toggleLabel}>{props.label}</text>
@@ -97,21 +137,43 @@ function Toggle(props: { label: string; checked: boolean; disabled?: boolean; on
 function Section(props: { title: string; children: NativeChild }): NativeChild {
   return (
     <column class={styles.card}>
-      <text role="heading" class={styles.sectionTitle}>{props.title}</text>
+      <text role="heading" class={styles.sectionTitle}>
+        {props.title}
+      </text>
       {props.children}
     </column>
   );
 }
 
-function Page(props: { page: Exclude<Subpage, "battery">; onBack: () => void; controls?: NativeChild; scanning?: boolean; outgoing?: boolean | undefined; children: NativeChild }): NativeChild {
+function Page(props: {
+  page: Exclude<Subpage, "battery">;
+  onBack: () => void;
+  controls?: NativeChild;
+  scanning?: boolean;
+  outgoing?: boolean | undefined;
+  children: NativeChild;
+}): NativeChild {
   const scheme = useMotionScheme();
   const enter = createEnterProgress("defaultSpatial", { scheme });
   return (
-    <QuickSettingsScroll testId={props.outgoing ? null : `qs-page-${props.page}`} label={titles[props.page]}>
-      <column class={styles.pageBody} style={props.outgoing ? undefined : sharedAxisXStyle(enter(), 1, scheme() === "reduced")}>
+    <QuickSettingsScroll
+      testId={props.outgoing ? null : `qs-page-${props.page}`}
+      label={titles[props.page]}
+    >
+      <column
+        class={styles.pageBody}
+        style={props.outgoing ? undefined : sharedAxisXStyle(enter(), 1, scheme() === "reduced")}
+      >
         <row class={styles.row}>
-          <QuickSettingsIconButton testId={props.outgoing ? undefined : "qs-back"} label="Back" icon="arrowLeft" onClick={props.onBack} />
-          <text role="heading" class={cx(styles.grow, styles.clipped, styles.pageTitle)}>{titles[props.page]}</text>
+          <QuickSettingsIconButton
+            testId={props.outgoing ? undefined : "qs-back"}
+            label="Back"
+            icon="arrowLeft"
+            onClick={props.onBack}
+          />
+          <text role="heading" class={cx(styles.grow, styles.clipped, styles.pageTitle)}>
+            {titles[props.page]}
+          </text>
           {props.controls}
         </row>
         <Show when={props.scanning}>
@@ -125,19 +187,29 @@ function Page(props: { page: Exclude<Subpage, "battery">; onBack: () => void; co
   );
 }
 
-function BatterySubpage(props: { onBack: () => void; outgoing?: boolean | undefined }): NativeChild {
+function BatterySubpage(props: {
+  onBack: () => void;
+  outgoing?: boolean | undefined;
+}): NativeChild {
   const scheme = useMotionScheme();
   const enter = createEnterProgress("defaultSpatial", { scheme });
   return (
     <QuickSettingsScroll testId={props.outgoing ? null : "qs-page-battery"} label="Battery & power">
-      <column class={styles.batteryPageBody} style={props.outgoing ? undefined : sharedAxisXStyle(enter(), 1, scheme() === "reduced")}>
+      <column
+        class={styles.batteryPageBody}
+        style={props.outgoing ? undefined : sharedAxisXStyle(enter(), 1, scheme() === "reduced")}
+      >
         <BatteryPowerContent onBack={props.onBack} />
       </column>
     </QuickSettingsScroll>
   );
 }
 
-function WifiPassword(props: { ssid: string; onCancel: () => void; onConnect: (password: string) => void }): NativeChild {
+function WifiPassword(props: {
+  ssid: string;
+  onCancel: () => void;
+  onConnect: (password: string) => void;
+}): NativeChild {
   const [password, setPassword] = createSignal("");
   const connect = () => {
     if (!password()) return;
@@ -152,12 +224,24 @@ function WifiPassword(props: { ssid: string; onCancel: () => void; onConnect: (p
         ariaLabel={`Password for ${props.ssid}`}
         placeholder="Wi-Fi password"
         value={password()}
-        onInput={event => setPassword(event.value)}
+        onInput={(event) => setPassword(event.value)}
         class={styles.passwordInput}
       />
       <row class={cx(styles.row, styles.passwordActions)}>
-        <Action label="Cancel" onClick={() => { setPassword(""); props.onCancel(); }} />
-        <Action testId="wifi-password-connect" label="Connect" active disabled={!password()} onClick={connect} />
+        <Action
+          label="Cancel"
+          onClick={() => {
+            setPassword("");
+            props.onCancel();
+          }}
+        />
+        <Action
+          testId="wifi-password-connect"
+          label="Connect"
+          active
+          disabled={!password()}
+          onClick={connect}
+        />
       </row>
     </column>
   );
@@ -165,7 +249,10 @@ function WifiPassword(props: { ssid: string; onCancel: () => void; onConnect: (p
 
 function WifiExpandChevron(props: { readonly open: boolean }): NativeChild {
   const scheme = useMotionScheme();
-  const deg = createM3Spring(() => (props.open ? 180 : 0), "fastSpatial", { scheme, epsilon: SPRING_EPSILON.deg });
+  const deg = createM3Spring(() => (props.open ? 180 : 0), "fastSpatial", {
+    scheme,
+    epsilon: SPRING_EPSILON.deg,
+  });
   return (
     <box
       ariaHidden
@@ -183,28 +270,41 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
   const ethernet = () => network.data()?.ethernet ?? [];
   const activeVpn = () => network.data()?.vpn ?? [];
   const availableVpnProfiles = createMemo(() => {
-    const activeIds = new Set(activeVpn().map(item => item.profile_id));
-    return (network.data()?.vpn_profiles ?? []).filter(prof => !activeIds.has(prof.id));
+    const activeIds = new Set(activeVpn().map((item) => item.profile_id));
+    return (network.data()?.vpn_profiles ?? []).filter((prof) => !activeIds.has(prof.id));
   });
   const enabled = () => wifi()?.enabled ?? false;
   const [selectedAp, setSelectedAp] = createSignal<string>();
   return (
-    <Page page="wifi" onBack={props.onBack} outgoing={props.outgoing} scanning={wifi()?.scanning ?? false} controls={
-      <>
-        <Toggle label="Wi-Fi" checked={enabled()} disabled={!network.data()?.available || !wifi()?.hardware_enabled}
-          onClick={() => {
-            setSelectedAp(undefined);
-            void invokePublic("network.wifi.set-enabled", { enabled: !enabled() });
-          }} />
-        <Action testId="wifi-scan" label={wifi()?.scanning ? "Scanning…" : "Scan"}
-          disabled={!enabled() || !wifi()?.devices.length || (wifi()?.scanning ?? false)}
-          onClick={() => void invokePublic("network.wifi.scan", {})} />
-      </>
-    }>
+    <Page
+      page="wifi"
+      onBack={props.onBack}
+      outgoing={props.outgoing}
+      scanning={wifi()?.scanning ?? false}
+      controls={
+        <>
+          <Toggle
+            label="Wi-Fi"
+            checked={enabled()}
+            disabled={!network.data()?.available || !wifi()?.hardware_enabled}
+            onClick={() => {
+              setSelectedAp(undefined);
+              void invokePublic("network.wifi.set-enabled", { enabled: !enabled() });
+            }}
+          />
+          <Action
+            testId="wifi-scan"
+            label={wifi()?.scanning ? "Scanning…" : "Scan"}
+            disabled={!enabled() || !wifi()?.devices.length || (wifi()?.scanning ?? false)}
+            onClick={() => void invokePublic("network.wifi.scan", {})}
+          />
+        </>
+      }
+    >
       <Show when={ethernet().length > 0}>
         <Section title="Wired">
-          <For each={ethernet()} keyed={device => device.id}>
-            {device => {
+          <For each={ethernet()} keyed={(device) => device.id}>
+            {(device) => {
               const active = () => device().active_connection;
               const connected = () => Boolean(active());
               const summaryParts = () => {
@@ -225,39 +325,61 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                 <Show
                   when={connected()}
                   fallback={
-                    <row testId={props.outgoing ? null : `net-eth-${device().interface}`} class={cx(styles.itemCard, styles.row)}>
-                      <ShellIcon name="ethernet" size={18} color={device().carrier ? primary : muted} />
+                    <row
+                      testId={props.outgoing ? null : `net-eth-${device().interface}`}
+                      class={cx(styles.itemCard, styles.row)}
+                    >
+                      <ShellIcon
+                        name="ethernet"
+                        size={18}
+                        color={device().carrier ? primary : muted}
+                      />
                       <column class={cx(styles.grow, styles.itemTextCol)}>
-                        <text class={cx(styles.clipped, styles.itemTitle)}>{device().interface}</text>
+                        <text class={cx(styles.clipped, styles.itemTitle)}>
+                          {device().interface}
+                        </text>
                         <text class={cx(styles.clipped, styles.detail)}>{summaryParts()}</text>
                       </column>
                       <Show when={device().carrier}>
                         <Action
-                          {...(props.outgoing ? {} : { testId: `net-eth-connect-${device().interface}` })}
+                          {...(props.outgoing
+                            ? {}
+                            : { testId: `net-eth-connect-${device().interface}` })}
                           label="Connect"
-                          onClick={() => void invokePublic("network.ethernet.connect", {
-                            device_id: device().id,
-                            ...(preferredProfile() ? { profile_id: preferredProfile()!.id } : {}),
-                          })}
+                          onClick={() =>
+                            void invokePublic("network.ethernet.connect", {
+                              device_id: device().id,
+                              ...(preferredProfile() ? { profile_id: preferredProfile()!.id } : {}),
+                            })
+                          }
                         />
                       </Show>
                     </row>
                   }
                 >
-                  <row testId={props.outgoing ? null : `net-eth-${device().interface}`} class={cx(styles.row, styles.connectedRow)}>
+                  <row
+                    testId={props.outgoing ? null : `net-eth-${device().interface}`}
+                    class={cx(styles.row, styles.connectedRow)}
+                  >
                     <ShellIcon name="ethernet" size={18} color={selectedInk} />
                     <column class={cx(styles.grow, styles.itemTextCol)}>
-                      <text class={cx(styles.clipped, styles.connectedTitle)}>{active()?.name || device().interface}</text>
+                      <text class={cx(styles.clipped, styles.connectedTitle)}>
+                        {active()?.name || device().interface}
+                      </text>
                       <text class={cx(styles.clipped, styles.connectedSub)}>{summaryParts()}</text>
                     </column>
                     <QuickSettingsIconButton
-                      testId={props.outgoing ? undefined : `net-eth-disconnect-${device().interface}`}
+                      testId={
+                        props.outgoing ? undefined : `net-eth-disconnect-${device().interface}`
+                      }
                       label="Disconnect"
                       icon="linkOff"
                       size={30}
                       tone="accent-subtle"
                       color={selectedInk}
-                      onClick={() => void invokePublic("network.ethernet.disconnect", { device_id: device().id })}
+                      onClick={() =>
+                        void invokePublic("network.ethernet.disconnect", { device_id: device().id })
+                      }
                     />
                   </row>
                 </Show>
@@ -268,9 +390,12 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
       </Show>
       <Show when={activeVpn().length > 0 || availableVpnProfiles().length > 0}>
         <Section title="VPN">
-          <For each={activeVpn()} keyed={conn => conn.id}>
-            {conn => (
-              <row testId={props.outgoing ? null : `net-vpn-active-${conn().profile_id}`} class={cx(styles.row, styles.vpnActiveRow)}>
+          <For each={activeVpn()} keyed={(conn) => conn.id}>
+            {(conn) => (
+              <row
+                testId={props.outgoing ? null : `net-vpn-active-${conn().profile_id}`}
+                class={cx(styles.row, styles.vpnActiveRow)}
+              >
                 <ShellIcon name="shield" size={18} color={selectedInk} />
                 <column class={cx(styles.grow, styles.itemTextCol)}>
                   <text class={cx(styles.clipped, styles.connectedTitle)}>{conn().name}</text>
@@ -287,24 +412,47 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
               </row>
             )}
           </For>
-          <For each={availableVpnProfiles()} keyed={prof => prof.id}>
-            {prof => (
-              <row testId={props.outgoing ? null : `net-vpn-profile-${prof().id}`} class={cx(styles.itemCard, styles.row)}>
+          <For each={availableVpnProfiles()} keyed={(prof) => prof.id}>
+            {(prof) => (
+              <row
+                testId={props.outgoing ? null : `net-vpn-profile-${prof().id}`}
+                class={cx(styles.itemCard, styles.row)}
+              >
                 <ShellIcon name="shield" size={18} color={primary} />
                 <column class={cx(styles.grow, styles.itemTextCol)}>
                   <text class={styles.clipped}>{prof().name}</text>
-                  <text class={cx(styles.clipped, styles.detail)}>{prof().kind === "wireguard" ? "WireGuard" : "VPN"}</text>
+                  <text class={cx(styles.clipped, styles.detail)}>
+                    {prof().kind === "wireguard" ? "WireGuard" : "VPN"}
+                  </text>
                 </column>
-                <Action label="Connect" onClick={() => void invokePublic("network.vpn.connect", { profile_id: prof().id })} />
+                <Action
+                  label="Connect"
+                  onClick={() =>
+                    void invokePublic("network.vpn.connect", { profile_id: prof().id })
+                  }
+                />
               </row>
             )}
           </For>
         </Section>
       </Show>
-      <Show when={enabled()} fallback={<text class={cx(styles.clipped, styles.detail)}>{network.data()?.available ? "Wi-Fi is off" : "Wi-Fi is unavailable"}</text>}>
-        <For each={wifi()?.devices} keyed={device => device.id} fallback={<text class={cx(styles.clipped, styles.detail)}>No Wi-Fi adapters</text>}>
-          {device => {
-            const active = createMemo(() => device().access_points.find(ap => ap.id === device().active_ap_id));
+      <Show
+        when={enabled()}
+        fallback={
+          <text class={cx(styles.clipped, styles.detail)}>
+            {network.data()?.available ? "Wi-Fi is off" : "Wi-Fi is unavailable"}
+          </text>
+        }
+      >
+        <For
+          each={wifi()?.devices}
+          keyed={(device) => device.id}
+          fallback={<text class={cx(styles.clipped, styles.detail)}>No Wi-Fi adapters</text>}
+        >
+          {(device) => {
+            const active = createMemo(() =>
+              device().access_points.find((ap) => ap.id === device().active_ap_id),
+            );
             return (
               <>
                 <Show when={active() || device().active_connection}>
@@ -312,27 +460,52 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                     <row class={cx(styles.row, styles.connectedRow)}>
                       <ShellIcon name="wifi" size={18} color={selectedInk} />
                       <column class={cx(styles.grow, styles.itemTextCol)}>
-                        <text class={cx(styles.clipped, styles.connectedTitle)}>{active()?.ssid || device().active_connection?.name || "Hidden network"}</text>
+                        <text class={cx(styles.clipped, styles.connectedTitle)}>
+                          {active()?.ssid || device().active_connection?.name || "Hidden network"}
+                        </text>
                         <text class={cx(styles.clipped, styles.connectedSub)}>Connected</text>
                       </column>
-                      <QuickSettingsIconButton label="Disconnect" icon="linkOff" size={30}
-                        tone="accent-subtle" color={selectedInk}
-                        onClick={() => void invokePublic("network.wifi.disconnect", { device_id: device().id })} />
+                      <QuickSettingsIconButton
+                        label="Disconnect"
+                        icon="linkOff"
+                        size={30}
+                        tone="accent-subtle"
+                        color={selectedInk}
+                        onClick={() =>
+                          void invokePublic("network.wifi.disconnect", { device_id: device().id })
+                        }
+                      />
                     </row>
                   </Section>
                 </Show>
-                <Section title={(wifi()?.devices.length ?? 0) > 1 ? `Available networks · ${device().interface}` : "Available networks"}>
-                  <For each={device().access_points.filter(ap => ap.id !== device().active_ap_id)} keyed={ap => ap.id}
-                    fallback={<text class={cx(styles.clipped, styles.detail)}>No access points found</text>}>
-                    {ap => {
+                <Section
+                  title={
+                    (wifi()?.devices.length ?? 0) > 1
+                      ? `Available networks · ${device().interface}`
+                      : "Available networks"
+                  }
+                >
+                  <For
+                    each={device().access_points.filter((ap) => ap.id !== device().active_ap_id)}
+                    keyed={(ap) => ap.id}
+                    fallback={
+                      <text class={cx(styles.clipped, styles.detail)}>No access points found</text>
+                    }
+                  >
+                    {(ap) => {
                       const ssid = () => ap().ssid || "Hidden network";
-                      const needsPassword = () => ap().security === "wpa_psk" || ap().security === "wpa_sae";
-                      const requiresProfile = () => ap().security === "enterprise" || ap().security === "unsupported";
+                      const needsPassword = () =>
+                        ap().security === "wpa_psk" || ap().security === "wpa_sae";
+                      const requiresProfile = () =>
+                        ap().security === "enterprise" || ap().security === "unsupported";
                       const savedProfile = () => {
                         if (!requiresProfile()) return undefined;
                         const ssidBytes = ap().ssid_bytes;
-                        return wifi()?.profiles.find(profile => profile.ssid_bytes.length === ssidBytes.length
-                          && profile.ssid_bytes.every((byte, index) => byte === ssidBytes[index]));
+                        return wifi()?.profiles.find(
+                          (profile) =>
+                            profile.ssid_bytes.length === ssidBytes.length &&
+                            profile.ssid_bytes.every((byte, index) => byte === ssidBytes[index]),
+                        );
                       };
                       return (
                         <>
@@ -344,34 +517,59 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                             onClick={() => {
                               const target = { device_id: device().id, ap_id: ap().id };
                               if (needsPassword()) {
-                                setSelectedAp(current => (current === target.ap_id ? undefined : target.ap_id));
+                                setSelectedAp((current) =>
+                                  current === target.ap_id ? undefined : target.ap_id,
+                                );
                               } else {
                                 setSelectedAp(undefined);
                                 const profile = savedProfile();
-                                void invokePublic("network.wifi.connect", profile ? { ...target, profile_id: profile.id } : target);
+                                void invokePublic(
+                                  "network.wifi.connect",
+                                  profile ? { ...target, profile_id: profile.id } : target,
+                                );
                               }
                             }}
                             class={cx(styles.itemCard, styles.row)}
                           >
-                            <ShellIcon name={ap().security === "open" ? "wifi" : "wifiLock"} size={18} color={primary} />
+                            <ShellIcon
+                              name={ap().security === "open" ? "wifi" : "wifiLock"}
+                              size={18}
+                              color={primary}
+                            />
                             <column class={cx(styles.grow, styles.itemTextCol)}>
                               <text class={styles.clipped}>{ssid()}</text>
                               <text class={cx(styles.clipped, styles.detail)}>
-                                {requiresProfile() && !savedProfile() ? `${ap().security} · Saved profile required` : `Click to connect · ${ap().security}`}
+                                {requiresProfile() && !savedProfile()
+                                  ? `${ap().security} · Saved profile required`
+                                  : `Click to connect · ${ap().security}`}
                               </text>
                             </column>
-                            <text data-tabular="true" class={cx(styles.monoPercent, styles.monoPercentMuted)}>
+                            <text
+                              data-tabular="true"
+                              class={cx(styles.monoPercent, styles.monoPercentMuted)}
+                            >
                               {ap().strength}%
                             </text>
                             <Show when={needsPassword()}>
                               <WifiExpandChevron open={selectedAp() === ap().id} />
                             </Show>
                           </Button>
-                          <M3Collapsible open={needsPassword() && selectedAp() === ap().id} estimatedHeight={104}>
-                            <WifiPassword ssid={ssid()} onCancel={() => setSelectedAp(undefined)} onConnect={password => {
-                              void invokeHost("network.wifi.connect", { device_id: device().id, ap_id: ap().id, password });
-                              setSelectedAp(undefined);
-                            }} />
+                          <M3Collapsible
+                            open={needsPassword() && selectedAp() === ap().id}
+                            estimatedHeight={104}
+                          >
+                            <WifiPassword
+                              ssid={ssid()}
+                              onCancel={() => setSelectedAp(undefined)}
+                              onConnect={(password) => {
+                                void invokeHost("network.wifi.connect", {
+                                  device_id: device().id,
+                                  ap_id: ap().id,
+                                  password,
+                                });
+                                setSelectedAp(undefined);
+                              }}
+                            />
                           </M3Collapsible>
                         </>
                       );
@@ -389,16 +587,34 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
 
 function BluetoothDeviceRow(props: { dev: Accessor<BluetoothDevice> }): NativeChild {
   const { bluetooth, invokePublic } = useShellStore();
-  const powered = () => bluetooth.data()?.adapters.some(candidate => candidate.path === props.dev().adapter && candidate.powered);
-  const deviceAction = (action: string) => { void invokePublic(`bluetooth.${action}`, { device: props.dev().path }); };
+  const powered = () =>
+    bluetooth
+      .data()
+      ?.adapters.some((candidate) => candidate.path === props.dev().adapter && candidate.powered);
+  const deviceAction = (action: string) => {
+    void invokePublic(`bluetooth.${action}`, { device: props.dev().path });
+  };
   return (
-    <column testId={`bt-dev-${props.dev().address}`} class={styles.btCard} data-connected={props.dev().connected ? "true" : "false"}>
+    <column
+      testId={`bt-dev-${props.dev().address}`}
+      class={styles.btCard}
+      data-connected={props.dev().connected ? "true" : "false"}
+    >
       <row class={styles.row}>
         <ShellIcon name="bluetooth" size={18} color={props.dev().connected ? selectedInk : muted} />
         <column class={cx(styles.grow, styles.itemTextCol)}>
-          <text class={cx(styles.clipped, styles.connectedTitle)}>{props.dev().name || props.dev().address}</text>
-          <text class={cx(styles.clipped, styles.btSub)} data-connected={props.dev().connected ? "true" : "false"}>
-            {props.dev().connected ? "Connected" : props.dev().paired ? "Click to connect" : "Click to pair"}
+          <text class={cx(styles.clipped, styles.connectedTitle)}>
+            {props.dev().name || props.dev().address}
+          </text>
+          <text
+            class={cx(styles.clipped, styles.btSub)}
+            data-connected={props.dev().connected ? "true" : "false"}
+          >
+            {props.dev().connected
+              ? "Connected"
+              : props.dev().paired
+                ? "Click to connect"
+                : "Click to pair"}
           </text>
         </column>
         <Show when={props.dev().battery != null}>
@@ -407,15 +623,23 @@ function BluetoothDeviceRow(props: { dev: Accessor<BluetoothDevice> }): NativeCh
           </text>
         </Show>
         <Show when={props.dev().connected}>
-          <QuickSettingsIconButton label="Disconnect" icon="linkOff" size={30}
-            tone="accent-subtle" color={selectedInk}
-            disabled={!powered()} onClick={() => deviceAction("disconnect")} />
+          <QuickSettingsIconButton
+            label="Disconnect"
+            icon="linkOff"
+            size={30}
+            tone="accent-subtle"
+            color={selectedInk}
+            disabled={!powered()}
+            onClick={() => deviceAction("disconnect")}
+          />
         </Show>
       </row>
       <Show when={!props.dev().connected}>
         <row class={styles.btActions}>
           <Action label="Connect" disabled={!powered()} onClick={() => deviceAction("connect")} />
-          <Show when={!props.dev().paired}><Action label="Pair" disabled={!powered()} onClick={() => deviceAction("pair")} /></Show>
+          <Show when={!props.dev().paired}>
+            <Action label="Pair" disabled={!powered()} onClick={() => deviceAction("pair")} />
+          </Show>
           <Action label="Remove" onClick={() => deviceAction("remove")} />
         </row>
       </Show>
@@ -427,33 +651,68 @@ function BluetoothPage(props: { onBack: () => void; outgoing?: boolean | undefin
   const { bluetooth, invokePublic } = useShellStore();
   const adapter = () => bluetooth.data()?.adapters[0];
   const devices = () => bluetooth.data()?.devices ?? [];
-  const pairedDevices = createMemo(() => devices().filter(device => device.connected || device.paired));
-  const availableDevices = createMemo(() => devices().filter(device => !device.connected && !device.paired));
+  const pairedDevices = createMemo(() =>
+    devices().filter((device) => device.connected || device.paired),
+  );
+  const availableDevices = createMemo(() =>
+    devices().filter((device) => !device.connected && !device.paired),
+  );
 
   return (
-    <Page page="bluetooth" onBack={props.onBack} outgoing={props.outgoing} scanning={adapter()?.discovering ?? false} controls={
-      <>
-        <Toggle label="Bluetooth" checked={adapter()?.powered ?? false} disabled={!adapter()} onClick={() => {
-          const device = adapter();
-          if (device) void invokePublic("bluetooth.set-power", { adapter: device.path, powered: !device.powered });
-        }} />
-        <Action label={adapter()?.discovering ? "Stop scan" : "Scan"} checked={adapter()?.discovering ?? false}
-          active={adapter()?.discovering ?? false} disabled={!adapter()?.powered} onClick={() => {
-            const device = adapter();
-            if (device) void invokePublic("bluetooth.set-discovery", { adapter: device.path, discovering: !device.discovering });
-          }} />
-      </>
-    }>
+    <Page
+      page="bluetooth"
+      onBack={props.onBack}
+      outgoing={props.outgoing}
+      scanning={adapter()?.discovering ?? false}
+      controls={
+        <>
+          <Toggle
+            label="Bluetooth"
+            checked={adapter()?.powered ?? false}
+            disabled={!adapter()}
+            onClick={() => {
+              const device = adapter();
+              if (device)
+                void invokePublic("bluetooth.set-power", {
+                  adapter: device.path,
+                  powered: !device.powered,
+                });
+            }}
+          />
+          <Action
+            label={adapter()?.discovering ? "Stop scan" : "Scan"}
+            checked={adapter()?.discovering ?? false}
+            active={adapter()?.discovering ?? false}
+            disabled={!adapter()?.powered}
+            onClick={() => {
+              const device = adapter();
+              if (device)
+                void invokePublic("bluetooth.set-discovery", {
+                  adapter: device.path,
+                  discovering: !device.discovering,
+                });
+            }}
+          />
+        </>
+      }
+    >
       <Section title="Paired devices">
-        <For each={pairedDevices()} keyed={device => device.path}
-          fallback={<text class={cx(styles.clipped, styles.detail)}>{adapter() ? "No paired Bluetooth devices" : "No Bluetooth adapter"}</text>}>
-          {dev => <BluetoothDeviceRow dev={dev} />}
+        <For
+          each={pairedDevices()}
+          keyed={(device) => device.path}
+          fallback={
+            <text class={cx(styles.clipped, styles.detail)}>
+              {adapter() ? "No paired Bluetooth devices" : "No Bluetooth adapter"}
+            </text>
+          }
+        >
+          {(dev) => <BluetoothDeviceRow dev={dev} />}
         </For>
       </Section>
       <Show when={availableDevices().length > 0}>
         <Section title="Available devices">
-          <For each={availableDevices()} keyed={device => device.path}>
-            {dev => <BluetoothDeviceRow dev={dev} />}
+          <For each={availableDevices()} keyed={(device) => device.path}>
+            {(dev) => <BluetoothDeviceRow dev={dev} />}
           </For>
         </Section>
       </Show>
@@ -461,7 +720,11 @@ function BluetoothPage(props: { onBack: () => void; outgoing?: boolean | undefin
   );
 }
 
-function AudioDeviceRow(props: { device: Accessor<AudioDevice>; kind: "sink" | "source"; active: boolean }): NativeChild {
+function AudioDeviceRow(props: {
+  device: Accessor<AudioDevice>;
+  kind: "sink" | "source";
+  active: boolean;
+}): NativeChild {
   const { invokePublic } = useShellStore();
   const target = () => ({ kind: props.kind, index: props.device().index });
   const name = () => props.device().description || props.device().name;
@@ -476,8 +739,20 @@ function AudioDeviceRow(props: { device: Accessor<AudioDevice>; kind: "sink" | "
       class={cx(styles.audioCard, props.active && styles.audioCardActive)}
     >
       <row class={cx(styles.row, styles.audioHeader)}>
-        <ShellIcon name={props.kind === "sink" ? "volumeHigh" : "mic"} size={16} color={props.active ? selectedInk : muted} />
-        <text class={cx(styles.grow, styles.clipped, props.active ? styles.audioNameActive : styles.audioName)}>{name()}</text>
+        <ShellIcon
+          name={props.kind === "sink" ? "volumeHigh" : "mic"}
+          size={16}
+          color={props.active ? selectedInk : muted}
+        />
+        <text
+          class={cx(
+            styles.grow,
+            styles.clipped,
+            props.active ? styles.audioNameActive : styles.audioName,
+          )}
+        >
+          {name()}
+        </text>
       </row>
       <M3CardAction>
         <PrecisionSliderRow
@@ -488,8 +763,12 @@ function AudioDeviceRow(props: { device: Accessor<AudioDevice>; kind: "sink" | "
           value={props.device().volume * 100}
           disabled={!props.device().channels}
           showTrailingSlot={false}
-          onIconClick={() => void invokePublic("audio.set-mute", { ...target(), muted: !props.device().muted })}
-          onChange={percent => void invokePublic("audio.set-volume", { ...target(), volume: percent / 100 })}
+          onIconClick={() =>
+            void invokePublic("audio.set-mute", { ...target(), muted: !props.device().muted })
+          }
+          onChange={(percent) =>
+            void invokePublic("audio.set-volume", { ...target(), volume: percent / 100 })
+          }
         />
       </M3CardAction>
     </M3InteractiveCard>
@@ -501,20 +780,46 @@ function SoundPage(props: { onBack: () => void; outgoing?: boolean | undefined }
   return (
     <Page page="sound" onBack={props.onBack} outgoing={props.outgoing}>
       <Section title="Output Devices">
-        <For each={audio.data()?.sinks} keyed={device => device.index} fallback={<text class={cx(styles.clipped, styles.detail)}>No output devices</text>}>
-          {sink => <AudioDeviceRow device={sink} kind="sink" active={sink().name === audio.data()?.default_sink} />}
+        <For
+          each={audio.data()?.sinks}
+          keyed={(device) => device.index}
+          fallback={<text class={cx(styles.clipped, styles.detail)}>No output devices</text>}
+        >
+          {(sink) => (
+            <AudioDeviceRow
+              device={sink}
+              kind="sink"
+              active={sink().name === audio.data()?.default_sink}
+            />
+          )}
         </For>
       </Section>
       <Section title="Input Devices">
-        <For each={audio.data()?.sources} keyed={device => device.index} fallback={<text class={cx(styles.clipped, styles.detail)}>No input devices</text>}>
-          {source => <AudioDeviceRow device={source} kind="source" active={source().name === audio.data()?.default_source} />}
+        <For
+          each={audio.data()?.sources}
+          keyed={(device) => device.index}
+          fallback={<text class={cx(styles.clipped, styles.detail)}>No input devices</text>}
+        >
+          {(source) => (
+            <AudioDeviceRow
+              device={source}
+              kind="source"
+              active={source().name === audio.data()?.default_source}
+            />
+          )}
         </For>
       </Section>
       <Section title="Applications">
-        <For each={audio.data()?.sink_inputs} keyed={stream => stream.index} fallback={<text class={cx(styles.clipped, styles.detail)}>No playback streams</text>}>
-          {app => (
+        <For
+          each={audio.data()?.sink_inputs}
+          keyed={(stream) => stream.index}
+          fallback={<text class={cx(styles.clipped, styles.detail)}>No playback streams</text>}
+        >
+          {(app) => (
             <column class={styles.appStreamCard}>
-              <text class={cx(styles.clipped, styles.itemTitle)}>{app().application || app().name || "Unknown application"}</text>
+              <text class={cx(styles.clipped, styles.itemTitle)}>
+                {app().application || app().name || "Unknown application"}
+              </text>
               <PrecisionSliderRow
                 label={`${app().application || app().name || "Application"} volume`}
                 icon={app().muted ? "volumeMute" : "volumeHigh"}
@@ -522,8 +827,18 @@ function SoundPage(props: { onBack: () => void; outgoing?: boolean | undefined }
                 value={(app().volume ?? 0) * 100}
                 disabled={!app().volume_writable}
                 showTrailingSlot={false}
-                onIconClick={() => void invokePublic("audio.set-app-mute", { index: app().index, muted: !app().muted })}
-                onChange={percent => void invokePublic("audio.set-app-volume", { index: app().index, volume: percent / 100 })}
+                onIconClick={() =>
+                  void invokePublic("audio.set-app-mute", {
+                    index: app().index,
+                    muted: !app().muted,
+                  })
+                }
+                onChange={(percent) =>
+                  void invokePublic("audio.set-app-volume", {
+                    index: app().index,
+                    volume: percent / 100,
+                  })
+                }
               />
             </column>
           )}
@@ -533,13 +848,25 @@ function SoundPage(props: { onBack: () => void; outgoing?: boolean | undefined }
   );
 }
 
-export function QuickSettingsSubpage(props: { readonly page: Subpage; readonly onBack: () => void; readonly outgoing?: boolean | undefined }): NativeChild {
+export function QuickSettingsSubpage(props: {
+  readonly page: Subpage;
+  readonly onBack: () => void;
+  readonly outgoing?: boolean | undefined;
+}): NativeChild {
   return (
     <Switch>
-      <Match when={props.page === "wifi"}><WifiPage onBack={props.onBack} outgoing={props.outgoing} /></Match>
-      <Match when={props.page === "bluetooth"}><BluetoothPage onBack={props.onBack} outgoing={props.outgoing} /></Match>
-      <Match when={props.page === "sound"}><SoundPage onBack={props.onBack} outgoing={props.outgoing} /></Match>
-      <Match when={props.page === "battery"}><BatterySubpage onBack={props.onBack} outgoing={props.outgoing} /></Match>
+      <Match when={props.page === "wifi"}>
+        <WifiPage onBack={props.onBack} outgoing={props.outgoing} />
+      </Match>
+      <Match when={props.page === "bluetooth"}>
+        <BluetoothPage onBack={props.onBack} outgoing={props.outgoing} />
+      </Match>
+      <Match when={props.page === "sound"}>
+        <SoundPage onBack={props.onBack} outgoing={props.outgoing} />
+      </Match>
+      <Match when={props.page === "battery"}>
+        <BatterySubpage onBack={props.onBack} outgoing={props.outgoing} />
+      </Match>
     </Switch>
   );
 }

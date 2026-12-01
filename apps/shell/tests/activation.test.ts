@@ -229,10 +229,17 @@ describe("sanitizeActivationAppId", () => {
       const sanitized = sanitizeActivationAppId(candidate);
       expect(sanitized).toBeUndefined();
       // Passing sanitized result into real @hewel/zgui requestActivationToken must NEVER throw TypeError.
-      expect(() => requestActivationToken(sanitized ? { appId: sanitized } : undefined)).not.toThrow();
+      expect(() =>
+        requestActivationToken(sanitized ? { appId: sanitized } : undefined),
+      ).not.toThrow();
     }
 
-    for (const valid of [exact256Ascii, exact256TwoByte, exact256FourByte, "org.gnome.Nautilus.desktop"]) {
+    for (const valid of [
+      exact256Ascii,
+      exact256TwoByte,
+      exact256FourByte,
+      "org.gnome.Nautilus.desktop",
+    ]) {
       const sanitized = sanitizeActivationAppId(valid);
       expect(sanitized).toBeDefined();
       expect(() => requestActivationToken({ appId: sanitized })).not.toThrow();
@@ -287,7 +294,7 @@ describe("mintActivationToken and withActivationToken", () => {
 
     let resolvePending!: (token: string | null) => void;
     shell.nextResult = () =>
-      new Promise<string | null>(resolve => {
+      new Promise<string | null>((resolve) => {
         resolvePending = resolve;
       });
 
@@ -340,7 +347,8 @@ describe("useCapsLock reactive lock-state tracking", () => {
         new Response(child.stdout).text(),
         new Response(child.stderr).text(),
       ]);
-      if (exit !== 0) throw new Error(`reactive useCapsLock test exited ${exit}\n${stdout}${stderr}`);
+      if (exit !== 0)
+        throw new Error(`reactive useCapsLock test exited ${exit}\n${stdout}${stderr}`);
     });
   } else {
     test("replays pre-engaged Caps Lock state on SessionLockSurface mount, updates reactively on toggle, and unsubscribes on cleanup", () => {

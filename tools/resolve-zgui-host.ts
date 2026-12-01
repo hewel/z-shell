@@ -20,7 +20,8 @@ export function detectLinkedZguiRoot(rootDir: string = repoRoot): string | null 
       readonly dependencies?: Readonly<Record<string, unknown>>;
       readonly devDependencies?: Readonly<Record<string, unknown>>;
     };
-    const spec = pkg.devDependencies?.["@hewel/zgui-build"] ?? pkg.dependencies?.["@hewel/zgui-build"];
+    const spec =
+      pkg.devDependencies?.["@hewel/zgui-build"] ?? pkg.dependencies?.["@hewel/zgui-build"];
     if (typeof spec !== "string") return null;
 
     let rawPath: string | null = null;
@@ -30,7 +31,10 @@ export function detectLinkedZguiRoot(rootDir: string = repoRoot): string | null 
 
     let dir = resolve(rootDir, rawPath);
     for (let depth = 0; depth <= 3; depth++) {
-      if (existsSync(join(dir, "Cargo.toml")) && existsSync(join(dir, "crates", "zgui-host", "Cargo.toml"))) {
+      if (
+        existsSync(join(dir, "Cargo.toml")) &&
+        existsSync(join(dir, "crates", "zgui-host", "Cargo.toml"))
+      ) {
         return dir;
       }
       const parent = dirname(dir);
@@ -51,7 +55,13 @@ function resolveBuiltHost(cargoRoot: string): ResolvedZguiHost | null {
     } catch {
       continue;
     }
-    return { executable, source: "cargo", runRoot: cargoRoot, cargoRoot, abi: probeNativeHost(executable) };
+    return {
+      executable,
+      source: "cargo",
+      runRoot: cargoRoot,
+      cargoRoot,
+      abi: probeNativeHost(executable),
+    };
   }
   return null;
 }
@@ -81,7 +91,10 @@ export async function resolveZguiHost(): Promise<ResolvedZguiHost | null> {
     return await resolveNativeHost({ ...options, cwd: repoRoot, searchFrom: [cliDir] });
   } catch (error) {
     // 0.1.0 未区分错误码；仅在找不到宿主时回退，不掩盖完整性或 ABI 错误。
-    if (!(error instanceof Error) || !error.message.startsWith("Cannot locate a zgui-js zgui-host binary")) {
+    if (
+      !(error instanceof Error) ||
+      !error.message.startsWith("Cannot locate a zgui-js zgui-host binary")
+    ) {
       throw error;
     }
     return resolveBuiltHost(resolve(repoRoot, "../zgui-js"));

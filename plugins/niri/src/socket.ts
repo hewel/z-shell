@@ -12,9 +12,22 @@ export class NiriSocketError extends Data.TaggedError("NiriSocketError")<{
   readonly message: string;
 }> {}
 
-export const transforms = ["Normal", "90", "180", "270", "Flipped", "Flipped90", "Flipped180", "Flipped270"] as const;
-export type Transform = typeof transforms[number];
-export interface Mode { readonly width: number; readonly height: number; readonly refreshRate: number }
+export const transforms = [
+  "Normal",
+  "90",
+  "180",
+  "270",
+  "Flipped",
+  "Flipped90",
+  "Flipped180",
+  "Flipped270",
+] as const;
+export type Transform = (typeof transforms)[number];
+export interface Mode {
+  readonly width: number;
+  readonly height: number;
+  readonly refreshRate: number;
+}
 export interface NiriOutput {
   readonly name: string;
   readonly make?: string;
@@ -24,8 +37,12 @@ export interface NiriOutput {
   readonly currentMode: number | null;
   readonly customMode: boolean;
   readonly logical: {
-    readonly x: number; readonly y: number; readonly width: number; readonly height: number;
-    readonly scale: number; readonly transform: Transform;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly scale: number;
+    readonly transform: Transform;
   } | null;
   readonly vrrSupported: boolean;
   readonly vrrEnabled: boolean;
@@ -38,7 +55,12 @@ export interface NiriWorkspace {
   readonly active: boolean;
   readonly focused: boolean;
 }
-export interface Rect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
 export interface WindowLayout {
   readonly position: readonly [number, number] | null;
   readonly geometry: Rect | null;
@@ -52,7 +74,10 @@ export interface NiriWindow extends WindowLayout {
   readonly focused: boolean;
   readonly urgent: boolean;
 }
-export interface KeyboardLayouts { readonly names: readonly string[]; readonly currentIndex: number }
+export interface KeyboardLayouts {
+  readonly names: readonly string[];
+  readonly currentIndex: number;
+}
 export interface NiriState {
   readonly outputs: readonly NiriOutput[];
   readonly workspaces: readonly NiriWorkspace[];
@@ -80,7 +105,10 @@ type NiriAction = Record<string, object> & {
   readonly PowerOffMonitors?: Record<string, never>;
   readonly PowerOnMonitors?: Record<string, never>;
 };
-export type NiriRequest = "Outputs" | { Action: NiriAction } | { Output: { output: string; action: Record<string, object> } };
+export type NiriRequest =
+  | "Outputs"
+  | { Action: NiriAction }
+  | { Output: { output: string; action: Record<string, object> } };
 
 export interface NiriTransportService {
   readonly isAvailable: boolean;
@@ -95,9 +123,15 @@ export class NiriTransport extends Context.Service<NiriTransport, NiriTransportS
   "z-shell/plugins/niri/NiriTransport",
 ) {}
 
-interface UnixSocket { send(line: string): void; close(): void }
+interface UnixSocket {
+  send(line: string): void;
+  close(): void;
+}
 export interface NiriHost {
-  connectUnixSocket(path: string, options: { framing: "line"; onMessage(line: string): void; onClose(): void }): UnixSocket;
+  connectUnixSocket(
+    path: string,
+    options: { framing: "line"; onMessage(line: string): void; onClose(): void },
+  ): UnixSocket;
 }
 
 export function record(value: unknown): Record<string, unknown> | undefined {
@@ -117,7 +151,8 @@ function num(value: unknown): number {
   return value;
 }
 function id(value: unknown): number {
-  if (!Predicate.isNumber(value) || !Number.isSafeInteger(value) || value < 0) throw new Error("Invalid Niri ID");
+  if (!Predicate.isNumber(value) || !Number.isSafeInteger(value) || value < 0)
+    throw new Error("Invalid Niri ID");
   return value;
 }
 function text(value: unknown): string {
@@ -125,55 +160,80 @@ function text(value: unknown): string {
   return value;
 }
 export function isTransform(value: unknown): value is Transform {
-  return transforms.some(transform => transform === value);
+  return transforms.some((transform) => transform === value);
 }
 function layout(value: unknown): WindowLayout {
   if (value == null) return { position: null, geometry: null };
   const frame = object(value);
-  const position = frame.pos_in_scrolling_layout == null ? null : list(frame.pos_in_scrolling_layout);
-  const tile = frame.tile_pos_in_workspace_view == null ? null : list(frame.tile_pos_in_workspace_view);
+  const position =
+    frame.pos_in_scrolling_layout == null ? null : list(frame.pos_in_scrolling_layout);
+  const tile =
+    frame.tile_pos_in_workspace_view == null ? null : list(frame.tile_pos_in_workspace_view);
   const size = tile ? list(frame.tile_size) : null;
   return {
     position: position ? [id(position[0]), id(position[1])] : null,
-    geometry: tile && size ? { x: num(tile[0]), y: num(tile[1]), width: num(size[0]), height: num(size[1]) } : null,
+    geometry:
+      tile && size
+        ? { x: num(tile[0]), y: num(tile[1]), width: num(size[0]), height: num(size[1]) }
+        : null,
   };
 }
 export function parseOutputs(value: unknown): NiriOutput[] {
-  return Object.entries(object(value)).map(([name, raw]) => {
-    const output = object(raw);
-    const logical = output.logical == null ? null : object(output.logical);
-    return {
-      name, currentMode: output.current_mode == null ? null : id(output.current_mode), customMode: output.is_custom_mode === true,
-      ...(Predicate.isString(output.make) ? { make: output.make } : {}),
-      ...(Predicate.isString(output.model) ? { model: output.model } : {}),
-      ...(Predicate.isString(output.serial) ? { serial: output.serial } : {}),
-      modes: list(output.modes ?? []).map(value => {
-        const mode = object(value);
-        return { width: id(mode.width), height: id(mode.height), refreshRate: id(mode.refresh_rate) };
-      }),
-      logical: logical && {
-        width: num(logical.width), height: num(logical.height), x: num(logical.x ?? 0),
-        y: num(logical.y ?? 0), scale: num(logical.scale ?? 1), transform: isTransform(logical.transform) ? logical.transform : "Normal",
-      },
-      vrrSupported: output.vrr_supported === true, vrrEnabled: output.vrr_enabled === true,
-    };
-  }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  return Object.entries(object(value))
+    .map(([name, raw]) => {
+      const output = object(raw);
+      const logical = output.logical == null ? null : object(output.logical);
+      return {
+        name,
+        currentMode: output.current_mode == null ? null : id(output.current_mode),
+        customMode: output.is_custom_mode === true,
+        ...(Predicate.isString(output.make) ? { make: output.make } : {}),
+        ...(Predicate.isString(output.model) ? { model: output.model } : {}),
+        ...(Predicate.isString(output.serial) ? { serial: output.serial } : {}),
+        modes: list(output.modes ?? []).map((value) => {
+          const mode = object(value);
+          return {
+            width: id(mode.width),
+            height: id(mode.height),
+            refreshRate: id(mode.refresh_rate),
+          };
+        }),
+        logical: logical && {
+          width: num(logical.width),
+          height: num(logical.height),
+          x: num(logical.x ?? 0),
+          y: num(logical.y ?? 0),
+          scale: num(logical.scale ?? 1),
+          transform: isTransform(logical.transform) ? logical.transform : "Normal",
+        },
+        vrrSupported: output.vrr_supported === true,
+        vrrEnabled: output.vrr_enabled === true,
+      };
+    })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 function workspace(raw: unknown): NiriWorkspace {
   const ws = object(raw);
   return {
-    id: id(ws.id), index: id(ws.idx), output: ws.output == null ? null : text(ws.output),
-    name: ws.name == null ? null : text(ws.name), active: ws.is_active === true, focused: ws.is_focused === true,
+    id: id(ws.id),
+    index: id(ws.idx),
+    output: ws.output == null ? null : text(ws.output),
+    name: ws.name == null ? null : text(ws.name),
+    active: ws.is_active === true,
+    focused: ws.is_focused === true,
   };
 }
 function window(raw: unknown): NiriWindow {
   const win = object(raw);
   return {
-    ...layout(win.is_minimized === true ? null : win.layout), id: id(win.id),
+    ...layout(win.is_minimized === true ? null : win.layout),
+    id: id(win.id),
     workspaceId: win.workspace_id == null ? null : id(win.workspace_id),
     ...(Predicate.isString(win.title) ? { title: win.title } : {}),
     ...(Predicate.isString(win.app_id) ? { appId: win.app_id } : {}),
-    floating: win.is_floating === true, focused: win.is_focused === true, urgent: win.is_urgent === true,
+    floating: win.is_floating === true,
+    focused: win.is_focused === true,
+    urgent: win.is_urgent === true,
   };
 }
 function keyboard(raw: unknown): KeyboardLayouts {
@@ -186,41 +246,67 @@ function parseEvent(frame: Record<string, unknown>): NiriEvent | undefined {
   const value = record(frame[type]);
   if (!value) return undefined;
   switch (type) {
-    case "OutputsChanged": return { type, outputs: parseOutputs(value.outputs) };
-    case "WorkspacesChanged": return { type, workspaces: list(value.workspaces).map(workspace) };
-    case "WorkspaceActivated": return { type, id: id(value.id), focused: value.focused === true };
-    case "WindowsChanged": return { type, windows: list(value.windows).map(window) };
-    case "WindowOpenedOrChanged": return { type, window: window(value.window) };
-    case "WindowClosed": return { type, id: id(value.id) };
-    case "WindowFocusChanged": return { type, id: value.id == null ? null : id(value.id) };
-    case "WindowUrgencyChanged": return { type, id: id(value.id), urgent: value.urgent === true };
-    case "WindowLayoutsChanged": return {
-      type,
-      changes: list(value.changes).map(change => {
-        const [key, next] = list(change);
-        return [id(key), layout(next)];
-      }),
-    };
-    case "KeyboardLayoutsChanged": return { type, layouts: keyboard(value.keyboard_layouts) };
-    case "KeyboardLayoutSwitched": return { type, index: id(value.idx) };
-    case "OverviewOpenedOrClosed": return { type, open: value.is_open === true };
-    case "ConfigLoaded": if (typeof value.failed === "boolean") return { type, failed: value.failed };
+    case "OutputsChanged":
+      return { type, outputs: parseOutputs(value.outputs) };
+    case "WorkspacesChanged":
+      return { type, workspaces: list(value.workspaces).map(workspace) };
+    case "WorkspaceActivated":
+      return { type, id: id(value.id), focused: value.focused === true };
+    case "WindowsChanged":
+      return { type, windows: list(value.windows).map(window) };
+    case "WindowOpenedOrChanged":
+      return { type, window: window(value.window) };
+    case "WindowClosed":
+      return { type, id: id(value.id) };
+    case "WindowFocusChanged":
+      return { type, id: value.id == null ? null : id(value.id) };
+    case "WindowUrgencyChanged":
+      return { type, id: id(value.id), urgent: value.urgent === true };
+    case "WindowLayoutsChanged":
+      return {
+        type,
+        changes: list(value.changes).map((change) => {
+          const [key, next] = list(change);
+          return [id(key), layout(next)];
+        }),
+      };
+    case "KeyboardLayoutsChanged":
+      return { type, layouts: keyboard(value.keyboard_layouts) };
+    case "KeyboardLayoutSwitched":
+      return { type, index: id(value.idx) };
+    case "OverviewOpenedOrClosed":
+      return { type, open: value.is_open === true };
+    case "ConfigLoaded":
+      if (typeof value.failed === "boolean") return { type, failed: value.failed };
   }
   return undefined;
 }
 
-const handshake = ["Version", "Outputs", "Workspaces", "Windows", "KeyboardLayouts", "OverviewState", "EventStream"] as const;
+const handshake = [
+  "Version",
+  "Outputs",
+  "Workspaces",
+  "Windows",
+  "KeyboardLayouts",
+  "OverviewState",
+  "EventStream",
+] as const;
 const deadlineMs = 5_000;
 
 function toSocketError(cause: unknown): NiriSocketError {
-  return cause instanceof NiriSocketError ? cause : new NiriSocketError({ message: errorText(cause) });
+  return cause instanceof NiriSocketError
+    ? cause
+    : new NiriSocketError({ message: errorText(cause) });
 }
 
-export const unavailableNiriTransportLayer: Layer.Layer<NiriTransport> = Layer.succeed(NiriTransport, {
-  isAvailable: false,
-  openStream: () => Effect.fail(new NiriSocketError({ message: "Niri socket unavailable" })),
-  sendRequest: () => Effect.fail(new NiriSocketError({ message: "Niri socket unavailable" })),
-});
+export const unavailableNiriTransportLayer: Layer.Layer<NiriTransport> = Layer.succeed(
+  NiriTransport,
+  {
+    isAvailable: false,
+    openStream: () => Effect.fail(new NiriSocketError({ message: "Niri socket unavailable" })),
+    sendRequest: () => Effect.fail(new NiriSocketError({ message: "Niri socket unavailable" })),
+  },
+);
 
 export function layerFromNiriHost(
   socketPath: string | undefined,
@@ -231,7 +317,7 @@ export function layerFromNiriHost(
   return Layer.succeed(NiriTransport, {
     isAvailable: true,
     openStream(onEvent, onDisconnect) {
-      return Effect.gen(function*() {
+      return Effect.gen(function* () {
         let socket: UnixSocket | undefined;
         let closed = false;
         let streaming = false;
@@ -247,7 +333,10 @@ export function layerFromNiriHost(
           if (closed) return;
           closed = true;
           socket?.close();
-          Deferred.doneUnsafe(baseline, Effect.fail(new NiriSocketError({ message: "Niri stream closed" })));
+          Deferred.doneUnsafe(
+            baseline,
+            Effect.fail(new NiriSocketError({ message: "Niri stream closed" })),
+          );
         };
 
         const disconnect = (error: NiriSocketError): void => {
@@ -278,7 +367,14 @@ export function layerFromNiriHost(
                     streaming = true;
                     Deferred.doneUnsafe(
                       baseline,
-                      Effect.succeed({ outputs, workspaces, windows, version, keyboardLayouts, nativeOverviewOpen }),
+                      Effect.succeed({
+                        outputs,
+                        workspaces,
+                        windows,
+                        version,
+                        keyboardLayouts,
+                        nativeOverviewOpen,
+                      }),
                     );
                   } else if (!("Err" in frame)) {
                     // Match response variants, not offsets: older versions may reject optional queries.
@@ -288,7 +384,8 @@ export function layerFromNiriHost(
                     if ("Workspaces" in data) workspaces = list(data.Workspaces).map(workspace);
                     if ("Windows" in data) windows = list(data.Windows).map(window);
                     if ("KeyboardLayouts" in data) keyboardLayouts = keyboard(data.KeyboardLayouts);
-                    if ("OverviewState" in data) nativeOverviewOpen = object(data.OverviewState).is_open === true;
+                    if ("OverviewState" in data)
+                      nativeOverviewOpen = object(data.OverviewState).is_open === true;
                   }
                 } catch (error) {
                   disconnect(toSocketError(error));
@@ -311,8 +408,12 @@ export function layerFromNiriHost(
           Effect.timeoutOrElse({
             duration: Duration.millis(deadlineMs),
             orElse: () => {
-              const timeoutError = new NiriSocketError({ message: "Niri stream handshake timed out" });
-              return Effect.sync(() => disconnect(timeoutError)).pipe(Effect.andThen(Effect.fail(timeoutError)));
+              const timeoutError = new NiriSocketError({
+                message: "Niri stream handshake timed out",
+              });
+              return Effect.sync(() => disconnect(timeoutError)).pipe(
+                Effect.andThen(Effect.fail(timeoutError)),
+              );
             },
           }),
         );
@@ -325,7 +426,12 @@ export function layerFromNiriHost(
           try {
             socket = host.connectUnixSocket(socketPath, {
               framing: "line",
-              onClose: () => resume(Effect.fail(new NiriSocketError({ message: "Niri disconnected before replying" }))),
+              onClose: () =>
+                resume(
+                  Effect.fail(
+                    new NiriSocketError({ message: "Niri disconnected before replying" }),
+                  ),
+                ),
               onMessage(line) {
                 try {
                   const reply = object(JSON.parse(line));
@@ -350,9 +456,16 @@ export function layerFromNiriHost(
         }).pipe(
           Effect.timeoutOrElse({
             duration: Duration.millis(deadlineMs),
-            orElse: () => Effect.fail(new NiriSocketError({ message: "Niri request timed out after 5 seconds" })),
+            orElse: () =>
+              Effect.fail(
+                new NiriSocketError({ message: "Niri request timed out after 5 seconds" }),
+              ),
           }),
-          Effect.ensuring(Effect.sync(() => { socket?.close(); })),
+          Effect.ensuring(
+            Effect.sync(() => {
+              socket?.close();
+            }),
+          ),
         );
       });
     },
