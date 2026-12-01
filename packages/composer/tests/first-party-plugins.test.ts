@@ -259,6 +259,9 @@ describe("First-party reference plugins end-to-end", () => {
         controlChannel: true,
       });
 
+      const {
+        clock: { epochMs },
+      } = JSON.parse(readFileSync(join(SHELL_DIR, "preview/profile.json"), "utf8"));
       const aiUsageSnapshot = {
         quotas: [
           {
@@ -267,7 +270,46 @@ describe("First-party reference plugins end-to-end", () => {
             usedPercent: 16,
             remainingPercent: 84,
             resetsAt: null,
+            detail: "Resets in 2h",
             status: "ok",
+          },
+          {
+            provider: "Work",
+            label: "Weekly",
+            usedPercent: 40,
+            remainingPercent: 60,
+            resetsAt: null,
+            detail: "Resets in 2d",
+            status: "ok",
+          },
+          {
+            provider: "Work",
+            label: "Session",
+            usedPercent: 12,
+            remainingPercent: 88,
+            resetsAt: null,
+            detail: "Resets in 45m",
+            status: "ok",
+          },
+        ],
+        resetCredits: [
+          {
+            provider: "Codex",
+            available: 1,
+            credits: [
+              {
+                title: "Full reset",
+                expiresAt: new Date(epochMs + 76 * 3_600_000).toISOString(),
+              },
+              { title: "Trial reset", expiresAt: "1970-01-01T00:00:00Z" },
+            ],
+          },
+          {
+            provider: "Work",
+            available: 1,
+            credits: [
+              { title: "Session reset", expiresAt: new Date(epochMs + 90 * 60_000).toISOString() },
+            ],
           },
         ],
         codexResets: null,
@@ -566,12 +608,50 @@ describe("First-party reference plugins end-to-end", () => {
           target: { surface: "bar-dp-1", testId: "plugin-ai-usage-widget" },
           button: "primary",
         },
-        { id: "present-ai-panel", op: "clock.advance", byMs: 10 },
+        { id: "present-ai-panel", op: "clock.advance", byMs: 450 },
         {
           id: "ai-panel-mounted",
           op: "assert",
           target: { surface: "plugin-panel-ai-quota-panel", testId: "plugin-ai-usage-panel" },
           check: { property: "exists", equals: true },
+        },
+        {
+          id: "multiple-credits-start-collapsed",
+          op: "assert",
+          target: { surface: "plugin-panel-ai-quota-panel", testId: "reset-credit-list-Codex" },
+          check: { property: "exists", equals: false },
+        },
+        {
+          id: "single-credit-stays-visible",
+          op: "assert",
+          target: { surface: "plugin-panel-ai-quota-panel", testId: "reset-credit-list-Work" },
+          check: { property: "exists", equals: true },
+        },
+        {
+          id: "expand-reset-credits",
+          op: "pointer.click",
+          target: { surface: "plugin-panel-ai-quota-panel", testId: "reset-credits-toggle-Codex" },
+          button: "primary",
+        },
+        { id: "expanded-credits-settled", op: "settle" },
+        {
+          id: "capture-ai-panel",
+          op: "capture",
+          surface: "plugin-panel-ai-quota-panel",
+          captureId: "ai-reset-details",
+        },
+        {
+          id: "collapse-reset-credits",
+          op: "pointer.click",
+          target: { surface: "plugin-panel-ai-quota-panel", testId: "reset-credits-toggle-Codex" },
+          button: "primary",
+        },
+        { id: "collapsed-credits-settled", op: "settle" },
+        {
+          id: "multiple-credits-collapsed-again",
+          op: "assert",
+          target: { surface: "plugin-panel-ai-quota-panel", testId: "reset-credit-list-Codex" },
+          check: { property: "exists", equals: false },
         },
         { id: "dismiss-ai-panel", op: "popupDone", surface: "plugin-panel-ai-quota-panel" },
         {
@@ -771,9 +851,6 @@ describe("First-party reference plugins end-to-end", () => {
         timestamps.set(step.id, timeline.nowMs);
       }
       const at = (id: string, offset = 0) => timestamps.get(id)! + offset;
-      const {
-        clock: { epochMs },
-      } = JSON.parse(readFileSync(join(SHELL_DIR, "preview/profile.json"), "utf8"));
       const pendingAt = (atMs: number) => ({
         output: "DP-1",
         config: { scale: 1.5 },
@@ -874,7 +951,20 @@ describe("First-party reference plugins end-to-end", () => {
 
       expect(zguiHost && Bun.which(zguiHost)).not.toBeNull();
       const result = runPreview(published.dist, fixture, scenario, previewOut);
-      expectCleanPreview(result, 7, 15);
+      expectCleanPreview(result, 8, 18);
+      const panelText = readCapture(
+        previewOut,
+        "plugin-panel-ai-quota-panel",
+        "ai-reset-details",
+      ).tree.nodes.map((node) => node.text);
+      expect(panelText).toContain("45m");
+      expect(panelText).toContain("2d");
+      expect(panelText).toContain("Session reset");
+      expect(panelText).toContain("1h 30m");
+      expect(panelText).toContain("2h");
+      expect(panelText).toContain("Full reset");
+      expect(panelText).toContain("3d 4h");
+      expect(panelText).toContain("Expired");
       expect(
         readCaptureFrame(previewOut, "niri-workspaces-dp-1", "niri-overview").layer?.namespace,
       ).toBe("z-shell-overlay");

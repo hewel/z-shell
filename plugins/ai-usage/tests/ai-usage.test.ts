@@ -41,8 +41,9 @@ function usage(percent = 24): string {
         id: "openai@work",
         display_name: "Work",
         status: "ready",
+        reset_credits: { available: 1, credits: [{ title: "Full reset", expires_at: resetTime }] },
         metrics: [
-          { label: "Session", percent },
+          { label: "Session", percent, detail: "Resets in 2h" },
           { label: "Weekly", percent: 143, reset_at: resetTime },
           { label: "Credits", value: "Unknown" },
         ],
@@ -228,6 +229,7 @@ test("polls the CLI and the public feed, publishing normalized quota windows", (
               usedPercent: 24,
               remainingPercent: 76,
               resetsAt: null,
+              detail: "Resets in 2h",
               status: "ready",
             },
             {
@@ -236,6 +238,7 @@ test("polls the CLI and the public feed, publishing normalized quota windows", (
               usedPercent: 100,
               remainingPercent: 0,
               resetsAt: resetTime,
+              detail: null,
               status: "ready",
             },
             {
@@ -244,7 +247,15 @@ test("polls the CLI and the public feed, publishing normalized quota windows", (
               usedPercent: null,
               remainingPercent: null,
               resetsAt: null,
+              detail: null,
               status: "ready",
+            },
+          ],
+          resetCredits: [
+            {
+              provider: "openai@work",
+              available: 1,
+              credits: [{ title: "Full reset", expiresAt: resetTime }],
             },
           ],
           codexResets: {

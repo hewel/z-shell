@@ -110,10 +110,42 @@
   font-variant-numeric: tabular-nums;
 }
 
+.creditToggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-container-highest);
+}
+
+.detailIcon[data-expanded="true"] {
+  transform: rotate(180deg);
+}
+
+.iconValue {
+  align-items: center;
+  gap: 5px;
+}
+
+.detailIcon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-surface-variant);
+  --zgui-stroke-width: 1.167px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
+}
+
 .monoMuted {
   color: var(--color-on-surface-variant);
   font-family: var(--font-mono);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .panel {

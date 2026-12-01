@@ -23,7 +23,14 @@ export interface QuotaEntry {
   readonly usedPercent: number | null;
   readonly remainingPercent: number | null;
   readonly resetsAt: string | null;
+  readonly detail: string | null;
   readonly status: string;
+}
+
+interface ProviderResetCredits {
+  readonly provider: string;
+  readonly available: number;
+  readonly credits: readonly { readonly title: string; readonly expiresAt: string | null }[];
 }
 
 interface CodexReset {
@@ -44,6 +51,7 @@ type ErrorCode = "timeout" | "failed" | "invalid_response";
 
 export interface AiUsageSnapshot {
   readonly quotas: readonly QuotaEntry[];
+  readonly resetCredits: readonly ProviderResetCredits[];
   readonly codexResets: CodexResets | null;
   readonly updatedAt: number | null;
   readonly lastError: {
@@ -151,7 +159,10 @@ function clampPercent(value: unknown): number | null {
 
 const parseQuotas = Effect.fnUntraced(function* (
   result: CommandResult | string,
-): Effect.fn.Return<QuotaEntry[], AiUsageInvalidResponseError | AiUsageRequestError> {
+): Effect.fn.Return<
+  Pick<AiUsageSnapshot, "quotas" | "resetCredits">,
+  AiUsageInvalidResponseError | AiUsageRequestError
+> {
   if (!Predicate.isString(result) && result.status !== 0) {
     return yield* new AiUsageRequestError({
       source: "command",
@@ -166,11 +177,29 @@ const parseQuotas = Effect.fnUntraced(function* (
     return yield* new AiUsageInvalidResponseError({ source: "command" });
   }
   const quotas: QuotaEntry[] = [];
+  const resetCredits: ProviderResetCredits[] = [];
   for (const item of raw.entries as unknown[]) {
     if (!Predicate.isObject(item))
       return yield* new AiUsageInvalidResponseError({ source: "command" });
     const provider = nonEmptyText(item.id);
     if (!provider) return yield* new AiUsageInvalidResponseError({ source: "command" });
+    const resets = item.reset_credits;
+    if (
+      Predicate.isObject(resets) &&
+      typeof resets.available === "number" &&
+      Number.isSafeInteger(resets.available) &&
+      resets.available >= 0
+    ) {
+      const credits = [];
+      for (const credit of Array.isArray(resets.credits) ? resets.credits : []) {
+        if (!Predicate.isObject(credit)) continue;
+        credits.push({
+          title: nonEmptyText(credit.title) ?? "Reset credit",
+          expiresAt: nonEmptyText(credit.expires_at),
+        });
+      }
+      resetCredits.push({ provider, available: resets.available, credits });
+    }
     const status = nonEmptyText(item.status) ?? "unknown";
     if (item.metrics !== undefined && !Array.isArray(item.metrics)) {
       return yield* new AiUsageInvalidResponseError({ source: "command" });
@@ -183,6 +212,7 @@ const parseQuotas = Effect.fnUntraced(function* (
         usedPercent: null,
         remainingPercent: null,
         resetsAt: null,
+        detail: null,
         status,
       });
     }
@@ -196,11 +226,12 @@ const parseQuotas = Effect.fnUntraced(function* (
         usedPercent,
         remainingPercent: usedPercent === null ? null : 100 - usedPercent,
         resetsAt: nonEmptyText(metricItem.reset_at),
+        detail: nonEmptyText(metricItem.detail),
         status,
       });
     }
   }
-  return quotas;
+  return { quotas, resetCredits };
 });
 
 function parseResetEvent(value: unknown): CodexReset | null {
@@ -289,6 +320,7 @@ export function createAiUsagePlugin(
         let topicRegistered = false;
         let snapshot: AiUsageSnapshot = {
           quotas: [],
+          resetCredits: [],
           codexResets: null,
           updatedAt: null,
           lastError: null,
@@ -355,7 +387,7 @@ export function createAiUsagePlugin(
               timeout,
               aiHost.execCommand("ai-usagebar", ["usage", "--json"], timeout),
             );
-            const quotas = yield* parseQuotas(commandOutput);
+            const usage = yield* parseQuotas(commandOutput);
 
             let codexResets = snapshot.codexResets;
             if (url !== "" && !offlineMode) {
@@ -365,7 +397,7 @@ export function createAiUsagePlugin(
             const updatedAt = yield* Clock.currentTimeMillis;
             return {
               ...snapshot,
-              quotas,
+              ...usage,
               codexResets,
               updatedAt,
               lastError: null,
