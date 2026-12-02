@@ -588,6 +588,88 @@ undeclared = true
     }
   });
 
+  test("为 z-shell/niri 一次性丢弃旧键 enable_chrome_blur 并发出告警，其他未声明键仍报错", () => {
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      const niriManifest = `
+id = "z-shell/niri"
+name = "Niri"
+version = "0.1.0"
+plugin_api = 1
+
+[[service]]
+id = "service"
+entry = "src/worker.ts"
+title = "Niri"
+
+[[setting]]
+key = "disable_chrome_xray"
+type = "boolean"
+default = false
+`;
+      for (const legacyValue of [true, false]) {
+        const root = temporaryDirectory();
+        const state = temporaryDirectory();
+        const registryPath = join(state, "registry.json");
+        const settingsPath = join(state, "settings.toml");
+        writePlugin(root, niriManifest);
+        writeApprovedRegistry(registryPath, root);
+        writeFileSync(
+          settingsPath,
+          `
+[plugin_settings."z-shell/niri"]
+enable_chrome_blur = ${String(legacyValue)}
+`,
+        );
+
+        const outDir = join(state, "out");
+        composePlugins({
+          registryPath,
+          outDir,
+          candidateId: `candidate-legacy-${String(legacyValue)}`,
+          settingsPath,
+        });
+        const report = JSON.parse(readFileSync(join(outDir, "compose-report.json"), "utf8")) as {
+          readonly plugins: readonly {
+            readonly id: string;
+            readonly settings: Record<string, unknown>;
+          }[];
+        };
+        const niriPlugin = report.plugins.find((plugin) => plugin.id === "z-shell/niri");
+        expect(niriPlugin?.settings).toEqual({ disable_chrome_xray: false });
+      }
+      expect(warnings.some((line) => line.includes("enable_chrome_blur"))).toBe(true);
+
+      const otherRoot = temporaryDirectory();
+      const otherState = temporaryDirectory();
+      const otherRegistry = join(otherState, "registry.json");
+      const otherSettings = join(otherState, "settings.toml");
+      writePlugin(otherRoot, validManifest);
+      writeApprovedRegistry(otherRegistry, otherRoot);
+      writeFileSync(
+        otherSettings,
+        `
+[plugin_settings."z-shell/example"]
+enable_chrome_blur = false
+`,
+      );
+      expect(() =>
+        composePlugins({
+          registryPath: otherRegistry,
+          outDir: join(otherState, "out"),
+          candidateId: "candidate-other-plugin",
+          settingsPath: otherSettings,
+        }),
+      ).toThrow(/undeclared/i);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
   test("打包时接受 Composer 生成的宿主能力，并拒绝非法能力", async () => {
     const root = temporaryDirectory();
     const state = temporaryDirectory();

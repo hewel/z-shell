@@ -11,7 +11,7 @@ import {
   type NativeChild,
 } from "@hewel/zgui";
 import { M3SegmentedControl } from "@z-shell/sdk/primitives";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { formatBackgroundBlurMode, useBackgroundBlurMode, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import { THEME_SEED_SWATCHES } from "../../theme.ts";
@@ -150,6 +150,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
     settings.data()?.theme.mode ?? (theme.data()?.dark === false ? "light" : "dark");
   const currentVariant = () => theme.data()?.variant ?? settings.data()?.theme.variant ?? "tonal";
   const currentMotion = (): MotionScheme => settings.data()?.theme.motion_scheme ?? "standard";
+  const blurMode = useBackgroundBlurMode();
 
   return (
     <column testId="settings-appearance-pane" class={cx(styles.pane)}>
@@ -388,6 +389,20 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
           >
             <text>Reapply</text>
           </Button>
+        </row>
+      </row>
+
+      <row class={cx(styles.compactCard)}>
+        <column class={cx(styles.cardMeta)}>
+          <text class={cx(styles.sectionTitle)}>Wayland blur protocol</text>
+          <text class={cx(styles.cardSubtitle)}>
+            Advertised by compositor; compositor rules still decide rendering
+          </text>
+        </column>
+        <row class={cx(styles.protocolBadge)}>
+          <text testId="settings-blur-protocol" class={cx(styles.protocolText)}>
+            {formatBackgroundBlurMode(blurMode())}
+          </text>
         </row>
       </row>
     </column>

@@ -12,12 +12,18 @@ import {
 } from "@hewel/zgui";
 import { writeClipboardText } from "@hewel/zgui-services";
 import { M3Button, M3SegmentedControl, M3Slider, M3Switch } from "@z-shell/sdk/primitives";
-import { useTopic, type PluginSettingsProps } from "@z-shell/sdk/zgui";
+import {
+  formatBackgroundBlurMode,
+  useBackgroundBlurMode,
+  useTopic,
+  type PluginSettingsProps,
+} from "@z-shell/sdk/zgui";
 import {
   includeSnippet,
   NIRI_DEFAULTS,
   overrideFields,
   repeatLimits,
+  sanitizeNiriConfig,
   transformNames,
   type NiriConfig,
   type OutputConfig,
@@ -30,14 +36,14 @@ import styles from "./settings-page.module.css";
 type ToggleKey =
   | "enable_theme"
   | "enable_rules"
-  | "enable_chrome_blur"
+  | "disable_chrome_xray"
   | "enable_motion_sync"
   | "enable_input"
   | "enable_outputs"
   | "enable_binds";
 const borderPresets = [
-  { id: "glass_hairline", label: "Glass hairline" },
   { id: "m3_accent", label: "Material 3 accent" },
+  { id: "glass_hairline", label: "Glass hairline (thin)" },
 ] as const;
 const overviewModes = [
   { id: "native", label: "Native" },
@@ -325,6 +331,7 @@ function DisplayEditor(props: {
 
 export default function NiriSettingsPage(props: PluginSettingsProps): NativeChild {
   const { data } = useTopic<NiriSnapshot>(() => props.client(), stateTopic);
+  const blurMode = useBackgroundBlurMode();
   const [config, setConfig] = createSignal<NiriConfig>(NIRI_DEFAULTS);
   const [zoomDraft, setZoomDraft] = createSignal<number | undefined>();
   let dragging = false;
@@ -378,7 +385,7 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
       let disposed = false;
       void reader().then(
         (values) => {
-          if (!disposed && version === settingsVersion) setConfig({ ...NIRI_DEFAULTS, ...values });
+          if (!disposed && version === settingsVersion) setConfig(sanitizeNiriConfig(values));
         },
         (reason) => {
           if (!disposed) failed(reason);
@@ -418,7 +425,7 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
       const committed = await props.patchSettings?.(patch);
       if (!committed) throw new Error("Settings were not saved");
       settingsVersion++;
-      setConfig((values) => ({ ...values, ...committed }));
+      setConfig((values) => sanitizeNiriConfig({ ...values, ...committed }));
     } catch (reason) {
       failed(reason);
     }
@@ -431,18 +438,44 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
       failed(reason);
     }
   }
-  function toggle(key: ToggleKey, label: string): NativeChild {
+  function toggle(
+    key: ToggleKey,
+    label: string,
+    disabled: () => boolean = () => false,
+  ): NativeChild {
     return (
       <row class={styles.line}>
         <text class={styles.grow}>{label}</text>
         <M3Switch
           ariaLabel={label}
           checked={config()[key]}
+          disabled={disabled()}
           onToggle={() => void save({ [key]: !config()[key] })}
         />
       </row>
     );
   }
+  const configStatusText = () => {
+    const statusValue = data()?.configStatus ?? (data()?.configFailed ? "failed" : "unknown");
+    const reloadLabel =
+      statusValue === "failed" ? "failed" : statusValue === "ok" ? "accepted" : "not yet observed";
+    const includeLabel = !data()?.kdlLoaded ? "unread" : data()?.includeWired ? "wired" : "missing";
+    return `Last config reload: ${reloadLabel} · Managed include: ${includeLabel}`;
+  };
+  const stockPresetChords = new Set(["Mod+D", "Mod+V", "Mod+W"]);
+  const allStockPresetsOccupied = () =>
+    config().enable_binds &&
+    (data()?.bindConflicts ?? []).filter(
+      (conflict) => conflict.reason === "chord" && stockPresetChords.has(conflict.chord),
+    ).length === stockPresetChords.size;
+  const xrayRuleStatus = () => {
+    if (!config().enable_rules || !config().disable_chrome_xray) return "X-ray rule: not requested";
+    if (data()?.chromeXrayRuleSupported === true) return "X-ray rule: validator accepted";
+    if (data()?.chromeXrayRuleSupported === false) {
+      return "X-ray rule: validator rejected (only the wallpaper rule is applied)";
+    }
+    return "X-ray rule: waiting for validator";
+  };
   function saveZoom(value: number): void {
     void save({ zoom_scale: value }).finally(() => setZoomDraft(undefined));
   }
@@ -504,6 +537,16 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
             <text>Refresh</text>
           </M3Button>
         </row>
+        <text testId="niri-config-status" class={styles.detail}>
+          {configStatusText()}
+        </text>
+        <Show when={data()?.configRoot}>
+          {(root) => (
+            <text testId="niri-config-root" class={styles.monoDetail}>
+              {`Config root: ${root()}`}
+            </text>
+          )}
+        </Show>
         <Show when={data()?.configFailed}>
           <text role="alert" class={styles.alert}>
             Config reload failed
@@ -518,6 +561,13 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
             </text>
           )}
         </Show>
+        <For each={data()?.shadowWarnings ?? []} keyed={(warning) => warning.domain}>
+          {(warning) => (
+            <text testId={`niri-shadow-${warning().domain}`} class={styles.detail}>
+              {warning().message}
+            </text>
+          )}
+        </For>
         <Show when={error() ?? data()?.diagnostic}>
           <text role="alert" class={styles.alert}>
             {error() ?? data()?.diagnostic}
@@ -564,17 +614,25 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
         </row>
       </Card>
       <Card title="Surface rules and overview">
-        {toggle("enable_rules", "Manage shell layer rules")}
-        {toggle("enable_chrome_blur", "Blur shell chrome")}
-        <Show when={config().enable_chrome_blur}>
-          <text class={styles.detail}>
-            {data()?.blurSupported === false
-              ? "Blur unavailable; only the wallpaper rule is applied."
-              : data()?.blurSupported
-                ? "Blur syntax accepted by Niri’s validator."
-                : "Blur support has not been verified."}
+        <row class={styles.line}>
+          <text class={styles.grow}>Wayland blur protocol</text>
+          <text testId="niri-blur-protocol" class={styles.monoPill}>
+            {formatBackgroundBlurMode(blurMode())}
           </text>
-        </Show>
+        </row>
+        {toggle("enable_rules", "Manage shell layer rules")}
+        {toggle(
+          "disable_chrome_xray",
+          "Blur content behind shell chrome instead of wallpaper (disable X-ray)",
+          () => !config().enable_rules,
+        )}
+        <text class={styles.detail}>
+          Higher GPU cost. On forks with liquid-glass, disabling X-ray also disables liquid glass on
+          matched layers.
+        </text>
+        <text testId="niri-xray-rule-status" class={styles.detail}>
+          {xrayRuleStatus()}
+        </text>
         <M3SegmentedControl
           options={overviewModes}
           ariaLabel="Overview mode"
@@ -673,6 +731,12 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
             >{`${conflict().title} skipped: ${conflict().reason === "chord" ? "chord occupied" : "action already bound"} (${conflict().existingChord}).`}</text>
           )}
         </For>
+        <Show when={allStockPresetsOccupied()}>
+          <text class={styles.detail}>
+            Stock Niri binds Mod+D, Mod+V, and Mod+W by default, so z-shell skips conflicting
+            presets rather than overriding your config.
+          </text>
+        </Show>
       </Card>
     </column>
   );

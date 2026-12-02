@@ -716,6 +716,10 @@ describe("apps/shell design geometry & pixel lint", () => {
           settings.frame.blurRegion,
           "Settings Window (Level 3) remains always-solid blurRegion='none'",
         ).toBe("none");
+        expect(
+          treeNode(settings.tree, "settings-blur-protocol").text,
+          "AppearancePane truthfully shows blur protocol when none is advertised",
+        ).toBe("None (solid fallback)");
 
         // Opaque Toplevel Edge Guard: Settings WindowSurface delegates outer corners/borders to the compositor.
         {
@@ -4633,8 +4637,15 @@ describe("apps/shell design geometry & pixel lint", () => {
         expect(imeMenu.tree.nodes.some((node) => node.text === "INPUT METHOD")).toBe(true);
         expect(treeNode(imeMenu.tree, "ime-im-pinyin").boundsLogical).toBeDefined();
         const kimpanel09e = readCapture(out, "kimpanel-popup", "kimpanel-09e");
-        expect(treeNode(kimpanel09e.tree, "kimpanel-root").boundsLogical).toBeDefined();
+        const kimpanel09eRoot = treeNode(kimpanel09e.tree, "kimpanel-root").boundsLogical!;
+        expect(kimpanel09eRoot).toBeDefined();
         expect(treeNode(kimpanel09e.tree, "kimpanel-cand-0").boundsLogical).toBeDefined();
+        assertRoundedBlurStrips(
+          kimpanel09e.frame.blurRegion,
+          kimpanel09eRoot,
+          16,
+          "kimpanel 09e blurRegion",
+        );
 
         // Verify 18B · Launcher Empty Search
         const launcherEmpty = readCapture(out, "launcher-overlay", "launcher-empty");
@@ -4670,6 +4681,28 @@ describe("apps/shell design geometry & pixel lint", () => {
           height: 720,
           scale: 1,
         };
+
+        // 1. Default profile (backgroundBlur omitted -> false): solid -> live glass -> solid fallback.
+        const liveTimeline = createVirtualTimeline();
+        liveTimeline.step({ id: "outputs", op: "monitors.set", monitors: [monitor] });
+        liveTimeline.advance("daemon-events", 30);
+        liveTimeline.step({ id: "ready", op: "settle" });
+        liveTimeline.step({
+          id: "keep-dock-revealed",
+          op: "pointer.move",
+          target: { surface: "dock-dp-1", testId: "dock-root-DP-1" },
+        });
+        const wallpaperListAtMs = liveTimeline.after(20);
+        liveTimeline.step({
+          id: "open-settings",
+          op: "service.emit",
+          channel: "control.message",
+          value: {
+            args: ["settings", "appearance"],
+            reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"appearance"}' },
+          },
+        });
+        liveTimeline.advance("settings-open-settle", 50);
 
         writeFileSync(
           fixture,
@@ -4793,6 +4826,15 @@ describe("apps/shell design geometry & pixel lint", () => {
                   configured_plugins: [],
                 },
               },
+              commands: [
+                {
+                  id: 26,
+                  name: "wallpaper.list",
+                  payload: { offset: 0, limit: 16 },
+                  atMs: wallpaperListAtMs,
+                  result: { total: 0, items: [] },
+                },
+              ],
             }),
             null,
             2,
@@ -4832,27 +4874,6 @@ describe("apps/shell design geometry & pixel lint", () => {
             settingsAlpha: pixel(settingsCap.image, 10, 10)[3]!,
           };
         };
-
-        // 1. Default profile (backgroundBlur omitted -> false): solid -> live glass -> solid fallback.
-        const liveTimeline = createVirtualTimeline();
-        liveTimeline.step({ id: "outputs", op: "monitors.set", monitors: [monitor] });
-        liveTimeline.advance("daemon-events", 30);
-        liveTimeline.step({ id: "ready", op: "settle" });
-        liveTimeline.step({
-          id: "keep-dock-revealed",
-          op: "pointer.move",
-          target: { surface: "dock-dp-1", testId: "dock-root-DP-1" },
-        });
-        liveTimeline.step({
-          id: "open-settings",
-          op: "service.emit",
-          channel: "control.message",
-          value: {
-            args: ["settings", "bar"],
-            reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}' },
-          },
-        });
-        liveTimeline.advance("settings-open-settle", 50);
         liveTimeline.step({
           id: "open-qs",
           op: "pointer.click",
@@ -4936,6 +4957,12 @@ describe("apps/shell design geometry & pixel lint", () => {
           surface: "panel-quick-settings",
           captureId: "qs-fallback",
         });
+        liveTimeline.step({
+          id: "capture-settings-fallback",
+          op: "capture",
+          surface: "settings-window",
+          captureId: "settings-fallback",
+        });
 
         writeFileSync(
           scenarioLive,
@@ -4957,25 +4984,35 @@ describe("apps/shell design geometry & pixel lint", () => {
         );
 
         const liveResult = runPreview(published.dist, fixture, scenarioLive, outLive);
-        expectCleanPreview(liveResult, 11, 0);
+        expectCleanPreview(liveResult, 12, 0);
 
+        const settingsSolidCap = readCapture(outLive, "settings-window", "settings-solid");
+        const settingsGlassCap = readCapture(outLive, "settings-window", "settings-glass");
+        const settingsFallbackCap = readCapture(outLive, "settings-window", "settings-fallback");
         const solid = sampleSurfaceAlpha(
           readCapture(outLive, "bar-dp-1", "bar-solid"),
           readCapture(outLive, "dock-dp-1", "dock-solid"),
           readCapture(outLive, "panel-quick-settings", "qs-solid"),
-          readCapture(outLive, "settings-window", "settings-solid"),
+          settingsSolidCap,
         );
         expect(solid.dockAlpha, "solid fallback Dock must be 100% opaque").toBe(255);
         expect(solid.barAlpha, "solid fallback Floating Bar must be 100% opaque").toBe(255);
         expect(solid.qsAlpha, "solid fallback Popover must be 100% opaque").toBe(255);
         expect(solid.settingsAlpha, "Settings Window must be 100% opaque").toBe(255);
+        expect(treeNode(settingsSolidCap.tree, "settings-blur-protocol").text).toBe(
+          "None (solid fallback)",
+        );
 
         const glass = sampleSurfaceAlpha(
           readCapture(outLive, "bar-dp-1", "bar-glass"),
           readCapture(outLive, "dock-dp-1", "dock-glass"),
           readCapture(outLive, "panel-quick-settings", "qs-glass"),
-          readCapture(outLive, "settings-window", "settings-glass"),
+          settingsGlassCap,
         );
+        expect(
+          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          "AppearancePane truthfully reports live blur protocol",
+        ).toContain(treeNode(settingsGlassCap.tree, "settings-blur-protocol").text);
         expect(glass.dockAlpha, "glass Dock Tier C (42%) translucent").toBeGreaterThanOrEqual(85);
         expect(glass.dockAlpha, "glass Dock Tier C (42%) translucent").toBeLessThanOrEqual(145);
         expect(glass.barAlpha, "glass Floating Bar (56%) translucent").toBeGreaterThanOrEqual(125);
@@ -5000,7 +5037,10 @@ describe("apps/shell design geometry & pixel lint", () => {
           readCapture(outLive, "bar-dp-1", "bar-fallback"),
           readCapture(outLive, "dock-dp-1", "dock-fallback"),
           readCapture(outLive, "panel-quick-settings", "qs-fallback"),
-          readCapture(outLive, "settings-window", "settings-glass"),
+          settingsFallbackCap,
+        );
+        expect(treeNode(settingsFallbackCap.tree, "settings-blur-protocol").text).toBe(
+          "None (solid fallback)",
         );
         expect(fallback.dockAlpha, "withdrawn blur Dock returns to 100% solid").toBe(255);
         expect(fallback.barAlpha, "withdrawn blur Floating Bar returns to 100% solid").toBe(255);
@@ -5041,8 +5081,8 @@ describe("apps/shell design geometry & pixel lint", () => {
           op: "service.emit",
           channel: "control.message",
           value: {
-            args: ["settings", "bar"],
-            reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}' },
+            args: ["settings", "appearance"],
+            reply: { text: '{"settingsWindowOpen":true,"settingsWindowTab":"appearance"}' },
           },
         });
         bootTimeline.advance("settings-open-settle", 50);
@@ -5102,12 +5142,17 @@ describe("apps/shell design geometry & pixel lint", () => {
         });
         expectCleanPreview(bootResult, 4, 0);
 
+        const settingsBootCap = readCapture(outBoot, "settings-window", "settings-boot");
         const bootGlass = sampleSurfaceAlpha(
           readCapture(outBoot, "bar-dp-1", "bar-boot"),
           readCapture(outBoot, "dock-dp-1", "dock-boot"),
           readCapture(outBoot, "panel-quick-settings", "qs-boot"),
-          readCapture(outBoot, "settings-window", "settings-boot"),
+          settingsBootCap,
         );
+        expect(
+          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          "profile backgroundBlur=true truthfully reports blur protocol",
+        ).toContain(treeNode(settingsBootCap.tree, "settings-blur-protocol").text);
         expect(
           bootGlass.dockAlpha,
           "profile backgroundBlur=true boots Dock into glass",

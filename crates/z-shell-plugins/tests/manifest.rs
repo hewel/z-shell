@@ -227,6 +227,63 @@ secret = true
 }
 
 #[test]
+fn deprecated_niri_enable_chrome_blur_setting_is_dropped_while_other_undeclared_keys_fail() {
+    let niri = tempdir().unwrap();
+    fs::write(
+        niri.path().join("plugin.toml"),
+        r#"
+id = "z-shell/niri"
+name = "Niri"
+version = "0.1.0"
+plugin_api = 1
+
+[[service]]
+id = "service"
+entry = "main.tsx"
+title = "Niri"
+
+[[setting]]
+key = "disable_chrome_xray"
+type = "boolean"
+default = false
+"#,
+    )
+    .unwrap();
+    fs::write(niri.path().join("main.tsx"), "throw 'not executed';").unwrap();
+    let niri_manifest = Manifest::load(niri.path()).unwrap();
+    for raw in ["enable_chrome_blur = true", "enable_chrome_blur = false"] {
+        let public = niri_manifest
+            .public_settings(&toml::from_str(raw).unwrap())
+            .expect("legacy enable_chrome_blur should be dropped cleanly for z-shell/niri");
+        assert_eq!(public["disable_chrome_xray"], Value::Boolean(false));
+        assert!(!public.contains_key("enable_chrome_blur"));
+    }
+    let err = niri_manifest
+        .public_settings(&toml::from_str("enable_chrome_blur = true\nunknown_key = 1").unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("undeclared") && err.contains("unknown_key"),
+        "{err}"
+    );
+
+    let other = fixture(
+        r#"
+[[service]]
+id = "service"
+entry = "main.tsx"
+title = "Other"
+"#,
+    );
+    let other_manifest = Manifest::load(other.path()).unwrap();
+    let other_err = other_manifest
+        .public_settings(&toml::from_str("enable_chrome_blur = false").unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(other_err.contains("undeclared"), "{other_err}");
+}
+
+#[test]
 fn invalid_settings_declarations_are_rejected_without_leaking_values() {
     for (setting, expected) in [
         (

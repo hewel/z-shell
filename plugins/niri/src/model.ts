@@ -39,9 +39,6 @@ export class NiriModel {
 
   apply(event: NiriEvent): void {
     switch (event.type) {
-      case "OutputsChanged":
-        this.outputs = event.outputs;
-        break;
       case "WorkspacesChanged":
         this.workspaces = event.workspaces;
         break;
@@ -72,7 +69,13 @@ export class NiriModel {
       case "WindowLayoutsChanged":
         for (const [id, layout] of event.changes) {
           const window = this.windows.get(id);
-          if (window) this.windows.set(id, { ...window, ...layout });
+          if (window)
+            this.windows.set(
+              id,
+              window.minimized
+                ? { ...window, position: null, geometry: null }
+                : { ...window, ...layout },
+            );
         }
         break;
       case "WindowUrgencyChanged": {

@@ -152,6 +152,8 @@ export interface KdlIncludeEdge {
 
 export interface KdlReadData {
   readonly root: string;
+  /** Daemon-resolved canonical configuration root path. */
+  readonly root_path?: string;
   readonly exists: boolean;
   readonly revision: number;
   /** User document bytes only; does not advance for managed drop-in writes. */

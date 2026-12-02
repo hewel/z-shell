@@ -297,7 +297,7 @@ impl Target {
 
     fn read(&self, hub: &BusHub) -> Result<Value, RpcError> {
         let (graph, revision, user_revision) = self.refresh(hub, UpdateKind::Live);
-        graph.into_response(revision, user_revision)
+        graph.into_response(&self.root, revision, user_revision)
     }
 
     fn refresh(&self, hub: &BusHub, kind: UpdateKind) -> (Graph, u64, u64) {
@@ -1037,7 +1037,12 @@ fn ident(value: Option<&KdlIdentifier>) -> Option<&str> {
 }
 
 impl Graph {
-    fn into_response(mut self, revision: u64, user_revision: u64) -> Result<Value, RpcError> {
+    fn into_response(
+        mut self,
+        root_path: &Path,
+        revision: u64,
+        user_revision: u64,
+    ) -> Result<Value, RpcError> {
         let error = match self.error.take() {
             Some(GraphError::Include(error)) => return Err(error),
             Some(GraphError::Syntax(error)) => {
@@ -1046,9 +1051,11 @@ impl Graph {
             }
             None => None,
         };
+        let root_path = root_path.to_string_lossy();
         #[derive(Serialize)]
         struct ReadView<'a> {
             root: &'a str,
+            root_path: &'a str,
             exists: bool,
             revision: u64,
             user_revision: u64,
@@ -1061,6 +1068,7 @@ impl Graph {
         let mut encoded = ResponseBuffer(Vec::new());
         let view = ReadView {
             root: &self.root,
+            root_path: &root_path,
             exists: self.exists,
             revision,
             user_revision,

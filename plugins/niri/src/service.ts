@@ -20,7 +20,7 @@ import type * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import {
-  blurRule,
+  detectShadowWarnings,
   fragments,
   includeSnippet,
   inputFragment,
@@ -33,14 +33,17 @@ import {
   parseConfirmed,
   parseOutputConfig,
   readInput,
+  sanitizeNiriConfig,
   themeFragment,
   wallpaperRule,
+  xrayRule,
   type Fragment,
   type InputBaseline,
   type NiriConfig,
   type OutputConfig,
   type OverrideField,
   type PendingOutputConfirmation,
+  type ShadowWarning,
 } from "./config.ts";
 import { launcherHandlers, readBindings, type BindConflict } from "./launcher.ts";
 import { NiriModel, type WorkspaceViewportLayout } from "./model.ts";
@@ -73,10 +76,13 @@ export interface NiriSnapshot {
   readonly floating: boolean;
   readonly urgent: boolean;
   readonly configFailed: boolean;
+  readonly configStatus: "unknown" | "ok" | "failed";
   readonly includeWired: boolean;
   readonly kdlLoaded: boolean;
+  readonly configRoot: string | null;
   readonly includeSnippet: string;
-  readonly blurSupported: boolean | null;
+  readonly chromeXrayRuleSupported: boolean | null;
+  readonly shadowWarnings: readonly ShadowWarning[];
   readonly inputBaseline: InputBaseline | null;
   readonly bindConflicts: readonly BindConflict[];
   readonly pendingOutputConfirmation: PendingOutputConfirmation | null;
@@ -139,7 +145,7 @@ function setup(
     const powerQueue = makeSerialQueue();
     const desiredOnDisk = new Map<Fragment, string | null>();
     const knownOutputs = new Map<string, NiriState["outputs"][number]>();
-    let config = { ...ctx.config };
+    let config = sanitizeNiriConfig(ctx.config);
     let theme: unknown;
     let reduced = false;
     let baseline: KdlReadData | undefined;
@@ -170,10 +176,13 @@ function setup(
       floating: false,
       urgent: false,
       configFailed: false,
+      configStatus: "unknown",
       includeWired: false,
       kdlLoaded: false,
+      configRoot: null,
       includeSnippet,
-      blurSupported: null,
+      chromeXrayRuleSupported: null,
+      shadowWarnings: [],
       inputBaseline: null,
       bindConflicts: [],
       pendingOutputConfirmation: null,
@@ -257,6 +266,7 @@ function setup(
           focusedColumn: null,
           floating: false,
           urgent: false,
+          configStatus: "unknown",
         }).pipe(Effect.catch(reportEffect)),
       );
       const pending = preview;
@@ -287,11 +297,18 @@ function setup(
           const batch = active.queue;
           active.queue = [];
           let configFailed = snapshot.configFailed;
+          let configStatus = snapshot.configStatus;
           for (const event of batch) {
             if (event.type === "ConfigLoaded") {
               configFailed = event.failed;
-              if (active.settleConfigBaseline) active.settleConfigBaseline();
-              else if (gate?.stream === active) gate.finish(event.failed);
+              configStatus = event.failed ? "failed" : "ok";
+              if (active.settleConfigBaseline) {
+                active.settleConfigBaseline();
+              } else {
+                if (gate?.stream === active) gate.finish(event.failed);
+                // Live config reloads can alter output state (such as VRR) without changing wl_output geometry.
+                if (!event.failed) requestOutputs();
+              }
             } else {
               if (event.type === "OverviewOpenedOrClosed") {
                 // Niri replicates its overview state before the initial ConfigLoaded.
@@ -306,11 +323,12 @@ function setup(
                 }
               }
               model.apply(event);
-              if (event.type === "OutputsChanged") observeOutputs(event.outputs);
             }
           }
           if (stream !== active) return;
-          if (configFailed !== snapshot.configFailed) yield* publish({ configFailed });
+          if (configFailed !== snapshot.configFailed || configStatus !== snapshot.configStatus) {
+            yield* publish({ configFailed, configStatus });
+          }
           if (stream !== active) return;
           yield* publishModel(model);
         } while (stream === active && active.queue.length > 0);
@@ -700,23 +718,28 @@ function setup(
       yield* publish({
         includeWired: wired(source),
         kdlLoaded: source.valid,
+        configRoot: source.root_path ?? source.root,
+        shadowWarnings: detectShadowWarnings(source, config),
         inputBaseline: source.valid ? input.baseline : null,
         bindConflicts: bindings.conflicts,
         diagnostic: source.error,
         config,
+        ...(!source.valid ? { chromeXrayRuleSupported: null } : {}),
       });
       if (!source.valid) return;
       const want = config;
       const contents: Record<(typeof fragments)[number], string | null | undefined> = {
         theme: want.enable_theme ? themeFragment(theme, want.border_preset) : null,
-        rules: want.enable_rules ? wallpaperRule + (want.enable_chrome_blur ? blurRule : "") : null,
+        rules: want.enable_rules
+          ? wallpaperRule + (want.disable_chrome_xray ? xrayRule : "")
+          : null,
         input: inputFragment(want, reduced, input),
         outputs: want.enable_outputs
           ? outputsFragment(parseConfirmed(want.confirmed_outputs_json), nodes, knownOutputs)
           : null,
         binds: bindings.content,
       };
-      let blurSupported: boolean | null = null;
+      let chromeXrayRuleSupported: boolean | null = null;
       for (const fragment of fragments) {
         const content = contents[fragment];
         if (content === undefined) continue; // No palette yet; leave a previously managed theme intact.
@@ -724,16 +747,16 @@ function setup(
           Effect.result,
         );
         if (writeResult._tag === "Success") {
-          if (fragment === "rules" && content?.includes(blurRule)) blurSupported = true;
+          if (fragment === "rules" && content?.includes(xrayRule)) chromeXrayRuleSupported = true;
         } else {
           if (
             fragment !== "rules" ||
-            !want.enable_chrome_blur ||
+            !want.disable_chrome_xray ||
             !hasReason(writeResult.failure, "validation_failed")
           ) {
             return yield* Effect.fail(writeResult.failure);
           }
-          blurSupported = false;
+          chromeXrayRuleSupported = false;
           yield* writeFragment("rules", wallpaperRule, source, active, journal);
         }
       }
@@ -756,7 +779,7 @@ function setup(
         active,
         journal,
       );
-      yield* publish({ blurSupported });
+      yield* publish({ chromeXrayRuleSupported });
     });
 
     function requestSync(): void {

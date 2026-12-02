@@ -34,7 +34,7 @@ const safeHotkeys: Readonly<Record<string, string>> = {
   "focus-workspace-previous": "FocusWorkspacePrevious",
   "toggle-overview": "ToggleOverview",
   "show-hotkey-overlay": "ShowHotkeyOverlay",
-  "reload-config": "LoadConfigFile",
+  "load-config-file": "LoadConfigFile",
 };
 const actions: readonly (LauncherProviderReplyItem & { action: Action })[] = [
   { item_id: "toggle-overview", title: "Toggle Overview", action: { ToggleOverview: {} } },
@@ -113,7 +113,8 @@ export function readBindings(nodes: readonly KdlNodeAst[], enabled: boolean) {
     const configured = arg(node);
     if (typeof configured === "string") modifiers.add(configured.toLowerCase());
   }
-  const user: Binding[] = [];
+  // Upstream Niri merges binds across includes last-wins per key chord.
+  const userByChord = new Map<string, Binding>();
   for (const binds of nodes) {
     if (binds.name !== "binds") continue;
     for (const binding of binds.children ?? []) {
@@ -135,7 +136,9 @@ export function readBindings(nodes: readonly KdlNodeAst[], enabled: boolean) {
       ) {
         safe = { SwitchLayout: { layout: args[0] === "next" ? "Next" : "Prev" } };
       }
-      user.push({
+      const key = chordKey(binding.name, "mod");
+      userByChord.delete(key);
+      userByChord.set(key, {
         chord: binding.name,
         title: typeof title === "string" ? title : summary,
         summary,
@@ -144,6 +147,7 @@ export function readBindings(nodes: readonly KdlNodeAst[], enabled: boolean) {
       });
     }
   }
+  const user = [...userByChord.values()];
   const conflicts: BindConflict[] = [],
     managed: Binding[] = [],
     lines: string[] = [];

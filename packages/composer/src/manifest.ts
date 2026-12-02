@@ -512,16 +512,29 @@ export function parsePluginManifest(pluginRoot: string): ParsedPluginManifest {
   return result;
 }
 
+/** One-time deprecation drop for retired plugin settings (ADR-0008). */
+function isRetiredPluginSetting(pluginId: string | undefined, key: string): boolean {
+  return pluginId === "z-shell/niri" && key === "enable_chrome_blur";
+}
+
 /** Validates overrides and resolves declared defaults without dropping secret values internally. */
 export function resolveSettings(
   schemas: readonly PluginSettingSchema[],
   overrides: Readonly<Record<string, unknown>>,
   context: string,
+  pluginId?: string,
 ): Record<string, PluginSettingValue> {
   const byKey = new Map(schemas.map((schema) => [schema.key, schema]));
   for (const key of Object.keys(overrides)) {
-    if (!byKey.has(key))
+    if (!byKey.has(key)) {
+      if (isRetiredPluginSetting(pluginId, key)) {
+        console.warn(
+          `[z-shell/composer] ignoring retired setting ${JSON.stringify(key)} in ${context}; remove it from settings.toml`,
+        );
+        continue;
+      }
       throw new Error(`undeclared setting override ${JSON.stringify(key)} in ${context}`);
+    }
   }
   const resolved: Record<string, PluginSettingValue> = {};
   for (const schema of schemas) {

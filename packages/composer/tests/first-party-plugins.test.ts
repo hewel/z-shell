@@ -325,6 +325,16 @@ describe("First-party reference plugins end-to-end", () => {
         open: false,
         focusedColumn: 2,
         configFailed: true,
+        configStatus: "failed",
+        configRoot: "/home/tester/.config/niri",
+        chromeXrayRuleSupported: null,
+        shadowWarnings: [
+          {
+            domain: "outputs",
+            message:
+              'User output blocks appear before z-shell.kdl. Niri applies the first matching output block, so move include optional=true "z-shell.kdl" above output blocks to manage displays.',
+          },
+        ],
         includeWired: false,
         kdlLoaded: true,
         includeSnippet: 'include optional=true "z-shell.kdl"',
@@ -971,11 +981,26 @@ describe("First-party reference plugins end-to-end", () => {
       expect(
         readCaptureFrame(previewOut, "bar-backdrop-dp-1", "niri-backdrop").layer?.namespace,
       ).toBe("z-shell-backdrop");
+      const niriSettingsCapture = readCapture(previewOut, "settings-window", "niri-settings");
       expect(
-        readCapture(previewOut, "settings-window", "niri-settings").tree.nodes.some(
-          (node) => node.text === "Config reload failed",
-        ),
+        niriSettingsCapture.tree.nodes.some((node) => node.text === "Config reload failed"),
       ).toBe(true);
+      expect(
+        niriSettingsCapture.tree.nodes.find((node) => node.testId === "niri-config-status")?.text,
+      ).toBe("Last config reload: failed · Managed include: missing");
+      expect(
+        niriSettingsCapture.tree.nodes.find((node) => node.testId === "niri-config-root")?.text,
+      ).toContain("/home/tester/.config/niri");
+      expect(
+        niriSettingsCapture.tree.nodes.find((node) => node.testId === "niri-shadow-outputs")?.text,
+      ).toContain("User output blocks appear before z-shell.kdl");
+      expect(
+        niriSettingsCapture.tree.nodes.find((node) => node.testId === "niri-blur-protocol")?.text,
+      ).toBe("None (solid fallback)");
+      expect(
+        niriSettingsCapture.tree.nodes.find((node) => node.testId === "niri-xray-rule-status")
+          ?.text,
+      ).toBe("X-ray rule: not requested");
 
       const pixelRgba = (image: ReturnType<typeof readCapture>["image"], x: number, y: number) => {
         const index = (y * image.width + x) * 4;

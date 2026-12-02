@@ -61,7 +61,7 @@ type = "boolean"
 default = true
 
 [[setting]]
-key = "enable_chrome_blur"
+key = "disable_chrome_xray"
 type = "boolean"
 default = false
 
@@ -88,7 +88,7 @@ default = false
 [[setting]]
 key = "border_preset"
 type = "string"
-default = "glass_hairline"
+default = "m3_accent"
 
 [[setting]]
 key = "overview_mode"

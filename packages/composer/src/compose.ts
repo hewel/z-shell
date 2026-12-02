@@ -532,7 +532,12 @@ export function composePlugins(options: ComposePluginsOptions): ComposeReport {
       );
     }
     const overrides = userSettings.get(plugin.id) ?? {};
-    const settings = resolveSettings(manifest.settings, overrides, `plugin_settings.${plugin.id}`);
+    const settings = resolveSettings(
+      manifest.settings,
+      overrides,
+      `plugin_settings.${plugin.id}`,
+      plugin.id,
+    );
     enabled.push({
       registry: plugin,
       manifest,

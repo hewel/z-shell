@@ -332,3 +332,22 @@
     color: var(--color-on-primary-container);
   }
 }
+
+.protocolBadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  background-color: var(--color-secondary-container);
+  color: var(--color-on-secondary-container);
+  flex-shrink: 0;
+}
+
+.protocolText {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}

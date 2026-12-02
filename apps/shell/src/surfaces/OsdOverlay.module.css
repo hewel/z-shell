@@ -80,8 +80,8 @@
 }
 
 .idleWarning {
-  background-color: var(--surface-popover);
-  border: 1px solid var(--border-popover);
+  background-color: var(--color-surface-container);
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
   box-shadow: var(--shadow-level-2);
   border-radius: 999px;
   --zgui-corner-shape: none;

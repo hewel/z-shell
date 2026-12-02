@@ -1,4 +1,4 @@
-import type { KdlNodeAst, KdlValueAst } from "@z-shell/plugin-api";
+import type { KdlNodeAst, KdlReadData, KdlValueAst } from "@z-shell/plugin-api";
 import {
   isTransform,
   record,
@@ -11,12 +11,12 @@ import {
 export const NIRI_DEFAULTS = {
   enable_theme: true,
   enable_rules: true,
-  enable_chrome_blur: false,
+  disable_chrome_xray: false,
   enable_motion_sync: true,
   enable_input: true,
   enable_outputs: true,
   enable_binds: false,
-  border_preset: "glass_hairline" as "glass_hairline" | "m3_accent",
+  border_preset: "m3_accent" as "glass_hairline" | "m3_accent",
   overview_mode: "native" as "native" | "custom",
   zoom_scale: 0.5,
   max_queue_depth: 64,
@@ -260,7 +260,128 @@ export function themeFragment(
 }
 
 export const wallpaperRule = `layer-rule {\n    match namespace="^z-shell-wallpaper$"\n    place-within-backdrop true\n}\n`;
-export const blurRule = `layer-rule {\n    match namespace="^z-shell-(bar|dock|notifications|overlay)$"\n    background-effect {\n        blur true\n        xray false\n    }\n}\n`;
+export const xrayRule = `layer-rule {\n    match namespace="^z-shell-(bar|dock|notifications|osd|kimpanel)$"\n    background-effect {\n        xray false\n    }\n}\n`;
+
+export type ShadowDomain = "outputs" | "theme" | "input" | "rules";
+export interface ShadowWarning {
+  readonly domain: ShadowDomain;
+  readonly message: string;
+}
+
+const themeChildren = new Set(["focus-ring", "border", "tab-indicator", "insert-hint", "shadow"]);
+
+function resolveRelativePath(from: string, target: string): string {
+  const slash = from.lastIndexOf("/");
+  const base = slash >= 0 ? from.slice(0, slash).split("/") : [];
+  for (const part of target.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") base.pop();
+    else base.push(part);
+  }
+  return base.join("/");
+}
+
+/**
+ * Detects user KDL blocks whose position relative to `include "z-shell.kdl"` can shadow
+ * managed fragments under upstream Niri merge semantics (first-match `output`, later-wins
+ * `theme`/`input`/`layer-rule`).
+ */
+export function detectShadowWarnings(read: KdlReadData, config: NiriConfig): ShadowWarning[] {
+  if (!read.valid || !read.includes.some((edge) => edge.target === "z-shell.kdl")) return [];
+  const docs = new Map(read.documents.map((doc) => [doc.path, doc]));
+  const warnings = new Map<ShadowDomain, string>();
+  const active = new Set<string>();
+  let sawManaged = false;
+
+  const visit = (path: string) => {
+    const doc = docs.get(path);
+    if (!doc || doc.managed || active.has(path)) return;
+    active.add(path);
+    for (const node of doc.nodes) {
+      if (node.name === "include") {
+        const rawTarget = arg(node);
+        if (typeof rawTarget === "string") {
+          const target = resolveRelativePath(path, rawTarget);
+          if (target === "z-shell.kdl") {
+            sawManaged = true;
+          } else {
+            visit(target);
+          }
+        }
+        continue;
+      }
+      if (!sawManaged) {
+        if (node.name === "output" && config.enable_outputs && !warnings.has("outputs")) {
+          warnings.set(
+            "outputs",
+            'User output blocks appear before z-shell.kdl. Niri applies the first matching output block, so move include optional=true "z-shell.kdl" above output blocks to manage displays.',
+          );
+        }
+        continue;
+      }
+      if (
+        config.enable_theme &&
+        !warnings.has("theme") &&
+        (node.name === "overview" ||
+          node.name === "recent-windows" ||
+          (node.name === "layout" &&
+            (node.children ?? []).some((child) => themeChildren.has(child.name))))
+      ) {
+        warnings.set(
+          "theme",
+          "User layout, overview, or recent-windows blocks appear after z-shell.kdl and may override managed theme colors.",
+        );
+      }
+      if (
+        !warnings.has("input") &&
+        ((config.enable_motion_sync && node.name === "animations") ||
+          (config.enable_input &&
+            (node.name === "input" ||
+              (node.name === "layout" &&
+                (node.children ?? []).some((child) => child.name === "gaps")) ||
+              (node.name === "window-rule" &&
+                !(node.children ?? []).some(
+                  (child) => child.name === "match" || child.name === "exclude",
+                ) &&
+                (node.children ?? []).some((child) => child.name === "geometry-corner-radius")))))
+      ) {
+        warnings.set(
+          "input",
+          "User input, layout, or animations blocks appear after z-shell.kdl and may override managed settings.",
+        );
+      }
+      if (
+        config.enable_rules &&
+        !warnings.has("rules") &&
+        node.name === "layer-rule" &&
+        (node.children ?? []).some(
+          (child) => child.name === "place-within-backdrop" || child.name === "background-effect",
+        )
+      ) {
+        warnings.set(
+          "rules",
+          "User layer-rule blocks appear after z-shell.kdl and may override managed wallpaper or X-ray rules.",
+        );
+      }
+    }
+    active.delete(path);
+  };
+
+  visit(read.root);
+  const order: readonly ShadowDomain[] = ["outputs", "theme", "input", "rules"];
+  return order.flatMap((domain) => {
+    const message = warnings.get(domain);
+    return message ? [{ domain, message }] : [];
+  });
+}
+
+export function sanitizeNiriConfig(raw: Readonly<Record<string, unknown>>): NiriConfig {
+  const next: Record<string, unknown> = { ...NIRI_DEFAULTS };
+  for (const key of Object.keys(NIRI_DEFAULTS) as (keyof NiriConfig)[]) {
+    if (Object.hasOwn(raw, key) && raw[key] !== undefined) next[key] = raw[key];
+  }
+  return next as NiriConfig;
+}
 
 export interface OutputConfig {
   readonly scale?: number;

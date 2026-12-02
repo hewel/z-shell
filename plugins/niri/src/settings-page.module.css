@@ -53,6 +53,12 @@
   line-height: 16px;
   color: var(--color-on-surface-variant);
 }
+.monoDetail {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
 .alert {
   color: var(--color-error);
 }
@@ -63,6 +69,16 @@
   --zgui-corner-shape: none;
   color: var(--color-on-secondary-container);
   background-color: var(--color-secondary-container);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.monoPill {
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  color: var(--color-on-secondary-container);
+  background-color: var(--color-secondary-container);
+  font-family: var(--font-mono);
   font-size: 11px;
   white-space: nowrap;
 }

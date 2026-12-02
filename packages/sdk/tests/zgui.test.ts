@@ -22,9 +22,12 @@ import {
   createPresence,
   createZguiSocketTransport,
   encodeFileUrlPath,
+  formatBackgroundBlurMode,
   getMountedShellLayerNamespaces,
+  useBackgroundBlurMode,
   useDaemonMedia,
   useTopic,
+  type BackgroundBlurMode,
   type ShellLayerNamespace,
 } from "@z-shell/sdk/zgui";
 
@@ -144,6 +147,104 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
     layer.dispose();
     expect(getMountedShellLayerNamespaces()).toEqual([]);
     expect(close).toEqual([1, 2]);
+  });
+
+  describe("useBackgroundBlurMode", () => {
+    test("subscribes to native shell blur mode transitions and unsubscribes on disposal", () => {
+      let currentMode: BackgroundBlurMode = "none";
+      const listeners = new Set<(mode: BackgroundBlurMode) => void>();
+      let unsubscribed = 0;
+      Object.defineProperty(globalThis, "__zguiShell", {
+        configurable: true,
+        value: {
+          getBackgroundBlurMode: () => currentMode,
+          subscribeBackgroundBlurMode: (listener: (mode: BackgroundBlurMode) => void) => {
+            listeners.add(listener);
+            return () => {
+              listeners.delete(listener);
+              unsubscribed++;
+            };
+          },
+        },
+      });
+      const emit = (next: BackgroundBlurMode) => {
+        currentMode = next;
+        for (const listener of listeners) listener(next);
+      };
+      const observed: BackgroundBlurMode[] = [];
+      const root = mount(() => {
+        const mode = useBackgroundBlurMode();
+        createEffect(mode, (value) => {
+          observed.push(value);
+        });
+        return mode;
+      });
+      flush();
+      expect(root.state()).toBe("none");
+      expect(observed).toEqual(["none"]);
+
+      emit("region");
+      expect(root.state()).toBe("region");
+      emit("shape");
+      expect(root.state()).toBe("shape");
+      emit("region");
+      expect(root.state()).toBe("region");
+      emit("none");
+      expect(root.state()).toBe("none");
+      expect(observed).toEqual(["none", "region", "shape", "region", "none"]);
+
+      root.dispose();
+      expect(unsubscribed).toBe(1);
+      emit("shape");
+      expect(observed).toEqual(["none", "region", "shape", "region", "none"]);
+    });
+
+    test("falls back to unknown/none on older hosts exposing only boolean blur support", () => {
+      let supported = true;
+      const listeners = new Set<(next: boolean) => void>();
+      let unsubscribed = 0;
+      Object.defineProperty(globalThis, "__zguiShell", {
+        configurable: true,
+        value: {
+          getBackgroundBlurSupported: () => supported,
+          subscribeBackgroundBlurSupported: (listener: (next: boolean) => void) => {
+            listeners.add(listener);
+            return () => {
+              listeners.delete(listener);
+              unsubscribed++;
+            };
+          },
+        },
+      });
+      const emit = (next: boolean) => {
+        supported = next;
+        for (const listener of listeners) listener(next);
+      };
+      const root = mount(() => useBackgroundBlurMode());
+      flush();
+      expect(root.state()).toBe("unknown");
+
+      emit(false);
+      expect(root.state()).toBe("none");
+      emit(true);
+      expect(root.state()).toBe("unknown");
+
+      root.dispose();
+      expect(unsubscribed).toBe(1);
+    });
+
+    test("returns none cleanly when no host blur bridge is present and formats all modes", () => {
+      Reflect.deleteProperty(globalThis, "__zguiShell");
+      const root = mount(() => useBackgroundBlurMode());
+      flush();
+      expect(root.state()).toBe("none");
+      root.dispose();
+
+      expect(formatBackgroundBlurMode("none")).toBe("None (solid fallback)");
+      expect(formatBackgroundBlurMode("region")).toBe("ext_background_effect_v1 (region)");
+      expect(formatBackgroundBlurMode("shape")).toBe("niri_blur_shape_v1 (shape)");
+      expect(formatBackgroundBlurMode("unknown")).toBe("Advertised (protocol unknown)");
+    });
   });
 
   async function connectFixture(respond: FixtureResponder, options?: FixtureOptions) {

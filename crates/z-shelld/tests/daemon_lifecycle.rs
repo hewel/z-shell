@@ -2594,6 +2594,12 @@ async fn assert_idle_backend(client: &mut BusClient, expected: &str) {
 async fn kdl_requires_host_and_live_digest_bound_approval() {
     let fixture = KdlFixture::new(r#"kdl_read = ["niri"]"#);
     let root = fixture.dir.path().join("config/niri/config.kdl");
+    let expected_root_path = fixture
+        .dir
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("config/niri/config.kdl");
     let app = DaemonApp::bootstrap_with_options(
         fixture.paths.clone(),
         DaemonOptions::new().with_kdl_target("niri", root, "/bin/true"),
@@ -2624,7 +2630,12 @@ async fn kdl_requires_host_and_live_digest_bound_approval() {
     fixture.manager.approve(&fixture.id).unwrap();
     assert_eq!(kdl_error(read().await).code, ErrorCode::PermissionDenied);
     fixture.manager.enable(&fixture.id).unwrap();
-    assert_eq!(read().await.unwrap()["exists"], false);
+    let initial_read = read().await.unwrap();
+    assert_eq!(initial_read["exists"], false);
+    assert_eq!(
+        initial_read["root_path"],
+        expected_root_path.to_string_lossy().as_ref()
+    );
     for (field, value) in [
         ("content_digest", json!("stale")),
         ("plugin_id", json!("test/other")),

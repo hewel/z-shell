@@ -73,6 +73,8 @@ export interface NiriWindow extends WindowLayout {
   readonly floating: boolean;
   readonly focused: boolean;
   readonly urgent: boolean;
+  /** Personal-fork progressive enhancement (`spicy-main`); always `false` on upstream `niri-wm/niri`. */
+  readonly minimized: boolean;
 }
 export interface KeyboardLayouts {
   readonly names: readonly string[];
@@ -87,7 +89,6 @@ export interface NiriState {
   readonly version: string | null;
 }
 export type NiriEvent =
-  | { type: "OutputsChanged"; outputs: NiriState["outputs"] }
   | { type: "WorkspacesChanged"; workspaces: NiriState["workspaces"] }
   | { type: "WorkspaceActivated"; id: number; focused: boolean }
   | { type: "WindowsChanged"; windows: NiriState["windows"] }
@@ -225,8 +226,11 @@ function workspace(raw: unknown): NiriWorkspace {
 }
 function window(raw: unknown): NiriWindow {
   const win = object(raw);
+  // Personal-fork progressive enhancement (`spicy-main`): upstream niri-wm/niri never sends
+  // `is_minimized`, so absent/false keeps geometry intact while forks keep minimized tiles hidden.
+  const minimized = win.is_minimized === true;
   return {
-    ...layout(win.is_minimized === true ? null : win.layout),
+    ...layout(minimized ? null : win.layout),
     id: id(win.id),
     workspaceId: win.workspace_id == null ? null : id(win.workspace_id),
     ...(Predicate.isString(win.title) ? { title: win.title } : {}),
@@ -234,6 +238,7 @@ function window(raw: unknown): NiriWindow {
     floating: win.is_floating === true,
     focused: win.is_focused === true,
     urgent: win.is_urgent === true,
+    minimized,
   };
 }
 function keyboard(raw: unknown): KeyboardLayouts {
@@ -246,8 +251,6 @@ function parseEvent(frame: Record<string, unknown>): NiriEvent | undefined {
   const value = record(frame[type]);
   if (!value) return undefined;
   switch (type) {
-    case "OutputsChanged":
-      return { type, outputs: parseOutputs(value.outputs) };
     case "WorkspacesChanged":
       return { type, workspaces: list(value.workspaces).map(workspace) };
     case "WorkspaceActivated":

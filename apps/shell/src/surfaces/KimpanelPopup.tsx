@@ -3,10 +3,13 @@ import {
   For,
   Show,
   createMemo,
+  createSignal,
   cx,
+  onCleanup,
   type Accessor,
   type Monitor,
   type NativeChild,
+  type NativeNode,
 } from "@hewel/zgui";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
@@ -14,6 +17,7 @@ import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
   clampOverlayPosition,
+  isSessionLockActive,
   resolveMonitorLogicalSize,
   type DesktopImePanelSnapshot,
   type ImeLookupTable,
@@ -59,9 +63,11 @@ function CandidateCard(props: {
   vertical: Accessor<boolean>;
   width: number;
   height: number;
+  cardRef?: (node: NativeNode | null) => void;
 }) {
   const { theme, invokePublic } = useShellStore();
   useShellTheme(theme.data);
+  onCleanup(() => props.cardRef?.(null));
   const table = () => props.panel().lookup_table;
   const preedit = createMemo(() => {
     // Kimpanel reports a Unicode code-point offset, not a UTF-16 string index.
@@ -87,6 +93,7 @@ function CandidateCard(props: {
 
   return (
     <column
+      ref={(node) => props.cardRef?.(node)}
       testId="kimpanel-root"
       data-layout={props.vertical() ? "vertical" : "horizontal"}
       class={styles.card}
@@ -108,9 +115,14 @@ function CandidateCard(props: {
               data-inline-pager={inlineHorizontalPager() ? "true" : "false"}
             >
               <row testId="kimpanel-preedit" class={styles.preedit}>
-                <text class={styles.preeditText}>{preedit().before}</text>
+                {/* Keep empty preedit halves unmounted so async caret motion never creates a text node outside a region owner. */}
+                <Show when={preedit().before.length > 0}>
+                  <text class={styles.preeditText}>{preedit().before}</text>
+                </Show>
                 <box ariaHidden class={styles.caret} />
-                <text class={styles.preeditText}>{preedit().after}</text>
+                <Show when={preedit().after.length > 0}>
+                  <text class={styles.preeditText}>{preedit().after}</text>
+                </Show>
               </row>
               <Show when={inlineHorizontalPager()}>
                 <row class={styles.pagerInlineRow}>
@@ -192,6 +204,14 @@ function CandidateCard(props: {
 
 function PopupOnMonitor(props: { monitor: Monitor; panel: Accessor<DesktopImePanelSnapshot> }) {
   const { ime, outputs } = useShellStore();
+  const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+  const bindCardRef = (node: NativeNode | null) => {
+    if (!disposed) setCardNode(node);
+  };
   const vertical = () => {
     const hint = props.panel().lookup_table.layout;
     return (hint === "auto" ? ime.data()?.candidate_layout : hint) === "vertical";
@@ -234,21 +254,25 @@ function PopupOnMonitor(props: { monitor: Monitor; panel: Accessor<DesktopImePan
       width={placement().popupWidth}
       height={placement().popupHeight}
       keyboard="none"
+      blurRegion={cardNode() ? [cardNode()!] : "none"}
     >
       <CandidateCard
         panel={props.panel}
         vertical={vertical}
         width={placement().popupWidth}
         height={placement().popupHeight}
+        cardRef={bindCardRef}
       />
     </ShellLayerSurface>
   );
 }
 
 export function KimpanelPopup(): NativeChild {
-  const { activeMonitor, ime, imePanel, monitors } = useShellStore();
+  const { activeMonitor, ime, imePanel, monitors, sessionLock } = useShellStore();
   const targetMonitorId = () =>
-    ime.data()?.mode === "kimpanel" && imePanel.data()?.visible === true
+    !isSessionLockActive(sessionLock.data()) &&
+    ime.data()?.mode === "kimpanel" &&
+    imePanel.data()?.visible === true
       ? activeMonitor()?.id
       : undefined;
   return (

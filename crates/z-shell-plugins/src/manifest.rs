@@ -1311,10 +1311,19 @@ impl Settings {
 
     fn public_values(&self, scope: Scope<'_>, overrides: &Table) -> Result<Table, ManifestIssue> {
         for (key, value) in overrides {
-            let setting = self
-                .0
-                .get(key)
-                .ok_or_else(|| scope.issue(key, "undeclared key"))?;
+            let Some(setting) = self.0.get(key) else {
+                if let Scope::Plugin(plugin_id) = scope
+                    && is_retired_plugin_setting(plugin_id, key)
+                {
+                    tracing::warn!(
+                        plugin_id = %plugin_id,
+                        key,
+                        "ignoring retired plugin setting; remove it from settings.toml"
+                    );
+                    continue;
+                }
+                return Err(scope.issue(key, "undeclared key"));
+            };
             setting
                 .check_value(value)
                 .map_err(|problem| scope.issue(key, problem))?;
@@ -1331,6 +1340,12 @@ impl Settings {
             })
             .collect())
     }
+}
+
+fn is_retired_plugin_setting(plugin_id: &PluginId, key: &str) -> bool {
+    // ADR-0008: drop retired z-shell/niri enable_chrome_blur once with a warning rather than
+    // failing startup or silently mapping old `blur true` intent onto `disable_chrome_xray`.
+    plugin_id.as_str() == "z-shell/niri" && key == "enable_chrome_blur"
 }
 
 impl Setting {

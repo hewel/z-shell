@@ -258,6 +258,7 @@ function mount(
           calls.push("read");
           return {
             root: "config.kdl",
+            root_path: "/home/user/.config/niri/config.kdl",
             exists: true,
             valid: true,
             error: null,
@@ -282,11 +283,15 @@ function mount(
         }),
       stage: ({ fragment, content }) =>
         Effect.suspend(() => {
-          if (options.rejectBlur && fragment === "rules" && content?.includes("blur true")) {
+          if (
+            options.rejectBlur &&
+            fragment === "rules" &&
+            (content?.includes("xray false") || content?.includes("background-effect"))
+          ) {
             return Effect.fail(
               new BusRpcError({
                 code: "invalid_params",
-                message: "blur unsupported",
+                message: "background-effect unsupported",
                 data: { reason: "validation_failed" },
               }),
             );
@@ -716,7 +721,7 @@ test("the root layout after an include wins in the expanded user KDL order", () 
     ),
   ));
 
-test("linkage stages color-only theme, probes blur and resets sparse overrides", () =>
+test("linkage defaults to m3_accent, probes xray-only rules without blur true, and resets sparse overrides", () =>
   runWithTestClock(
     Effect.gen(function* () {
       yield* Effect.scoped(
@@ -725,7 +730,7 @@ test("linkage stages color-only theme, probes blur and resets sparse overrides",
             config: {
               enable_theme: true,
               enable_rules: true,
-              enable_chrome_blur: true,
+              disable_chrome_xray: true,
               enable_motion_sync: true,
               override_gaps: true,
               layout_gaps: 21,
@@ -743,12 +748,14 @@ test("linkage stages color-only theme, probes blur and resets sparse overrides",
           );
           expect(app.snapshot).toMatchObject({
             includeWired: false,
+            configRoot: "/home/user/.config/niri/config.kdl",
             includeSnippet: 'include optional=true "z-shell.kdl"',
             inputBaseline: { layout_gaps: 12 },
-            blurSupported: false,
+            chromeXrayRuleSupported: false,
           });
           const themed = app.commits.find((c) => c.fragment === "theme")?.content;
-          expect(themed).toContain('active-color "#ffffff28"');
+          expect(themed).toContain('active-color "#aaccff"');
+          expect(themed).toContain('inactive-color "#41454c"');
           expect(themed).toContain('urgent-color "#ffb4ab"');
           expect(themed).not.toMatch(/\b(?:off|on|width)\b/);
           expect(themed).toContain("recent-windows");
@@ -780,20 +787,119 @@ test("linkage stages color-only theme, probes blur and resets sparse overrides",
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const accent = yield* mount({
-            config: { enable_theme: true, border_preset: "m3_accent" },
+          const accepted = yield* mount({
+            config: {
+              enable_theme: true,
+              enable_rules: true,
+              disable_chrome_xray: true,
+              border_preset: "glass_hairline",
+            },
           });
-          expect(accent.commits.find((c) => c.fragment === "theme")?.content).toContain(
-            'inactive-color "#41454c"',
-          );
-          accent.publish("theme", { dark: false, scheme: { ...theme.roles, primary: "#223355" } });
+          expect(accepted.snapshot.chromeXrayRuleSupported).toBe(true);
+          const rules = accepted.commits.find((c) => c.fragment === "rules")?.content ?? "";
+          expect(rules).toContain("^z-shell-(bar|dock|notifications|osd|kimpanel)$");
+          expect(rules).toContain("xray false");
+          expect(rules).not.toContain("blur true");
+          expect(rules).not.toContain("overlay");
+          expect(rules).not.toContain("z-shell-backdrop");
+          const themed = accepted.commits.find((c) => c.fragment === "theme")?.content;
+          expect(themed).toContain('active-color "#ffffff28"');
+          accepted.publish("theme", {
+            dark: false,
+            scheme: { ...theme.roles, primary: "#223355" },
+          });
           yield* settle;
-          expect(accent.commits.filter((c) => c.fragment === "theme").at(-1)?.content).toContain(
-            'active-color "#223355"',
+          expect(accepted.commits.filter((c) => c.fragment === "theme").at(-1)?.content).toContain(
+            'active-color "#00000024"',
           );
         }),
       );
     }),
+  ));
+
+test("shadowing diagnostics report outputs before z-shell.kdl and theme/input/rules blocks after it", () =>
+  runWithTestClock(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const includeManaged = node("include", "z-shell.kdl");
+        const docNodes = [
+          node("output", "DP-1", [node("scale", 1)]),
+          includeManaged,
+          node("layout", undefined, [
+            node("gaps", 8),
+            node("focus-ring", undefined, [node("active-color", "#112233")]),
+          ]),
+          node("layer-rule", undefined, [
+            node("background-effect", undefined, [node("xray", "true")]),
+          ]),
+        ];
+        const app = yield* mount({
+          wired: true,
+          config: {
+            enable_theme: true,
+            enable_rules: true,
+            enable_input: true,
+            enable_outputs: true,
+            confirmed_outputs_json: '{"DP-1":{"scale":1.5}}',
+          },
+          documents: [{ path: "config.kdl", managed: false, dialect: "v1", nodes: docNodes }],
+          nodes: docNodes.filter((n) => n !== includeManaged),
+        });
+        expect(app.snapshot.shadowWarnings.map((warning) => warning.domain)).toEqual([
+          "outputs",
+          "theme",
+          "input",
+          "rules",
+        ]);
+      }),
+    ),
+  ));
+
+test("minimized windows stay hidden across WindowLayoutsChanged and live ConfigLoaded refreshes outputs", () =>
+  runWithTestClock(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* mount();
+        const stream = app.connections[0]!;
+        stream.emit({
+          WindowOpenedOrChanged: {
+            window: {
+              ...windows[0]!,
+              is_minimized: true,
+            },
+          },
+        });
+        yield* settle;
+        expect(app.snapshot.layouts[0]?.windows[0]?.width).toBe(0);
+        stream.emit({
+          WindowLayoutsChanged: {
+            changes: [
+              [
+                42,
+                {
+                  pos_in_scrolling_layout: [1, 1],
+                  tile_pos_in_workspace_view: [10, 20],
+                  tile_size: [900, 800],
+                },
+              ],
+            ],
+          },
+        });
+        yield* settle;
+        expect(app.snapshot.layouts[0]?.windows[0]?.width).toBe(0);
+
+        const beforeRequests = app.connections.length;
+        expect(app.snapshot.configStatus).toBe("failed");
+        stream.emit({ ConfigLoaded: { failed: false } });
+        yield* settle;
+        expect(app.snapshot.configStatus).toBe("ok");
+        expect(app.connections.length).toBeGreaterThan(beforeRequests);
+        expect(app.connections.at(-1)?.frames).toEqual(["Outputs"]);
+        stream.disconnect();
+        yield* settle;
+        expect(app.snapshot.configStatus).toBe("unknown");
+      }),
+    ),
   ));
 
 test("touchpad and keyboard overrides preserve unrelated input settings and reset to user values", () =>
@@ -994,7 +1100,7 @@ test("a failed output restore stays pending until an acknowledged retry after re
                 error: expect.stringContaining("Confirm or revert"),
               });
               app.setOutputPresent(true);
-              app.connections.at(-1)!.emit({ OutputsChanged: { outputs } });
+              app.publish("wayland.outputs", { outputs: [{ name: "DP-1" }] });
               yield* settle;
             }
             expect(app.snapshot.outputRestorePending).toBeNull();
@@ -1047,6 +1153,7 @@ test("unprefixed launcher queries are empty; hotkey conflicts and safe activatio
           nodes: [
             node("binds", undefined, [
               node("super+d", undefined, [node("focus-column-left")]),
+              node("Super+D", undefined, [node("load-config-file")]),
               node("Super+J", undefined, [
                 {
                   ...node("spawn"),
@@ -1070,11 +1177,18 @@ test("unprefixed launcher queries are empty; hotkey conflicts and safe activatio
         expect(yield* app.launcher("query", { query: "terminal", limit: 10 })).toMatchObject({
           items: [],
         });
-        expect(yield* app.launcher("query", { query: "? super", limit: 10 })).toMatchObject({
-          items: expect.arrayContaining([
-            expect.objectContaining({ subtitle: expect.stringContaining("super+d") }),
-          ]),
-        });
+        const hotkeyReply = (yield* app.launcher("query", { query: "? super+d", limit: 10 })) as {
+          items: { item_id: string; subtitle: string }[];
+        };
+        expect(hotkeyReply.items).toHaveLength(1);
+        expect(hotkeyReply.items[0]?.subtitle).toContain("load-config-file");
+        expect(
+          yield* app.launcher("activate", {
+            item_id: hotkeyReply.items[0]!.item_id,
+            action_id: null,
+          }),
+        ).toMatchObject({ activated: true });
+        expect(app.connections.at(-1)?.frames).toEqual([{ Action: { LoadConfigFile: {} } }]);
         expect(yield* app.launcher("query", { query: "> terminal", limit: 10 })).toMatchObject({
           items: [
             expect.objectContaining({

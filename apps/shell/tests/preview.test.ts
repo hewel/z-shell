@@ -15,6 +15,7 @@ import {
   type FixtureTopicUpdate,
 } from "./fixture-builder.ts";
 import {
+  assertRoundedBlurStrips,
   buildPublishedShell,
   createPreviewWorkspace,
   createVirtualTimeline,
@@ -981,6 +982,138 @@ describe("apps/shell preview", () => {
           ],
           exec_menu: null,
         });
+        const dp1Monitor = {
+          id: "dp-1",
+          name: "DP-1",
+          x: 0,
+          y: 0,
+          width: 1440,
+          height: 900,
+          scale: 1,
+          refreshRateMilliHz: 60000,
+        };
+        const timeline = createVirtualTimeline();
+        timeline.step({ id: "outputs", op: "monitors.set", monitors: [dp1Monitor] });
+        timeline.advance("daemon-events", 30);
+        timeline.step({ id: "ready", op: "settle" });
+        timeline.step({ id: "baseline-surfaces", op: "monitors.set", monitors: [dp1Monitor] });
+        timeline.step({
+          id: "capture-toasts",
+          op: "capture",
+          surface: "notification-toasts",
+          captureId: "notification-toasts",
+        });
+        timeline.step({
+          id: "invoke-notification-action",
+          op: "pointer.click",
+          target: { surface: "notification-toasts", testId: "toast-action-1-open" },
+          button: "primary",
+        });
+        timeline.step({
+          id: "dismiss-notification",
+          op: "pointer.click",
+          target: { surface: "notification-toasts", testId: "toast-dismiss-1" },
+          button: "primary",
+        });
+        timeline.advance("live-volume-update", 10);
+        const liveVolumeAtMs = timeline.nowMs;
+        const setPausedAtMs = timeline.after(10);
+        timeline.step({
+          id: "volume-osd-value",
+          op: "assert",
+          target: { surface: "osd-overlay", testId: "osd-value" },
+          check: { property: "text", equals: "80%" },
+        });
+        timeline.step({
+          id: "capture-volume-osd",
+          op: "capture",
+          surface: "osd-overlay",
+          captureId: "osd-overlay",
+        });
+        timeline.advance("volume-osd-auto-dismiss", 1900);
+        timeline.step({
+          id: "osd-dismissed-surfaces",
+          op: "monitors.set",
+          monitors: [dp1Monitor],
+        });
+        timeline.advance("live-ime-update", 10);
+        const liveImeAtMs = timeline.nowMs;
+        timeline.step({
+          id: "ime-osd-visible",
+          op: "assert",
+          target: { surface: "osd-overlay", testId: "osd-label" },
+          check: { property: "text", equals: "Rime" },
+        });
+        const idleWarningAtMs = timeline.after(10);
+        timeline.advance("idle-warning-and-reveal", 100);
+        timeline.step({
+          id: "capture-idle-fade",
+          op: "capture",
+          surface: "idle-fade-dp-1",
+          captureId: "idle-fade-dp-1",
+        });
+        timeline.step({
+          id: "capture-kimpanel",
+          op: "capture",
+          surface: "kimpanel-popup",
+          captureId: "kimpanel-popup",
+        });
+        timeline.step({
+          id: "ime-and-idle-namespaces",
+          op: "service.emit",
+          channel: "control.message",
+          value: {
+            args: ["layer-namespaces"],
+            reply: {
+              text: JSON.stringify([
+                {
+                  name: "bar-backdrop-dp-1",
+                  output: "dp-1",
+                  namespace: "z-shell-backdrop",
+                },
+                { name: "bar-dp-1", output: "dp-1", namespace: "z-shell-bar" },
+                { name: "idle-fade-dp-1", output: "dp-1", namespace: "z-shell-backdrop" },
+                { name: "kimpanel-popup", output: "dp-1", namespace: "z-shell-kimpanel" },
+                {
+                  name: "notification-toasts",
+                  output: "dp-1",
+                  namespace: "z-shell-notifications",
+                },
+                { name: "osd-overlay", output: "dp-1", namespace: "z-shell-osd" },
+              ]),
+            },
+          },
+        });
+        timeline.step({
+          id: "select-second-candidate",
+          op: "pointer.click",
+          target: { surface: "kimpanel-popup", testId: "kimpanel-cand-1" },
+          button: "primary",
+        });
+        timeline.step({
+          id: "page-candidates",
+          op: "wheel",
+          target: { surface: "kimpanel-popup", testId: "kimpanel-root" },
+          delta: { x: 0, y: 1, unit: "pixels" },
+        });
+        timeline.advance("command-replies", 20);
+        const imeCommandsAtMs = timeline.nowMs;
+        const kimpanelResizeAtMs = timeline.after(20);
+        timeline.advance("kimpanel-resize", 30);
+        timeline.step({
+          id: "capture-kimpanel-resized",
+          op: "capture",
+          surface: "kimpanel-popup",
+          captureId: "kimpanel-resized",
+        });
+        const kimpanelHideAtMs = timeline.after(30);
+        timeline.advance("kimpanel-hide", 40);
+        timeline.step({
+          id: "kimpanel-hidden-surfaces",
+          op: "monitors.set",
+          monitors: [dp1Monitor],
+        });
+
         writeFileSync(
           fixture,
           JSON.stringify(
@@ -1030,21 +1163,21 @@ describe("apps/shell preview", () => {
               topicUpdates: [
                 {
                   topic: "system.audio",
-                  atMs: 40,
+                  atMs: liveVolumeAtMs,
                   revision: 2,
                   sourceBaseline: false,
                   data: audio(0.8),
                 },
                 {
                   topic: "desktop.ime",
-                  atMs: 1950,
+                  atMs: liveImeAtMs,
                   revision: 2,
                   sourceBaseline: false,
                   data: ime({ unique_name: "rime", label: "Rime", short_label: "R", text: "R" }),
                 },
                 {
                   topic: "session.idle",
-                  atMs: 1960,
+                  atMs: idleWarningAtMs,
                   revision: 2,
                   sourceBaseline: false,
                   data: {
@@ -1056,13 +1189,59 @@ describe("apps/shell preview", () => {
                     service_status: { status: "running" },
                   },
                 },
+                {
+                  topic: "desktop.ime.panel",
+                  atMs: kimpanelResizeAtMs,
+                  revision: 2,
+                  sourceBaseline: false,
+                  data: {
+                    available: true,
+                    visible: true,
+                    aux: "Rime",
+                    preedit: "nihao",
+                    caret: 5,
+                    lookup_table: {
+                      labels: ["1", "2", "3", "4", "5"],
+                      texts: ["你好", "拟好", "泥蒿", "逆号", "你号"],
+                      attrs: ["", "", "", "", ""],
+                      has_prev: false,
+                      has_next: true,
+                      cursor: 1,
+                      layout: "vertical",
+                    },
+                    spot_rect: { x: 120, y: 200, w: 0, h: 24, relative: false, scale: 1 },
+                  },
+                },
+                {
+                  topic: "desktop.ime.panel",
+                  atMs: kimpanelHideAtMs,
+                  revision: 3,
+                  sourceBaseline: false,
+                  data: {
+                    available: true,
+                    visible: false,
+                    aux: "",
+                    preedit: "",
+                    caret: 0,
+                    lookup_table: {
+                      labels: [],
+                      texts: [],
+                      attrs: [],
+                      has_prev: false,
+                      has_next: false,
+                      cursor: 0,
+                      layout: "horizontal",
+                    },
+                    spot_rect: { x: 120, y: 200, w: 0, h: 24, relative: false, scale: 1 },
+                  },
+                },
               ],
               commands: [
                 {
                   id: 26,
                   name: "notifications.invoke-action",
                   payload: { id: 1, action_key: "open" },
-                  atMs: 40,
+                  atMs: liveVolumeAtMs,
                 },
                 {
                   id: 27,
@@ -1073,11 +1252,21 @@ describe("apps/shell preview", () => {
                       { id: 2, revision: 1 },
                     ],
                   },
-                  atMs: 40,
+                  atMs: liveVolumeAtMs,
                 },
-                { id: 28, name: "notifications.set-paused", payload: { paused: true }, atMs: 50 },
-                { id: 29, name: "ime.select-candidate", payload: { index: 1 }, atMs: 2070 },
-                { id: 30, name: "ime.page-down", payload: {}, atMs: 2070 },
+                {
+                  id: 28,
+                  name: "notifications.set-paused",
+                  payload: { paused: true },
+                  atMs: setPausedAtMs,
+                },
+                {
+                  id: 29,
+                  name: "ime.select-candidate",
+                  payload: { index: 1 },
+                  atMs: imeCommandsAtMs,
+                },
+                { id: 30, name: "ime.page-down", payload: {}, atMs: imeCommandsAtMs },
               ],
             }),
             null,
@@ -1096,149 +1285,7 @@ describe("apps/shell preview", () => {
                 "surface.multiple",
                 "virtual-time",
               ],
-              steps: [
-                {
-                  id: "outputs",
-                  op: "monitors.set",
-                  monitors: [
-                    {
-                      id: "dp-1",
-                      name: "DP-1",
-                      x: 0,
-                      y: 0,
-                      width: 1440,
-                      height: 900,
-                      scale: 1,
-                      refreshRateMilliHz: 60000,
-                    },
-                  ],
-                },
-                { id: "daemon-events", op: "clock.advance", byMs: 30 },
-                { id: "ready", op: "settle" },
-                {
-                  id: "baseline-surfaces",
-                  op: "monitors.set",
-                  monitors: [
-                    {
-                      id: "dp-1",
-                      name: "DP-1",
-                      x: 0,
-                      y: 0,
-                      width: 1440,
-                      height: 900,
-                      scale: 1,
-                      refreshRateMilliHz: 60000,
-                    },
-                  ],
-                },
-                {
-                  id: "capture-toasts",
-                  op: "capture",
-                  surface: "notification-toasts",
-                  captureId: "notification-toasts",
-                },
-                {
-                  id: "invoke-notification-action",
-                  op: "pointer.click",
-                  target: { surface: "notification-toasts", testId: "toast-action-1-open" },
-                  button: "primary",
-                },
-                {
-                  id: "dismiss-notification",
-                  op: "pointer.click",
-                  target: { surface: "notification-toasts", testId: "toast-dismiss-1" },
-                  button: "primary",
-                },
-                { id: "live-volume-update", op: "clock.advance", byMs: 10 },
-                {
-                  id: "volume-osd-value",
-                  op: "assert",
-                  target: { surface: "osd-overlay", testId: "osd-value" },
-                  check: { property: "text", equals: "80%" },
-                },
-                {
-                  id: "capture-volume-osd",
-                  op: "capture",
-                  surface: "osd-overlay",
-                  captureId: "osd-overlay",
-                },
-                { id: "volume-osd-auto-dismiss", op: "clock.advance", byMs: 1900 },
-                {
-                  id: "osd-dismissed-surfaces",
-                  op: "monitors.set",
-                  monitors: [
-                    {
-                      id: "dp-1",
-                      name: "DP-1",
-                      x: 0,
-                      y: 0,
-                      width: 1440,
-                      height: 900,
-                      scale: 1,
-                      refreshRateMilliHz: 60000,
-                    },
-                  ],
-                },
-                { id: "live-ime-update", op: "clock.advance", byMs: 10 },
-                {
-                  id: "ime-osd-visible",
-                  op: "assert",
-                  target: { surface: "osd-overlay", testId: "osd-label" },
-                  check: { property: "text", equals: "Rime" },
-                },
-                { id: "idle-warning-and-reveal", op: "clock.advance", byMs: 100 },
-                {
-                  id: "capture-idle-fade",
-                  op: "capture",
-                  surface: "idle-fade-dp-1",
-                  captureId: "idle-fade-dp-1",
-                },
-                {
-                  id: "capture-kimpanel",
-                  op: "capture",
-                  surface: "kimpanel-popup",
-                  captureId: "kimpanel-popup",
-                },
-                {
-                  id: "ime-and-idle-namespaces",
-                  op: "service.emit",
-                  channel: "control.message",
-                  value: {
-                    args: ["layer-namespaces"],
-                    reply: {
-                      text: JSON.stringify([
-                        {
-                          name: "bar-backdrop-dp-1",
-                          output: "dp-1",
-                          namespace: "z-shell-backdrop",
-                        },
-                        { name: "bar-dp-1", output: "dp-1", namespace: "z-shell-bar" },
-                        { name: "idle-fade-dp-1", output: "dp-1", namespace: "z-shell-backdrop" },
-                        { name: "kimpanel-popup", output: "dp-1", namespace: "z-shell-kimpanel" },
-                        {
-                          name: "notification-toasts",
-                          output: "dp-1",
-                          namespace: "z-shell-notifications",
-                        },
-                        { name: "osd-overlay", output: "dp-1", namespace: "z-shell-osd" },
-                      ]),
-                    },
-                  },
-                },
-                {
-                  id: "select-second-candidate",
-                  op: "pointer.click",
-                  target: { surface: "kimpanel-popup", testId: "kimpanel-cand-1" },
-                  button: "primary",
-                },
-                {
-                  id: "page-candidates",
-                  op: "wheel",
-                  target: { surface: "kimpanel-popup", testId: "kimpanel-root" },
-                  delta: { x: 0, y: 1, unit: "pixels" },
-                },
-                { id: "command-replies", op: "clock.advance", byMs: 20 },
-              ],
+              steps: timeline.steps,
             },
             null,
             2,
@@ -1246,20 +1293,23 @@ describe("apps/shell preview", () => {
         );
 
         const result = runPreview(fixture, scenario, out);
-        expectCleanPreview(result, 4, 2);
+        expectCleanPreview(result, 5, 2);
         expect(previewSurfaces(out, "baseline-surfaces")).not.toContain("osd-overlay");
         expect(previewSurfaces(out, "osd-dismissed-surfaces")).not.toContain("osd-overlay");
+        expect(previewSurfaces(out, "kimpanel-hidden-surfaces")).not.toContain("kimpanel-popup");
         const toasts = readCapture(out, "notification-toasts", "notification-toasts");
         const osd = readCapture(out, "osd-overlay", "osd-overlay");
         const idle = readCapture(out, "idle-fade-dp-1", "idle-fade-dp-1");
         const kimpanel = readCapture(out, "kimpanel-popup", "kimpanel-popup");
-        for (const capture of [toasts, osd, idle, kimpanel]) {
+        const kimpanelResized = readCapture(out, "kimpanel-popup", "kimpanel-resized");
+        for (const capture of [toasts, osd, idle, kimpanel, kimpanelResized]) {
           expect(capture.frame.renderer.alphaMode).toBe("PreMultiplied");
         }
         expect(toasts.frame.layer?.namespace).toBe("z-shell-notifications");
         expect(osd.frame.layer?.namespace).toBe("z-shell-osd");
         expect(idle.frame.layer?.namespace).toBe("z-shell-backdrop");
         expect(kimpanel.frame.layer?.namespace).toBe("z-shell-kimpanel");
+        expect(idle.frame.blurRegion).toBe("none");
 
         expect(pixel(toasts.image, 0, 0)).toEqual([0, 0, 0, 0]);
         expect(treeNode(toasts.tree, "toast-card-1").boundsDevice).toBeDefined();
@@ -1273,7 +1323,16 @@ describe("apps/shell preview", () => {
         const idleScrim = pixel(idle.image, 0, 0);
         expect(idleScrim[3]).toBeGreaterThan(0);
         expect(idleScrim[3]).toBeLessThan(255);
-        expect(treeNode(idle.tree, "idle-warning-dp-1").boundsDevice).toBeDefined();
+        const idlePillBounds = treeNode(idle.tree, "idle-warning-dp-1").boundsDevice!;
+        expect(idlePillBounds).toBeDefined();
+        expect(
+          pixel(
+            idle.image,
+            Math.round(idlePillBounds.x + 8),
+            Math.round(idlePillBounds.y + idlePillBounds.height / 2),
+          )[3]!,
+          "idleWarning pill is strictly more opaque than surrounding scrim",
+        ).toBeGreaterThan(idleScrim[3]!);
         expect(idle.tree.nodes.some((node) => node.text === "lock")).toBe(true);
 
         expect(kimpanel.tree.nodes.some((node) => node.text === "nihao")).toBe(true);
@@ -1285,6 +1344,25 @@ describe("apps/shell preview", () => {
         expect(firstCandidate).toBeDefined();
         expect(secondCandidate).toBeDefined();
         expect(secondCandidate!.x).toBeGreaterThan(firstCandidate!.x);
+
+        const kimpanelRootBounds = treeNode(kimpanel.tree, "kimpanel-root").boundsLogical!;
+        const kimpanelResizedBounds = treeNode(
+          kimpanelResized.tree,
+          "kimpanel-root",
+        ).boundsLogical!;
+        assertRoundedBlurStrips(
+          kimpanel.frame.blurRegion,
+          kimpanelRootBounds,
+          16,
+          "kimpanel horizontal blurRegion",
+        );
+        expect(kimpanelResizedBounds.height).toBeGreaterThan(kimpanelRootBounds.height);
+        assertRoundedBlurStrips(
+          kimpanelResized.frame.blurRegion,
+          kimpanelResizedBounds,
+          16,
+          "kimpanel vertical resized blurRegion",
+        );
       } finally {
         cleanup();
       }
