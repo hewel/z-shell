@@ -33,10 +33,13 @@
 //! When `activation_token` is supplied, `ProvideXdgActivationToken` is sent on
 //! the SNI item before the click action.
 //!
-//! `desktop.media` reports the MPRIS players, `selected_player_id`,
-//! `any_playing`, and the selected player's `cover`. `media.play-pause`,
-//! `media.next`, and `media.previous` act on the selected player or an explicit
-//! `{player_id}`. `media.seek` additionally takes a relative `{offset_us}`.
+//! `desktop.media` reports the MPRIS players (including `rate` and
+//! `position_updated_at_ms` for client-side playback interpolation),
+//! `selected_player_id`, `any_playing`, and the selected player's `cover`.
+//! `media.play-pause`, `media.next`, `media.previous`, and `media.refresh` act
+//! on the selected player or an explicit `{player_id}`. `media.seek` takes a
+//! relative `{offset_us}`, and `media.set-position` takes an absolute
+//! `{position_us}` (calling MPRIS `SetPosition` with relative `Seek` fallback).
 //! `media.select-player` takes `{player_id}`; null restores automatic selection.
 //!
 //! ## Input method

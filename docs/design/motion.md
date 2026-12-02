@@ -198,7 +198,7 @@ Uses **M3 Fade Through** + **Sliding Sidebar Indicator** [[M3-Transitions]](#ref
   - **PAM auth failure**: Password pill executes a horizontal spring impulse (`v0 = ±650 px/s`, `expressive.fast.spatial`), briefly tints border to `error`, and clears dots sequentially.
   - **Unlock success**: Content scales `1.0 → 1.04` + fades `1 → 0` via `slow.effects` (`~240ms`) as `ext-session-lock-v1` unlocks.
 - **`14 · Media Player`**:
-  - **Wavy progress track**: Continuous horizontal phase travel (`24px/s`, `linear`) **strictly while `playback_status == "Playing"`**. When paused, the wave amplitude springs smoothly `1.0 → 0.0` (flattening into a calm straight track) via `default.spatial`, stopping the animation loop completely so idle CPU drops to `0%`.
+  - **Wavy progress track**: Continuous horizontal phase travel (`9px/s`, `linear`, `36px` wavelength = `4.0s`/cycle, `6.5px` amplitude) **strictly while `playback_status == "Playing"`**. When paused, the wave amplitude springs smoothly `1.0 → 0.0` (flattening into a calm straight track) via `default.spatial`, stopping the animation loop completely so idle CPU drops to `0%`. Playback position interpolates locally on open from daemon `rate` and `position_updated_at_ms` without background daemon polling.
   - **Waveform icon (`MediaEqIcon`)**: The `12px` per-player pills breathe smoothly across 5 bars (`~1.15–1.68Hz`) while that player is `Playing` and the default sink is unmuted with positive volume, settling via `default.spatial` back to the canonical `mediaEq` silhouette at `0%` idle CPU when paused, muted, or in `reduced` motion; the `72×72px` cover-art fallback uses a static `28px` `musicNote` placeholder.
 
 ### 5.8 Micro-Interactions & Controls

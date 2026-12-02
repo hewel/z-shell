@@ -256,6 +256,17 @@ async fn until(outbound: &ClientOutbound, predicate: impl Fn(&Value) -> bool) ->
     .expect("expected media topic update")
 }
 
+async fn wait_for_first_player(outbound: &ClientOutbound, snapshot: Value) -> Value {
+    if snapshot["available"] == true && !snapshot["players"].as_array().unwrap().is_empty() {
+        snapshot
+    } else {
+        until(outbound, |data| {
+            data["available"] == true && !data["players"].as_array().unwrap().is_empty()
+        })
+        .await
+    }
+}
+
 async fn call(hub: &BusHub, name: &str, payload: Value) {
     invoke(hub, ClientRole::Public, name, payload)
         .await
@@ -336,6 +347,458 @@ async fn discovers_players_tracks_selection_and_dispatches_capability_checked_co
     assert_eq!(disconnected["players"], json!([]));
     assert!(disconnected["selected_player_id"].is_null());
     assert_eq!(disconnected["any_playing"], false);
+}
+
+const SPOTIFY_LIKE: &str = "org.mpris.MediaPlayer2.spotify_like";
+
+struct NonStandardPlayer {
+    position_u64: u64,
+    length_u64: u64,
+}
+
+#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+impl NonStandardPlayer {
+    #[zbus(property)]
+    fn playback_status(&self) -> &str {
+        "Playing"
+    }
+
+    #[zbus(property)]
+    fn metadata(&self) -> HashMap<&str, OwnedValue> {
+        HashMap::from([
+            // Real-world players like Spotify/Chromium emit mpris:trackid as String and mpris:length as u64.
+            ("mpris:trackid", OwnedValue::from(Str::from(TRACK))),
+            ("mpris:length", OwnedValue::from(self.length_u64)),
+            ("xesam:title", OwnedValue::from(Str::from("Casualty"))),
+        ])
+    }
+
+    #[zbus(property)]
+    fn can_control(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_play(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_pause(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_seek(&self) -> bool {
+        true
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn position(&self) -> u64 {
+        self.position_u64
+    }
+}
+
+#[tokio::test]
+async fn accepts_u64_length_and_position_and_string_track_id() {
+    let bus = TestBus::new();
+    let root = tempfile::tempdir().unwrap();
+    let hub = BusHub::new("media-u64-types", paths(root.path()).media_dir());
+    let _conn = Builder::address(bus.address())
+        .unwrap()
+        .serve_at(PATH, Root("Spotify"))
+        .unwrap()
+        .serve_at(
+            PATH,
+            NonStandardPlayer {
+                position_u64: 55_000_000,
+                length_u64: 180_000_000,
+            },
+        )
+        .unwrap()
+        .name(SPOTIFY_LIKE)
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let handle = install(&bus, &hub, root.path(), OfflinePolicy::Online);
+    let (snapshot, outbound) = subscribe(&hub, TOPIC).await;
+    let ready = wait_for_first_player(&outbound, snapshot).await;
+
+    assert_eq!(ready["players"][0]["identity"], "Spotify");
+    assert_eq!(ready["players"][0]["position_us"], 55_000_000);
+    assert_eq!(ready["players"][0]["metadata"]["length_us"], 180_000_000);
+    assert_eq!(ready["players"][0]["metadata"]["track_id"], TRACK);
+    handle.shutdown().await;
+}
+
+const REFRESHABLE: &str = "org.mpris.MediaPlayer2.refreshable";
+
+#[tokio::test]
+async fn falls_back_to_get_position_publishes_rate_and_timestamp_and_refreshes_on_demand() {
+    use std::{
+        future::poll_fn,
+        pin::Pin,
+        sync::{
+            Arc,
+            atomic::{AtomicI32, Ordering},
+        },
+    };
+    use zbus::{Message, MessageStream, export::futures_core::Stream, message::Type};
+
+    let bus = TestBus::new();
+    let root = tempfile::tempdir().unwrap();
+    let hub = BusHub::new("media-refresh", paths(root.path()).media_dir());
+    let (actions_tx, mut actions_rx) = mpsc::unbounded_channel();
+    let position = Arc::new(AtomicI32::new(33_000_000));
+    let conn = Builder::address(bus.address())
+        .unwrap()
+        .name(REFRESHABLE)
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+
+    let server_conn = conn.clone();
+    let server_pos = Arc::clone(&position);
+    let server_task = tokio::spawn(async move {
+        let mut stream = MessageStream::from(&server_conn);
+        while let Some(Ok(msg)) = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx)).await {
+            if msg.message_type() != Type::MethodCall {
+                continue;
+            }
+            let header = msg.header();
+            let iface = header.interface().map(|name| name.as_str());
+            let member = header.member().map(|name| name.as_str());
+            match (iface, member) {
+                (Some("org.freedesktop.DBus.Properties"), Some("GetAll")) => {
+                    let target: String = msg.body().deserialize().unwrap();
+                    let props: HashMap<String, OwnedValue> =
+                        if target == "org.mpris.MediaPlayer2.Player" {
+                            // Deliberately omit "Position" from GetAll to exercise Properties.Get fallback.
+                            let metadata = HashMap::from([
+                                (
+                                    "mpris:length".to_owned(),
+                                    OwnedValue::from(120_000_000.0_f64),
+                                ),
+                                (
+                                    "xesam:title".to_owned(),
+                                    OwnedValue::from(Str::from("Stream")),
+                                ),
+                            ]);
+                            let metadata_val = zbus::zvariant::Value::from(metadata);
+                            HashMap::from([
+                                (
+                                    "PlaybackStatus".to_owned(),
+                                    OwnedValue::from(Str::from("Paused")),
+                                ),
+                                ("Rate".to_owned(), OwnedValue::from(1.5_f64)),
+                                ("CanControl".to_owned(), OwnedValue::from(true)),
+                                ("CanPlay".to_owned(), OwnedValue::from(true)),
+                                ("CanPause".to_owned(), OwnedValue::from(false)),
+                                ("CanSeek".to_owned(), OwnedValue::from(true)),
+                                (
+                                    "Metadata".to_owned(),
+                                    OwnedValue::try_from(metadata_val).unwrap(),
+                                ),
+                            ])
+                        } else {
+                            HashMap::new()
+                        };
+                    let reply = Message::method_return(&header)
+                        .unwrap()
+                        .build(&props)
+                        .unwrap();
+                    server_conn.send(&reply).await.unwrap();
+                }
+                (Some("org.freedesktop.DBus.Properties"), Some("Get")) => {
+                    let (target, prop): (String, String) = msg.body().deserialize().unwrap();
+                    let val = match (target.as_str(), prop.as_str()) {
+                        ("org.mpris.MediaPlayer2", "Identity") => {
+                            OwnedValue::from(Str::from("Browser"))
+                        }
+                        ("org.mpris.MediaPlayer2.Player", "Position") => {
+                            OwnedValue::from(server_pos.load(Ordering::SeqCst))
+                        }
+                        _ => continue,
+                    };
+                    let reply = Message::method_return(&header)
+                        .unwrap()
+                        .build(&val)
+                        .unwrap();
+                    server_conn.send(&reply).await.unwrap();
+                }
+                (Some("org.mpris.MediaPlayer2.Player"), Some("PlayPause")) => {
+                    actions_tx.send(Action::PlayPause).unwrap();
+                    let reply = Message::method_return(&header).unwrap().build(&()).unwrap();
+                    server_conn.send(&reply).await.unwrap();
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let handle = install(&bus, &hub, root.path(), OfflinePolicy::Online);
+    let (snapshot, outbound) = subscribe(&hub, TOPIC).await;
+    let ready = wait_for_first_player(&outbound, snapshot).await;
+
+    assert_eq!(ready["players"][0]["identity"], "Browser");
+    assert_eq!(ready["players"][0]["position_us"], 33_000_000);
+    assert_eq!(ready["players"][0]["metadata"]["length_us"], 120_000_000);
+    assert_eq!(ready["players"][0]["rate"], 1.5);
+    let initial_ts = ready["players"][0]["position_updated_at_ms"]
+        .as_i64()
+        .expect("position_updated_at_ms must be published");
+    assert!(initial_ts > 0);
+
+    // Advance player's Position silently (no PropertiesChanged/Seeked) and refresh on demand.
+    position.store(47_500_000, Ordering::SeqCst);
+    call(&hub, "media.refresh", json!({})).await;
+    let refreshed = until(&outbound, |data| {
+        data["players"][0]["position_us"] == 47_500_000
+    })
+    .await;
+    let refreshed_ts = refreshed["players"][0]["position_updated_at_ms"]
+        .as_i64()
+        .expect("refreshed position_updated_at_ms");
+    assert!(refreshed_ts >= initial_ts);
+
+    // Paused player with can_play=true, can_pause=false must still accept media.play-pause.
+    call(&hub, "media.play-pause", json!({})).await;
+    assert_eq!(
+        timeout(DEADLINE, actions_rx.recv()).await.unwrap(),
+        Some(Action::PlayPause)
+    );
+    handle.shutdown().await;
+    server_task.abort();
+}
+
+const SETPOS: &str = "org.mpris.MediaPlayer2.setpos";
+
+#[derive(Debug, PartialEq, Eq)]
+enum SeekAction {
+    SetPosition(String, i64),
+    Seek(i64),
+}
+
+struct SetPositionPlayer {
+    position: i64,
+    track_id_override: Option<String>,
+    can_seek: bool,
+    reject_set_position: bool,
+    actions: mpsc::UnboundedSender<SeekAction>,
+}
+
+#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+impl SetPositionPlayer {
+    #[zbus(property)]
+    fn playback_status(&self) -> &str {
+        "Playing"
+    }
+
+    #[zbus(property)]
+    fn metadata(&self) -> HashMap<&str, OwnedValue> {
+        let track_val = match self.track_id_override.as_deref() {
+            Some(raw) => OwnedValue::from(Str::from(raw)),
+            None => OwnedValue::from(ObjectPath::try_from(TRACK).unwrap()),
+        };
+        HashMap::from([
+            ("mpris:trackid", track_val),
+            ("mpris:length", OwnedValue::from(180_000_000_i64)),
+            ("xesam:title", OwnedValue::from(Str::from("Seekable"))),
+        ])
+    }
+
+    #[zbus(property)]
+    fn can_control(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_play(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_pause(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn can_seek(&self) -> bool {
+        self.can_seek
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn position(&self) -> i64 {
+        self.position
+    }
+
+    fn set_position(&mut self, track_id: ObjectPath<'_>, position: i64) -> zbus::fdo::Result<()> {
+        if self.reject_set_position {
+            return Err(zbus::fdo::Error::Failed("SetPosition unsupported".into()));
+        }
+        self.actions
+            .send(SeekAction::SetPosition(
+                track_id.as_str().to_owned(),
+                position,
+            ))
+            .unwrap();
+        // Deliberately omit Seeked signal to verify daemon syncs Position after set-position.
+        self.position = position;
+        Ok(())
+    }
+
+    fn seek(&mut self, offset: i64) {
+        self.actions.send(SeekAction::Seek(offset)).unwrap();
+        self.position += offset;
+    }
+}
+
+#[tokio::test]
+async fn set_position_uses_mpris_set_position_and_falls_back_to_relative_seek() {
+    let bus = TestBus::new();
+    let root = tempfile::tempdir().unwrap();
+    let hub = BusHub::new("media-set-position", paths(root.path()).media_dir());
+    let (actions_tx, mut actions_rx) = mpsc::unbounded_channel();
+    let conn = Builder::address(bus.address())
+        .unwrap()
+        .serve_at(PATH, Root("SetPos"))
+        .unwrap()
+        .serve_at(
+            PATH,
+            SetPositionPlayer {
+                position: 10_000_000,
+                track_id_override: None,
+                can_seek: true,
+                reject_set_position: false,
+                actions: actions_tx,
+            },
+        )
+        .unwrap()
+        .name(SETPOS)
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+
+    let handle = install(&bus, &hub, root.path(), OfflinePolicy::Online);
+    let (snapshot, outbound) = subscribe(&hub, TOPIC).await;
+    let _ = wait_for_first_player(&outbound, snapshot).await;
+
+    // 1. Primary path: SetPosition with valid ObjectPath track_id updates topic even without Seeked signal.
+    call(
+        &hub,
+        "media.set-position",
+        json!({"position_us": 42_000_000}),
+    )
+    .await;
+    assert_eq!(
+        timeout(DEADLINE, actions_rx.recv()).await.unwrap(),
+        Some(SeekAction::SetPosition(TRACK.to_owned(), 42_000_000))
+    );
+    until(&outbound, |data| {
+        data["players"][0]["position_us"] == 42_000_000
+    })
+    .await;
+
+    // 2. Fallback path: when SetPosition fails, daemon queries live Position and falls back to relative Seek.
+    {
+        let iface = conn
+            .object_server()
+            .interface::<_, SetPositionPlayer>(PATH)
+            .await
+            .unwrap();
+        iface.get_mut().await.reject_set_position = true;
+    }
+    call(
+        &hub,
+        "media.set-position",
+        json!({"position_us": 60_000_000}),
+    )
+    .await;
+    assert_eq!(
+        timeout(DEADLINE, actions_rx.recv()).await.unwrap(),
+        Some(SeekAction::Seek(18_000_000))
+    );
+    until(&outbound, |data| {
+        data["players"][0]["position_us"] == 60_000_000
+    })
+    .await;
+
+    // 2b. Non-ObjectPath string track_id (e.g. NoTrack filtered to null) skips SetPosition and uses Seek.
+    {
+        let iface = conn
+            .object_server()
+            .interface::<_, SetPositionPlayer>(PATH)
+            .await
+            .unwrap();
+        let mut guard = iface.get_mut().await;
+        guard.reject_set_position = false;
+        guard.track_id_override = Some("/org/mpris/MediaPlayer2/TrackList/NoTrack".into());
+        guard
+            .metadata_changed(iface.signal_emitter())
+            .await
+            .unwrap();
+    }
+    until(&outbound, |data| {
+        data["players"][0]["metadata"]["track_id"].is_null()
+    })
+    .await;
+    call(
+        &hub,
+        "media.set-position",
+        json!({"position_us": 75_000_000}),
+    )
+    .await;
+    assert_eq!(
+        timeout(DEADLINE, actions_rx.recv()).await.unwrap(),
+        Some(SeekAction::Seek(15_000_000))
+    );
+    until(&outbound, |data| {
+        data["players"][0]["position_us"] == 75_000_000
+    })
+    .await;
+
+    // 3. Invalid negative position_us rejected.
+    let err = invoke(
+        &hub,
+        ClientRole::Public,
+        "media.set-position",
+        json!({"position_us": -1}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidParams);
+
+    // 4. Unseekable player rejected as Disabled.
+    {
+        let iface = conn
+            .object_server()
+            .interface::<_, SetPositionPlayer>(PATH)
+            .await
+            .unwrap();
+        let mut guard = iface.get_mut().await;
+        guard.can_seek = false;
+        guard
+            .can_seek_changed(iface.signal_emitter())
+            .await
+            .unwrap();
+    }
+    until(&outbound, |data| {
+        data["players"][0]["capabilities"]["can_seek"] == false
+    })
+    .await;
+    let disabled_err = invoke(
+        &hub,
+        ClientRole::Public,
+        "media.set-position",
+        json!({"position_us": 10_000_000}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(disabled_err.code, ErrorCode::Disabled);
+    handle.shutdown().await;
 }
 
 struct Http(TcpListener);

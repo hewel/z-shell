@@ -311,6 +311,8 @@ export interface MediaPlayer {
   readonly identity: string;
   readonly playback_status: PlaybackStatus;
   readonly position_us: number | null;
+  readonly position_updated_at_ms?: number | null;
+  readonly rate?: number;
   readonly metadata: {
     readonly track_id: string | null;
     readonly title: string | null;
@@ -2032,6 +2034,51 @@ export function isMediaPlayerAudible(
   audio: SystemAudioSnapshot | undefined,
 ): boolean {
   return player?.playback_status === "playing" && !isDefaultSinkSilent(audio);
+}
+
+/**
+ * Estimates a player's current playback position in microseconds at `nowMs` from its last
+ * daemon-observed `position_us`, `position_updated_at_ms`, and playback `rate`.
+ * Paused, stopped, or un-timestamped snapshots remain frozen at their reported `position_us`.
+ */
+export function estimateMediaPositionUs(
+  player: MediaPlayer | null | undefined,
+  nowMs: number,
+): number | null {
+  if (!player || player.position_us === null) {
+    return null;
+  }
+  let position = player.position_us;
+  if (
+    player.playback_status === "playing" &&
+    player.position_updated_at_ms !== null &&
+    player.position_updated_at_ms !== undefined
+  ) {
+    const rawRate = player.rate;
+    const rate =
+      typeof rawRate === "number" && Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : 1;
+    const elapsedMs = Math.max(0, nowMs - player.position_updated_at_ms);
+    position += Math.round(elapsedMs * 1_000 * rate);
+  }
+  const length = player.metadata.length_us;
+  if (length !== null && length > 0) {
+    return Math.max(0, Math.min(length, position));
+  }
+  return Math.max(0, position);
+}
+
+/**
+ * Resolves normalized playback progress in `[0, 1]`, or `null` when track duration is unknown
+ * (preventing zero/null denominators from saturating the bar to 100%).
+ */
+export function resolveMediaProgressFraction(
+  positionUs: number | null,
+  lengthUs: number | null,
+): number | null {
+  if (lengthUs === null || lengthUs <= 0) {
+    return null;
+  }
+  return Math.max(0, Math.min(1, (positionUs ?? 0) / lengthUs));
 }
 
 export interface BarAnchorBox {

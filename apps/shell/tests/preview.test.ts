@@ -690,9 +690,10 @@ describe("apps/shell preview", () => {
               },
               commands: [
                 { id: 26, name: "notifications.set-dnd", payload: { dnd: true }, atMs: 40 },
-                { id: 27, name: "media.play-pause", payload: { player_id: "nujabes" }, atMs: 50 },
+                { id: 27, name: "media.refresh", payload: { player_id: "nujabes" }, atMs: 45 },
+                { id: 28, name: "media.play-pause", payload: { player_id: "nujabes" }, atMs: 50 },
                 {
-                  id: 28,
+                  id: 29,
                   name: "power.set-profile",
                   payload: { profile: "performance" },
                   atMs: 60,
@@ -705,7 +706,7 @@ describe("apps/shell preview", () => {
                   atMs: 70,
                   result: { data: { bytes: makeTinyPngBytes(0x22, 0xc5, 0x5e) } },
                 },
-                { id: 29, name: "clipboard.copy", payload: { id: 11 }, atMs: 390 },
+                { id: 30, name: "clipboard.copy", payload: { id: 11 }, atMs: 390 },
               ],
             }),
             null,

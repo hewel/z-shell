@@ -3,20 +3,30 @@ import {
   For,
   Image,
   Show,
+  createDelay,
+  createEffect,
   createMemo,
   createSignal,
   cx,
   getWindowRect,
+  onCleanup,
   type Accessor,
 } from "@hewel/zgui";
 import { M3Collapsible } from "@z-shell/sdk/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
 import { SPRING_EPSILON, createM3Spring, createPhaseLoop, useMotionScheme } from "../motion.ts";
+import {
+  MEDIA_WAVE_FULL_END_PX,
+  MEDIA_WAVE_SPEED_PX_PER_SEC,
+  buildMediaWavePath,
+} from "../shapes.ts";
 import { useShellStore } from "../store.ts";
 import {
+  estimateMediaPositionUs,
   formatTrackTimeUs,
   isMediaPlayerAudible,
+  resolveMediaProgressFraction,
   selectActiveMediaPlayer,
   type MediaPlayer,
 } from "../topics.ts";
@@ -28,60 +38,18 @@ const onPrimaryContainer = "var(--color-on-primary-container)";
 const onSurface = "var(--color-on-surface)";
 const muted = "var(--color-on-surface-variant)";
 const tenSecondsUs = 10_000_000;
+const positionTickMs = 250;
 
 /**
- * Generates an analytically regular wavy playback progress SVG path on 0 0 328 28.
  * Expressive-Budget Rule: wavy progress tracks are reserved strictly for MediaPanel.tsx.
- * When `amplitudeScale === 0` (paused or reduced motion), flattens to a crisp straight track.
  */
-function buildWavyWavePath(playheadX: number, amplitudeScale: number, phasePx: number): string {
-  const halfPeriod = 9;
-  const quarterPeriod = halfPeriod / 2;
-  const amplitude = 4.5 * Math.max(0, Math.min(1, amplitudeScale));
-  const midY = 14;
-  const waveStart = 4;
-  const waveEnd = Math.max(8, playheadX - 7);
-  if (amplitude < 0.05) {
-    return `M ${waveStart} ${midY} L ${waveEnd.toFixed(2)} ${midY}`;
-  }
-  const period = halfPeriod * 2;
-  const phaseOffset = ((phasePx % period) + period) % period;
-  const k = Math.PI / halfPeriod;
-  const yAt = (x: number): number => midY - Math.sin((x - phaseOffset) * k) * amplitude;
-  const dyAt = (x: number): number => -Math.cos((x - phaseOffset) * k) * amplitude * k;
-
-  // Split at every quarter-period knot so each Hermite cubic Bezier segment spans <= pi/2
-  // with exact C1 tangents (0 slope at peaks/troughs) and < 0.05px deviation from sin(x).
-  const knots: number[] = [waveStart];
-  const firstIndex = Math.floor((waveStart - phaseOffset) / quarterPeriod) + 1;
-  for (let x = phaseOffset + firstIndex * quarterPeriod; x < waveEnd - 0.05; x += quarterPeriod) {
-    if (x > waveStart + 0.05) knots.push(x);
-  }
-  knots.push(waveEnd);
-
-  const startY = yAt(waveStart);
-  let wave = `M ${waveStart.toFixed(2)} ${startY.toFixed(2)}`;
-  for (let i = 1; i < knots.length; i++) {
-    const x0 = knots[i - 1]!;
-    const x1 = knots[i]!;
-    const dx = x1 - x0;
-    const y0 = yAt(x0);
-    const y1 = yAt(x1);
-    const cx1 = x0 + dx / 3;
-    const cy1 = y0 + dyAt(x0) * (dx / 3);
-    const cx2 = x1 - dx / 3;
-    const cy2 = y1 - dyAt(x1) * (dx / 3);
-    wave += ` C ${cx1.toFixed(2)} ${cy1.toFixed(2)} ${cx2.toFixed(2)} ${cy2.toFixed(2)} ${x1.toFixed(2)} ${y1.toFixed(2)}`;
-  }
-  return wave;
-}
-
 function WavyProgressTrack(props: {
-  fraction: number;
+  fraction: number | null;
   playing: boolean;
   canScrub: boolean;
   lengthUs: number | null;
   positionUs: number | null;
+  onSetPosition: (positionUs: number) => void;
   onSeekOffset: (offsetUs: number) => void;
 }) {
   const scheme = useMotionScheme();
@@ -90,12 +58,14 @@ function WavyProgressTrack(props: {
     "defaultSpatial",
     { scheme },
   );
-  const phase = createPhaseLoop(() => props.playing, 24, scheme);
-  const clamped = () => Math.max(0.03, Math.min(0.97, props.fraction));
+  const phase = createPhaseLoop(() => props.playing, MEDIA_WAVE_SPEED_PX_PER_SEC, scheme);
+  const hasDuration = () => props.fraction !== null;
+  const clamped = () => Math.max(0.03, Math.min(0.97, props.fraction ?? 0));
   const isFlat = () => !props.playing || scheme() === "reduced";
   // Track inner width is 340px (396 - 56 padding); viewBox 0..328 is centered at x=[6, 334].
   const playheadX = () => Math.round(clamped() * 340) - 6;
-  const wavePath = createMemo(() => buildWavyWavePath(playheadX(), waveAmplitude(), phase()));
+  const waveEnd = () => (hasDuration() ? playheadX() - 7 : MEDIA_WAVE_FULL_END_PX);
+  const wavePath = createMemo(() => buildMediaWavePath(waveEnd(), waveAmplitude(), phase()));
   const restPct = () => `${Math.max(0, 100 - clamped() * 100 - 3.0).toFixed(2)}%`;
 
   return (
@@ -117,12 +87,11 @@ function WavyProgressTrack(props: {
         )
           return;
         const duration = props.lengthUs;
-        const current = props.positionUs;
-        if (!props.canScrub || duration == null || duration <= 0 || current == null) return;
+        if (!props.canScrub || duration == null || duration <= 0) return;
         const rect = getWindowRect(event.currentTarget);
         if (!rect || rect.width <= 0) return;
         const target = Math.max(0, Math.min(1, (event.position.x - rect.x) / rect.width));
-        props.onSeekOffset(Math.round(target * duration - current));
+        props.onSetPosition(Math.round(target * duration));
       }}
       onKeyDown={(event) => {
         if (!props.canScrub || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
@@ -130,29 +99,34 @@ function WavyProgressTrack(props: {
         props.onSeekOffset(event.key === "ArrowLeft" ? -tenSecondsUs : tenSecondsUs);
       }}
     >
-      <vector
-        ariaHidden
-        d={wavePath()}
-        viewBox="0 0 328 28"
-        class={styles.wavyVector}
-        data-flat={isFlat() ? "true" : "false"}
-      />
-      <box
-        ariaHidden
-        class={styles.wavyRestTrack}
-        data-flat={isFlat() ? "true" : "false"}
-        style={{ width: restPct() }}
-      >
-        <Show when={clamped() < 0.94}>
-          <box ariaHidden data-slider-stop-dot="true" class={styles.wavyStopDot} />
-        </Show>
-      </box>
-      <box
-        ariaHidden
-        data-slider-thumb="true"
-        class={styles.wavyThumb}
-        style={{ left: `${(clamped() * 100).toFixed(2)}%` }}
-      />
+      <Show when={wavePath().length > 0}>
+        <vector
+          ariaHidden
+          d={wavePath()}
+          viewBox="0 0 328 28"
+          class={styles.wavyVector}
+          data-flat={isFlat() ? "true" : "false"}
+        />
+      </Show>
+      <Show when={hasDuration()}>
+        <box
+          ariaHidden
+          class={styles.wavyRestTrack}
+          data-flat={isFlat() ? "true" : "false"}
+          style={{ width: restPct() }}
+        >
+          <Show when={clamped() < 0.94}>
+            <box ariaHidden data-slider-stop-dot="true" class={styles.wavyStopDot} />
+          </Show>
+        </box>
+        <box
+          ariaHidden
+          testId="media-progress-thumb"
+          data-slider-thumb="true"
+          class={styles.wavyThumb}
+          style={{ left: `${(clamped() * 100).toFixed(2)}%` }}
+        />
+      </Show>
     </control>
   );
 }
@@ -162,12 +136,35 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
   const { src } = useDaemonMedia(hostClient, () => media.data()?.cover, {
     fetchCommand: "media.fetch-blob",
   });
+  const [nowMs, setNowMs] = createSignal(Date.now());
+  const positionDelay = createDelay();
+  onCleanup(() => positionDelay.cancel());
+
   const playing = () => props.player().playback_status === "playing";
-  const length = () => props.player().metadata.length_us;
-  const position = () => props.player().position_us;
+  const length = () => {
+    const raw = props.player().metadata.length_us;
+    return raw != null && raw > 0 ? raw : null;
+  };
+  const shouldTickPosition = createMemo(
+    () =>
+      playing() &&
+      props.player().position_us != null &&
+      props.player().position_updated_at_ms != null,
+  );
+  createEffect(shouldTickPosition, (active) => {
+    positionDelay.cancel();
+    if (!active) return;
+    const tick = () => {
+      setNowMs(Date.now());
+      positionDelay.schedule(positionTickMs, tick);
+    };
+    tick();
+  });
+
+  const position = createMemo(() => estimateMediaPositionUs(props.player(), nowMs()));
   const canSeek = () => props.player().capabilities.can_seek;
-  const canScrub = () => canSeek() && (length() ?? 0) > 0 && position() != null;
-  const fraction = () => Math.max(0, Math.min(1, (position() ?? 0) / (length() || 1)));
+  const canScrub = () => canSeek() && (length() ?? 0) > 0;
+  const fraction = createMemo(() => resolveMediaProgressFraction(position(), length()));
   const canPlayPause = () =>
     playing() ? props.player().capabilities.can_pause : props.player().capabilities.can_play;
 
@@ -175,6 +172,12 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
     const current = props.player();
     if (current.capabilities.can_seek)
       void invokePublic("media.seek", { player_id: current.id, offset_us: offsetUs });
+  }
+
+  function setPosition(positionUs: number) {
+    const current = props.player();
+    if (current.capabilities.can_seek)
+      void invokePublic("media.set-position", { player_id: current.id, position_us: positionUs });
   }
 
   return (
@@ -214,13 +217,14 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
           canScrub={canScrub()}
           lengthUs={length()}
           positionUs={position()}
+          onSetPosition={setPosition}
           onSeekOffset={seek}
         />
         <row class={styles.timeRow}>
-          <text data-tabular="true" class={styles.timeLabel}>
+          <text testId="media-time-position" data-tabular="true" class={styles.timeLabel}>
             {formatTrackTimeUs(position()) || "—"}
           </text>
-          <text data-tabular="true" class={styles.timeLabel}>
+          <text testId="media-time-length" data-tabular="true" class={styles.timeLabel}>
             {formatTrackTimeUs(length()) || "—"}
           </text>
         </row>
@@ -308,6 +312,16 @@ export function MediaPanel() {
   const { media, audio, invokePublic, openQuickSettingsSubpage } = useShellStore();
   const [sinkPickerOpen, setSinkPickerOpen] = createSignal(false);
   const activePlayer = createMemo(() => selectActiveMediaPlayer(media.data()));
+  const activePlayerId = createMemo(() => activePlayer()?.id ?? null);
+  let lastRefreshedPlayerId: string | null = null;
+  createEffect(activePlayerId, (playerId) => {
+    if (playerId && playerId !== lastRefreshedPlayerId) {
+      lastRefreshedPlayerId = playerId;
+      void invokePublic("media.refresh", { player_id: playerId });
+    } else if (!playerId) {
+      lastRefreshedPlayerId = null;
+    }
+  });
   const players = () => media.data()?.players ?? [];
   const sinks = () => audio.data()?.sinks ?? [];
   const defaultSinkName = () => audio.data()?.default_sink ?? null;

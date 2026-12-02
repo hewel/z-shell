@@ -7,7 +7,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,7 @@ use zbus::{
     fdo::{self, DBusProxy},
     message::Type,
     names::{BusName, OwnedUniqueName},
-    zvariant::{OwnedObjectPath, OwnedValue},
+    zvariant::{ObjectPath, OwnedValue, Value},
 };
 
 use crate::{
@@ -70,7 +70,7 @@ impl From<&str> for PlaybackStatus {
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 struct Metadata {
-    track_id: Option<OwnedObjectPath>,
+    track_id: Option<String>,
     title: Option<String>,
     album: Option<String>,
     artists: Vec<String>,
@@ -82,12 +82,16 @@ struct Metadata {
 impl From<Properties> for Metadata {
     fn from(mut values: Properties) -> Self {
         Self {
-            track_id: take::<OwnedObjectPath>(&mut values, "mpris:trackid")
-                .filter(|id| id.as_str() != NO_TRACK),
+            track_id: values
+                .remove("mpris:trackid")
+                .and_then(|value| wire_track_id(&value))
+                .filter(|id| !id.is_empty() && id != NO_TRACK),
             title: take(&mut values, "xesam:title"),
             album: take(&mut values, "xesam:album"),
             artists: take(&mut values, "xesam:artist").unwrap_or_default(),
-            length_us: take(&mut values, "mpris:length").and_then(nonnegative_wire_integer),
+            length_us: values
+                .remove("mpris:length")
+                .and_then(|value| wire_nonnegative_i64(&value)),
             art_url: take(&mut values, "mpris:artUrl"),
         }
     }
@@ -118,7 +122,7 @@ impl From<&Properties> for Capabilities {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Serialize)]
 struct Player {
     id: String,
     #[serde(skip)]
@@ -126,11 +130,51 @@ struct Player {
     identity: String,
     playback_status: PlaybackStatus,
     position_us: Option<i64>,
+    position_updated_at_ms: Option<i64>,
+    rate: f64,
     metadata: Metadata,
     capabilities: Capabilities,
 }
 
 impl Player {
+    /// Returns whether replacing `self` with `next` warrants a live topic publish.
+    /// Ignores `position_updated_at_ms` churn on idle/paused snapshots, while still publishing
+    /// fresh anchors for active playing snapshots with an observed `position_us`.
+    fn should_publish_update(&self, next: &Self) -> bool {
+        let same_fields = self.id == next.id
+            && self.owner == next.owner
+            && self.identity == next.identity
+            && self.playback_status == next.playback_status
+            && self.position_us == next.position_us
+            && self.rate == next.rate
+            && self.metadata == next.metadata
+            && self.capabilities == next.capabilities;
+        !same_fields
+            || (next.playback_status == PlaybackStatus::Playing && next.position_us.is_some())
+    }
+
+    fn estimated_position_us(&self, now_ms: Option<i64>) -> Option<i64> {
+        let base = self.position_us?;
+        let position = if self.playback_status == PlaybackStatus::Playing
+            && let (Some(now_ms), Some(updated_at_ms)) = (now_ms, self.position_updated_at_ms)
+        {
+            let elapsed_ms = now_ms.saturating_sub(updated_at_ms).max(0) as f64;
+            let delta_us = (elapsed_ms * 1_000.0 * self.rate).round();
+            if delta_us.is_finite() {
+                base.saturating_add(delta_us as i64)
+            } else {
+                base
+            }
+        } else {
+            base
+        };
+        let clamped = match self.metadata.length_us {
+            Some(length) if length > 0 => position.clamp(0, length),
+            _ => position.max(0),
+        };
+        nonnegative_wire_integer(clamped)
+    }
+
     async fn query(connection: &Connection, id: &str, owner: &OwnedUniqueName) -> Option<Self> {
         let destination = Some(owner.as_str());
         let (properties, identity) = tokio::join!(
@@ -157,6 +201,16 @@ impl Player {
             .and_then(|value| String::try_from(value).ok())
             .filter(|identity| !identity.is_empty())
             .unwrap_or_else(|| id.strip_prefix(PREFIX).unwrap_or(id).to_owned());
+        let position_us = if let Some(raw) = properties.get("Position") {
+            wire_nonnegative_i64(raw)
+        } else {
+            query_position(connection, destination).await
+        };
+        let position_updated_at_ms = position_us.and_then(|_| now_unix_ms());
+        let rate = properties
+            .get("Rate")
+            .and_then(|raw| wire_rate(raw))
+            .unwrap_or(1.0);
         Some(Self {
             id: id.to_owned(),
             owner: owner.clone(),
@@ -164,7 +218,9 @@ impl Player {
             playback_status: read::<&str>(&properties, "PlaybackStatus")
                 .map(PlaybackStatus::from)
                 .unwrap_or_default(),
-            position_us: read(&properties, "Position").and_then(nonnegative_wire_integer),
+            position_us,
+            position_updated_at_ms,
+            rate,
             metadata: take::<Properties>(&mut properties, "Metadata")
                 .map(Metadata::from)
                 .unwrap_or_default(),
@@ -173,12 +229,79 @@ impl Player {
     }
 }
 
+async fn query_position(connection: &Connection, destination: Option<&str>) -> Option<i64> {
+    let reply = timeout(
+        DBUS_TIMEOUT,
+        connection.call_method(
+            destination,
+            PATH,
+            Some(PROPERTIES),
+            "Get",
+            &(PLAYER, "Position"),
+        ),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let value: OwnedValue = reply.body().deserialize().ok()?;
+    wire_nonnegative_i64(&value)
+}
+
 fn read<'a, T: TryFrom<&'a OwnedValue>>(values: &'a Properties, key: &str) -> Option<T> {
     T::try_from(values.get(key)?).ok()
 }
 
 fn take<T: TryFrom<OwnedValue>>(values: &mut Properties, key: &str) -> Option<T> {
     T::try_from(values.remove(key)?).ok()
+}
+
+fn wire_track_id(value: &Value<'_>) -> Option<String> {
+    match value {
+        Value::Value(inner) => wire_track_id(inner),
+        Value::ObjectPath(path) => Some(path.as_str().to_owned()),
+        Value::Str(text) => Some(text.as_str().to_owned()),
+        _ => None,
+    }
+}
+
+fn wire_nonnegative_i64(value: &Value<'_>) -> Option<i64> {
+    match value {
+        Value::Value(inner) => wire_nonnegative_i64(inner),
+        Value::I64(v) => nonnegative_wire_integer(*v),
+        Value::U64(v) => i64::try_from(*v).ok().and_then(nonnegative_wire_integer),
+        Value::I32(v) => nonnegative_wire_integer(i64::from(*v)),
+        Value::U32(v) => nonnegative_wire_integer(i64::from(*v)),
+        Value::I16(v) => nonnegative_wire_integer(i64::from(*v)),
+        Value::U16(v) => nonnegative_wire_integer(i64::from(*v)),
+        Value::F64(v) if v.is_finite() && *v >= 0.0 && *v <= MAX_WIRE_INTEGER as f64 => {
+            nonnegative_wire_integer(v.round() as i64)
+        }
+        _ => None,
+    }
+}
+
+fn wire_rate(value: &Value<'_>) -> Option<f64> {
+    let rate = match value {
+        Value::Value(inner) => return wire_rate(inner),
+        Value::F64(v) => *v,
+        Value::I64(v) => *v as f64,
+        Value::U64(v) => *v as f64,
+        Value::I32(v) => f64::from(*v),
+        Value::U32(v) => f64::from(*v),
+        _ => return None,
+    };
+    if !rate.is_finite() || rate < 0.0 {
+        return None;
+    }
+    Some(if rate == 0.0 { 0.0 } else { rate })
+}
+
+fn now_unix_ms() -> Option<i64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+        .and_then(nonnegative_wire_integer)
 }
 
 fn nonnegative_wire_integer(value: i64) -> Option<i64> {
@@ -192,6 +315,12 @@ struct State {
     selected: Option<String>,
     offline_policy: OfflinePolicy,
     cover: CoverState,
+}
+
+struct PlayerTarget {
+    connection: Connection,
+    id: String,
+    owner: OwnedUniqueName,
 }
 
 impl State {
@@ -213,6 +342,30 @@ impl State {
                     .iter()
                     .min_by_key(|player| player.playback_status)
             })
+    }
+
+    fn resolve_player(
+        &self,
+        player_id: Option<&str>,
+    ) -> Result<(&Connection, Option<&Player>), RpcError> {
+        let connection = self
+            .connection
+            .as_ref()
+            .ok_or_else(|| disabled("media source unavailable"))?;
+        let player = match player_id {
+            Some(id) => Some(
+                self.player(id)
+                    .ok_or_else(|| not_found("media player not found"))?,
+            ),
+            None => self.selected(),
+        };
+        Ok((connection, player))
+    }
+
+    fn require_player(&self, player_id: Option<&str>) -> Result<(&Connection, &Player), RpcError> {
+        let (connection, player) = self.resolve_player(player_id)?;
+        let player = player.ok_or_else(|| not_found("media player not found"))?;
+        Ok((connection, player))
     }
 
     fn any_playing(&self) -> bool {
@@ -297,6 +450,20 @@ impl Media {
             "media.select-player",
             "Select a media player or return to automatic selection",
             |media, call| async move { media.select(payload(&call)?) },
+        );
+        register(
+            hub,
+            &state,
+            "media.refresh",
+            "Refresh a media player's position and metadata",
+            |media, call| async move { media.refresh(&call).await },
+        );
+        register(
+            hub,
+            &state,
+            "media.set-position",
+            "Seek to an absolute microsecond position",
+            |media, call| async move { media.set_position(&call).await },
         );
         for (name, description, control) in [
             (
@@ -399,7 +566,7 @@ impl Media {
                         match (interface.as_str(), member.as_str()) {
                             (PLAYER, "Seeked") => {
                                 if let Ok(position) = message.body().deserialize::<i64>() {
-                                    self.seeked(id, position);
+                                    self.apply_observed_position(id, owner, position);
                                 }
                             }
                             (PROPERTIES, "PropertiesChanged") => {
@@ -472,8 +639,8 @@ impl Media {
     fn replace_player(self: &Arc<Self>, id: &str, player: Option<Player>) {
         let mut state = self.state();
         match (state.index(id), player) {
-            (Ok(index), Some(player)) if state.players[index] != player => {
-                state.players[index] = player
+            (Ok(index), Some(player)) if state.players[index].should_publish_update(&player) => {
+                state.players[index] = player;
             }
             (Err(index), Some(player)) => state.players.insert(index, player),
             (Ok(index), None) => {
@@ -487,17 +654,35 @@ impl Media {
         self.publish_with_cover(&mut state, UpdateKind::Live);
     }
 
-    fn seeked(&self, id: &str, position: i64) {
-        let mut state = self.state();
-        let (Ok(index), Some(position)) = (state.index(id), nonnegative_wire_integer(position))
-        else {
-            return;
+    async fn refresh(
+        self: &Arc<Self>,
+        call: &CommandCall,
+    ) -> Result<CommandInvokeResult, RpcError> {
+        let request: Selection = payload(call)?;
+        let target = {
+            let state = self.state();
+            let (connection, player) = state.resolve_player(request.player_id.as_deref())?;
+            player.map(|player| PlayerTarget {
+                connection: connection.clone(),
+                id: player.id.clone(),
+                owner: player.owner.clone(),
+            })
         };
-        let player = &mut state.players[index];
-        if player.position_us != Some(position) {
-            player.position_us = Some(position);
-            self.publish(&state, UpdateKind::Live);
+        let Some(target) = target else {
+            return Ok(ok());
+        };
+        if let Some(refreshed) = Player::query(&target.connection, &target.id, &target.owner).await
+        {
+            let mut state = self.state();
+            if let Ok(index) = state.index(&target.id)
+                && state.players[index].owner == target.owner
+                && state.players[index].should_publish_update(&refreshed)
+            {
+                state.players[index] = refreshed;
+                self.publish_with_cover(&mut state, UpdateKind::Live);
+            }
         }
+        Ok(ok())
     }
 
     fn select(self: &Arc<Self>, request: Selection) -> Result<CommandInvokeResult, RpcError> {
@@ -563,31 +748,128 @@ impl Media {
         self.start_cover_job(&mut state);
     }
 
+    fn apply_observed_position(&self, id: &str, owner: &OwnedUniqueName, position: i64) {
+        let mut state = self.state();
+        let (Ok(index), Some(position)) = (state.index(id), nonnegative_wire_integer(position))
+        else {
+            return;
+        };
+        let player = &mut state.players[index];
+        if player.owner != *owner {
+            return;
+        }
+        if player.position_us != Some(position) || player.playback_status == PlaybackStatus::Playing
+        {
+            player.position_us = Some(position);
+            player.position_updated_at_ms = now_unix_ms();
+            self.publish(&state, UpdateKind::Live);
+        }
+    }
+
+    async fn set_position(&self, call: &CommandCall) -> Result<CommandInvokeResult, RpcError> {
+        let request: SetPositionPayload = payload(call)?;
+        let target_position = request
+            .position_us
+            .and_then(nonnegative_wire_integer)
+            .ok_or_else(|| {
+                invalid("set-position requires a nonnegative safe integer position_us")
+            })?;
+        let (target, track_id, fallback_position) = {
+            let state = self.state();
+            let (connection, player) = state.require_player(request.player_id.as_deref())?;
+            if !player.capabilities.can_seek {
+                return Err(disabled("media player does not support this control"));
+            }
+            (
+                PlayerTarget {
+                    connection: connection.clone(),
+                    id: player.id.clone(),
+                    owner: player.owner.clone(),
+                },
+                player.metadata.track_id.clone(),
+                player.estimated_position_us(now_unix_ms()),
+            )
+        };
+
+        let destination = Some(target.owner.as_str());
+        let mut positioned = false;
+        if let Some(track_path) = track_id
+            .as_deref()
+            .and_then(|raw| ObjectPath::try_from(raw).ok())
+        {
+            let call_result = timeout(
+                DBUS_TIMEOUT,
+                target.connection.call_method(
+                    destination,
+                    PATH,
+                    Some(PLAYER),
+                    "SetPosition",
+                    &(track_path, target_position),
+                ),
+            )
+            .await
+            .map_err(|_| failed("media player did not respond"))?;
+            match call_result {
+                Ok(_) => positioned = true,
+                Err(error) => {
+                    tracing::debug!(%error, "MPRIS SetPosition failed; falling back to Seek");
+                }
+            }
+        }
+
+        if !positioned {
+            let current = match query_position(&target.connection, destination).await {
+                Some(live) => live,
+                None => {
+                    fallback_position.ok_or_else(|| failed("media player rejected the control"))?
+                }
+            };
+            let offset = target_position.saturating_sub(current);
+            if !(-MAX_WIRE_INTEGER..=MAX_WIRE_INTEGER).contains(&offset) {
+                return Err(invalid("seek offset exceeds safe integer bounds"));
+            }
+            timeout(
+                DBUS_TIMEOUT,
+                target
+                    .connection
+                    .call_method(destination, PATH, Some(PLAYER), "Seek", &(offset,)),
+            )
+            .await
+            .map_err(|_| failed("media player did not respond"))?
+            .map_err(|error| {
+                tracing::debug!(%error, "MPRIS fallback Seek failed");
+                failed("media player rejected the control")
+            })?;
+        }
+
+        let observed = query_position(&target.connection, destination)
+            .await
+            .unwrap_or(target_position);
+        self.apply_observed_position(&target.id, &target.owner, observed);
+        Ok(ok())
+    }
+
     async fn control(
         &self,
         control: Control,
         call: &CommandCall,
     ) -> Result<CommandInvokeResult, RpcError> {
         let request: ControlPayload = payload(call)?;
-        let (connection, owner) = {
+        let target = {
             let state = self.state();
-            let connection = state
-                .connection
-                .as_ref()
-                .ok_or_else(|| disabled("media source unavailable"))?;
-            let player = match request.player_id.as_deref() {
-                Some(id) => state.player(id),
-                None => state.selected(),
-            }
-            .ok_or_else(|| not_found("media player not found"))?;
-            if !control.supported(&player.capabilities) {
+            let (connection, player) = state.require_player(request.player_id.as_deref())?;
+            if !control.supported(player) {
                 return Err(disabled("media player does not support this control"));
             }
-            (connection.clone(), player.owner.clone())
+            PlayerTarget {
+                connection: connection.clone(),
+                id: player.id.clone(),
+                owner: player.owner.clone(),
+            }
         };
 
         // Address this exact owner so replacement of the public name cannot redirect a control.
-        let destination = Some(owner.as_str());
+        let destination = Some(target.owner.as_str());
         let result = timeout(DBUS_TIMEOUT, async {
             let method = control.method();
             let result = match control {
@@ -596,12 +878,14 @@ impl Media {
                         .offset_us
                         .filter(|value| (-MAX_WIRE_INTEGER..=MAX_WIRE_INTEGER).contains(value))
                         .ok_or_else(|| invalid("seek requires a safe integer offset_us"))?;
-                    connection
+                    target
+                        .connection
                         .call_method(destination, PATH, Some(PLAYER), method, &(offset,))
                         .await
                 }
                 _ => {
-                    connection
+                    target
+                        .connection
                         .call_method(destination, PATH, Some(PLAYER), method, &())
                         .await
                 }
@@ -614,6 +898,11 @@ impl Media {
         .await
         .map_err(|_| failed("media player did not respond"))?;
         result?;
+        if matches!(control, Control::Seek)
+            && let Some(observed) = query_position(&target.connection, destination).await
+        {
+            self.apply_observed_position(&target.id, &target.owner, observed);
+        }
         Ok(ok())
     }
 }
@@ -644,6 +933,12 @@ struct ControlPayload {
     offset_us: Option<i64>,
 }
 
+#[derive(Deserialize)]
+struct SetPositionPayload {
+    player_id: Option<String>,
+    position_us: Option<i64>,
+}
+
 #[derive(Clone, Copy)]
 enum Control {
     PlayPause,
@@ -662,12 +957,17 @@ impl Control {
         }
     }
 
-    fn supported(self, capabilities: &Capabilities) -> bool {
+    fn supported(self, player: &Player) -> bool {
         match self {
-            Self::PlayPause => capabilities.can_pause,
-            Self::Next => capabilities.can_go_next,
-            Self::Previous => capabilities.can_go_previous,
-            Self::Seek => capabilities.can_seek,
+            Self::PlayPause => match player.playback_status {
+                PlaybackStatus::Playing => player.capabilities.can_pause,
+                PlaybackStatus::Paused | PlaybackStatus::Stopped | PlaybackStatus::Unknown => {
+                    player.capabilities.can_play || player.capabilities.can_pause
+                }
+            },
+            Self::Next => player.capabilities.can_go_next,
+            Self::Previous => player.capabilities.can_go_previous,
+            Self::Seek => player.capabilities.can_seek,
         }
     }
 }
@@ -676,7 +976,7 @@ impl Control {
 struct CoverKey {
     player_id: String,
     owner: OwnedUniqueName,
-    track_id: Option<OwnedObjectPath>,
+    track_id: Option<String>,
     title: Option<String>,
     url: String,
     source: CoverSource,

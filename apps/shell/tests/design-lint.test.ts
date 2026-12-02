@@ -17,8 +17,11 @@ import { buildTablerIconsModule } from "../../../tools/sync-tabler-icons.ts";
 import {
   LOCK_MORPH_SHAPES,
   MEDIA_EQ_REST_PATH,
+  MEDIA_WAVE_FULL_END_PX,
+  MEDIA_WAVE_SPEED_PX_PER_SEC,
   SHELL_ROSETTE_PATH,
   buildMediaEqWavePath,
+  buildMediaWavePath,
   resolveIconStrokeWidthPx,
 } from "../src/shapes.ts";
 import { TABLER_ICON_PATHS } from "../src/tabler-icons.generated.ts";
@@ -1596,6 +1599,58 @@ describe("Exact-Geometry Shape & Material-First Icon contracts", () => {
         expect(h).toBeLessThanOrEqual(17.5);
       });
     }
+  });
+
+  test("analytical media progress wave path uses 36px wavelength, 6.5px amplitude, 9px/s cycle, low-progress taper, and full-width mode", () => {
+    // 4.0s per 36px wavelength => 9 px/s linear speed.
+    expect(MEDIA_WAVE_SPEED_PX_PER_SEC).toBe(9);
+    expect(MEDIA_WAVE_FULL_END_PX).toBe(324);
+
+    // Zero or negative active span returns empty path so low progress never overlaps the thumb.
+    expect(buildMediaWavePath(4, 1, 0)).toBe("");
+    expect(buildMediaWavePath(2, 1, 0)).toBe("");
+
+    // Paused / reduced motion flattens to an exact horizontal centerline at y = 14.
+    expect(buildMediaWavePath(200, 0, 12)).toBe("M 4 14 L 200.00 14");
+
+    // Extract knot endpoints (start M x y + each cubic Bezier endpoint x y).
+    const parseKnots = (d: string): readonly [number, number][] => {
+      const start = /^M\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/.exec(d);
+      expect(start, `path starts with M: ${d}`).not.toBeNull();
+      const points: [number, number][] = [[Number(start![1]), Number(start![2])]];
+      for (const match of d.matchAll(
+        /C\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g,
+      )) {
+        points.push([Number(match[1]), Number(match[2])]);
+      }
+      return points;
+    };
+
+    const full = buildMediaWavePath(200, 1, 0);
+    const knots = parseKnots(full);
+    // Peaks at x = 9 and x = 45 (36px wavelength) with y = 14 - 6.5 = 7.5; trough at x = 27 with y = 20.5.
+    const yAtX = (targetX: number) => knots.find(([x]) => Math.abs(x - targetX) < 0.05)?.[1];
+    expect(yAtX(9)).toBeCloseTo(7.5, 2);
+    expect(yAtX(27)).toBeCloseTo(20.5, 2);
+    expect(yAtX(45)).toBeCloseTo(7.5, 2);
+    for (const [, y] of knots) {
+      expect(y).toBeGreaterThanOrEqual(7.49);
+      expect(y).toBeLessThanOrEqual(20.51);
+    }
+
+    // Advancing phase by 9px shifts the first peak right by 9px (x = 9 -> 18); 36px wraps seamlessly.
+    const shiftedKnots = parseKnots(buildMediaWavePath(200, 1, 9));
+    expect(shiftedKnots.find(([x]) => Math.abs(x - 18) < 0.05)?.[1]).toBeCloseTo(7.5, 2);
+    expect(buildMediaWavePath(200, 1, 36)).toBe(full);
+
+    // Short span (< halfPeriod = 18px): span = 9px scales amplitude linearly to 0.5x (3.25px).
+    const shortKnots = parseKnots(buildMediaWavePath(13, 1, 0));
+    expect(shortKnots.find(([x]) => Math.abs(x - 9) < 0.05)?.[1]).toBeCloseTo(14 - 3.25, 2);
+
+    // Unknown-duration full-width wave spans symmetrically from x = 4 to x = 324.
+    const fullWidthKnots = parseKnots(buildMediaWavePath(MEDIA_WAVE_FULL_END_PX, 1, 0));
+    expect(fullWidthKnots[0]![0]).toBeCloseTo(4, 2);
+    expect(fullWidthKnots[fullWidthKnots.length - 1]![0]).toBeCloseTo(324, 2);
   });
 });
 

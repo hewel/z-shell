@@ -139,6 +139,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           captureId: "cal",
         });
 
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "open-media",
           op: "pointer.click",
@@ -508,13 +509,19 @@ describe("apps/shell design geometry & pixel lint", () => {
               commands: [
                 {
                   id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "spotify" },
+                  atMs: mediaRefreshAtMs,
+                },
+                {
+                  id: 27,
                   name: "wallpaper.list",
                   payload: { offset: 0, limit: 16 },
                   atMs: wallpaperListAtMs,
                   result: { total: 0, items: [] },
                 },
                 {
-                  id: 27,
+                  id: 28,
                   name: "launcher.query",
                   payload: { query: "", query_id: 1, limit: 18 },
                   atMs: launcherQueryAtMs,
@@ -1059,6 +1066,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           captureId: "bar-docked",
         });
 
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "open-media",
           op: "pointer.click",
@@ -1255,6 +1263,14 @@ describe("apps/shell design geometry & pixel lint", () => {
                       authenticating: false,
                     },
                   },
+                },
+              ],
+              commands: [
+                {
+                  id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "spotify" },
+                  atMs: mediaRefreshAtMs,
                 },
               ],
             }),
@@ -2022,6 +2038,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           captureId: "qs-light",
         });
 
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "open-media",
           op: "pointer.click",
@@ -2324,6 +2341,12 @@ describe("apps/shell design geometry & pixel lint", () => {
               commands: [
                 {
                   id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "spotify" },
+                  atMs: mediaRefreshAtMs,
+                },
+                {
+                  id: 27,
                   name: "wallpaper.list",
                   payload: { offset: 0, limit: 16 },
                   atMs: wallpaperListAtMs,
@@ -2824,6 +2847,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         });
 
         // --- 2. Unseekable MediaPanel (progressIndicator zero-diff + disabled zero-diff + Play/Pause hover feedback) ---
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "open-media",
           op: "pointer.click",
@@ -3324,6 +3348,12 @@ describe("apps/shell design geometry & pixel lint", () => {
               commands: [
                 {
                   id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "jellypilot" },
+                  atMs: mediaRefreshAtMs,
+                },
+                {
+                  id: 27,
                   name: "launcher.query",
                   payload: { query: "", query_id: 1, limit: 18 },
                   atMs: launcherInitialAtMs,
@@ -3350,7 +3380,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                   },
                 },
                 {
-                  id: 27,
+                  id: 28,
                   name: "launcher.query",
                   payload: { query: "bro", query_id: 2, limit: 18 },
                   atMs: launcherFilterAtMs,
@@ -3847,6 +3877,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         timeline.advance("settings-close-settle", 100);
 
         // 2. 14B · Media Player — Output Sink Picker Expanded & Idle State
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "open-media",
           op: "pointer.click",
@@ -4409,6 +4440,12 @@ describe("apps/shell design geometry & pixel lint", () => {
                 },
                 {
                   id: 28,
+                  name: "media.refresh",
+                  payload: { player_id: "spotify" },
+                  atMs: mediaRefreshAtMs,
+                },
+                {
+                  id: 29,
                   name: "launcher.query",
                   payload: { query: "", query_id: 1, limit: 18 },
                   atMs: launcherInitialAtMs,
@@ -4428,14 +4465,14 @@ describe("apps/shell design geometry & pixel lint", () => {
                   },
                 },
                 {
-                  id: 29,
+                  id: 30,
                   name: "launcher.query",
                   payload: { query: "photoshp", query_id: 2, limit: 18 },
                   atMs: launcherEmptyAtMs,
                   result: { data: { query_id: 2, items: [] } },
                 },
                 {
-                  id: 30,
+                  id: 31,
                   name: "clipboard.copy",
                   payload: { id: 103 },
                   atMs: clipCopyAtMs,
@@ -5344,6 +5381,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         });
 
         // 5. MediaPanel: output sink chip hover, Play/Pause hover, unseekable progress bar hover (0 diff)
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "open-media",
           op: "pointer.click",
@@ -5806,6 +5844,12 @@ describe("apps/shell design geometry & pixel lint", () => {
               commands: [
                 {
                   id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "jellypilot" },
+                  atMs: mediaRefreshAtMs,
+                },
+                {
+                  id: 27,
                   name: "wallpaper.list",
                   payload: { offset: 0, limit: 16 },
                   atMs: wpListAtMs,
@@ -6527,6 +6571,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           button: "primary",
         });
         timeline.advance("mutex-cal-settle", 350);
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "mutex-media",
           op: "pointer.click",
@@ -6820,6 +6865,14 @@ describe("apps/shell design geometry & pixel lint", () => {
                 },
                 "system.telemetry": makeSampleTelemetrySnapshot(),
               },
+              commands: [
+                {
+                  id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "spotify" },
+                  atMs: mediaRefreshAtMs,
+                },
+              ],
             }),
             null,
             2,
@@ -10753,6 +10806,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         });
 
         // MediaPanel playing pill (12px) breathes while static cover fallback (28px musicNote) and paused pill stay still.
+        const mediaRefreshAtMs = timeline.after(20);
         timeline.step({
           id: "open-media",
           op: "pointer.click",
@@ -10924,6 +10978,14 @@ describe("apps/shell design geometry & pixel lint", () => {
                   },
                 },
               ],
+              commands: [
+                {
+                  id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "spotify" },
+                  atMs: mediaRefreshAtMs,
+                },
+              ],
             }),
             null,
             2,
@@ -11008,6 +11070,347 @@ describe("apps/shell design geometry & pixel lint", () => {
           ),
           "MediaPanel 12px pill settles to 0 diff when muted",
         ).toBe(0);
+      } finally {
+        cleanup();
+      }
+    },
+    30_000,
+  );
+
+  previewTest(
+    "MediaPanel wavy progress: larger 6.5px/36px slow wave, media.set-position click seek, and full-width thumbless unknown-duration stream",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-media-wave-");
+      try {
+        const fixture = join(workspace, "fixture.json");
+        const scenario = join(workspace, "scenario.json");
+        const monitor = {
+          id: "DP-1",
+          name: "DP-1",
+          x: 0,
+          y: 0,
+          width: 1440,
+          height: 900,
+          scale: 1,
+        };
+
+        const timeline = createVirtualTimeline();
+        timeline.step({ id: "outputs", op: "monitors.set", monitors: [monitor] });
+        timeline.advance("daemon-events", 30);
+        timeline.step({ id: "ready", op: "settle" });
+
+        // 1. Known-duration playing track: opening MediaPanel triggers media.refresh; wave animates at 9px/s.
+        const refreshKnownAtMs = timeline.after(20);
+        timeline.step({
+          id: "open-media",
+          op: "pointer.click",
+          target: { surface: "bar-dp-1", testId: "bar-media" },
+          button: "primary",
+        });
+        timeline.advance("media-open-settle", 400);
+        timeline.step({
+          id: "capture-media-known-0",
+          op: "capture",
+          surface: "panel-media",
+          captureId: "media-known-0",
+        });
+        timeline.advance("media-wave-step", 300);
+        timeline.step({
+          id: "capture-media-known-1",
+          op: "capture",
+          surface: "panel-media",
+          captureId: "media-known-1",
+        });
+
+        // Clicking center of seekable track invokes media.set-position with 50% of 180s = 90s.
+        const setPosAtMs = timeline.after(20);
+        timeline.step({
+          id: "seek-track-center",
+          op: "pointer.click",
+          target: { surface: "panel-media", testId: "media-progress" },
+          button: "primary",
+        });
+        timeline.advance("seek-settle", 60);
+
+        // 2. Switch to unknown-duration playing stream (length_us: null, position_us: 55s): full-width thumbless wave.
+        const unknownPlayAtMs = timeline.after(10);
+        timeline.advance("unknown-play-settle", 120);
+        timeline.step({
+          id: "capture-media-unknown-play-0",
+          op: "capture",
+          surface: "panel-media",
+          captureId: "media-unknown-play-0",
+        });
+        timeline.advance("unknown-play-step", 300);
+        timeline.step({
+          id: "capture-media-unknown-play-1",
+          op: "capture",
+          surface: "panel-media",
+          captureId: "media-unknown-play-1",
+        });
+
+        // 3. Pause unknown-duration stream: flattens cleanly into full-width static straight line.
+        const unknownPauseAtMs = timeline.after(10);
+        timeline.advance("unknown-pause-settle", 450);
+        timeline.step({
+          id: "capture-media-unknown-paused-0",
+          op: "capture",
+          surface: "panel-media",
+          captureId: "media-unknown-paused-0",
+        });
+        timeline.advance("unknown-pause-hold", 180);
+        timeline.step({
+          id: "capture-media-unknown-paused-1",
+          op: "capture",
+          surface: "panel-media",
+          captureId: "media-unknown-paused-1",
+        });
+
+        const basePlayer = {
+          id: "spotify",
+          identity: "Spotify",
+          capabilities: {
+            can_control: true,
+            can_play: true,
+            can_pause: true,
+            can_go_next: true,
+            can_go_previous: true,
+            can_seek: true,
+          },
+        };
+
+        writeFileSync(
+          fixture,
+          JSON.stringify(
+            buildShellPreviewFixture({
+              id: "z-shell-media-wave",
+              initialTopics: {
+                "wayland.outputs": {
+                  capability: "connected",
+                  outputs: [
+                    {
+                      output_instance_id: 1,
+                      name: "DP-1",
+                      description: "Primary",
+                      make: "Test",
+                      model: "1440x900",
+                      x: 0,
+                      y: 0,
+                      width: 1440,
+                      height: 900,
+                      mode_width: 1440,
+                      mode_height: 900,
+                      refresh_mhz: 60000,
+                      scale: 1,
+                      physical_width_mm: null,
+                      physical_height_mm: null,
+                    },
+                  ],
+                },
+                "desktop.media": {
+                  available: true,
+                  selected_player_id: "spotify",
+                  any_playing: true,
+                  cover: null,
+                  players: [
+                    {
+                      ...basePlayer,
+                      playback_status: "playing",
+                      position_us: 108_000_000,
+                      metadata: {
+                        title: "Casualty",
+                        artists: ["Linkin Park"],
+                        album: "From Zero",
+                        length_us: 180_000_000,
+                        track_id: "/com/spotify/track/1",
+                      },
+                    },
+                  ],
+                },
+              },
+              topicUpdates: [
+                {
+                  atMs: unknownPlayAtMs,
+                  topic: "desktop.media",
+                  revision: 2,
+                  data: {
+                    available: true,
+                    selected_player_id: "spotify",
+                    any_playing: true,
+                    cover: null,
+                    players: [
+                      {
+                        ...basePlayer,
+                        playback_status: "playing",
+                        position_us: 55_000_000,
+                        metadata: {
+                          title: "Live Broadcast",
+                          artists: ["Radio"],
+                          album: null,
+                          length_us: null,
+                          track_id: null,
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  atMs: unknownPauseAtMs,
+                  topic: "desktop.media",
+                  revision: 3,
+                  data: {
+                    available: true,
+                    selected_player_id: "spotify",
+                    any_playing: false,
+                    cover: null,
+                    players: [
+                      {
+                        ...basePlayer,
+                        playback_status: "paused",
+                        position_us: 55_000_000,
+                        metadata: {
+                          title: "Live Broadcast",
+                          artists: ["Radio"],
+                          album: null,
+                          length_us: 0,
+                          track_id: null,
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+              commands: [
+                {
+                  id: 26,
+                  name: "media.refresh",
+                  payload: { player_id: "spotify" },
+                  atMs: refreshKnownAtMs,
+                },
+                {
+                  id: 27,
+                  name: "media.set-position",
+                  payload: { player_id: "spotify", position_us: 90_000_000 },
+                  atMs: setPosAtMs,
+                },
+              ],
+            }),
+            null,
+            2,
+          ),
+        );
+
+        writeFileSync(
+          scenario,
+          JSON.stringify(
+            {
+              schemaVersion: 1,
+              id: "z-shell-media-wave",
+              requiredCapabilities: [
+                "pixels",
+                "capture.transparent",
+                "surface.multiple",
+                "virtual-time",
+              ],
+              steps: timeline.steps,
+            },
+            null,
+            2,
+          ),
+        );
+
+        const result = runPreview(published.dist, fixture, scenario, out);
+        expectCleanPreview(result, 6, 0);
+
+        const known0 = readCapture(out, "panel-media", "media-known-0");
+        const known1 = readCapture(out, "panel-media", "media-known-1");
+        const unknownPlay0 = readCapture(out, "panel-media", "media-unknown-play-0");
+        const unknownPlay1 = readCapture(out, "panel-media", "media-unknown-play-1");
+        const unknownPaused0 = readCapture(out, "panel-media", "media-unknown-paused-0");
+        const unknownPaused1 = readCapture(out, "panel-media", "media-unknown-paused-1");
+
+        // Known-duration track displays exact elapsed & duration labels, renders thumb, and animates wave.
+        expect(treeNode(known0.tree, "media-time-position").text).toBe("1:48");
+        expect(treeNode(known0.tree, "media-time-length").text).toBe("3:00");
+        expect(treeNode(known0.tree, "media-progress-thumb").boundsDevice).toBeDefined();
+        const trackBounds = treeNode(known0.tree, "media-progress").boundsDevice!;
+        expect(
+          diffRegionPixels(known0.image, known1.image, trackBounds),
+          "known-duration playing wave animates slowly across 300ms",
+        ).toBeGreaterThan(0);
+
+        // Verify larger 6.5px amplitude deflects at least 6px above & below centerline across the played half.
+        const centerY = Math.round(trackBounds.y + trackBounds.height / 2);
+        const bgSample = pixel(
+          known0.image,
+          Math.round(trackBounds.x + 12),
+          Math.round(trackBounds.y + 1),
+        );
+        let sawUpperCrest = false;
+        let sawLowerTrough = false;
+        for (let offset = 16; offset < Math.round(trackBounds.width * 0.5); offset += 2) {
+          const sx = Math.round(trackBounds.x + offset);
+          if (pixelChannelDiff(pixel(known0.image, sx, centerY - 6), bgSample) > 20) {
+            sawUpperCrest = true;
+          }
+          if (pixelChannelDiff(pixel(known0.image, sx, centerY + 6), bgSample) > 20) {
+            sawLowerTrough = true;
+          }
+        }
+        expect(sawUpperCrest, "6.5px wave reaches y - 6 above centerline").toBe(true);
+        expect(sawLowerTrough, "6.5px wave reaches y + 6 below centerline").toBe(true);
+
+        // Unknown-duration track hides thumb, shows "—", animates full-width wave while playing,
+        // and settles to a flat static line across both halves when paused.
+        expect(treeNode(unknownPlay0.tree, "media-time-position").text).toBe("0:55");
+        expect(treeNode(unknownPlay0.tree, "media-time-length").text).toBe("—");
+        expect(treeNode(unknownPlay0.tree, "media-progress").role).toBe("progressIndicator");
+        expect(() => treeNode(unknownPlay0.tree, "media-progress-thumb")).toThrow();
+        expect(treeNode(unknownPaused0.tree, "media-time-length").text).toBe("—");
+        expect(treeNode(unknownPaused0.tree, "media-progress").role).toBe("progressIndicator");
+        expect(() => treeNode(unknownPaused0.tree, "media-progress-thumb")).toThrow();
+        expect(
+          diffRegionPixels(unknownPlay0.image, unknownPlay1.image, trackBounds),
+          "unknown-duration playing wave animates across 300ms",
+        ).toBeGreaterThan(0);
+        let sawRightHalfWave = false;
+        for (
+          let offset = Math.round(trackBounds.width * 0.65);
+          offset < Math.round(trackBounds.width * 0.9);
+          offset += 2
+        ) {
+          const sx = Math.round(trackBounds.x + offset);
+          if (
+            pixelChannelDiff(pixel(unknownPlay0.image, sx, centerY - 6), bgSample) > 20 ||
+            pixelChannelDiff(pixel(unknownPlay0.image, sx, centerY + 6), bgSample) > 20
+          ) {
+            sawRightHalfWave = true;
+          }
+        }
+        expect(
+          sawRightHalfWave,
+          "unknown-duration playing wave extends full-width into right half",
+        ).toBe(true);
+
+        expect(
+          diffRegionPixels(unknownPaused0.image, unknownPaused1.image, trackBounds),
+          "paused unknown-duration track settles to 0 pixel diff",
+        ).toBe(0);
+        for (const frac of [0.25, 0.5, 0.75]) {
+          const sx = Math.round(trackBounds.x + trackBounds.width * frac);
+          expect(
+            pixel(unknownPaused0.image, sx, centerY - 6),
+            `paused unknown-duration flat above at ${frac}`,
+          ).toEqual(bgSample);
+          expect(
+            pixel(unknownPaused0.image, sx, centerY + 6),
+            `paused unknown-duration flat below at ${frac}`,
+          ).toEqual(bgSample);
+          expect(
+            pixelChannelDiff(pixel(unknownPaused0.image, sx, centerY), bgSample),
+            `paused unknown-duration line visible at centerline ${frac}`,
+          ).toBeGreaterThan(20);
+        }
       } finally {
         cleanup();
       }

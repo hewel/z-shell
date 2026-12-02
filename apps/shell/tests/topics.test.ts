@@ -32,6 +32,7 @@ import {
   formatBytesGiB,
   formatBytesShort,
   formatDurationSeconds,
+  estimateMediaPositionUs,
   formatFrequencyMhz,
   formatFullDate,
   formatKeepAwakeRemaining,
@@ -60,6 +61,7 @@ import {
   resolveBarPopupAnchor,
   resolveClipboardSelection,
   resolveDesktopApp,
+  resolveMediaProgressFraction,
   resolveMonitorLogicalSize,
   resolveMonitorWallpaper,
   resolveNotificationMediaLayout,
@@ -648,6 +650,60 @@ describe("isMediaPlayerAudible", () => {
     ).toBe(true);
     expect(isMediaPlayerAudible(playing, makeAudio({ default_sink: null }))).toBe(true);
     expect(isMediaPlayerAudible(playing, makeAudio({ default_sink: "missing" }))).toBe(true);
+  });
+});
+
+describe("estimateMediaPositionUs & resolveMediaProgressFraction", () => {
+  test("advances playing position by elapsed time and rate, clamped to track duration", () => {
+    const playing: MediaPlayer = {
+      ...makePlayer("spotify", "playing"),
+      position_us: 10_000_000,
+      position_updated_at_ms: 1_000_000,
+      rate: 1.5,
+      metadata: {
+        track_id: "/track/1",
+        title: "Casualty",
+        album: "From Zero",
+        artists: ["Linkin Park"],
+        length_us: 30_000_000,
+      },
+    };
+    expect(estimateMediaPositionUs(playing, 1_004_000)).toBe(16_000_000);
+    expect(estimateMediaPositionUs(playing, 1_050_000)).toBe(30_000_000);
+    // Backwards wall-clock jump never subtracts below the sampled anchor.
+    expect(estimateMediaPositionUs(playing, 999_000)).toBe(10_000_000);
+  });
+
+  test("freezes position when paused, stopped, or lacking an observation timestamp", () => {
+    const paused: MediaPlayer = {
+      ...makePlayer("spotify", "paused"),
+      position_us: 55_000_000,
+      position_updated_at_ms: 1_000_000,
+      rate: 1.0,
+      metadata: {
+        track_id: null,
+        title: "Casualty",
+        album: null,
+        artists: [],
+        length_us: 180_000_000,
+      },
+    };
+    expect(estimateMediaPositionUs(paused, 1_060_000)).toBe(55_000_000);
+
+    const legacyPlaying: MediaPlayer = {
+      ...makePlayer("spotify", "playing"),
+      position_us: 45_000_000,
+    };
+    expect(estimateMediaPositionUs(legacyPlaying, 1_060_000)).toBe(45_000_000);
+    expect(estimateMediaPositionUs(null, 1_060_000)).toBeNull();
+  });
+
+  test("returns null fraction when duration is unknown or zero instead of saturating to 100%", () => {
+    expect(resolveMediaProgressFraction(55_000_000, null)).toBeNull();
+    expect(resolveMediaProgressFraction(55_000_000, 0)).toBeNull();
+    expect(resolveMediaProgressFraction(45_000_000, 180_000_000)).toBe(0.25);
+    expect(resolveMediaProgressFraction(200_000_000, 180_000_000)).toBe(1);
+    expect(resolveMediaProgressFraction(null, 180_000_000)).toBe(0);
   });
 });
 
