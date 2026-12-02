@@ -129,11 +129,26 @@ async fn invoke(
     name: &str,
     payload: Value,
 ) -> Result<Value, RpcError> {
-    hub.invoke_command(
+    invoke_as(
+        hub,
         CallerContext {
             client_id: 99,
             role,
         },
+        name,
+        payload,
+    )
+    .await
+}
+
+async fn invoke_as(
+    hub: &BusHub,
+    caller: CallerContext,
+    name: &str,
+    payload: Value,
+) -> Result<Value, RpcError> {
+    hub.invoke_command(
+        caller,
         CommandInvokeParams {
             name: CommandName::try_new(name).expect("command name"),
             args: Vec::new(),
@@ -166,6 +181,14 @@ async fn every_host_command_is_hard_denied_on_the_public_channel() {
         (
             "host.lock-consume-unlock",
             json!({"token": "token", "lock_id": 1, "ui_session_generation": 1}),
+        ),
+        (
+            "host.lock-unlock-complete",
+            json!({"lock_id": 1, "ui_session_generation": 1}),
+        ),
+        (
+            "host.lock-unlock-failed",
+            json!({"lock_id": 1, "ui_session_generation": 1, "reason": "vetoed"}),
         ),
         ("host.suspend", json!({})),
         ("power.suspend", json!({})),
@@ -241,7 +264,7 @@ async fn bus_lock_flow_requires_ack_and_returns_single_use_host_approval() {
             .expect("snapshot JSON")
             .contains("never-broadcast")
     );
-    invoke(
+    let consumed = invoke(
         &hub,
         ClientRole::PrivilegedHost,
         "host.lock-consume-unlock",
@@ -249,7 +272,8 @@ async fn bus_lock_flow_requires_ack_and_returns_single_use_host_approval() {
     )
     .await
     .expect("consume approval");
-    assert_eq!(service.lock_snapshot().phase, LockPhaseName::Unlocked);
+    assert_eq!(consumed["phase"], "unlocking");
+    assert_eq!(service.lock_snapshot().phase, LockPhaseName::Unlocking);
     let replay = invoke(
         &hub,
         ClientRole::PrivilegedHost,
@@ -259,6 +283,195 @@ async fn bus_lock_flow_requires_ack_and_returns_single_use_host_approval() {
     .await
     .expect_err("replay");
     assert_eq!(replay.code, ErrorCode::InvalidParams);
+    invoke(
+        &hub,
+        ClientRole::PrivilegedHost,
+        "host.lock-unlock-complete",
+        json!({"lock_id": lock_id, "ui_session_generation": 42}),
+    )
+    .await
+    .expect("unlock completed");
+    assert_eq!(service.lock_snapshot().phase, LockPhaseName::Unlocked);
+}
+
+fn connect_host(hub: &BusHub) -> CallerContext {
+    let role = ClientRole::PrivilegedHost;
+    let (client_id, _outbound) = hub.register_client(role).expect("host connection");
+    CallerContext { client_id, role }
+}
+
+async fn register_host(hub: &BusHub, caller: CallerContext) {
+    invoke_as(
+        hub,
+        caller,
+        "host.session-register",
+        json!({"ui_session_generation": 1}),
+    )
+    .await
+    .expect("register host");
+}
+
+#[tokio::test]
+async fn old_connection_cannot_mutate_or_disconnect_replacement_with_same_generation() {
+    let (service, _, hub) = service(Arc::new(MockAuthenticator::new([
+        AuthOutcome::Authenticated,
+    ])));
+    let old = connect_host(&hub);
+    let new = connect_host(&hub);
+    register_host(&hub, old).await;
+    service.request_lock().await.expect("lock");
+    let lock_id = service.lock_snapshot().lock_id.expect("lock ID");
+    let scope = json!({"lock_id": lock_id, "ui_session_generation": 1});
+    register_host(&hub, new).await;
+    hub.retire_client(old.client_id);
+    tokio::task::yield_now().await;
+
+    let stale = [
+        ("host.lock-ack", scope.clone()),
+        (
+            "host.lock-failed",
+            json!({"lock_id": lock_id, "reason": "refused"}),
+        ),
+        (
+            "host.lock-authenticate",
+            json!({"lock_id": lock_id, "ui_session_generation": 1, "password": "pw"}),
+        ),
+        (
+            "host.lock-consume-unlock",
+            json!({"lock_id": lock_id, "ui_session_generation": 1, "token": "stale"}),
+        ),
+        ("host.lock-unlock-complete", scope.clone()),
+        (
+            "host.lock-unlock-failed",
+            json!({"lock_id": lock_id, "ui_session_generation": 1, "reason": "vetoed"}),
+        ),
+    ];
+    for (command, payload) in stale {
+        let error = invoke_as(&hub, old, command, payload)
+            .await
+            .expect_err(command);
+        assert_eq!(error.code, ErrorCode::Disabled, "{command}: {error}");
+        assert_eq!(
+            error.message, "privileged host is disconnected",
+            "{command}"
+        );
+    }
+    invoke_as(&hub, new, "host.lock-ack", scope)
+        .await
+        .expect("replacement ACK");
+    assert!(service.lock_snapshot().host_connected);
+    assert_eq!(service.lock_snapshot().phase, LockPhaseName::Locked);
+}
+
+#[tokio::test]
+async fn engaging_host_retirement_aborts_shell_and_idle_suspend_without_stranding_hold() {
+    for idle in [false, true] {
+        let (service, inhibitor, hub) = service(Arc::new(MockAuthenticator::new([
+            AuthOutcome::Authenticated,
+        ])));
+        let host = connect_host(&hub);
+        register_host(&hub, host).await;
+        if idle {
+            service
+                .apply_settings(&IdleSettings {
+                    rules: Some(vec![z_shell_config::IdleRuleSettings {
+                        name: "sleep".into(),
+                        enabled: true,
+                        timeout_seconds: 30,
+                        locked_timeout_seconds: None,
+                        action: z_shell_config::IdleRuleAction::Suspend,
+                        resume_command: None,
+                        pre_action_fade_seconds: Some(0),
+                    }]),
+                    ..IdleSettings::default()
+                })
+                .await;
+            let (rule_index, token, _) = service.active_idle_watches()[0];
+            service
+                .handle_wayland_idle(WaylandIdleEvent::Idled { rule_index, token })
+                .await;
+        } else {
+            invoke_as(&hub, host, "host.suspend", json!({}))
+                .await
+                .expect("suspend");
+        }
+        assert_eq!(service.lock_snapshot().phase, LockPhaseName::Engaging);
+        assert!(service.lock_snapshot().sleep_hold);
+
+        hub.retire_client(host.client_id);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while service.lock_snapshot().host_connected || !inhibitor.is_held() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("retirement re-arms the delay inhibitor");
+        assert!(!service.lock_snapshot().sleep_hold);
+        assert_eq!(*inhibitor.suspends.lock().expect("suspends"), 0);
+
+        let replacement = connect_host(&hub);
+        register_host(&hub, replacement).await;
+        let lock_id = service.lock_snapshot().lock_id.expect("lock ID");
+        invoke_as(
+            &hub,
+            replacement,
+            "host.lock-ack",
+            json!({"lock_id": lock_id, "ui_session_generation": 1}),
+        )
+        .await
+        .expect("replacement ACK");
+        invoke_as(
+            &hub,
+            replacement,
+            "host.lock-authenticate",
+            json!({"lock_id": lock_id, "ui_session_generation": 1, "password": "pw"}),
+        )
+        .await
+        .expect("fresh auth after abort");
+    }
+}
+
+#[tokio::test]
+async fn lock_failure_rearms_aborted_shell_hold_but_preserves_external_sleep() {
+    for external in [false, true] {
+        let (service, inhibitor, hub) = service(Arc::new(MockAuthenticator::new([])));
+        let host = connect_host(&hub);
+        register_host(&hub, host).await;
+        invoke_as(&hub, host, "host.suspend", json!({}))
+            .await
+            .expect("suspend");
+        if external {
+            service
+                .handle_sleep_signal(SleepSignal::PrepareForSleep)
+                .await;
+        }
+        let lock_id = service.lock_snapshot().lock_id.expect("lock ID");
+        let failure = invoke_as(
+            &hub,
+            host,
+            "host.lock-failed",
+            json!({
+                "lock_id": lock_id, "reason": "compositor refused lock",
+            }),
+        )
+        .await;
+        if external {
+            assert_eq!(
+                failure.expect("external sleep diagnostic")[0]["action"],
+                "unacknowledged_suspend"
+            );
+            assert!(service.lock_snapshot().sleep_hold);
+            assert!(!inhibitor.is_held());
+        } else {
+            assert_eq!(
+                failure.expect_err("shell suspend aborted").code,
+                ErrorCode::Disabled
+            );
+            assert!(!service.lock_snapshot().sleep_hold);
+            assert!(inhibitor.is_held());
+        }
+        assert_eq!(*inhibitor.suspends.lock().expect("suspends"), 0);
+    }
 }
 
 #[tokio::test]
@@ -1204,6 +1417,14 @@ async fn power_suspend_and_idle_suspend_route_through_lock_coordinator_and_lock_
     )
     .await
     .expect("unlock");
+    invoke(
+        &bus,
+        ClientRole::PrivilegedHost,
+        "host.lock-unlock-complete",
+        json!({ "lock_id": first_lock, "ui_session_generation": 2 }),
+    )
+    .await
+    .expect("unlock completed");
     assert_eq!(service.lock_snapshot().phase, LockPhaseName::Unlocked);
 
     // `power.suspend` rejects unexpected arguments/payload, enters Engaging + sleep_hold, and waits for ACK.

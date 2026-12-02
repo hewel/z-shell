@@ -860,7 +860,7 @@ export interface SystemPowerSnapshot {
   };
 }
 
-export type LockPhaseName = "unlocked" | "engaging" | "locked" | "fallback_spawned";
+export type LockPhaseName = "unlocked" | "engaging" | "locked" | "unlocking" | "fallback_spawned";
 
 export interface LockSnapshot {
   readonly phase: LockPhaseName;

@@ -124,6 +124,7 @@ export interface ShellPreviewFixtureOptions {
   readonly extraHostEvents?: readonly Record<string, unknown>[];
   readonly sessionLock?: { readonly outcome: "locked" | "finished" };
   readonly expectHostRegister?: boolean;
+  readonly hostRegisterAtMs?: number;
 }
 
 const DAEMON_INSTANCE_ID = "preview-daemon";
@@ -709,7 +710,7 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
     name: "host.session-register",
     args: [],
     payload: { ui_session_generation: 1 },
-    atMs: 2,
+    atMs: options.hostRegisterAtMs ?? 2,
   };
 
   const publicCommandIds = publicCommands.map((command, index) => command.id ?? 17 + index);

@@ -1681,6 +1681,7 @@ describe("apps/shell preview", () => {
         const fixtureValue = buildShellPreviewFixture({
           id: "z-shell-phase-4-session-lock",
           sessionLock: { outcome: "locked" },
+          hostRegisterAtMs: 43,
           topicUpdates: [
             {
               topic: "session.lock",
@@ -1712,6 +1713,19 @@ describe("apps/shell preview", () => {
               topic: "session.lock",
               atMs: 75,
               revision: 4,
+              data: {
+                phase: "unlocking",
+                lock_id: 7,
+                sleep_hold: false,
+                host_connected: true,
+                ui_session_generation: 1,
+                last_error: null,
+              },
+            },
+            {
+              topic: "session.lock",
+              atMs: 85,
+              revision: 5,
               data: {
                 phase: "unlocked",
                 lock_id: null,
@@ -1769,6 +1783,13 @@ describe("apps/shell preview", () => {
               name: "host.lock-consume-unlock",
               payload: { token: "unlock-7", lock_id: 7, ui_session_generation: 1 },
               atMs: 80,
+            },
+            {
+              socket: "host",
+              id: 7,
+              name: "host.lock-unlock-complete",
+              payload: { lock_id: 7, ui_session_generation: 1 },
+              atMs: 85,
             },
           ],
         });
@@ -1856,8 +1877,10 @@ describe("apps/shell preview", () => {
                   button: "primary",
                 },
                 { id: "correct-auth-reply", op: "clock.advance", byMs: 10 },
-                { id: "daemon-unlocked", op: "clock.advance", byMs: 5 },
+                { id: "daemon-unlocking", op: "clock.advance", byMs: 5 },
+                { id: "before-native-unlock", op: "monitors.set", monitors },
                 { id: "consume-unlock-reply", op: "clock.advance", byMs: 5 },
+                { id: "native-completion-reply", op: "clock.advance", byMs: 10 },
                 { id: "unlock-settled", op: "settle" },
                 { id: "after-unlock", op: "monitors.set", monitors },
               ],
@@ -1870,6 +1893,7 @@ describe("apps/shell preview", () => {
         const lockedResult = runPreview(lockedFixture, lockedScenario, lockedOut);
         expectCleanPreview(lockedResult, 2, 1);
         expect(previewSessionLock(lockedOut, "locked-after-wrong-auth").state).toBe("locked");
+        expect(previewSessionLock(lockedOut, "before-native-unlock").state).toBe("locked");
         expect(previewSessionLock(lockedOut, "after-unlock").state).toBe("unlocked");
         expect(sessionLockTrace(lockedOut)).toMatchObject({ state: "unlocked", unlockCount: 1 });
         expect(previewSurfaces(lockedOut, "after-unlock")).not.toContain("lock-dp-1");
@@ -1884,71 +1908,80 @@ describe("apps/shell preview", () => {
           expect(pixel(capture.image, Math.floor(width / 2), Math.floor(height / 2))[3]).toBe(255);
         }
 
-        const refusedFixture = join(workspace, "refused-fixture.json");
-        const refusedScenario = join(workspace, "refused-scenario.json");
-        writeFileSync(
-          refusedFixture,
-          JSON.stringify(
-            buildShellPreviewFixture({
-              id: "z-shell-phase-4-lock-refusal",
-              sessionLock: { outcome: "finished" },
-              topicUpdates: [
-                {
-                  topic: "session.lock",
-                  atMs: 40,
-                  revision: 2,
-                  data: {
-                    phase: "engaging",
-                    lock_id: 9,
-                    sleep_hold: false,
-                    host_connected: true,
-                    ui_session_generation: 1,
-                    last_error: null,
+        for (const phase of ["engaging", "locked"] as const) {
+          const fixture = join(workspace, `${phase}-refused-fixture.json`);
+          const scenario = join(workspace, `${phase}-refused-scenario.json`);
+          const out = phase === "engaging" ? refusedOut : join(workspace, "refused-recovery-out");
+          const id = `z-shell-phase-4-lock-refusal-${phase}`;
+          writeFileSync(
+            fixture,
+            JSON.stringify(
+              buildShellPreviewFixture({
+                id,
+                sessionLock: { outcome: "finished" },
+                topicUpdates: [
+                  {
+                    topic: "session.lock",
+                    atMs: 40,
+                    revision: 2,
+                    data: {
+                      phase,
+                      lock_id: 9,
+                      sleep_hold: false,
+                      host_connected: true,
+                      ui_session_generation: 1,
+                      last_error: null,
+                    },
                   },
-                },
-              ],
-              commands: [
-                {
-                  socket: "host",
-                  id: 3,
-                  name: "host.lock-failed",
-                  payload: { lock_id: 9, reason: "compositor lock refused" },
-                  atMs: 50,
-                },
-              ],
-            }),
-            null,
-            2,
-          ),
-        );
-        writeFileSync(
-          refusedScenario,
-          JSON.stringify(
-            {
+                ],
+                commands:
+                  phase === "engaging"
+                    ? [
+                        {
+                          socket: "host",
+                          name: "host.lock-failed",
+                          payload: { lock_id: 9, reason: "compositor lock refused" },
+                          atMs: 50,
+                        },
+                      ]
+                    : [],
+              }),
+            ),
+          );
+          writeFileSync(
+            scenario,
+            JSON.stringify({
               schemaVersion: 1,
-              id: "z-shell-phase-4-lock-refusal",
+              id,
               requiredCapabilities: ["session-lock", "surface.multiple", "virtual-time"],
               steps: [
                 { id: "outputs", op: "monitors.set", monitors: [monitors[0]] },
                 { id: "daemon-events", op: "clock.advance", byMs: 30 },
                 { id: "ready", op: "settle" },
                 { id: "engage-refused-lock", op: "clock.advance", byMs: 10 },
-                { id: "lock-failed-reply", op: "clock.advance", byMs: 10 },
+                { id: "settle-refusal", op: "clock.advance", byMs: 10 },
                 { id: "refused", op: "monitors.set", monitors: [monitors[0]] },
+                ...(phase === "locked"
+                  ? [
+                      { id: "retry", op: "clock.advance", byMs: 1_050 },
+                      { id: "recovered", op: "monitors.set", monitors: [monitors[0]] },
+                    ]
+                  : []),
               ],
-            },
-            null,
-            2,
-          ),
-        );
+            }),
+          );
+          expectCleanPreview(runPreview(fixture, scenario, out), 0, 0);
+          expect(sessionLockTrace(out).unlockCount).toBe(0);
+          expect(previewSessionLock(out, "refused").state).toBe("refused");
+          expect(previewSurfaces(out, "refused")).not.toContain("lock-dp-1");
+          if (phase === "locked") {
+            expect(previewSessionLock(out, "recovered").state).toBe("locked");
+            expect(previewSurfaces(out, "recovered")).toContain("lock-dp-1");
+          }
+        }
 
-        const refusedResult = runPreview(refusedFixture, refusedScenario, refusedOut);
-        expectCleanPreview(refusedResult, 0, 0);
-        expect(sessionLockTrace(refusedOut).unlockCount).toBe(0);
-        expect(previewSurfaces(refusedOut, "refused")).not.toContain("lock-dp-1");
-
-        // Unsettled username with display_name containing spaces must omit `username` on the wire
-        // (never sending `display_name` or `"user"` fallback) while still displaying `display_name`.
+        // Recovered native lock against an already-Locked snapshot must not send another ACK.
+        // An unsettled account name must omit `username` on the wire but display `display_name`.
         const unsettledOut = join(workspace, "unsettled-out");
         const unsettledFixture = join(workspace, "unsettled-fixture.json");
         const unsettledScenario = join(workspace, "unsettled-scenario.json");
@@ -1956,10 +1989,8 @@ describe("apps/shell preview", () => {
         unsettledTimeline.step({ id: "outputs", op: "monitors.set", monitors: [monitors[0]] });
         unsettledTimeline.advance("daemon-events", 30);
         unsettledTimeline.step({ id: "ready", op: "settle" });
-        const unsettledEngageAtMs = unsettledTimeline.after(10);
-        const unsettledLockedAtMs = unsettledTimeline.after(15);
-        unsettledTimeline.advance("engage-lock", 10);
-        unsettledTimeline.advance("lock-ack-reply", 10);
+        const unsettledLockedAtMs = unsettledTimeline.after(10);
+        unsettledTimeline.advance("recovered-lock", 20);
         unsettledTimeline.step({
           id: "display-name-shown",
           op: "assert",
@@ -1986,11 +2017,13 @@ describe("apps/shell preview", () => {
           button: "primary",
         });
         const unsettledAuthAtMs = unsettledTimeline.after(9);
-        const unsettledUnlockedAtMs = unsettledTimeline.after(14);
+        const unsettledUnlockingAtMs = unsettledTimeline.after(22);
         const unsettledConsumeAtMs = unsettledTimeline.after(19);
+        const unsettledCompletedAtMs = unsettledTimeline.after(25);
         unsettledTimeline.advance("auth-reply", 10);
-        unsettledTimeline.advance("daemon-unlocked", 5);
         unsettledTimeline.advance("consume-unlock-reply", 5);
+        unsettledTimeline.advance("daemon-unlocking", 5);
+        unsettledTimeline.advance("native-completion-reply", 10);
         unsettledTimeline.step({ id: "unlock-settled", op: "settle" });
         unsettledTimeline.step({ id: "after-unlock", op: "monitors.set", monitors: [monitors[0]] });
 
@@ -2000,6 +2033,7 @@ describe("apps/shell preview", () => {
             buildShellPreviewFixture({
               id: "z-shell-phase-4-lock-unsettled-user",
               sessionLock: { outcome: "locked" },
+              hostRegisterAtMs: 43,
               initialTopics: {
                 "system.user": {
                   uid: 1000,
@@ -2008,24 +2042,12 @@ describe("apps/shell preview", () => {
                   avatar: null,
                 },
               },
+              // Deliberately deliver the consume RPC reply before the matching public snapshot.
               topicUpdates: [
                 {
                   topic: "session.lock",
-                  atMs: unsettledEngageAtMs,
-                  revision: 2,
-                  data: {
-                    phase: "engaging",
-                    lock_id: 8,
-                    sleep_hold: false,
-                    host_connected: true,
-                    ui_session_generation: 1,
-                    last_error: null,
-                  },
-                },
-                {
-                  topic: "session.lock",
                   atMs: unsettledLockedAtMs,
-                  revision: 3,
+                  revision: 2,
                   data: {
                     phase: "locked",
                     lock_id: 8,
@@ -2037,7 +2059,20 @@ describe("apps/shell preview", () => {
                 },
                 {
                   topic: "session.lock",
-                  atMs: unsettledUnlockedAtMs,
+                  atMs: unsettledUnlockingAtMs,
+                  revision: 3,
+                  data: {
+                    phase: "unlocking",
+                    lock_id: 8,
+                    sleep_hold: false,
+                    host_connected: true,
+                    ui_session_generation: 1,
+                    last_error: null,
+                  },
+                },
+                {
+                  topic: "session.lock",
+                  atMs: unsettledCompletedAtMs,
                   revision: 4,
                   data: {
                     phase: "unlocked",
@@ -2053,13 +2088,6 @@ describe("apps/shell preview", () => {
                 {
                   socket: "host",
                   id: 3,
-                  name: "host.lock-ack",
-                  payload: { lock_id: 8, ui_session_generation: 1 },
-                  atMs: unsettledLockedAtMs,
-                },
-                {
-                  socket: "host",
-                  id: 4,
                   name: "host.lock-authenticate",
                   payload: { password: "correct", lock_id: 8, ui_session_generation: 1 },
                   atMs: unsettledAuthAtMs,
@@ -2075,10 +2103,27 @@ describe("apps/shell preview", () => {
                 },
                 {
                   socket: "host",
-                  id: 5,
+                  id: 4,
                   name: "host.lock-consume-unlock",
                   payload: { token: "unlock-8", lock_id: 8, ui_session_generation: 1 },
                   atMs: unsettledConsumeAtMs,
+                  result: {
+                    data: {
+                      phase: "unlocking",
+                      lock_id: 8,
+                      sleep_hold: false,
+                      host_connected: true,
+                      ui_session_generation: 1,
+                      last_error: null,
+                    },
+                  },
+                },
+                {
+                  socket: "host",
+                  id: 5,
+                  name: "host.lock-unlock-complete",
+                  payload: { lock_id: 8, ui_session_generation: 1 },
+                  atMs: unsettledCompletedAtMs,
                 },
               ],
             }),
@@ -5273,8 +5318,9 @@ export function installTestActivationShim(): void {
         });
         timeline.advance("right-pw-committed", 2);
         const rightAuthAtMs = timeline.after(5);
-        const unlockedTopicAtMs = timeline.after(10);
+        const unlockingTopicAtMs = timeline.after(10);
         const consumeUnlockAtMs = timeline.after(15);
+        const unlockedTopicAtMs = timeline.after(25);
         timeline.step({
           id: "submit-right-pw",
           op: "pointer.click",
@@ -5400,8 +5446,21 @@ export function installTestActivationShim(): void {
             },
             {
               topic: "session.lock",
-              atMs: unlockedTopicAtMs,
+              atMs: unlockingTopicAtMs,
               revision: 4,
+              data: {
+                phase: "unlocking",
+                lock_id: 21,
+                sleep_hold: false,
+                host_connected: true,
+                ui_session_generation: 1,
+                last_error: null,
+              },
+            },
+            {
+              topic: "session.lock",
+              atMs: unlockedTopicAtMs,
+              revision: 5,
               data: {
                 phase: "unlocked",
                 lock_id: null,
@@ -5545,6 +5604,13 @@ export function installTestActivationShim(): void {
               name: "host.lock-consume-unlock",
               payload: { token: "unlock-21", lock_id: 21, ui_session_generation: 1 },
               atMs: consumeUnlockAtMs,
+            },
+            {
+              socket: "host",
+              id: 7,
+              name: "host.lock-unlock-complete",
+              payload: { lock_id: 21, ui_session_generation: 1 },
+              atMs: unlockedTopicAtMs,
             },
           ],
         });

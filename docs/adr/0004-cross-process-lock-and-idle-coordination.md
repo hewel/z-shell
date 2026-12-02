@@ -6,6 +6,10 @@ Because `zgui-js` owns the `ext-session-lock-v1` Wayland surfaces (failing close
 
 Authentication executes inside a dedicated short-lived **PAM helper** child process (`dlopen("libpam.so.0")`, `pam_authenticate` only) communicating with `z-shelld` over an anonymous private pipe, isolating blocking or misbehaving PAM modules from the daemon's address space. Credentials never traverse ordinary topics, commands, logs, or fixture ledgers.
 
+`host.session-register` binds ownership to a specific host control connection as well as its `ui_session_generation`. A replacement process may reuse a generation number. Only the registered connection can mutate the lock handshake; its predecessor's RPCs and retirement cannot affect it.
+
+Unlock runs in two steps. `host.lock-consume-unlock` spends the single-use approval and publishes `Unlocking`, which remains locked for privacy and idle policy. The host sends native `unlock_and_destroy` and waits for the Wayland sync. Only then does `host.lock-unlock-complete` publish `Unlocked`. Disconnect, replacement registration, sleep preparation, or `host.lock-unlock-failed` before completion returns the daemon to `Locked`; the spent approval is never restored. The recovered UI must observe a native lock before offering fresh authentication. If the old native unlock was already sent, recovery cannot undo it; the UI acquires a new native lock rather than accepting a stale completion.
+
 ## Lock & Sleep Invariants
 
 | Invariant | Enforcement Rule |
@@ -24,4 +28,4 @@ Authentication executes inside a dedicated short-lived **PAM helper** child proc
 ## Consequences
 
 - Both `z-shelld` and `zgui-js` fail closed independently: a UI crash keeps an acquired compositor lock engaged, and a daemon disconnect never emits an unlock approval.
-- The lock protocol state machine is frozen and verified with mock `logind`/PAM/host tests before Phase 2 ABI freeze, while full PAM helper integration completes in Phase 7.
+- `zgui-js` ADR-0014 defines bounded in-process UI recovery while retaining the compositor lock. The systemd UI unit passes `--lock-fault-policy exit` so systemd supervises terminal host faults. Reacquiring a lock in a new process depends on compositor policy; refusal is not an acknowledgement and must be diagnosed.

@@ -811,7 +811,6 @@ export function createShellStore(): ShellStore {
 
     const socketPath = path;
     let ownerClosed = false;
-    let wasReady = false;
     let retryDelay = 100;
     const onError = (error: unknown) => {
       if (disposed || ownerClosed) return;
@@ -821,7 +820,6 @@ export function createShellStore(): ShellStore {
 
     const connectAttempt = Effect.scoped(
       Effect.gen(function* () {
-        let ready = false;
         const { client: connected, closed } = yield* connectClientScoped(
           () => runWithOwner(null, () => createZguiSocketTransport(socketPath, { onError })),
           name,
@@ -831,14 +829,13 @@ export function createShellStore(): ShellStore {
           yield* onConnected(connected);
         }
         if (disposed || ownerClosed || Deferred.isDoneUnsafe(closed)) return;
-        ready = wasReady = true;
         retryDelay = 100;
         setClient(connected);
         setStatus("ready");
         yield* Deferred.await(closed).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              if (!ready || disposed || ownerClosed) return;
+              if (disposed || ownerClosed) return;
               setClient(undefined);
               setStatus((previous) => (previous === "error" ? previous : "disconnected"));
             }),
@@ -851,7 +848,7 @@ export function createShellStore(): ShellStore {
       Effect.gen(function* () {
         while (!disposed && !ownerClosed) {
           yield* connectAttempt;
-          if (disposed || ownerClosed || !wasReady) break;
+          if (disposed || ownerClosed) break;
           const delayMs = retryDelay;
           retryDelay = Math.min(retryDelay * 2, 5_000);
           yield* Effect.sleep(Duration.millis(delayMs));

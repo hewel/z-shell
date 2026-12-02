@@ -15,6 +15,7 @@ import {
   getSessionGeneration,
   onCleanup,
   requestSessionLock,
+  untrack,
   useCapsLock,
   type Accessor,
   type Monitor,
@@ -22,6 +23,7 @@ import {
   type NativeNode,
   type SessionLockRequest,
 } from "@hewel/zgui";
+import type { ZShellClient } from "@z-shell/sdk";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import {
@@ -39,12 +41,18 @@ import {
   formatSurfaceName,
   resolveMonitorWallpaper,
   selectActiveMediaPlayer,
+  type LockSnapshot,
   type UnlockApproval,
 } from "../topics.ts";
 import styles from "./SessionLockOverlay.module.css";
 
-type LockScope = { readonly lockId: number; readonly daemonId: string | undefined };
+type LockScope = { readonly lockId: number; readonly daemonId: string };
 type ActiveLock = LockScope & { readonly request: SessionLockRequest; confirmed: boolean };
+type ReleasingLock = LockScope & {
+  readonly request: SessionLockRequest;
+  readonly generation: number;
+  readonly host: ZShellClient;
+};
 type LockOutcome = LockScope & { readonly state: "locked" | "refused" | "finished" };
 
 type LockControls = {
@@ -375,7 +383,7 @@ export function SessionLockOverlay(): NativeChild {
   const { sessionLock, publicClient, hostClient, publicHello, invokeHostResult, user } =
     useShellStore();
   const [activeLock, setActiveLock] = createSignal<ActiveLock | null>(null);
-  const [releasing, setReleasing] = createSignal<SessionLockRequest | null>(null);
+  const [releasing, setReleasing] = createSignal<ReleasingLock | null>(null);
   const [outcome, setOutcome] = createSignal<LockOutcome | null>(null);
   const [password, setPassword] = createSignal("");
   const [authenticating, setAuthenticating] = createSignal(false);
@@ -387,19 +395,35 @@ export function SessionLockOverlay(): NativeChild {
     const display = user.data()?.display_name?.trim();
     return display || "Locked session";
   };
-  const disabled = () => authenticating() || sleepHold();
+  const disabled = () =>
+    authenticating() ||
+    releasing() !== null ||
+    sleepHold() ||
+    sessionLock.data()?.phase !== "locked" ||
+    activeLock()?.request.state() !== "locked" ||
+    !hostClient();
+  const retryLock = createDelay();
   let lastRequest: LockScope | undefined;
-  let previousRefusal = false;
+  let reported: { outcome: LockOutcome; host: ZShellClient } | undefined;
+  let diagnosedRefusal: LockScope | undefined;
   let authSeq = 0;
   let disposed = false;
 
   onCleanup(() => {
     disposed = true;
-    const active = activeLock();
-    const state = active?.request.state();
-    if (active && !active.confirmed && state !== "locked" && state !== "unlocking")
-      active.request.dispose();
+    activeLock()?.request.dispose();
   });
+
+  function acquire(scope: LockScope): void {
+    retryLock.cancel();
+    const previous = activeLock();
+    const request = requestSessionLock();
+    lastRequest = scope;
+    setOutcome(null);
+    setActiveLock({ ...scope, request, confirmed: false });
+    // Disposing the SDK handle unsubscribes without changing the compositor lock role.
+    previous?.request.dispose();
+  }
 
   createEffect(
     () => {
@@ -413,33 +437,62 @@ export function SessionLockOverlay(): NativeChild {
     (scope) => {
       if (!scope) return;
       const [lockId, daemonId] = scope;
-      // IDs increase within a daemon incarnation. A stale snapshot must not retry a refused or consumed request.
       if (
         lockId == null ||
+        daemonId === undefined ||
         (lastRequest && lastRequest.daemonId === daemonId && lastRequest.lockId >= lockId)
       )
         return;
-      const previous = activeLock();
-      const request = requestSessionLock();
-      lastRequest = { lockId, daemonId };
-      setOutcome(null);
-      setActiveLock({ ...lastRequest, request, confirmed: false });
-      // The SDK disposal only unsubscribes; it never changes the compositor lock role.
-      previous?.request.dispose();
+      acquire({ lockId, daemonId });
     },
   );
 
   createEffect(
     () => {
-      const request = releasing();
-      return request?.state() === "unlocked" ? request : null;
+      const release = releasing();
+      return [release, release?.request.state()] as const;
     },
-    (request) => {
-      if (!request) return;
-      request.dispose();
-      setReleasing(null);
+    ([release, state]) => {
+      // The native host drains queued unlocks after the JS call returns.
+      if (!release || (state !== "unlocked" && state !== "refused" && state !== "finished")) return;
+      void finishRelease(release, state === "unlocked");
     },
   );
+
+  async function reportUnlockFailure(scope: ReleasingLock, reason: string): Promise<void> {
+    if (hostClient() !== scope.host) return; // Retirement/re-registration already cancels the approval.
+    await invokeHostResult("host.lock-unlock-failed", {
+      lock_id: scope.lockId,
+      ui_session_generation: scope.generation,
+      reason,
+    });
+  }
+
+  async function finishRelease(release: ReleasingLock, completed: boolean): Promise<void> {
+    try {
+      if (completed) {
+        if (hostClient() === release.host) {
+          await invokeHostResult("host.lock-unlock-complete", {
+            lock_id: release.lockId,
+            ui_session_generation: release.generation,
+          });
+        }
+      } else {
+        const reason = "Compositor did not complete unlock · Try again";
+        await reportUnlockFailure(release, reason);
+        if (!disposed) setError(reason);
+      }
+    } finally {
+      if (!disposed) {
+        release.request.dispose();
+        setActiveLock(null);
+        // Sleep or host retirement may have rolled back the daemon phase after native unlock
+        // was sent. In that case the same daemon lock ID needs a new native lock.
+        lastRequest = undefined;
+        setReleasing(null);
+      }
+    }
+  }
 
   createEffect(
     () => {
@@ -447,33 +500,61 @@ export function SessionLockOverlay(): NativeChild {
       return [active, active?.request.state()] as const;
     },
     ([active, state]) => {
-      if (!active || active.confirmed) return;
-      const { lockId, daemonId, request } = active;
+      if (!active) return;
+      const { lockId, daemonId } = active;
       if (state === "pending") {
-        previousRefusal = false;
-      } else if (state === "locked") {
-        previousRefusal = false;
+        setOutcome(null);
+      } else if (state === "locked" && !active.confirmed) {
         active.confirmed = true;
         setOutcome({ lockId, daemonId, state });
-      } else if (state === "refused" || state === "finished") {
-        // A new SDK handle initially reports the previous compositor state, not a fresh refusal.
-        if (state === "refused" && previousRefusal) return;
-        previousRefusal = state === "refused";
+      } else if ((state === "refused" || state === "finished") && !releasing()) {
         setOutcome({ lockId, daemonId, state });
-        request.dispose();
-        setActiveLock(null);
       }
     },
   );
 
-  // A public lock snapshot can precede the host handshake. Hold its result until the matching host is available.
+  // The public lock snapshot and native outcome can both arrive before host registration.
   createEffect(
-    () => [outcome(), hostClient()] as const,
-    ([result, client]) => {
-      if (!result || !client || client.helloInfo?.daemon_instance_id !== result.daemonId) return;
-      setOutcome(null);
+    () => [outcome(), hostClient(), sessionLock.data(), publicHello()?.daemon_instance_id] as const,
+    ([result, host, snapshot, daemonId]) => {
+      if (!result || daemonId !== result.daemonId || snapshot?.lock_id !== result.lockId) return;
+      if (snapshot.phase === "locked") {
+        if (result.state === "locked") return; // Native lock recovered; daemon already has the ACK.
+        if (diagnosedRefusal?.daemonId !== daemonId || diagnosedRefusal?.lockId !== result.lockId) {
+          diagnosedRefusal = result;
+          console.error(
+            `Cannot recover session lock ${result.lockId}: compositor lock ${result.state}`,
+          );
+        }
+        if (!retryLock.pending()) {
+          retryLock.schedule(1_000, () =>
+            untrack(() => {
+              const current = sessionLock.data();
+              if (
+                outcome() === result &&
+                !releasing() &&
+                publicHello()?.daemon_instance_id === result.daemonId &&
+                current?.phase === "locked" &&
+                current.lock_id === result.lockId
+              ) {
+                acquire(result);
+              }
+            }),
+          );
+        }
+        return;
+      }
+      if (
+        !host ||
+        host.helloInfo?.daemon_instance_id !== result.daemonId ||
+        snapshot.phase !== "engaging" ||
+        (reported?.outcome === result && reported.host === host)
+      )
+        return;
+      if (result.state === "locked" && activeLock()?.request.state() !== "locked") return;
+      // Keep the outcome so a replacement connection can report it if the daemon is still Engaging.
+      reported = { outcome: result, host };
       if (result.state === "locked") {
-        if (activeLock()?.request.state() !== "locked") return;
         void invokeHostResult("host.lock-ack", {
           lock_id: result.lockId,
           ui_session_generation: getSessionGeneration(),
@@ -507,14 +588,17 @@ export function SessionLockOverlay(): NativeChild {
       !bus ||
       host.helloInfo?.daemon_instance_id !== initialActive.daemonId ||
       disabled() ||
-      initialActive.request.state() !== "locked" ||
       sessionLock.data()?.lock_id !== initialActive.lockId
     )
       return;
     const submittedPassword = password();
     if (submittedPassword.length === 0) return;
-    const { lockId, request } = initialActive;
+    const { lockId, daemonId, request } = initialActive;
+    const generation = getSessionGeneration();
+    const release = { lockId, daemonId, request, generation, host };
     const seq = ++authSeq;
+    let beforeConsume: LockSnapshot | undefined;
+    let consumedSnapshot: LockSnapshot | undefined;
     flush(() => {
       setPassword("");
       setError(null);
@@ -522,18 +606,27 @@ export function SessionLockOverlay(): NativeChild {
     });
 
     function isCurrent(consumed = false): boolean {
-      const snapshot = sessionLock.data();
+      const current = sessionLock.data();
+      // The host RPC reply can beat the topic publication over the separate public socket.
+      // Use it only if public state has not advanced since the request.
+      const snapshot =
+        consumed && current === beforeConsume ? (consumedSnapshot ?? current) : current;
       return (
         !disposed &&
         seq === authSeq &&
         hostClient() === host &&
         publicClient() === bus &&
+        publicHello()?.daemon_instance_id === daemonId &&
         activeLock() === initialActive &&
         request.state() === "locked" &&
         snapshot !== undefined &&
+        snapshot.host_connected &&
+        snapshot.ui_session_generation === generation &&
         !snapshot.sleep_hold &&
-        // Consume publishes the unlocked snapshot before returning its reply.
-        (snapshot.lock_id === lockId || (consumed && snapshot.phase === "unlocked"))
+        (consumed
+          ? (snapshot.phase === "unlocking" && snapshot.lock_id === lockId) ||
+            snapshot.phase === "unlocked"
+          : snapshot.phase === "locked" && snapshot.lock_id === lockId)
       );
     }
 
@@ -544,7 +637,7 @@ export function SessionLockOverlay(): NativeChild {
         ...(canonicalUsername ? { username: canonicalUsername } : {}),
         password: submittedPassword,
         lock_id: lockId,
-        ui_session_generation: getSessionGeneration(),
+        ui_session_generation: generation,
       });
       flush();
       if (!isCurrent()) return;
@@ -553,27 +646,50 @@ export function SessionLockOverlay(): NativeChild {
         return;
       }
       const approval = authRes.result.data as UnlockApproval;
-      if (typeof approval?.token !== "string" || approval.lock_id !== lockId) {
+      if (
+        typeof approval?.token !== "string" ||
+        approval.lock_id !== lockId ||
+        approval.daemon_instance_id !== daemonId ||
+        approval.ui_session_generation !== generation
+      ) {
         setError("Invalid unlock approval");
         return;
       }
+      beforeConsume = sessionLock.data();
       const consumeRes = await invokeHostResult("host.lock-consume-unlock", {
         token: approval.token,
-        lock_id: approval.lock_id,
-        ui_session_generation: approval.ui_session_generation,
+        lock_id: lockId,
+        ui_session_generation: generation,
       });
       flush();
-      if (!isCurrent(true)) return;
       if (!consumeRes.ok) {
-        setError(consumeRes.error || "Unlock approval rejected");
+        if (isCurrent(true))
+          await reportUnlockFailure(release, "Unlock approval reply lost · Try again");
+        if (isCurrent()) setError(consumeRes.error || "Unlock approval rejected");
         return;
       }
-      request.unlock();
-      setReleasing(request);
-      setActiveLock(null);
+      consumedSnapshot = consumeRes.result.data as LockSnapshot | undefined;
+      if (!isCurrent(true)) {
+        const reason = "Session changed before native unlock · Try again";
+        await reportUnlockFailure(release, reason);
+        if (!disposed && seq === authSeq) setError(reason);
+        return;
+      }
+      try {
+        request.unlock();
+      } catch {
+        const state = request.state();
+        if (state !== "unlocking" && state !== "unlocked") {
+          const reason = "Compositor refused to unlock · Try again";
+          await reportUnlockFailure(release, reason);
+          if (!disposed && seq === authSeq) setError(reason);
+          return;
+        }
+      }
+      setReleasing(release);
       setError(null);
     } catch {
-      if (isCurrent(true)) setError("Unable to unlock session");
+      if (isCurrent()) setError("Unable to unlock session");
     } finally {
       if (!disposed && seq === authSeq) setAuthenticating(false);
     }
@@ -592,8 +708,10 @@ export function SessionLockOverlay(): NativeChild {
     },
   };
   const visible = () => {
+    // The native driver validates that UI teardown settled before it commits the unlock.
+    if (releasing()) return false;
     const state = activeLock()?.request.state();
-    return state !== undefined && state !== "refused" && state !== "unlocked";
+    return state === "pending" || state === "locked" || state === "unlocking";
   };
   return (
     <Show when={visible()}>

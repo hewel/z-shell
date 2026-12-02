@@ -682,6 +682,15 @@ pub enum LockPhase {
         /// Fresh, scoped approval awaiting one consumption.
         pending_unlock: Option<UnlockApproval>,
     },
+    /// Approval was consumed; the compositor has not confirmed native unlock completion.
+    Unlocking {
+        /// Lock being released.
+        lock_id: u64,
+        /// Host incarnation authorized to finish the unlock.
+        ui_session_generation: u64,
+        /// Whether sleep is pending and authentication must be suppressed.
+        sleep_hold: bool,
+    },
     /// Configured fallback argv was spawned without a host verification claim.
     FallbackSpawned {
         /// Fallback execution identifier; never a verified lock acknowledgement.
@@ -697,6 +706,7 @@ impl LockPhase {
             Self::Unlocked => LockPhaseName::Unlocked,
             Self::Engaging { .. } => LockPhaseName::Engaging,
             Self::Locked { .. } => LockPhaseName::Locked,
+            Self::Unlocking { .. } => LockPhaseName::Unlocking,
             Self::FallbackSpawned { .. } => LockPhaseName::FallbackSpawned,
         }
     }
@@ -712,6 +722,8 @@ pub enum LockPhaseName {
     Engaging,
     /// Compositor lock is verified.
     Locked,
+    /// Approval was consumed; native unlock completion is pending.
+    Unlocking,
     /// Fallback locker was spawned but is not host-verified.
     FallbackSpawned,
 }
@@ -754,7 +766,7 @@ pub enum CoordinatorAction {
     Suspend,
     /// Execute logind suspend after a verified lock for an idle `LockAndSuspend` rule.
     IdleSuspend,
-    /// Cancel a shell-initiated suspend because lock verification failed.
+    /// Cancel a shell- or idle-initiated suspend because lock verification failed.
     AbortSuspend {
         /// Failure explaining why suspend was not attempted.
         reason: String,
@@ -834,7 +846,7 @@ pub struct Coordinator {
     phase: LockPhase,
     host_connected: bool,
     active_ui_session_generation: Option<u64>,
-    sleep_hold: bool,
+    sleep_hold: Option<SuspendOrigin>,
     sleep_hold_generation: u64,
     pending_suspend: Option<SuspendOrigin>,
     active_authentication: Option<AuthenticationAttempt>,
@@ -858,7 +870,7 @@ impl Coordinator {
             phase: LockPhase::Unlocked,
             host_connected: false,
             active_ui_session_generation: None,
-            sleep_hold: false,
+            sleep_hold: None,
             sleep_hold_generation: 0,
             pending_suspend: None,
             active_authentication: None,
@@ -894,12 +906,13 @@ impl Coordinator {
             LockPhase::Unlocked => None,
             LockPhase::Engaging { lock_id, .. }
             | LockPhase::Locked { lock_id, .. }
+            | LockPhase::Unlocking { lock_id, .. }
             | LockPhase::FallbackSpawned { lock_id } => Some(lock_id),
         };
         LockSnapshot {
             phase: self.phase.name(),
             lock_id,
-            sleep_hold: self.sleep_hold,
+            sleep_hold: self.sleep_hold.is_some(),
             host_connected: self.host_connected,
             ui_session_generation: self.active_ui_session_generation,
             last_error: self.last_error.clone(),
@@ -948,6 +961,11 @@ impl Coordinator {
                 *pending_unlock = None;
                 Vec::new()
             }
+            LockPhase::Unlocking { lock_id, .. } => {
+                let lock_id = *lock_id;
+                self.restore_locked(lock_id, ui_session_generation);
+                Vec::new()
+            }
             LockPhase::Unlocked | LockPhase::FallbackSpawned { .. } => Vec::new(),
         }
     }
@@ -957,6 +975,14 @@ impl Coordinator {
         self.invalidate_authentication();
         self.host_connected = false;
         self.active_ui_session_generation = None;
+        if let LockPhase::Unlocking {
+            lock_id,
+            ui_session_generation,
+            ..
+        } = self.phase
+        {
+            self.restore_locked(lock_id, ui_session_generation);
+        }
         if matches!(self.phase, LockPhase::Engaging { .. }) {
             let reason = "host disconnected before lock acknowledgement".to_owned();
             self.last_error = Some(reason.clone());
@@ -967,7 +993,7 @@ impl Coordinator {
 
     /// Requests a new lock, replacing and invalidating every earlier lock scope.
     pub fn request_lock(&mut self) -> Vec<CoordinatorAction> {
-        self.begin_lock(None)
+        self.begin_lock(self.pending_suspend)
     }
 
     /// Requests explicit lock-then-suspend (`host.suspend`); only a verified ACK can produce
@@ -983,8 +1009,13 @@ impl Coordinator {
     }
 
     fn request_suspend_with_origin(&mut self, origin: SuspendOrigin) -> Vec<CoordinatorAction> {
+        if self.sleep_hold == Some(SuspendOrigin::External)
+            || (origin == SuspendOrigin::Idle && self.pending_suspend == Some(SuspendOrigin::Shell))
+        {
+            return Vec::new();
+        }
         self.invalidate_authentication();
-        self.engage_sleep_hold();
+        self.engage_sleep_hold(origin);
         match self.phase {
             LockPhase::Locked { .. } => {
                 self.pending_suspend = None;
@@ -999,23 +1030,16 @@ impl Coordinator {
                 ]
             }
             LockPhase::Engaging { .. } => {
-                match (self.pending_suspend, origin) {
-                    (Some(SuspendOrigin::Shell | SuspendOrigin::External), SuspendOrigin::Idle) => {
-                    }
-                    _ => {
-                        self.pending_suspend = Some(origin);
-                    }
-                }
+                self.pending_suspend = Some(origin);
                 Vec::new()
             }
             LockPhase::FallbackSpawned { .. } => {
                 self.pending_suspend = None;
-                self.sleep_hold = false;
                 vec![CoordinatorAction::AbortSuspend {
                     reason: "fallback locker is not a verified compositor lock".into(),
                 }]
             }
-            LockPhase::Unlocked => self.begin_lock(Some(origin)),
+            LockPhase::Unlocked | LockPhase::Unlocking { .. } => self.begin_lock(Some(origin)),
         }
     }
 
@@ -1028,17 +1052,10 @@ impl Coordinator {
         {
             self.phase = LockPhase::FallbackSpawned { lock_id };
             let mut actions = vec![CoordinatorAction::SpawnFallback(argv)];
-            if let Some(origin) = suspend {
-                self.pending_suspend = None;
+            if suspend.is_some() {
                 let reason = "fallback locker cannot acknowledge compositor lock".to_owned();
                 self.last_error = Some(reason.clone());
-                actions.push(match origin {
-                    SuspendOrigin::Shell | SuspendOrigin::Idle => {
-                        self.sleep_hold = false;
-                        CoordinatorAction::AbortSuspend { reason }
-                    }
-                    SuspendOrigin::External => CoordinatorAction::UnacknowledgedSuspend { reason },
-                });
+                actions.extend(self.failed_suspend_actions(reason));
             }
             return actions;
         }
@@ -1047,7 +1064,7 @@ impl Coordinator {
         self.phase = LockPhase::Engaging {
             lock_id,
             ui_session_generation: generation,
-            sleep_hold: self.sleep_hold,
+            sleep_hold: self.sleep_hold.is_some(),
         };
         if self.host_connected {
             vec![CoordinatorAction::RequestHostLock {
@@ -1057,19 +1074,7 @@ impl Coordinator {
         } else {
             let reason = "no privileged host is connected".to_owned();
             self.last_error = Some(reason.clone());
-            if let Some(origin) = suspend {
-                self.pending_suspend = None;
-                vec![match origin {
-                    SuspendOrigin::Shell | SuspendOrigin::Idle => {
-                        self.sleep_hold = false;
-                        self.set_phase_sleep_hold();
-                        CoordinatorAction::AbortSuspend { reason }
-                    }
-                    SuspendOrigin::External => CoordinatorAction::UnacknowledgedSuspend { reason },
-                }]
-            } else {
-                Vec::new()
-            }
+            self.failed_suspend_actions(reason)
         }
     }
 
@@ -1099,12 +1104,7 @@ impl Coordinator {
             _ => return Err(CoordinatorError::WrongState(self.phase.name())),
         };
         self.invalidate_authentication();
-        self.phase = LockPhase::Locked {
-            lock_id,
-            ui_session_generation,
-            sleep_hold,
-            pending_unlock: None,
-        };
+        self.restore_locked(lock_id, ui_session_generation);
         self.last_error = None;
         let origin = self.pending_suspend.take();
         let mut actions = Vec::new();
@@ -1140,7 +1140,6 @@ impl Coordinator {
         let reason = reason.into();
         self.invalidate_authentication();
         self.phase = LockPhase::Unlocked;
-        self.sleep_hold = false;
         self.last_error = Some(reason.clone());
         Ok(self.failed_suspend_actions(reason))
     }
@@ -1165,10 +1164,14 @@ impl Coordinator {
         hold_generation: u64,
         reason: impl Into<String>,
     ) -> Vec<CoordinatorAction> {
-        if !self.sleep_hold || self.sleep_hold_generation != hold_generation {
+        if !matches!(
+            self.sleep_hold,
+            Some(SuspendOrigin::Shell | SuspendOrigin::Idle)
+        ) || self.sleep_hold_generation != hold_generation
+        {
             return Vec::new();
         }
-        self.sleep_hold = false;
+        self.sleep_hold = None;
         self.set_phase_sleep_hold();
         self.pending_suspend = None;
         self.last_error = Some(reason.into());
@@ -1184,9 +1187,19 @@ impl Coordinator {
         self.invalidate_authentication();
         match signal {
             SleepSignal::PrepareForSleep => {
-                self.engage_sleep_hold();
+                self.engage_sleep_hold(SuspendOrigin::External);
                 match self.phase {
-                    LockPhase::Locked { .. } => {
+                    LockPhase::Locked {
+                        lock_id,
+                        ui_session_generation,
+                        ..
+                    }
+                    | LockPhase::Unlocking {
+                        lock_id,
+                        ui_session_generation,
+                        ..
+                    } => {
+                        self.restore_locked(lock_id, ui_session_generation);
                         self.pending_suspend = None;
                         self.sleep_inhibitor.release();
                         vec![CoordinatorAction::ReleaseSleepDelayInhibitor]
@@ -1205,7 +1218,7 @@ impl Coordinator {
                 }
             }
             SleepSignal::Wake => {
-                self.sleep_hold = false;
+                self.sleep_hold = None;
                 self.set_phase_sleep_hold();
                 self.pending_suspend = None;
                 let mut actions = vec![CoordinatorAction::AcquireSleepDelayInhibitor];
@@ -1233,7 +1246,7 @@ impl Coordinator {
         if !self.host_connected {
             return Err(CoordinatorError::HostDisconnected);
         }
-        if self.sleep_hold {
+        if self.sleep_hold.is_some() {
             return Err(CoordinatorError::SleepHold);
         }
         if self.active_ui_session_generation != Some(ui_session_generation) {
@@ -1281,7 +1294,7 @@ impl Coordinator {
             lock_id,
             ui_session_generation,
         };
-        if self.active_authentication != Some(expected) || self.sleep_hold {
+        if self.active_authentication != Some(expected) || self.sleep_hold.is_some() {
             return Err(CoordinatorError::StaleAuthentication);
         }
         match self.phase {
@@ -1319,7 +1332,7 @@ impl Coordinator {
         }
     }
 
-    /// Consumes a scoped unlock capability at most once.
+    /// Consumes a scoped unlock capability at most once, without claiming native completion.
     ///
     /// # Errors
     ///
@@ -1330,7 +1343,7 @@ impl Coordinator {
         ui_session_generation: u64,
         lock_id: u64,
     ) -> Result<(), CoordinatorError> {
-        if self.sleep_hold {
+        if self.sleep_hold.is_some() {
             return Err(CoordinatorError::InvalidUnlockApproval);
         }
         let valid = matches!(
@@ -1351,9 +1364,80 @@ impl Coordinator {
             return Err(CoordinatorError::InvalidUnlockApproval);
         }
         self.active_authentication = None;
-        self.phase = LockPhase::Unlocked;
+        self.phase = LockPhase::Unlocking {
+            lock_id,
+            ui_session_generation,
+            sleep_hold: false,
+        };
         self.last_error = None;
         Ok(())
+    }
+
+    /// Commits an unlock only after the matching host reports native completion.
+    ///
+    /// # Errors
+    ///
+    /// Rejects disconnected or stale hosts, stale lock IDs, and completions outside `Unlocking`.
+    pub fn on_host_unlock_completed(
+        &mut self,
+        lock_id: u64,
+        ui_session_generation: u64,
+    ) -> Result<(), CoordinatorError> {
+        self.check_unlock_scope(lock_id, ui_session_generation)?;
+        self.phase = LockPhase::Unlocked;
+        self.active_authentication = None;
+        self.last_error = None;
+        Ok(())
+    }
+
+    /// Restores the verified lock after an authorized unlock fails before native completion.
+    ///
+    /// # Errors
+    ///
+    /// Rejects disconnected or stale hosts, stale lock IDs, and failures outside `Unlocking`.
+    pub fn on_host_unlock_failed(
+        &mut self,
+        lock_id: u64,
+        ui_session_generation: u64,
+        reason: impl Into<String>,
+    ) -> Result<(), CoordinatorError> {
+        self.check_unlock_scope(lock_id, ui_session_generation)?;
+        self.restore_locked(lock_id, ui_session_generation);
+        self.last_error = Some(reason.into());
+        Ok(())
+    }
+
+    fn check_unlock_scope(
+        &self,
+        lock_id: u64,
+        ui_session_generation: u64,
+    ) -> Result<(), CoordinatorError> {
+        if !self.host_connected {
+            return Err(CoordinatorError::HostDisconnected);
+        }
+        if self.active_ui_session_generation != Some(ui_session_generation) {
+            return Err(CoordinatorError::StaleHostSession);
+        }
+        match self.phase {
+            LockPhase::Unlocking {
+                ui_session_generation: generation,
+                ..
+            } if generation != ui_session_generation => Err(CoordinatorError::StaleHostSession),
+            LockPhase::Unlocking {
+                lock_id: active, ..
+            } if active == lock_id => Ok(()),
+            LockPhase::Unlocking { .. } => Err(CoordinatorError::StaleLock),
+            _ => Err(CoordinatorError::WrongState(self.phase.name())),
+        }
+    }
+
+    fn restore_locked(&mut self, lock_id: u64, ui_session_generation: u64) {
+        self.phase = LockPhase::Locked {
+            lock_id,
+            ui_session_generation,
+            sleep_hold: self.sleep_hold.is_some(),
+            pending_unlock: None,
+        };
     }
 
     fn invalidate_authentication(&mut self) {
@@ -1363,20 +1447,21 @@ impl Coordinator {
         }
     }
 
-    fn engage_sleep_hold(&mut self) -> u64 {
-        self.sleep_hold = true;
+    fn engage_sleep_hold(&mut self, origin: SuspendOrigin) {
+        self.sleep_hold = Some(origin);
         self.sleep_hold_generation = self
             .sleep_hold_generation
             .checked_add(1)
             .expect("sleep hold generation space exhausted");
         self.set_phase_sleep_hold();
-        self.sleep_hold_generation
     }
 
     fn set_phase_sleep_hold(&mut self) {
         match &mut self.phase {
-            LockPhase::Engaging { sleep_hold, .. } | LockPhase::Locked { sleep_hold, .. } => {
-                *sleep_hold = self.sleep_hold;
+            LockPhase::Engaging { sleep_hold, .. }
+            | LockPhase::Locked { sleep_hold, .. }
+            | LockPhase::Unlocking { sleep_hold, .. } => {
+                *sleep_hold = self.sleep_hold.is_some();
             }
             LockPhase::Unlocked | LockPhase::FallbackSpawned { .. } => {}
         }

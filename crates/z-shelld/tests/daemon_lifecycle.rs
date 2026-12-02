@@ -1853,6 +1853,20 @@ esac
     .await
     .unwrap();
 
+    let notif_while_unlocking = public
+        .subscribe(TopicName::try_new("desktop.notifications").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(notif_while_unlocking.data["locked"], json!("locked"));
+    assert_eq!(notif_while_unlocking.data["history"], json!([]));
+    host.invoke_command(CommandInvokeParams {
+        name: CommandName::try_new("host.lock-unlock-complete").unwrap(),
+        args: Vec::new(),
+        payload: Some(json!({ "lock_id": lock_id, "ui_session_generation": 3 })),
+    })
+    .await
+    .unwrap();
+
     // After unlock, public notification history is unredacted and `apps.launch` is permitted again.
     let notif_after_unlock = public
         .subscribe(TopicName::try_new("desktop.notifications").unwrap())

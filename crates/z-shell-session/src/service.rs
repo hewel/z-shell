@@ -32,7 +32,7 @@ pub const LOCK_TOPIC: &str = "session.lock";
 /// Idle rules, inhibitors, Caffeine, and warning state topic.
 pub const IDLE_TOPIC: &str = "session.idle";
 
-const COMMANDS: [(&str, &str); 10] = [
+const COMMANDS: [(&str, &str); 12] = [
     ("lock.request", "Request a host-verified session lock"),
     (
         "idle.caffeine",
@@ -58,6 +58,14 @@ const COMMANDS: [(&str, &str); 10] = [
     (
         "host.lock-consume-unlock",
         "Consume one scoped unlock approval",
+    ),
+    (
+        "host.lock-unlock-complete",
+        "Confirm native unlock completed after compositor sync",
+    ),
+    (
+        "host.lock-unlock-failed",
+        "Report that native unlock could not start",
     ),
     ("host.suspend", "Lock, await host ACK, and suspend"),
     (
@@ -106,14 +114,18 @@ struct KeepAwakePersistence {
     boot_id: Option<String>,
 }
 
+struct LockSession {
+    coordinator: Coordinator,
+    active_client_id: Option<u64>,
+}
+
 /// Owns session state and all public/privileged bus command handlers.
 pub struct SessionService {
-    coordinator: tokio::sync::Mutex<Coordinator>,
+    lock_session: AsyncMutex<LockSession>,
     lock_snapshot: Mutex<LockSnapshot>,
     lock_guard: Option<LockGuard>,
     sleep_guard: Option<SleepGuard>,
     account_resolver: AccountResolver,
-    host_client_id: Mutex<Option<u64>>,
     idle: Mutex<IdlePolicy>,
     caffeine_timer: Mutex<CaffeineTimer>,
     keep_awake_persistence: Option<KeepAwakePersistence>,
@@ -166,12 +178,14 @@ impl SessionService {
         }
         let (effects, _) = tokio::sync::broadcast::channel(256);
         Self {
-            coordinator: tokio::sync::Mutex::new(coordinator),
+            lock_session: AsyncMutex::new(LockSession {
+                coordinator,
+                active_client_id: None,
+            }),
             lock_snapshot: Mutex::new(lock_snapshot),
             lock_guard: None,
             sleep_guard: None,
             account_resolver: Box::new(resolve_effective_username),
-            host_client_id: Mutex::new(None),
             idle: Mutex::new(idle),
             caffeine_timer: Mutex::new(CaffeineTimer::default()),
             keep_awake_persistence: None,
@@ -185,6 +199,22 @@ impl SessionService {
             effects,
             screen_off_backend: tokio::sync::watch::Sender::new(ScreenOffBackend::default()),
         }
+    }
+
+    async fn lock_coordinator(&self) -> tokio::sync::MappedMutexGuard<'_, Coordinator> {
+        tokio::sync::MutexGuard::map(self.lock_session.lock().await, |session| {
+            &mut session.coordinator
+        })
+    }
+
+    async fn lock_active_host(
+        &self,
+        client_id: u64,
+    ) -> Result<tokio::sync::MappedMutexGuard<'_, Coordinator>, RpcError> {
+        tokio::sync::MutexGuard::try_map(self.lock_session.lock().await, |session| {
+            (session.active_client_id == Some(client_id)).then_some(&mut session.coordinator)
+        })
+        .map_err(|_| coordinator_error(CoordinatorError::HostDisconnected))
     }
 
     /// Overrides how the authoritative session-owner account name is resolved during lock
@@ -370,7 +400,7 @@ impl SessionService {
     /// Applies updated declarative `settings.toml` [`IdleSettings`] atomically on reload.
     pub async fn apply_settings(self: &Arc<Self>, settings: &IdleSettings) {
         {
-            let mut coordinator = self.coordinator.lock().await;
+            let mut coordinator = self.lock_coordinator().await;
             coordinator.set_fallback_locker(settings.fallback_locker.clone());
         }
         let config = IdleConfig::from_settings(settings);
@@ -397,7 +427,7 @@ impl SessionService {
     /// Returns an [`RpcError`] if an immediate fallback action fails.
     pub async fn request_lock(self: &Arc<Self>) -> Result<Value, RpcError> {
         let (actions, hold_generation) = {
-            let mut coordinator = self.coordinator.lock().await;
+            let mut coordinator = self.lock_coordinator().await;
             let actions = coordinator.request_lock();
             let hold_generation = coordinator.sleep_hold_generation();
             let snapshot = coordinator.snapshot();
@@ -414,7 +444,7 @@ impl SessionService {
     ///
     /// Returns the underlying logind acquisition error.
     pub async fn arm_sleep_delay(&self) -> Result<(), SleepInhibitorError> {
-        self.coordinator.lock().await.arm_sleep_delay().await
+        self.lock_coordinator().await.arm_sleep_delay().await
     }
 
     /// Reconciles the OS-level `systemd-logind` `sleep:block` FD with active sleep blockers.
@@ -477,7 +507,7 @@ impl SessionService {
     /// Applies a logind `PrepareForSleep` or wake transition.
     pub async fn handle_sleep_signal(self: &Arc<Self>, signal: SleepSignal) {
         let (actions, hold_generation) = {
-            let mut coordinator = self.coordinator.lock().await;
+            let mut coordinator = self.lock_coordinator().await;
             let actions = coordinator.on_sleep_signal(signal).await;
             let hold_generation = coordinator.sleep_hold_generation();
             self.publish_lock(coordinator.snapshot());
@@ -835,21 +865,7 @@ impl SessionService {
                         let Some(service) = weak_disconnect.upgrade() else {
                             break;
                         };
-                        let should_disconnect = {
-                            let mut active = service
-                                .host_client_id
-                                .lock()
-                                .expect("host client id lock poisoned");
-                            if *active == Some(caller.client_id) {
-                                *active = None;
-                                true
-                            } else {
-                                false
-                            }
-                        };
-                        if should_disconnect {
-                            service.handle_host_disconnected().await;
-                        }
+                        service.handle_host_disconnected(caller.client_id).await;
                     }
                     Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -867,15 +883,16 @@ impl SessionService {
         });
     }
 
-    /// Marks the active privileged host disconnected, immediately invalidating any pending unlock
-    /// approval and aborting engaging suspends while keeping acknowledged locks fail-closed.
-    pub async fn handle_host_disconnected(self: &Arc<Self>) {
+    async fn handle_host_disconnected(self: &Arc<Self>, client_id: u64) {
         let (actions, hold_generation) = {
-            let mut coordinator = self.coordinator.lock().await;
-            let actions = coordinator.host_disconnected();
-            let hold_generation = coordinator.sleep_hold_generation();
-            let snapshot = coordinator.snapshot();
-            self.publish_lock(snapshot);
+            let mut session = self.lock_session.lock().await;
+            if session.active_client_id != Some(client_id) {
+                return;
+            }
+            session.active_client_id = None;
+            let actions = session.coordinator.host_disconnected();
+            let hold_generation = session.coordinator.sleep_hold_generation();
+            self.publish_lock(session.coordinator.snapshot());
             (actions, hold_generation)
         };
         if let Err(error) = self
@@ -946,7 +963,10 @@ impl SessionService {
         actions: Vec<CoordinatorAction>,
         hold_generation: u64,
     ) -> Result<Value, RpcError> {
-        let locked = self.lock_snapshot().phase == LockPhaseName::Locked;
+        let locked = matches!(
+            self.lock_snapshot().phase,
+            LockPhaseName::Locked | LockPhaseName::Unlocking
+        );
         let effects = self
             .idle
             .lock()
@@ -964,14 +984,30 @@ impl SessionService {
         Ok(value)
     }
 
+    async fn recover_failed_suspend(&self, hold_generation: u64, reason: &str) {
+        {
+            let mut coordinator = self.lock_coordinator().await;
+            if coordinator
+                .on_suspend_failed(hold_generation, reason)
+                .await
+                .is_empty()
+            {
+                return;
+            }
+            self.publish_lock(coordinator.snapshot());
+        }
+        self.sync_sleep_block_inhibitor().await;
+    }
+
     async fn execute_coordinator_actions(
         &self,
         actions: Vec<CoordinatorAction>,
         hold_generation: u64,
     ) -> Result<(), RpcError> {
+        let mut fallback_result = Ok(());
         for action in actions {
             match action {
-                CoordinatorAction::SpawnFallback(argv) => spawn_argv(&argv)?,
+                CoordinatorAction::SpawnFallback(argv) => fallback_result = spawn_argv(&argv),
                 CoordinatorAction::Suspend => {
                     let _in_flight = ExplicitSuspendGuard::enter(&self.explicit_suspend_in_flight);
                     {
@@ -983,18 +1019,7 @@ impl SessionService {
                     drop(_in_flight);
                     if let Err(error) = result {
                         let message = error.to_string();
-                        let recovered = {
-                            let mut coordinator = self.coordinator.lock().await;
-                            let recovery = coordinator
-                                .on_suspend_failed(hold_generation, message.clone())
-                                .await;
-                            let snapshot = coordinator.snapshot();
-                            self.publish_lock(snapshot);
-                            !recovery.is_empty()
-                        };
-                        if recovered {
-                            self.sync_sleep_block_inhibitor().await;
-                        }
+                        self.recover_failed_suspend(hold_generation, &message).await;
                         return Err(internal(message));
                     }
                 }
@@ -1005,33 +1030,21 @@ impl SessionService {
                         .expect("idle policy lock poisoned")
                         .is_idle_sleep_inhibited();
                     if inhibited {
-                        {
-                            let mut coordinator = self.coordinator.lock().await;
-                            let _ = coordinator
-                                .on_suspend_failed(
-                                    hold_generation,
-                                    "idle suspend cancelled by active sleep inhibitor",
-                                )
-                                .await;
-                            let snapshot = coordinator.snapshot();
-                            self.publish_lock(snapshot);
-                        }
-                        self.sync_sleep_block_inhibitor().await;
+                        self.recover_failed_suspend(
+                            hold_generation,
+                            "idle suspend cancelled by active sleep inhibitor",
+                        )
+                        .await;
                     } else if let Err(error) = self.sleep_inhibitor.suspend().await {
                         let message = error.to_string();
-                        {
-                            let mut coordinator = self.coordinator.lock().await;
-                            let _ = coordinator
-                                .on_suspend_failed(hold_generation, message.clone())
-                                .await;
-                            let snapshot = coordinator.snapshot();
-                            self.publish_lock(snapshot);
-                        }
+                        self.recover_failed_suspend(hold_generation, &message).await;
                         return Err(internal(message));
                     }
                 }
                 CoordinatorAction::AbortSuspend { reason } => {
-                    tracing::warn!(%reason, "shell-initiated suspend aborted");
+                    self.recover_failed_suspend(hold_generation, &reason).await;
+                    tracing::warn!(%reason, "shell or idle suspend aborted");
+                    fallback_result?;
                     return Err(RpcError::new(ErrorCode::Disabled, reason));
                 }
                 CoordinatorAction::UnacknowledgedSuspend { reason } => {
@@ -1042,7 +1055,7 @@ impl SessionService {
                 | CoordinatorAction::AcquireSleepDelayInhibitor => {}
             }
         }
-        Ok(())
+        fallback_result
     }
 
     fn apply_idle_effects<'a>(
@@ -1084,7 +1097,7 @@ impl SessionService {
                         let completion = match action {
                             crate::idle::IdleAction::Lock => {
                                 let (actions, hold_generation) = {
-                                    let mut coordinator = self.coordinator.lock().await;
+                                    let mut coordinator = self.lock_coordinator().await;
                                     let actions = coordinator.request_lock();
                                     let hold_generation = coordinator.sleep_hold_generation();
                                     let snapshot = coordinator.snapshot();
@@ -1098,7 +1111,7 @@ impl SessionService {
                             }
                             crate::idle::IdleAction::LockAndSuspend => {
                                 let (actions, hold_generation) = {
-                                    let mut coordinator = self.coordinator.lock().await;
+                                    let mut coordinator = self.lock_coordinator().await;
                                     let actions = coordinator.request_idle_suspend();
                                     let hold_generation = coordinator.sleep_hold_generation();
                                     let snapshot = coordinator.snapshot();
@@ -1120,7 +1133,7 @@ impl SessionService {
                                     ActionCompletion::Failed
                                 } else {
                                     let (actions, hold_generation) = {
-                                        let mut coordinator = self.coordinator.lock().await;
+                                        let mut coordinator = self.lock_coordinator().await;
                                         let actions = coordinator.request_idle_suspend();
                                         let hold_generation = coordinator.sleep_hold_generation();
                                         let snapshot = coordinator.snapshot();
@@ -1264,12 +1277,10 @@ async fn dispatch(
         }
         "host.session-register" => {
             let params: SessionRegisterParams = parse_params(call.params.payload)?;
-            *service
-                .host_client_id
-                .lock()
-                .expect("host client id lock poisoned") = Some(call.caller.client_id);
             let (actions, hold_generation) = {
-                let mut coordinator = service.coordinator.lock().await;
+                let mut session = service.lock_session.lock().await;
+                session.active_client_id = Some(call.caller.client_id);
+                let coordinator = &mut session.coordinator;
                 let actions = coordinator.register_host(params.ui_session_generation);
                 let hold_generation = coordinator.sleep_hold_generation();
                 let snapshot = coordinator.snapshot();
@@ -1282,9 +1293,9 @@ async fn dispatch(
             Ok(serde_json::to_value(service.lock_snapshot()).expect("lock snapshot serializes"))
         }
         "host.lock-ack" => {
-            let params: LockAckParams = parse_params(call.params.payload)?;
+            let params: LockScopeParams = parse_params(call.params.payload)?;
             let (actions, hold_generation) = {
-                let mut coordinator = service.coordinator.lock().await;
+                let mut coordinator = service.lock_active_host(call.caller.client_id).await?;
                 let actions = coordinator
                     .on_host_lock_acknowledged(params.lock_id, params.ui_session_generation)
                     .map_err(coordinator_error)?;
@@ -1300,7 +1311,7 @@ async fn dispatch(
         "host.lock-failed" => {
             let params: LockFailedParams = parse_params(call.params.payload)?;
             let (actions, hold_generation) = {
-                let mut coordinator = service.coordinator.lock().await;
+                let mut coordinator = service.lock_active_host(call.caller.client_id).await?;
                 let actions = coordinator
                     .on_host_lock_failed(params.lock_id, params.reason)
                     .map_err(coordinator_error)?;
@@ -1309,6 +1320,18 @@ async fn dispatch(
                 service.publish_lock(snapshot);
                 (actions, hold_generation)
             };
+            if matches!(actions.as_slice(), [CoordinatorAction::AbortSuspend { .. }]) {
+                // The bus cancels in-flight RPC tasks on disconnect, but the committed abort
+                // still owns this hold and must recover it.
+                let service = Arc::clone(service);
+                return tokio::spawn(async move {
+                    service
+                        .finish_coordinator_actions(actions, hold_generation)
+                        .await
+                })
+                .await
+                .map_err(|error| internal(error.to_string()))?;
+            }
             service
                 .finish_coordinator_actions(actions, hold_generation)
                 .await
@@ -1340,15 +1363,14 @@ async fn dispatch(
                 ));
             }
             let attempt = service
-                .coordinator
-                .lock()
-                .await
+                .lock_active_host(call.caller.client_id)
+                .await?
                 .begin_authentication(lock_id, ui_session_generation)
                 .map_err(coordinator_error)?;
             let credentials = Credentials::new(daemon_username, std::mem::take(&mut *password.0));
             let outcome = service.authenticator.authenticate(credentials).await;
             let result = {
-                let mut coordinator = service.coordinator.lock().await;
+                let mut coordinator = service.lock_active_host(call.caller.client_id).await?;
                 let result = coordinator.complete_authentication(
                     attempt,
                     lock_id,
@@ -1363,15 +1385,37 @@ async fn dispatch(
         }
         "host.lock-consume-unlock" => {
             let params: ConsumeUnlockParams = parse_params(call.params.payload)?;
-            {
-                let mut coordinator = service.coordinator.lock().await;
+            let mut coordinator = service.lock_active_host(call.caller.client_id).await?;
+            coordinator
+                .consume_unlock(&params.token, params.ui_session_generation, params.lock_id)
+                .map_err(coordinator_error)?;
+            let snapshot = coordinator.snapshot();
+            let data = serde_json::to_value(&snapshot).expect("lock snapshot serializes");
+            service.publish_lock(snapshot);
+            Ok(data)
+        }
+        "host.lock-unlock-complete" => {
+            let params: LockScopeParams = parse_params(call.params.payload)?;
+            let hold_generation = {
+                let mut coordinator = service.lock_active_host(call.caller.client_id).await?;
                 coordinator
-                    .consume_unlock(&params.token, params.ui_session_generation, params.lock_id)
+                    .on_host_unlock_completed(params.lock_id, params.ui_session_generation)
                     .map_err(coordinator_error)?;
-                let snapshot = coordinator.snapshot();
-                service.publish_lock(snapshot);
-            }
-            Ok(serde_json::to_value(service.lock_snapshot()).expect("lock snapshot serializes"))
+                service.publish_lock(coordinator.snapshot());
+                coordinator.sleep_hold_generation()
+            };
+            service
+                .finish_coordinator_actions(Vec::new(), hold_generation)
+                .await
+        }
+        "host.lock-unlock-failed" => {
+            let params: UnlockFailedParams = parse_params(call.params.payload)?;
+            let mut coordinator = service.lock_active_host(call.caller.client_id).await?;
+            coordinator
+                .on_host_unlock_failed(params.lock_id, params.ui_session_generation, params.reason)
+                .map_err(coordinator_error)?;
+            service.publish_lock(coordinator.snapshot());
+            Ok(Value::Null)
         }
         "host.suspend" | "power.suspend" => {
             require_host(call.caller.role)?;
@@ -1383,7 +1427,7 @@ async fn dispatch(
             }
             parse_params::<EmptyParams>(call.params.payload)?;
             let (actions, hold_generation) = {
-                let mut coordinator = service.coordinator.lock().await;
+                let mut coordinator = service.lock_active_host(call.caller.client_id).await?;
                 let actions = coordinator.request_suspend();
                 let hold_generation = coordinator.sleep_hold_generation();
                 let snapshot = coordinator.snapshot();
@@ -1489,7 +1533,7 @@ struct SessionRegisterParams {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LockAckParams {
+struct LockScopeParams {
     lock_id: u64,
     ui_session_generation: u64,
 }
@@ -1498,6 +1542,14 @@ struct LockAckParams {
 #[serde(deny_unknown_fields)]
 struct LockFailedParams {
     lock_id: u64,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnlockFailedParams {
+    lock_id: u64,
+    ui_session_generation: u64,
     reason: String,
 }
 

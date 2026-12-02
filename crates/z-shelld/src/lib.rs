@@ -1626,7 +1626,7 @@ impl CrossDomainBridge {
                     PolkitLockState::Unlocked,
                     WallpaperLockState::Unlocked,
                 ),
-                LockPhaseName::Locked | LockPhaseName::Engaging => (
+                LockPhaseName::Locked | LockPhaseName::Unlocking | LockPhaseName::Engaging => (
                     ImeLockState::Locked,
                     LockedState::Locked,
                     PolkitLockState::Locked,

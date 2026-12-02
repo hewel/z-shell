@@ -218,7 +218,9 @@ describe("install.sh and z-shell-session", () => {
       const unitDaemon = readFileSync(join(systemdDir, "z-shelld.service"), "utf8");
       const unitUi = readFileSync(join(systemdDir, "z-shell-ui.service"), "utf8");
       expect(unitDaemon).toContain(`ExecStart="${binDir}/z-shelld"`);
-      expect(unitUi).toContain(`ExecStart="${binDir}/z-shell-session" --ui-only`);
+      expect(unitUi).toContain(
+        `ExecStart="${binDir}/z-shell-session" --ui-only -- --lock-fault-policy exit\n`,
+      );
       expect(unitUi).toContain("RestartPreventExitStatus=75");
 
       const settingsFile = join(configDir, "z-shell", "settings.toml");

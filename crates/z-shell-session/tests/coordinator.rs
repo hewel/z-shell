@@ -114,11 +114,124 @@ fn unlock_approval_is_single_use_and_scoped_to_lock_and_ui_generation() {
     coordinator
         .consume_unlock(&approval.token, 7, lock_id)
         .expect("first consumption");
-    assert_eq!(coordinator.snapshot().phase, LockPhaseName::Unlocked);
+    assert_eq!(coordinator.snapshot().phase, LockPhaseName::Unlocking);
+    assert_eq!(coordinator.snapshot().lock_id, Some(lock_id));
     assert_eq!(
         coordinator.consume_unlock(&approval.token, 7, lock_id),
         Err(CoordinatorError::InvalidUnlockApproval)
     );
+    assert_eq!(
+        coordinator.on_host_unlock_completed(lock_id + 1, 7),
+        Err(CoordinatorError::StaleLock)
+    );
+    assert_eq!(
+        coordinator.on_host_unlock_completed(lock_id, 8),
+        Err(CoordinatorError::StaleHostSession)
+    );
+    coordinator
+        .on_host_unlock_completed(lock_id, 7)
+        .expect("native unlock completed");
+    assert_eq!(coordinator.snapshot().phase, LockPhaseName::Unlocked);
+    assert_eq!(
+        coordinator.on_host_unlock_completed(lock_id, 7),
+        Err(CoordinatorError::WrongState(LockPhaseName::Unlocked))
+    );
+}
+
+#[tokio::test]
+async fn interrupted_native_unlock_requires_fresh_authentication() {
+    for interruption in [
+        "disconnect",
+        "replace host",
+        "native failure",
+        "sleep",
+        "relock",
+    ] {
+        let (mut coordinator, inhibitor) = coordinator(None);
+        coordinator.arm_sleep_delay().await.expect("arm delay");
+        locked(&mut coordinator);
+        let lock_id = coordinator.snapshot().lock_id.expect("lock ID");
+        let attempt = coordinator.begin_authentication(lock_id, 7).expect("auth");
+        let approval = coordinator
+            .complete_authentication(attempt, lock_id, 7, AuthOutcome::Authenticated)
+            .expect("approval");
+        coordinator
+            .consume_unlock(&approval.token, 7, lock_id)
+            .expect("consume");
+
+        let mut active_lock = lock_id;
+        let generation = match interruption {
+            "disconnect" => {
+                coordinator.host_disconnected();
+                assert_eq!(coordinator.snapshot().phase, LockPhaseName::Locked);
+                assert_eq!(
+                    coordinator.on_host_unlock_completed(lock_id, 7),
+                    Err(CoordinatorError::HostDisconnected)
+                );
+                coordinator.register_host(8);
+                8
+            }
+            "replace host" => {
+                coordinator.register_host(8);
+                8
+            }
+            "native failure" => {
+                coordinator
+                    .on_host_unlock_failed(lock_id, 7, "native unlock vetoed")
+                    .expect("report failure");
+                assert_eq!(
+                    coordinator.snapshot().last_error.as_deref(),
+                    Some("native unlock vetoed")
+                );
+                7
+            }
+            "sleep" => {
+                assert_eq!(
+                    coordinator
+                        .on_sleep_signal(SleepSignal::PrepareForSleep)
+                        .await,
+                    [CoordinatorAction::ReleaseSleepDelayInhibitor]
+                );
+                assert!(!inhibitor.is_held());
+                assert_eq!(
+                    coordinator.begin_authentication(lock_id, 7),
+                    Err(CoordinatorError::SleepHold)
+                );
+                coordinator.on_sleep_signal(SleepSignal::Wake).await;
+                7
+            }
+            "relock" => {
+                coordinator.request_lock();
+                assert_eq!(coordinator.snapshot().phase, LockPhaseName::Engaging);
+                active_lock = coordinator.snapshot().lock_id.expect("replacement lock ID");
+                assert_ne!(active_lock, lock_id);
+                coordinator
+                    .on_host_lock_acknowledged(active_lock, 7)
+                    .expect("new ACK");
+                7
+            }
+            _ => unreachable!("unknown interruption"),
+        };
+        assert_eq!(
+            coordinator.snapshot().phase,
+            LockPhaseName::Locked,
+            "{interruption}"
+        );
+        assert_eq!(coordinator.snapshot().lock_id, Some(active_lock));
+        assert!(
+            coordinator
+                .on_host_unlock_completed(lock_id, generation)
+                .is_err()
+        );
+        assert_eq!(
+            coordinator.consume_unlock(&approval.token, generation, active_lock),
+            Err(CoordinatorError::InvalidUnlockApproval)
+        );
+        let fresh = coordinator
+            .begin_authentication(active_lock, generation)
+            .expect("fresh auth");
+        assert_ne!(fresh, attempt);
+    }
 }
 
 #[tokio::test]
@@ -268,6 +381,9 @@ async fn failed_external_sleep_lock_explicitly_reports_unacknowledged_suspend() 
         [CoordinatorAction::UnacknowledgedSuspend { .. }]
     ));
     assert_eq!(coordinator.snapshot().phase, LockPhaseName::Unlocked);
+    assert!(coordinator.snapshot().sleep_hold);
+    assert_eq!(coordinator.request_suspend(), []);
+    assert!(coordinator.snapshot().sleep_hold);
 }
 
 #[test]
@@ -357,9 +473,19 @@ async fn on_suspend_failed_is_generation_guarded_against_newer_prepare_for_sleep
     assert!(coordinator.snapshot().sleep_hold);
     assert!(!inhibitor.is_held());
 
-    // Matching generation failure clears sleep_hold and re-arms delay while staying locked.
+    // Even the current external generation isn't cancellable by a shell/idle failure.
+    assert!(
+        coordinator
+            .on_suspend_failed(second_gen, "external sleep")
+            .await
+            .is_empty()
+    );
+    assert!(coordinator.snapshot().sleep_hold);
+    coordinator.on_sleep_signal(SleepSignal::Wake).await;
+    coordinator.request_idle_suspend();
+    let current_gen = coordinator.sleep_hold_generation();
     let active_recovery = coordinator
-        .on_suspend_failed(second_gen, "current suspend failed")
+        .on_suspend_failed(current_gen, "current idle suspend failed")
         .await;
     assert_eq!(
         active_recovery,
