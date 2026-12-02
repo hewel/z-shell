@@ -35,8 +35,8 @@ function WallpaperContent(props: {
   readonly monitor: Accessor<Monitor>;
   readonly active: Accessor<ActiveWallpaper | null>;
 }): NativeChild {
-  const { theme, hostClient } = useShellStore();
-  useShellTheme(theme.data);
+  const { theme, backdropBlurEnabled, hostClient } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled);
   const scheme = useMotionScheme();
 
   const requested = createMemo<WallpaperRequest | null>((previous) => {

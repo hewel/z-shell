@@ -239,6 +239,7 @@ interface ShellTopics {
 export type QuickSettingsPageId = "main" | "wifi" | "bluetooth" | "sound" | "battery";
 
 export interface ShellStore extends ShellTopics {
+  readonly backdropBlurEnabled: Accessor<boolean>;
   readonly monitors: Accessor<readonly Monitor[]>;
   readonly activeMonitor: Accessor<Monitor | undefined>;
   readonly powerDialogMonitor: Accessor<Monitor | undefined>;
@@ -1081,6 +1082,7 @@ export function createShellStore(): ShellStore {
   });
 
   return {
+    backdropBlurEnabled: () => topics.settings.data()?.theme.backdrop_blur === true,
     monitors,
     activeMonitor,
     powerDialogMonitor,

@@ -159,7 +159,7 @@ function IdleWarning(props: {
 }
 
 export function OsdOverlay(): NativeChild {
-  const { activeOsd, monitors, idle } = useShellStore();
+  const { activeOsd, monitors, idle, backdropBlurEnabled } = useShellStore();
   const scheme = useMotionScheme();
   const pinnedOutput = usePinnedOutput(() => (activeOsd() !== null ? true : null));
   const osdTarget = createMemo(() => {
@@ -197,7 +197,7 @@ export function OsdOverlay(): NativeChild {
               height={108}
               keyboard="none"
               inputRegion="empty"
-              blurRegion={pillNode() ? [pillNode()!] : "none"}
+              blurRegion={backdropBlurEnabled() && pillNode() ? [pillNode()!] : "none"}
             >
               <box class={styles.osdContainer}>
                 <Show when={osdPresence.value()}>

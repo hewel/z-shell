@@ -10,7 +10,7 @@ import {
   type Accessor,
   type NativeChild,
 } from "@hewel/zgui";
-import { M3SegmentedControl } from "@z-shell/sdk/primitives";
+import { M3SegmentedControl, M3Switch } from "@z-shell/sdk/primitives";
 import { formatBackgroundBlurMode, useBackgroundBlurMode, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
@@ -150,7 +150,18 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
     settings.data()?.theme.mode ?? (theme.data()?.dark === false ? "light" : "dark");
   const currentVariant = () => theme.data()?.variant ?? settings.data()?.theme.variant ?? "tonal";
   const currentMotion = (): MotionScheme => settings.data()?.theme.motion_scheme ?? "standard";
+  const currentBackdropBlur = () => settings.data()?.theme.backdrop_blur === true;
   const blurMode = useBackgroundBlurMode();
+  const blurSubtitle = () => {
+    switch (blurMode()) {
+      case "region":
+        return "Frosted glass on bar, dock, and popovers · ext_background_effect_v1 uses aliased rounded masks";
+      case "shape":
+        return "Frosted glass on bar, dock, and popovers · smooth rounded masks via niri_blur_shape_v1";
+      default:
+        return "Compositor does not advertise backdrop blur · surfaces stay solid even when enabled";
+    }
+  };
 
   return (
     <column testId="settings-appearance-pane" class={cx(styles.pane)}>
@@ -394,16 +405,22 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
 
       <row class={cx(styles.compactCard)}>
         <column class={cx(styles.cardMeta)}>
-          <text class={cx(styles.sectionTitle)}>Wayland blur protocol</text>
-          <text class={cx(styles.cardSubtitle)}>
-            Advertised by compositor; compositor rules still decide rendering
-          </text>
+          <row class={cx(styles.blurTitleRow)}>
+            <text class={cx(styles.sectionTitle)}>Backdrop blur</text>
+            <row class={cx(styles.protocolBadge)}>
+              <text testId="settings-blur-protocol" class={cx(styles.protocolText)}>
+                {formatBackgroundBlurMode(blurMode())}
+              </text>
+            </row>
+          </row>
+          <text class={cx(styles.cardSubtitle)}>{blurSubtitle()}</text>
         </column>
-        <row class={cx(styles.protocolBadge)}>
-          <text testId="settings-blur-protocol" class={cx(styles.protocolText)}>
-            {formatBackgroundBlurMode(blurMode())}
-          </text>
-        </row>
+        <M3Switch
+          testId="settings-backdrop-blur-toggle"
+          ariaLabel="Backdrop blur"
+          checked={currentBackdropBlur()}
+          onToggle={() => patchTheme({ backdrop_blur: !currentBackdropBlur() })}
+        />
       </row>
     </column>
   );

@@ -97,12 +97,16 @@ function PanelContent(props: {
   centered: boolean;
   inert: boolean;
   theme: ShellStore["theme"];
+  backdropBlurEnabled: ShellStore["backdropBlurEnabled"];
   spatial: M3Spring;
   opacity: M3Spring;
   cardRef?: (node: NativeNode) => void;
   children: NativeChild;
 }) {
-  useShellTheme(() => props.theme.data());
+  useShellTheme(
+    () => props.theme.data(),
+    () => props.backdropBlurEnabled(),
+  );
   const scheme = useMotionScheme();
   return (
     <box inert={props.inert} class={cx(styles.popoverBleed)}>
@@ -141,6 +145,7 @@ export function ShellPanels(): NativeChild {
     barPopupGrab,
     dismissBarPopupFromCompositor,
     theme,
+    backdropBlurEnabled,
     settings,
     sessionLock,
   } = useShellStore();
@@ -181,7 +186,7 @@ export function ShellPanels(): NativeChild {
         } = entry;
         const centered = target.id === "calendar";
         const position = (): BarPosition => settings.data()?.bar.position ?? "top";
-        const barStyle = (): BarStyle => settings.data()?.bar.style ?? "floating";
+        const barStyle = (): BarStyle => settings.data()?.bar.style ?? "docked";
         const geometry = createMemo(() => resolvePopoverGeometry(position(), barStyle(), centered));
         const handleDismiss = () => {
           presence.dismissInstant();
@@ -202,7 +207,7 @@ export function ShellPanels(): NativeChild {
             placement={geometry().placement}
             offset={geometry().offset}
             grab={initialGrab}
-            blurRegion={cardNode() ? [cardNode()!] : "none"}
+            blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
             onDismiss={handleDismiss}
           >
             <PanelContent
@@ -212,6 +217,7 @@ export function ShellPanels(): NativeChild {
               centered={centered}
               inert={!presence.present()}
               theme={theme}
+              backdropBlurEnabled={backdropBlurEnabled}
               spatial={presence.progress}
               opacity={presence.opacity}
               cardRef={setCardNode}

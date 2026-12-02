@@ -903,12 +903,13 @@ function DiskNetworkPane(props: PaneChartProps): NativeChild {
 function SystemMonitorWindowContent(): NativeChild {
   const {
     theme,
+    backdropBlurEnabled,
     telemetry,
     systemMonitorWindowTab,
     openSystemMonitorWindow,
     closeSystemMonitorWindow,
   } = useShellStore();
-  useShellTheme(theme.data);
+  useShellTheme(theme.data, backdropBlurEnabled);
 
   const [timeRange, setTimeRange] = createSignal<TelemetryRangeKey>("60s");
   const [animatePane, setAnimatePane] = createSignal(false);

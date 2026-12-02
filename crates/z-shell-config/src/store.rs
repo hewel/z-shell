@@ -907,9 +907,14 @@ seed_color = "#A6C8FF"
 "##;
         fs::write(&path, initial).unwrap();
 
+        assert_eq!(
+            store.load_settings().unwrap().bar.style,
+            crate::settings::BarStyle::Docked
+        );
+
         let patch: JsonMap<String, JsonValue> = serde_json::from_value(serde_json::json!({
-            "bar": { "style": "docked", "gaps": 10 },
-            "theme": { "motion_scheme": "expressive", "seed_color": null },
+            "bar": { "style": "floating", "gaps": 10 },
+            "theme": { "motion_scheme": "expressive", "backdrop_blur": true, "seed_color": null },
             "idle": {
                 "rules": [
                     { "name": "lock", "enabled": true, "timeout_seconds": 300, "action": "lock" }
@@ -918,13 +923,14 @@ seed_color = "#A6C8FF"
         }))
         .unwrap();
         let committed = store.patch_settings(&patch).unwrap();
-        assert_eq!(committed.bar.style, crate::settings::BarStyle::Docked);
+        assert_eq!(committed.bar.style, crate::settings::BarStyle::Floating);
         assert_eq!(committed.bar.gaps, 10);
         assert_eq!(committed.bar.position, BarPosition::Top);
         assert_eq!(
             committed.theme.motion_scheme,
             crate::settings::MotionScheme::Expressive
         );
+        assert!(committed.theme.backdrop_blur);
         assert_eq!(committed.theme.seed_color, None);
         let committed_rules = committed.idle.rules.as_ref().unwrap();
         assert_eq!(committed_rules.len(), 1);

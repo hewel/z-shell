@@ -147,6 +147,7 @@ function GuardedPluginMount(props: {
 
 function PluginPanelFrame(props: {
   theme: ShellStore["theme"];
+  backdropBlurEnabled: ShellStore["backdropBlurEnabled"];
   position: BarPosition;
   inert: boolean;
   spatial: M3Spring;
@@ -154,7 +155,10 @@ function PluginPanelFrame(props: {
   cardRef?: (node: NativeNode) => void;
   children: NativeChild;
 }): NativeChild {
-  useShellTheme(() => props.theme.data());
+  useShellTheme(
+    () => props.theme.data(),
+    () => props.backdropBlurEnabled(),
+  );
   const scheme = useMotionScheme();
   return (
     <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
@@ -221,6 +225,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
     outputs,
     settings,
     theme,
+    backdropBlurEnabled,
     sessionLock,
     activePluginPanelId,
     overlayKind,
@@ -539,11 +544,12 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
               placement={geometry().placement}
               offset={geometry().offset}
               grab={initialGrab}
-              blurRegion={cardNode() ? [cardNode()!] : "none"}
+              blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
               onDismiss={dismissPluginPanelInstant}
             >
               <PluginPanelFrame
                 theme={theme}
+                backdropBlurEnabled={backdropBlurEnabled}
                 position={current().position}
                 inert={!panelPresence.present()}
                 spatial={panelPresence.progress}

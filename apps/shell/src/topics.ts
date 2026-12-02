@@ -121,6 +121,7 @@ export interface PublicSettingsSummary {
     readonly seed_color: string | null;
     readonly backend: string;
     readonly motion_scheme?: MotionScheme;
+    readonly backdrop_blur?: boolean;
     readonly gtk_linking: boolean;
   };
   readonly ime: {
@@ -145,7 +146,7 @@ export interface PublicSettingsSummary {
 
 export const DEFAULT_BAR_SETTINGS: BarSettings = {
   position: "top",
-  style: "floating",
+  style: "docked",
   gaps: 14,
   edge_overrides: { top: null, right: null, bottom: null, left: null },
   launcher_enabled: true,
@@ -1775,7 +1776,7 @@ export function resolveBarLayout(
   outputs?: WaylandOutputsSnapshot,
 ): ResolvedBarLayout {
   const settings = bar ?? DEFAULT_BAR_SETTINGS;
-  const style: BarStyle = settings.style ?? "floating";
+  const style: BarStyle = settings.style ?? "docked";
   const docked = style === "docked";
   const { edge_overrides: edges, gaps } = settings;
   const size = resolveMonitorLogicalSize(monitor, outputs);

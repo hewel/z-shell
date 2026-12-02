@@ -793,28 +793,31 @@ async fn settings_patch_and_patch_plugin_require_host_socket_preserve_comments_a
         .subscribe(TopicName::try_new("settings").unwrap())
         .await
         .unwrap();
+    assert_eq!(settings_snap.data["bar"]["style"], json!("docked"));
     assert_eq!(
         settings_snap.data["theme"]["motion_scheme"],
         json!("standard")
     );
+    assert_eq!(settings_snap.data["theme"]["backdrop_blur"], json!(false));
 
-    // Host client patches bar + theme.motion_scheme losslessly and triggers live broadcast.
+    // Host client patches bar + theme.motion_scheme + theme.backdrop_blur losslessly and triggers live broadcast.
     let patched = host_client
         .invoke_command(CommandInvokeParams {
             name: CommandName::try_new("settings.patch").unwrap(),
             args: Vec::new(),
             payload: Some(json!({
-                "bar": { "style": "docked", "gaps": 8 },
-                "theme": { "motion_scheme": "expressive" }
+                "bar": { "style": "floating", "gaps": 8 },
+                "theme": { "motion_scheme": "expressive", "backdrop_blur": true }
             })),
         })
         .await
         .unwrap()
         .data
         .unwrap();
-    assert_eq!(patched["bar"]["style"], json!("docked"));
+    assert_eq!(patched["bar"]["style"], json!("floating"));
     assert_eq!(patched["bar"]["gaps"], json!(8));
     assert_eq!(patched["theme"]["motion_scheme"], json!("expressive"));
+    assert_eq!(patched["theme"]["backdrop_blur"], json!(true));
 
     let on_disk = std::fs::read_to_string(paths.settings_file()).unwrap();
     assert!(
@@ -822,6 +825,7 @@ async fn settings_patch_and_patch_plugin_require_host_socket_preserve_comments_a
         "settings.patch must preserve user comments:\n{on_disk}"
     );
     assert!(on_disk.contains("motion_scheme = \"expressive\""));
+    assert!(on_disk.contains("backdrop_blur = true"));
 
     let Some(ServerMessage::Notification { method, params, .. }) =
         timeout(Duration::from_secs(2), public_client.next_notification())
@@ -833,8 +837,9 @@ async fn settings_patch_and_patch_plugin_require_host_socket_preserve_comments_a
     assert_eq!(method, methods::TOPIC_UPDATE);
     let update: TopicUpdate = serde_json::from_value(params).unwrap();
     assert_eq!(update.topic.as_str(), "settings");
-    assert_eq!(update.data["bar"]["style"], json!("docked"));
+    assert_eq!(update.data["bar"]["style"], json!("floating"));
     assert_eq!(update.data["theme"]["motion_scheme"], json!("expressive"));
+    assert_eq!(update.data["theme"]["backdrop_blur"], json!(true));
 
     // Host client patches plugin settings and reads them back via settings.get-plugin.
     let plugin_patched = host_client

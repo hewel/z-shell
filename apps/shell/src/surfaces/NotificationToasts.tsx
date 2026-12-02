@@ -305,7 +305,7 @@ function ToastSurface(props: {
   spatial: M3Spring;
   opacity: M3Spring;
 }): NativeChild {
-  const { publicClient, invokePublic } = useShellStore();
+  const { publicClient, invokePublic, backdropBlurEnabled } = useShellStore();
   const [trackedNodes, setTrackedNodes] = createSignal<readonly NativeNode[]>([]);
   const [blurNodes, setBlurNodes] = createSignal<readonly NativeNode[]>([]);
   const [promoted, setPromoted] = createSignal(false);
@@ -460,7 +460,7 @@ function ToastSurface(props: {
       exclusiveZone={-1}
       keyboard="none"
       inputRegion={trackedNodes()}
-      blurRegion={blurNodes().length > 0 ? blurNodes() : "none"}
+      blurRegion={backdropBlurEnabled() && blurNodes().length > 0 ? blurNodes() : "none"}
     >
       <column
         inert={!props.visible()}

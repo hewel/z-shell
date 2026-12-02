@@ -160,6 +160,7 @@ function makeBarSettings(
 ): BarSettings {
   return {
     ...DEFAULT_BAR_SETTINGS,
+    style: "floating",
     position,
     gaps,
     edge_overrides: { top: null, right: null, bottom: null, left: null, ...edges },
@@ -398,12 +399,12 @@ describe("resolveBarLayout", () => {
     const layout = resolveBarLayout(undefined, { width: 200, height: 200 });
 
     expect(layout.position).toBe("top");
-    expect(layout.style).toBe("floating");
-    expect(layout.margin).toEqual({ top: 4, right: 0, bottom: 0, left: 0 });
-    expect(layout.shadowBleed).toEqual({ top: 10, right: 14, bottom: 22, left: 14 });
+    expect(layout.style).toBe("docked");
+    expect(layout.margin).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    expect(layout.shadowBleed).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
     expect(layout.width).toBe(240);
-    expect(layout.height).toBe(TOP_BAR_HEIGHT + 32);
-    expect(layout.exclusiveZone).toBe(46);
+    expect(layout.height).toBe(DOCKED_TOP_BAR_HEIGHT);
+    expect(layout.exclusiveZone).toBe(DOCKED_TOP_BAR_HEIGHT);
   });
 });
 

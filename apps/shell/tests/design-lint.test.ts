@@ -2155,7 +2155,7 @@ describe("DESIGN.md token and surface contract sync", () => {
 
   test("bar strut constants and auto-height popover / SettingsWindow tiers match DESIGN.md", () => {
     expect(DEFAULT_BAR_SETTINGS.clock_seconds).toBe(false);
-    expect(DEFAULT_BAR_SETTINGS.style).toBe("floating");
+    expect(DEFAULT_BAR_SETTINGS.style).toBe("docked");
     expect(TOP_BAR_HEIGHT).toBe(32);
     expect(VERTICAL_BAR_WIDTH).toBe(40);
     expect(DOCKED_TOP_BAR_HEIGHT).toBe(38);

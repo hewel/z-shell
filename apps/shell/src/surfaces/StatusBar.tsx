@@ -1058,7 +1058,7 @@ function BarContent(props: {
 }) {
   const store = useShellStore();
   const { activePanel, togglePanel, dismissOverlay, invokePublic } = store;
-  useShellTheme(store.theme.data);
+  useShellTheme(store.theme.data, store.backdropBlurEnabled);
   const workspacesRef = useBlurRef((node) => props.trackBlur(node));
   const vertical = createMemo(() => props.layout.isVertical);
   const docked = createMemo(() => props.layout.style === "docked");
@@ -1447,7 +1447,7 @@ function BarContent(props: {
 }
 
 export function StatusBar() {
-  const { monitors, outputs, settings } = useShellStore();
+  const { monitors, outputs, settings, backdropBlurEnabled } = useShellStore();
   const barSettings = () => settings.data()?.bar ?? DEFAULT_BAR_SETTINGS;
   const [now, setNow] = createSignal(Date.now());
   const clockSeconds = () => barSettings().clock_seconds;
@@ -1496,7 +1496,9 @@ export function StatusBar() {
             exclusiveZone={layout().exclusiveZone}
             inputRegion={layout().inputRegion ? [...layout().inputRegion!] : "full"}
             blurRegion={
-              layout().style === "floating" && blurNodes().length > 0 ? blurNodes() : "none"
+              backdropBlurEnabled() && layout().style === "floating" && blurNodes().length > 0
+                ? blurNodes()
+                : "none"
             }
             keyboard="none"
           >

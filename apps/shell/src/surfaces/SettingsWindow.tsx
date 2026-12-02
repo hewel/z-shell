@@ -98,6 +98,7 @@ function SharedAxisXPane(props: {
 function SettingsWindowContent(): NativeChild {
   const {
     theme,
+    backdropBlurEnabled,
     pluginSettingsPages,
     pluginUpdatesCount,
     settingsWindowTab,
@@ -107,7 +108,7 @@ function SettingsWindowContent(): NativeChild {
     closeSettingsWindow,
     invokePublic,
   } = useShellStore();
-  useShellTheme(theme.data);
+  useShellTheme(theme.data, backdropBlurEnabled);
   const activeTab = () => settingsWindowTab();
   const [animatePane, setAnimatePane] = createSignal(false);
   const [returnedFromLibrary, setReturnedFromLibrary] = createSignal(false);

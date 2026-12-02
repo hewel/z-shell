@@ -6,6 +6,7 @@ import type { PublishedApplication } from "@hewel/zgui-build";
 import {
   buildShellPreviewFixture,
   makeSamplePluginsTopicSnapshot,
+  makeSampleSettingsSnapshot,
   makeSampleTelemetrySnapshot,
   makeSolidPngBytes,
   makeTwoActiveNicTelemetrySnapshot,
@@ -504,6 +505,11 @@ describe("apps/shell design geometry & pixel lint", () => {
                       enabled: true,
                     },
                   ],
+                },
+                settings: {
+                  ...makeSampleSettingsSnapshot(),
+                  bar: { ...makeSampleSettingsSnapshot().bar, style: "floating" },
+                  theme: { ...makeSampleSettingsSnapshot().theme, backdrop_blur: true },
                 },
               },
               commands: [
@@ -1691,6 +1697,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                     motion_scheme: "standard",
                     backend: "builtin",
                     gtk_linking: false,
+                    backdrop_blur: true,
                   },
                   ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
                   polkit: { enabled: true },
@@ -1729,6 +1736,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                       motion_scheme: "standard",
                       backend: "builtin",
                       gtk_linking: false,
+                      backdrop_blur: true,
                     },
                     ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
                     polkit: { enabled: true },
@@ -3245,6 +3253,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                     motion_scheme: "standard",
                     backend: "builtin",
                     gtk_linking: false,
+                    backdrop_blur: true,
                   },
                   ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
                   polkit: { enabled: true },
@@ -4335,6 +4344,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                     motion_scheme: "standard",
                     backend: "builtin",
                     gtk_linking: false,
+                    backdrop_blur: true,
                   },
                   ime: { mode: "kimpanel", candidate_layout: "horizontal", switch_osd: false },
                   polkit: { enabled: true },
@@ -4661,17 +4671,20 @@ describe("apps/shell design geometry & pixel lint", () => {
   );
 
   previewTest(
-    "L4 Background Blur Capability (#91): 4-tier frosted glass vs Wayland Graceful Solid Fallback (profile.backgroundBlur + live setBackgroundBlurSupported)",
+    "L4 Background Blur Capability (#91): opt-in theme.backdrop_blur (default off) + 4-tier frosted glass vs Wayland Graceful Solid Fallback",
     () => {
       const { workspace, out, cleanup } = createPreviewWorkspace(
         "z-shell-preview-design-blur-cap-",
       );
       try {
-        const fixture = join(workspace, "fixture.json");
+        const fixtureLive = join(workspace, "fixture-live.json");
+        const fixtureBootOff = join(workspace, "fixture-boot-off.json");
+        const fixtureBootOn = join(workspace, "fixture-boot-on.json");
         const scenarioLive = join(workspace, "scenario-live.json");
         const scenarioBoot = join(workspace, "scenario-boot.json");
         const outLive = join(out, "live");
-        const outBoot = join(out, "boot");
+        const outBootOff = join(out, "boot-off");
+        const outBootOn = join(out, "boot-on");
         const monitor = {
           id: "DP-1",
           name: "DP-1",
@@ -4682,7 +4695,132 @@ describe("apps/shell design geometry & pixel lint", () => {
           scale: 1,
         };
 
-        // 1. Default profile (backgroundBlur omitted -> false): solid -> live glass -> solid fallback.
+        const makeBlurSettings = (backdropBlur: boolean) => ({
+          general: { offline_mode: false, log_level: "info" },
+          bar: {
+            position: "top",
+            style: "floating",
+            gaps: 14,
+            edge_overrides: { top: null, right: null, bottom: null, left: null },
+            launcher_enabled: true,
+            dock_enabled: true,
+            clock_24h: true,
+            clock_seconds: false,
+          },
+          theme: {
+            mode: "dark",
+            variant: "tonal",
+            seed_color: null,
+            motion_scheme: "standard",
+            backend: "builtin",
+            gtk_linking: false,
+            backdrop_blur: backdropBlur,
+          },
+          ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
+          polkit: { enabled: true },
+          wallpaper: {
+            directories: [],
+            fit: "cover",
+            sync_theme: true,
+            slideshow_seconds: 300,
+          },
+          pre_action_fade_seconds: 0,
+          configured_plugins: [],
+        });
+
+        const baseBlurTopics = (backdropBlur: boolean) => ({
+          "wayland.outputs": {
+            capability: "connected",
+            outputs: [
+              {
+                output_instance_id: 1,
+                name: "DP-1",
+                description: "Main",
+                make: "Test",
+                model: "1280x720",
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+                mode_width: 1280,
+                mode_height: 720,
+                refresh_mhz: 60000,
+                scale: 1,
+                physical_width_mm: null,
+                physical_height_mm: null,
+              },
+            ],
+          },
+          "wayland.workspaces": {
+            capability: "connected",
+            groups: [{ group_id: 1, output_instance_ids: [1] }],
+            workspaces: [
+              {
+                workspace_id: 1,
+                group_id: 1,
+                name: "1",
+                id_str: "1",
+                coordinates: [1],
+                active: true,
+                urgent: false,
+                hidden: false,
+                capabilities: ["activate"],
+              },
+              {
+                workspace_id: 2,
+                group_id: 1,
+                name: "2",
+                id_str: "2",
+                coordinates: [2],
+                active: false,
+                urgent: false,
+                hidden: false,
+                capabilities: ["activate"],
+              },
+            ],
+          },
+          "wayland.windows": {
+            capability: "connected",
+            windows: [
+              {
+                window_id: 10,
+                app_id: "org.example.editor",
+                title: "Glass Material Ladder",
+                activated: true,
+                minimized: false,
+                maximized: false,
+                fullscreen: false,
+                output_instance_ids: [1],
+              },
+            ],
+          },
+          "desktop.apps": {
+            available: true,
+            count: 2,
+            pinned_apps: ["org.example.editor", "org.example.browser"],
+            apps: [
+              {
+                id: "org.example.editor",
+                title: "Editor",
+                startup_wm_class: "org.example.editor",
+                icon: null,
+              },
+              {
+                id: "org.example.browser",
+                title: "Browser",
+                startup_wm_class: "org.example.browser",
+                icon: null,
+              },
+            ],
+          },
+          settings: makeBlurSettings(backdropBlur),
+        });
+
+        // 1. Default profile (backgroundBlur=false) + default theme.backdrop_blur=false:
+        //    solid -> compositor advertises blur (still solid + blurRegion='none' while opt-in is off)
+        //    -> user enables toggle (live 4-tier glass + rounded blurRegion)
+        //    -> compositor withdraws blur (solid fallback)
+        //    -> compositor re-advertises blur + user disables toggle (solid + blurRegion='none').
         const liveTimeline = createVirtualTimeline();
         liveTimeline.step({ id: "outputs", op: "monitors.set", monitors: [monitor] });
         liveTimeline.advance("daemon-events", 30);
@@ -4703,143 +4841,6 @@ describe("apps/shell design geometry & pixel lint", () => {
           },
         });
         liveTimeline.advance("settings-open-settle", 50);
-
-        writeFileSync(
-          fixture,
-          JSON.stringify(
-            buildShellPreviewFixture({
-              id: "z-shell-design-blur-cap",
-              initialTopics: {
-                "wayland.outputs": {
-                  capability: "connected",
-                  outputs: [
-                    {
-                      output_instance_id: 1,
-                      name: "DP-1",
-                      description: "Main",
-                      make: "Test",
-                      model: "1280x720",
-                      x: 0,
-                      y: 0,
-                      width: 1280,
-                      height: 720,
-                      mode_width: 1280,
-                      mode_height: 720,
-                      refresh_mhz: 60000,
-                      scale: 1,
-                      physical_width_mm: null,
-                      physical_height_mm: null,
-                    },
-                  ],
-                },
-                "wayland.workspaces": {
-                  capability: "connected",
-                  groups: [{ group_id: 1, output_instance_ids: [1] }],
-                  workspaces: [
-                    {
-                      workspace_id: 1,
-                      group_id: 1,
-                      name: "1",
-                      id_str: "1",
-                      coordinates: [1],
-                      active: true,
-                      urgent: false,
-                      hidden: false,
-                      capabilities: ["activate"],
-                    },
-                    {
-                      workspace_id: 2,
-                      group_id: 1,
-                      name: "2",
-                      id_str: "2",
-                      coordinates: [2],
-                      active: false,
-                      urgent: false,
-                      hidden: false,
-                      capabilities: ["activate"],
-                    },
-                  ],
-                },
-                "wayland.windows": {
-                  capability: "connected",
-                  windows: [
-                    {
-                      window_id: 10,
-                      app_id: "org.example.editor",
-                      title: "Glass Material Ladder",
-                      activated: true,
-                      minimized: false,
-                      maximized: false,
-                      fullscreen: false,
-                      output_instance_ids: [1],
-                    },
-                  ],
-                },
-                "desktop.apps": {
-                  available: true,
-                  count: 2,
-                  pinned_apps: ["org.example.editor", "org.example.browser"],
-                  apps: [
-                    {
-                      id: "org.example.editor",
-                      title: "Editor",
-                      startup_wm_class: "org.example.editor",
-                      icon: null,
-                    },
-                    {
-                      id: "org.example.browser",
-                      title: "Browser",
-                      startup_wm_class: "org.example.browser",
-                      icon: null,
-                    },
-                  ],
-                },
-                settings: {
-                  general: { offline_mode: false, log_level: "info" },
-                  bar: {
-                    position: "top",
-                    style: "floating",
-                    gaps: 14,
-                    edge_overrides: { top: null, right: null, bottom: null, left: null },
-                    launcher_enabled: true,
-                    dock_enabled: true,
-                    clock_24h: true,
-                    clock_seconds: false,
-                  },
-                  theme: {
-                    mode: "dark",
-                    variant: "tonal",
-                    seed_color: null,
-                    motion_scheme: "standard",
-                    backend: "builtin",
-                    gtk_linking: false,
-                  },
-                  ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
-                  polkit: { enabled: true },
-                  wallpaper: {
-                    directories: [],
-                    fit: "cover",
-                    sync_theme: true,
-                    slideshow_seconds: 300,
-                  },
-                  pre_action_fade_seconds: 0,
-                  configured_plugins: [],
-                },
-              },
-              commands: [
-                {
-                  id: 26,
-                  name: "wallpaper.list",
-                  payload: { offset: 0, limit: 16 },
-                  atMs: wallpaperListAtMs,
-                  result: { total: 0, items: [] },
-                },
-              ],
-            }),
-            null,
-            2,
-          ),
-        );
 
         const sampleSurfaceAlpha = (
           barCap: ReturnType<typeof readCapture>,
@@ -4907,7 +4908,48 @@ describe("apps/shell design geometry & pixel lint", () => {
         });
 
         liveTimeline.step({ id: "enable-blur", op: "setBackgroundBlurSupported", supported: true });
-        liveTimeline.advance("glass-settle", 150);
+        liveTimeline.advance("default-off-settle", 150);
+        liveTimeline.step({
+          id: "capture-bar-default-off",
+          op: "capture",
+          surface: "bar-dp-1",
+          captureId: "bar-default-off",
+        });
+        liveTimeline.step({
+          id: "capture-dock-default-off",
+          op: "capture",
+          surface: "dock-dp-1",
+          captureId: "dock-default-off",
+        });
+        liveTimeline.step({
+          id: "capture-qs-default-off",
+          op: "capture",
+          surface: "panel-quick-settings",
+          captureId: "qs-default-off",
+        });
+        liveTimeline.step({
+          id: "capture-settings-default-off",
+          op: "capture",
+          surface: "settings-window",
+          captureId: "settings-default-off",
+        });
+
+        liveTimeline.step({
+          id: "scroll-settings-to-blur",
+          op: "wheel",
+          target: { surface: "settings-window", testId: "settings-appearance-pane" },
+          delta: { x: 0, y: 300, unit: "pixels" },
+        });
+        liveTimeline.advance("scroll-settle", 40);
+        const enableBlurPatchAtMs = liveTimeline.after(15);
+        const enableBlurTopicAtMs = liveTimeline.after(20);
+        liveTimeline.step({
+          id: "toggle-backdrop-blur-on",
+          op: "pointer.click",
+          target: { surface: "settings-window", testId: "settings-backdrop-blur-toggle" },
+          button: "primary",
+        });
+        liveTimeline.advance("glass-settle", 180);
         liveTimeline.step({
           id: "capture-bar-glass",
           op: "capture",
@@ -4964,6 +5006,95 @@ describe("apps/shell design geometry & pixel lint", () => {
           captureId: "settings-fallback",
         });
 
+        liveTimeline.step({
+          id: "reenable-blur",
+          op: "setBackgroundBlurSupported",
+          supported: true,
+        });
+        liveTimeline.advance("reenable-settle", 60);
+        const disableBlurPatchAtMs = liveTimeline.after(15);
+        const disableBlurTopicAtMs = liveTimeline.after(20);
+        liveTimeline.step({
+          id: "toggle-backdrop-blur-off",
+          op: "pointer.click",
+          target: { surface: "settings-window", testId: "settings-backdrop-blur-toggle" },
+          button: "primary",
+        });
+        liveTimeline.advance("toggle-off-settle", 180);
+        liveTimeline.step({
+          id: "capture-bar-toggled-off",
+          op: "capture",
+          surface: "bar-dp-1",
+          captureId: "bar-toggled-off",
+        });
+        liveTimeline.step({
+          id: "capture-dock-toggled-off",
+          op: "capture",
+          surface: "dock-dp-1",
+          captureId: "dock-toggled-off",
+        });
+        liveTimeline.step({
+          id: "capture-qs-toggled-off",
+          op: "capture",
+          surface: "panel-quick-settings",
+          captureId: "qs-toggled-off",
+        });
+        liveTimeline.step({
+          id: "capture-settings-toggled-off",
+          op: "capture",
+          surface: "settings-window",
+          captureId: "settings-toggled-off",
+        });
+
+        writeFileSync(
+          fixtureLive,
+          JSON.stringify(
+            buildShellPreviewFixture({
+              id: "z-shell-design-blur-cap-live",
+              initialTopics: baseBlurTopics(false),
+              topicUpdates: [
+                {
+                  atMs: enableBlurTopicAtMs,
+                  topic: "settings",
+                  revision: 2,
+                  data: makeBlurSettings(true),
+                },
+                {
+                  atMs: disableBlurTopicAtMs,
+                  topic: "settings",
+                  revision: 3,
+                  data: makeBlurSettings(false),
+                },
+              ],
+              commands: [
+                {
+                  id: 26,
+                  name: "wallpaper.list",
+                  payload: { offset: 0, limit: 16 },
+                  atMs: wallpaperListAtMs,
+                  result: { total: 0, items: [] },
+                },
+                {
+                  socket: "host",
+                  id: 3,
+                  name: "settings.patch",
+                  payload: { theme: { backdrop_blur: true } },
+                  atMs: enableBlurPatchAtMs,
+                },
+                {
+                  socket: "host",
+                  id: 4,
+                  name: "settings.patch",
+                  payload: { theme: { backdrop_blur: false } },
+                  atMs: disableBlurPatchAtMs,
+                },
+              ],
+            }),
+            null,
+            2,
+          ),
+        );
+
         writeFileSync(
           scenarioLive,
           JSON.stringify(
@@ -4975,6 +5106,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                 "capture.transparent",
                 "surface.multiple",
                 "virtual-time",
+                "input.wheel",
               ],
               steps: liveTimeline.steps,
             },
@@ -4983,32 +5115,61 @@ describe("apps/shell design geometry & pixel lint", () => {
           ),
         );
 
-        const liveResult = runPreview(published.dist, fixture, scenarioLive, outLive);
-        expectCleanPreview(liveResult, 12, 0);
+        const liveResult = runPreview(published.dist, fixtureLive, scenarioLive, outLive);
+        expectCleanPreview(liveResult, 20, 0);
 
+        const barSolidCap = readCapture(outLive, "bar-dp-1", "bar-solid");
+        const dockSolidCap = readCapture(outLive, "dock-dp-1", "dock-solid");
+        const qsSolidCap = readCapture(outLive, "panel-quick-settings", "qs-solid");
         const settingsSolidCap = readCapture(outLive, "settings-window", "settings-solid");
-        const settingsGlassCap = readCapture(outLive, "settings-window", "settings-glass");
-        const settingsFallbackCap = readCapture(outLive, "settings-window", "settings-fallback");
-        const solid = sampleSurfaceAlpha(
-          readCapture(outLive, "bar-dp-1", "bar-solid"),
-          readCapture(outLive, "dock-dp-1", "dock-solid"),
-          readCapture(outLive, "panel-quick-settings", "qs-solid"),
-          settingsSolidCap,
-        );
+        const solid = sampleSurfaceAlpha(barSolidCap, dockSolidCap, qsSolidCap, settingsSolidCap);
         expect(solid.dockAlpha, "solid fallback Dock must be 100% opaque").toBe(255);
         expect(solid.barAlpha, "solid fallback Floating Bar must be 100% opaque").toBe(255);
         expect(solid.qsAlpha, "solid fallback Popover must be 100% opaque").toBe(255);
         expect(solid.settingsAlpha, "Settings Window must be 100% opaque").toBe(255);
+        expect(barSolidCap.frame.blurRegion, "default off bar blurRegion='none'").toBe("none");
+        expect(dockSolidCap.frame.blurRegion, "default off dock blurRegion='none'").toBe("none");
+        expect(qsSolidCap.frame.blurRegion, "default off qs blurRegion='none'").toBe("none");
         expect(treeNode(settingsSolidCap.tree, "settings-blur-protocol").text).toBe(
           "None (solid fallback)",
         );
 
-        const glass = sampleSurfaceAlpha(
-          readCapture(outLive, "bar-dp-1", "bar-glass"),
-          readCapture(outLive, "dock-dp-1", "dock-glass"),
-          readCapture(outLive, "panel-quick-settings", "qs-glass"),
-          settingsGlassCap,
+        const barDefaultOffCap = readCapture(outLive, "bar-dp-1", "bar-default-off");
+        const dockDefaultOffCap = readCapture(outLive, "dock-dp-1", "dock-default-off");
+        const qsDefaultOffCap = readCapture(outLive, "panel-quick-settings", "qs-default-off");
+        const settingsDefaultOffCap = readCapture(
+          outLive,
+          "settings-window",
+          "settings-default-off",
         );
+        const defaultOff = sampleSurfaceAlpha(
+          barDefaultOffCap,
+          dockDefaultOffCap,
+          qsDefaultOffCap,
+          settingsDefaultOffCap,
+        );
+        expect(
+          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          "AppearancePane reports live compositor blur protocol even while toggle is off",
+        ).toContain(treeNode(settingsDefaultOffCap.tree, "settings-blur-protocol").text);
+        expect(defaultOff.dockAlpha, "default-off Dock stays 100% solid").toBe(255);
+        expect(defaultOff.barAlpha, "default-off Floating Bar stays 100% solid").toBe(255);
+        expect(defaultOff.qsAlpha, "default-off Popover stays 100% solid").toBe(255);
+        expect(barDefaultOffCap.frame.blurRegion, "default-off bar keeps blurRegion='none'").toBe(
+          "none",
+        );
+        expect(dockDefaultOffCap.frame.blurRegion, "default-off dock keeps blurRegion='none'").toBe(
+          "none",
+        );
+        expect(qsDefaultOffCap.frame.blurRegion, "default-off qs keeps blurRegion='none'").toBe(
+          "none",
+        );
+
+        const barGlassCap = readCapture(outLive, "bar-dp-1", "bar-glass");
+        const dockGlassCap = readCapture(outLive, "dock-dp-1", "dock-glass");
+        const qsGlassCap = readCapture(outLive, "panel-quick-settings", "qs-glass");
+        const settingsGlassCap = readCapture(outLive, "settings-window", "settings-glass");
+        const glass = sampleSurfaceAlpha(barGlassCap, dockGlassCap, qsGlassCap, settingsGlassCap);
         expect(
           ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
           "AppearancePane truthfully reports live blur protocol",
@@ -5032,7 +5193,24 @@ describe("apps/shell design geometry & pixel lint", () => {
           glass.settingsAlpha,
           "Level 3 Settings Window remains 100% solid in glass mode",
         ).toBe(255);
+        expect(
+          Array.isArray(barGlassCap.frame.blurRegion),
+          "enabled floating bar publishes blurRegion strips",
+        ).toBe(true);
+        assertRoundedBlurStrips(
+          dockGlassCap.frame.blurRegion,
+          treeNode(dockGlassCap.tree, "dock-root-DP-1").boundsLogical!,
+          22,
+          "enabled dock blurRegion",
+        );
+        assertRoundedBlurStrips(
+          qsGlassCap.frame.blurRegion,
+          qsGlassCap.frame.windowGeometry!,
+          22,
+          "enabled qs blurRegion",
+        );
 
+        const settingsFallbackCap = readCapture(outLive, "settings-window", "settings-fallback");
         const fallback = sampleSurfaceAlpha(
           readCapture(outLive, "bar-dp-1", "bar-fallback"),
           readCapture(outLive, "dock-dp-1", "dock-fallback"),
@@ -5046,7 +5224,32 @@ describe("apps/shell design geometry & pixel lint", () => {
         expect(fallback.barAlpha, "withdrawn blur Floating Bar returns to 100% solid").toBe(255);
         expect(fallback.qsAlpha, "withdrawn blur Popover returns to 100% solid").toBe(255);
 
-        // 2. Profile with backgroundBlur: true starts directly in 4-tier frosted glass mode.
+        const barToggledOffCap = readCapture(outLive, "bar-dp-1", "bar-toggled-off");
+        const dockToggledOffCap = readCapture(outLive, "dock-dp-1", "dock-toggled-off");
+        const qsToggledOffCap = readCapture(outLive, "panel-quick-settings", "qs-toggled-off");
+        const settingsToggledOffCap = readCapture(
+          outLive,
+          "settings-window",
+          "settings-toggled-off",
+        );
+        const toggledOff = sampleSurfaceAlpha(
+          barToggledOffCap,
+          dockToggledOffCap,
+          qsToggledOffCap,
+          settingsToggledOffCap,
+        );
+        expect(toggledOff.dockAlpha, "toggled-off Dock returns to 100% solid").toBe(255);
+        expect(toggledOff.barAlpha, "toggled-off Floating Bar returns to 100% solid").toBe(255);
+        expect(toggledOff.qsAlpha, "toggled-off Popover returns to 100% solid").toBe(255);
+        expect(barToggledOffCap.frame.blurRegion, "toggled-off bar clears blurRegion").toBe("none");
+        expect(dockToggledOffCap.frame.blurRegion, "toggled-off dock clears blurRegion").toBe(
+          "none",
+        );
+        expect(qsToggledOffCap.frame.blurRegion, "toggled-off qs clears blurRegion").toBe("none");
+
+        // 2. Profile with backgroundBlur: true:
+        //    - default theme.backdrop_blur=false stays 100% solid with blurRegion='none'
+        //    - opt-in theme.backdrop_blur=true starts directly in 4-tier frosted glass mode.
         const baseProfilePath = join(shellDir, "preview/profile.json");
         const baseProfile = JSON.parse(readFileSync(baseProfilePath, "utf8")) as {
           readonly fonts: { readonly manifest: string; readonly [k: string]: unknown };
@@ -5076,6 +5279,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           op: "pointer.move",
           target: { surface: "dock-dp-1", testId: "dock-root-DP-1" },
         });
+        const bootWallpaperListAtMs = bootTimeline.after(20);
         bootTimeline.step({
           id: "open-settings",
           op: "service.emit",
@@ -5118,6 +5322,32 @@ describe("apps/shell design geometry & pixel lint", () => {
           captureId: "settings-boot",
         });
 
+        for (const [path, id, enabled] of [
+          [fixtureBootOff, "z-shell-design-blur-cap-boot-off", false],
+          [fixtureBootOn, "z-shell-design-blur-cap-boot-on", true],
+        ] as const) {
+          writeFileSync(
+            path,
+            JSON.stringify(
+              buildShellPreviewFixture({
+                id,
+                initialTopics: baseBlurTopics(enabled),
+                commands: [
+                  {
+                    id: 26,
+                    name: "wallpaper.list",
+                    payload: { offset: 0, limit: 16 },
+                    atMs: bootWallpaperListAtMs,
+                    result: { total: 0, items: [] },
+                  },
+                ],
+              }),
+              null,
+              2,
+            ),
+          );
+        }
+
         writeFileSync(
           scenarioBoot,
           JSON.stringify(
@@ -5137,38 +5367,85 @@ describe("apps/shell design geometry & pixel lint", () => {
           ),
         );
 
-        const bootResult = runPreview(published.dist, fixture, scenarioBoot, outBoot, {
+        const bootOffResult = runPreview(published.dist, fixtureBootOff, scenarioBoot, outBootOff, {
           profile: blurProfilePath,
         });
-        expectCleanPreview(bootResult, 4, 0);
+        expectCleanPreview(bootOffResult, 4, 0);
+        const barBootOffCap = readCapture(outBootOff, "bar-dp-1", "bar-boot");
+        const dockBootOffCap = readCapture(outBootOff, "dock-dp-1", "dock-boot");
+        const qsBootOffCap = readCapture(outBootOff, "panel-quick-settings", "qs-boot");
+        const settingsBootOffCap = readCapture(outBootOff, "settings-window", "settings-boot");
+        const bootOff = sampleSurfaceAlpha(
+          barBootOffCap,
+          dockBootOffCap,
+          qsBootOffCap,
+          settingsBootOffCap,
+        );
+        expect(
+          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          "profile backgroundBlur=true with backdrop_blur=false still reports compositor protocol",
+        ).toContain(treeNode(settingsBootOffCap.tree, "settings-blur-protocol").text);
+        expect(bootOff.dockAlpha, "boot default-off Dock stays 100% solid").toBe(255);
+        expect(bootOff.barAlpha, "boot default-off Floating Bar stays 100% solid").toBe(255);
+        expect(bootOff.qsAlpha, "boot default-off Popover stays 100% solid").toBe(255);
+        expect(barBootOffCap.frame.blurRegion, "boot default-off bar blurRegion='none'").toBe(
+          "none",
+        );
+        expect(dockBootOffCap.frame.blurRegion, "boot default-off dock blurRegion='none'").toBe(
+          "none",
+        );
+        expect(qsBootOffCap.frame.blurRegion, "boot default-off qs blurRegion='none'").toBe("none");
 
-        const settingsBootCap = readCapture(outBoot, "settings-window", "settings-boot");
+        const bootOnResult = runPreview(published.dist, fixtureBootOn, scenarioBoot, outBootOn, {
+          profile: blurProfilePath,
+        });
+        expectCleanPreview(bootOnResult, 4, 0);
+        const barBootOnCap = readCapture(outBootOn, "bar-dp-1", "bar-boot");
+        const dockBootOnCap = readCapture(outBootOn, "dock-dp-1", "dock-boot");
+        const qsBootOnCap = readCapture(outBootOn, "panel-quick-settings", "qs-boot");
+        const settingsBootOnCap = readCapture(outBootOn, "settings-window", "settings-boot");
         const bootGlass = sampleSurfaceAlpha(
-          readCapture(outBoot, "bar-dp-1", "bar-boot"),
-          readCapture(outBoot, "dock-dp-1", "dock-boot"),
-          readCapture(outBoot, "panel-quick-settings", "qs-boot"),
-          settingsBootCap,
+          barBootOnCap,
+          dockBootOnCap,
+          qsBootOnCap,
+          settingsBootOnCap,
         );
         expect(
           ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
           "profile backgroundBlur=true truthfully reports blur protocol",
-        ).toContain(treeNode(settingsBootCap.tree, "settings-blur-protocol").text);
+        ).toContain(treeNode(settingsBootOnCap.tree, "settings-blur-protocol").text);
         expect(
           bootGlass.dockAlpha,
-          "profile backgroundBlur=true boots Dock into glass",
+          "profile backgroundBlur=true + backdrop_blur=true boots Dock into glass",
         ).toBeLessThan(bootGlass.barAlpha);
         expect(
           bootGlass.barAlpha,
-          "profile backgroundBlur=true boots Bar glassier than Popover",
+          "profile backgroundBlur=true + backdrop_blur=true boots Bar glassier than Popover",
         ).toBeLessThan(bootGlass.qsAlpha);
         expect(
           bootGlass.qsAlpha,
-          "profile backgroundBlur=true boots Popover glassier than Settings",
+          "profile backgroundBlur=true + backdrop_blur=true boots Popover glassier than Settings",
         ).toBeLessThan(bootGlass.settingsAlpha);
         expect(
           bootGlass.settingsAlpha,
           "profile backgroundBlur=true keeps Settings 100% solid",
         ).toBe(255);
+        expect(
+          Array.isArray(barBootOnCap.frame.blurRegion),
+          "boot opt-in bar publishes blurRegion strips",
+        ).toBe(true);
+        assertRoundedBlurStrips(
+          dockBootOnCap.frame.blurRegion,
+          treeNode(dockBootOnCap.tree, "dock-root-DP-1").boundsLogical!,
+          22,
+          "boot opt-in dock blurRegion",
+        );
+        assertRoundedBlurStrips(
+          qsBootOnCap.frame.blurRegion,
+          qsBootOnCap.frame.windowGeometry!,
+          22,
+          "boot opt-in qs blurRegion",
+        );
       } finally {
         cleanup();
       }
@@ -6909,6 +7186,10 @@ describe("apps/shell design geometry & pixel lint", () => {
                   },
                 },
                 "system.telemetry": makeSampleTelemetrySnapshot(),
+                settings: {
+                  ...makeSampleSettingsSnapshot(),
+                  bar: { ...makeSampleSettingsSnapshot().bar, style: "floating" },
+                },
               },
               commands: [
                 {
@@ -8365,6 +8646,11 @@ describe("apps/shell design geometry & pixel lint", () => {
             buildShellPreviewFixture({
               id: "z-shell-design-native-blur",
               initialTopics: {
+                settings: {
+                  ...makeSampleSettingsSnapshot(),
+                  bar: { ...makeSampleSettingsSnapshot().bar, style: "floating" },
+                  theme: { ...makeSampleSettingsSnapshot().theme, backdrop_blur: true },
+                },
                 "wayland.outputs": {
                   capability: "connected",
                   outputs: [

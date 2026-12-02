@@ -65,8 +65,8 @@ function CandidateCard(props: {
   height: number;
   cardRef?: (node: NativeNode | null) => void;
 }) {
-  const { theme, invokePublic } = useShellStore();
-  useShellTheme(theme.data);
+  const { theme, backdropBlurEnabled, invokePublic } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled);
   onCleanup(() => props.cardRef?.(null));
   const table = () => props.panel().lookup_table;
   const preedit = createMemo(() => {
@@ -203,7 +203,7 @@ function CandidateCard(props: {
 }
 
 function PopupOnMonitor(props: { monitor: Monitor; panel: Accessor<DesktopImePanelSnapshot> }) {
-  const { ime, outputs } = useShellStore();
+  const { ime, outputs, backdropBlurEnabled } = useShellStore();
   const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
   let disposed = false;
   onCleanup(() => {
@@ -254,7 +254,7 @@ function PopupOnMonitor(props: { monitor: Monitor; panel: Accessor<DesktopImePan
       width={placement().popupWidth}
       height={placement().popupHeight}
       keyboard="none"
-      blurRegion={cardNode() ? [cardNode()!] : "none"}
+      blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
     >
       <CandidateCard
         panel={props.panel}

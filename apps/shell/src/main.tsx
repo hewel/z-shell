@@ -22,7 +22,7 @@ import { useShellTheme } from "./theme.ts";
 
 function ShellApp() {
   const store = createShellStore();
-  useShellTheme(store.theme.data);
+  useShellTheme(store.theme.data, store.backdropBlurEnabled);
   return (
     <ShellProvider value={store}>
       <PluginHost />

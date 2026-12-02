@@ -28,8 +28,8 @@ const BAR_STYLES: readonly {
   readonly label: string;
   readonly testId: string;
 }[] = [
-  { id: "floating", label: "Floating islands", testId: "settings-bar-style-floating" },
   { id: "docked", label: "Docked flush", testId: "settings-bar-style-docked" },
+  { id: "floating", label: "Floating islands", testId: "settings-bar-style-floating" },
 ];
 
 const BAR_POSITIONS: readonly {
@@ -116,7 +116,7 @@ export function BarLayoutPane(props: {
     );
     return `${visible} visible · ${rows.hidden.length} hidden`;
   });
-  const style = (): BarStyle => bar()?.style ?? "floating";
+  const style = (): BarStyle => bar()?.style ?? "docked";
   const position = (): BarPosition => bar()?.position ?? "top";
   const gaps = () => bar()?.gaps ?? 14;
   const patchBar = (patch: Record<string, unknown>) => {

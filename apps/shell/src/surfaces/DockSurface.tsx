@@ -130,8 +130,8 @@ function DockCapsule(props: {
   pinned: readonly DockEntry[];
   runningOnly: readonly DockEntry[];
 }) {
-  const { theme, togglePanel, dismissOverlay } = useShellStore();
-  useShellTheme(theme.data);
+  const { theme, backdropBlurEnabled, togglePanel, dismissOverlay } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled);
   const scheme = useMotionScheme();
   const slots = createMemo<readonly DockSlot[]>(() => {
     const result: DockSlot[] = props.pinned.map((entry) => ({
@@ -231,7 +231,7 @@ function MonitorDock(props: {
   runningOnly: Accessor<readonly DockEntry[]>;
   idealWidth: Accessor<number>;
 }): NativeChild {
-  const { outputs } = useShellStore();
+  const { outputs, backdropBlurEnabled } = useShellStore();
   const [hovered, setHovered] = createSignal(false);
   const [revealed, setRevealed] = createSignal(true);
   const hideDelay = createDelay();
@@ -290,7 +290,7 @@ function MonitorDock(props: {
       exclusiveZone={0}
       keyboard="none"
       inputRegion={inputRegion()}
-      blurRegion={capsuleNode() ? [capsuleNode()!] : "none"}
+      blurRegion={backdropBlurEnabled() && capsuleNode() ? [capsuleNode()!] : "none"}
     >
       <box
         testId={`dock-surface-${props.monitor().id}`}

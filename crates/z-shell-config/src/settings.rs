@@ -73,9 +73,9 @@ pub enum BarPosition {
 #[non_exhaustive]
 pub enum BarStyle {
     /// Separate floating pill islands with outer screen margins (`46px` top / `54px` vertical strut).
-    #[default]
     Floating,
     /// Full-bleed edge-to-edge flush strip with an inner hairline (`38px` top / `44px` vertical strut).
+    #[default]
     Docked,
 }
 
@@ -342,7 +342,7 @@ impl Default for BarSettings {
     fn default() -> Self {
         Self {
             position: BarPosition::Top,
-            style: BarStyle::Floating,
+            style: BarStyle::Docked,
             gaps: DEFAULT_GAPS_PX,
             edge_overrides: EdgeOverrides::default(),
             launcher_enabled: true,
@@ -370,6 +370,8 @@ pub struct ThemeSettings {
     pub backend: ThemeBackend,
     /// Material Design 3 motion physics scheme (`standard`, `expressive`, or `reduced`).
     pub motion_scheme: MotionScheme,
+    /// Opt-in frosted-glass backdrop blur across eligible shell surfaces (off by default).
+    pub backdrop_blur: bool,
     /// Reversible opt-in GTK 3/4 theme linking (off by default).
     pub gtk_linking: bool,
 }

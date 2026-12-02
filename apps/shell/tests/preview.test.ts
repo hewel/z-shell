@@ -146,6 +146,7 @@ describe("apps/shell preview", () => {
                   general: { offline_mode: false, log_level: "info" },
                   bar: {
                     position: "left",
+                    style: "floating",
                     gaps: 14,
                     edge_overrides: { top: null, right: null, bottom: null, left: null },
                     launcher_enabled: true,
@@ -1120,6 +1121,10 @@ describe("apps/shell preview", () => {
             buildShellPreviewFixture({
               id: "z-shell-phase-3-overlays",
               initialTopics: {
+                settings: {
+                  ...makeSampleSettingsSnapshot(),
+                  theme: { ...makeSampleSettingsSnapshot().theme, backdrop_blur: true },
+                },
                 "desktop.notifications": {
                   available: true,
                   dnd: false,

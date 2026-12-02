@@ -158,7 +158,10 @@ const sessionThemes = new Map<
   }
 >();
 
-export function useShellTheme(theme: Accessor<ThemeTopicSnapshot | undefined>): void {
+export function useShellTheme(
+  theme: Accessor<ThemeTopicSnapshot | undefined>,
+  backdropBlurEnabled: Accessor<boolean>,
+): void {
   const generation = getSessionGeneration();
   let session = sessionThemes.get(generation);
   if (session === undefined) {
@@ -176,7 +179,7 @@ export function useShellTheme(theme: Accessor<ThemeTopicSnapshot | undefined>): 
     registration.disposeMotion?.();
   });
   createEffect(
-    () => [theme(), readHostBackgroundBlurSupported()] as const,
+    () => [theme(), backdropBlurEnabled() && readHostBackgroundBlurSupported()] as const,
     ([snapshot, blurSupported]) => {
       if (
         registration.css !== undefined &&

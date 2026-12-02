@@ -41,6 +41,7 @@ export const DEFAULT_FIXTURE_BAR_TRAY_SETTINGS = {
 
 export const DEFAULT_FIXTURE_BAR_SETTINGS = {
   position: "top",
+  style: "docked",
   gaps: 14,
   edge_overrides: { top: null, right: null, bottom: null, left: null },
   launcher_enabled: true,
@@ -493,6 +494,7 @@ export function makeSampleSettingsSnapshot() {
       seed_color: null,
       backend: "builtin",
       gtk_linking: false,
+      backdrop_blur: false,
     },
     ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
     polkit: { enabled: true },

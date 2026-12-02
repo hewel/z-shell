@@ -137,8 +137,8 @@ function PopupContent(props: {
   onDismiss: () => void;
   children: NativeChild;
 }) {
-  const { theme } = useShellStore();
-  useShellTheme(theme.data);
+  const { theme, backdropBlurEnabled } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled);
   const scheme = useMotionScheme();
   return (
     <MenuRootPrimitive open onDismiss={props.onDismiss}>
@@ -363,8 +363,8 @@ function TrayOverflowCard(props: {
   readonly cardRef: (node: NativeNode) => void;
   readonly onExternalContextMenu: (itemId: string) => void;
 }): NativeChild {
-  const { theme } = useShellStore();
-  useShellTheme(theme.data);
+  const { theme, backdropBlurEnabled } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled);
   const scheme = useMotionScheme();
   return (
     <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
@@ -447,6 +447,7 @@ export function BarPopups(): NativeChild {
     activeImeMenu,
     closeImeMenu,
     settings,
+    backdropBlurEnabled,
     sessionLock,
     invokePublic,
   } = useShellStore();
@@ -516,7 +517,7 @@ export function BarPopups(): NativeChild {
     },
   );
   const position = (): BarPosition => settings.data()?.bar.position ?? "top";
-  const barStyle = (): BarStyle => settings.data()?.bar.style ?? "floating";
+  const barStyle = (): BarStyle => settings.data()?.bar.style ?? "docked";
   const geometry = createMemo(() => resolvePopoverGeometry(position(), barStyle(), false));
   const showImeIndicator = createMemo(() =>
     Boolean(ime.data()?.available && ime.data()?.mode !== "disabled"),
@@ -671,7 +672,7 @@ export function BarPopups(): NativeChild {
               placement={geometry().placement}
               offset={geometry().offset}
               grab={initialGrab}
-              blurRegion={cardNode() ? [cardNode()!] : "none"}
+              blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
               onDismiss={() => {
                 presence.dismissInstant();
                 dismissBarPopupFromCompositor("tray");
@@ -743,7 +744,7 @@ export function BarPopups(): NativeChild {
               placement={geometry().placement}
               offset={geometry().offset}
               grab={initialGrab}
-              blurRegion={cardNode() ? [cardNode()!] : "none"}
+              blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
               onDismiss={() => {
                 presence.dismissInstant();
                 dismissBarPopupFromCompositor("ime");
@@ -817,7 +818,7 @@ export function BarPopups(): NativeChild {
             placement={geometry().placement}
             offset={geometry().offset}
             grab={initialGrab}
-            blurRegion={cardNode() ? [cardNode()!] : "none"}
+            blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
             onDismiss={() => {
               presence.dismissInstant();
               dismissBarPopupFromCompositor("tray-overflow");
