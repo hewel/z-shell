@@ -24,6 +24,7 @@ const presets = [
   { chord: "Super+V", title: "Open z-shell Clipboard", panel: "clipboard" },
   { chord: "Super+W", title: "Toggle z-shell Overview", panel: "overview" },
 ] as const;
+export const presetChords: ReadonlySet<string> = new Set(presets.map((preset) => preset.chord));
 const safeHotkeys: Readonly<Record<string, string>> = {
   "focus-column-left": "FocusColumnLeft",
   "focus-column-right": "FocusColumnRight",

@@ -335,12 +335,32 @@ describe("First-party reference plugins end-to-end", () => {
               'User output blocks appear before z-shell.kdl. Niri applies the first matching output block, so move include optional=true "z-shell.kdl" above output blocks to manage displays.',
           },
         ],
+        bindConflicts: [
+          {
+            chord: "Super+D",
+            reason: "chord",
+            existingChord: "Mod+D",
+            title: "Open z-shell Launcher",
+          },
+          {
+            chord: "Super+V",
+            reason: "chord",
+            existingChord: "Mod+V",
+            title: "Open z-shell Clipboard",
+          },
+          {
+            chord: "Super+W",
+            reason: "chord",
+            existingChord: "Mod+W",
+            title: "Toggle z-shell Overview",
+          },
+        ],
         includeWired: false,
         kdlLoaded: true,
         includeSnippet: 'include optional=true "z-shell.kdl"',
         pendingOutputConfirmation: null,
         outputRestorePending: null,
-        config: { ...NIRI_DEFAULTS, override_gaps: true, layout_gaps: 20 },
+        config: { ...NIRI_DEFAULTS, enable_binds: true, override_gaps: true, layout_gaps: 20 },
         inputBaseline: {
           layout_gaps: 12,
           corner_radius: 0,
@@ -1001,6 +1021,9 @@ describe("First-party reference plugins end-to-end", () => {
         niriSettingsCapture.tree.nodes.find((node) => node.testId === "niri-xray-rule-status")
           ?.text,
       ).toBe("X-ray rule: not requested");
+      expect(
+        niriSettingsCapture.tree.nodes.find((node) => node.testId === "niri-stock-bind-note")?.text,
+      ).toContain("Stock Niri binds Mod+D, Mod+V, and Mod+W");
 
       const pixelRgba = (image: ReturnType<typeof readCapture>["image"], x: number, y: number) => {
         const index = (y * image.width + x) * 4;

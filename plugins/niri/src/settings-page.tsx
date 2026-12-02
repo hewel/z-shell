@@ -29,6 +29,7 @@ import {
   type OutputConfig,
   type OverrideField,
 } from "./config.ts";
+import { presetChords } from "./launcher.ts";
 import { transforms, type NiriOutput } from "./socket.ts";
 import { commandPrefix, stateTopic, type NiriSnapshot } from "./service.ts";
 import styles from "./settings-page.module.css";
@@ -462,12 +463,11 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
     const includeLabel = !data()?.kdlLoaded ? "unread" : data()?.includeWired ? "wired" : "missing";
     return `Last config reload: ${reloadLabel} · Managed include: ${includeLabel}`;
   };
-  const stockPresetChords = new Set(["Mod+D", "Mod+V", "Mod+W"]);
   const allStockPresetsOccupied = () =>
     config().enable_binds &&
     (data()?.bindConflicts ?? []).filter(
-      (conflict) => conflict.reason === "chord" && stockPresetChords.has(conflict.chord),
-    ).length === stockPresetChords.size;
+      (conflict) => conflict.reason === "chord" && presetChords.has(conflict.chord),
+    ).length === presetChords.size;
   const xrayRuleStatus = () => {
     if (!config().enable_rules || !config().disable_chrome_xray) return "X-ray rule: not requested";
     if (data()?.chromeXrayRuleSupported === true) return "X-ray rule: validator accepted";
@@ -732,7 +732,7 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
           )}
         </For>
         <Show when={allStockPresetsOccupied()}>
-          <text class={styles.detail}>
+          <text testId="niri-stock-bind-note" class={styles.detail}>
             Stock Niri binds Mod+D, Mod+V, and Mod+W by default, so z-shell skips conflicting
             presets rather than overriding your config.
           </text>
