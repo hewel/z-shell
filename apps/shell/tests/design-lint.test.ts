@@ -1601,7 +1601,7 @@ describe("Exact-Geometry Shape & Material-First Icon contracts", () => {
     }
   });
 
-  test("analytical media progress wave path uses 36px wavelength, 6.5px amplitude, 9px/s cycle, low-progress taper, and full-width mode", () => {
+  test("analytical media progress wave path uses 36px wavelength, 3px amplitude, 9px/s cycle, low-progress taper, smooth trailing tangent, and full-width mode", () => {
     // 4.0s per 36px wavelength => 9 px/s linear speed.
     expect(MEDIA_WAVE_SPEED_PX_PER_SEC).toBe(9);
     expect(MEDIA_WAVE_FULL_END_PX).toBe(324);
@@ -1611,7 +1611,7 @@ describe("Exact-Geometry Shape & Material-First Icon contracts", () => {
     expect(buildMediaWavePath(2, 1, 0)).toBe("");
 
     // Paused / reduced motion flattens to an exact horizontal centerline at y = 14.
-    expect(buildMediaWavePath(200, 0, 12)).toBe("M 4 14 L 200.00 14");
+    expect(buildMediaWavePath(200, 0, 12)).toBe("M 4 14 L 200.000 14");
 
     // Extract knot endpoints (start M x y + each cubic Bezier endpoint x y).
     const parseKnots = (d: string): readonly [number, number][] => {
@@ -1628,24 +1628,44 @@ describe("Exact-Geometry Shape & Material-First Icon contracts", () => {
 
     const full = buildMediaWavePath(200, 1, 0);
     const knots = parseKnots(full);
-    // Peaks at x = 9 and x = 45 (36px wavelength) with y = 14 - 6.5 = 7.5; trough at x = 27 with y = 20.5.
+    // Peaks at x = 9 and x = 45 (36px wavelength) with y = 14 - 3 = 11; trough at x = 27 with y = 17.
     const yAtX = (targetX: number) => knots.find(([x]) => Math.abs(x - targetX) < 0.05)?.[1];
-    expect(yAtX(9)).toBeCloseTo(7.5, 2);
-    expect(yAtX(27)).toBeCloseTo(20.5, 2);
-    expect(yAtX(45)).toBeCloseTo(7.5, 2);
+    expect(yAtX(9)).toBeCloseTo(11, 2);
+    expect(yAtX(27)).toBeCloseTo(17, 2);
+    expect(yAtX(45)).toBeCloseTo(11, 2);
     for (const [, y] of knots) {
-      expect(y).toBeGreaterThanOrEqual(7.49);
-      expect(y).toBeLessThanOrEqual(20.51);
+      expect(y).toBeGreaterThanOrEqual(10.99);
+      expect(y).toBeLessThanOrEqual(17.01);
     }
 
     // Advancing phase by 9px shifts the first peak right by 9px (x = 9 -> 18); 36px wraps seamlessly.
     const shiftedKnots = parseKnots(buildMediaWavePath(200, 1, 9));
-    expect(shiftedKnots.find(([x]) => Math.abs(x - 18) < 0.05)?.[1]).toBeCloseTo(7.5, 2);
+    expect(shiftedKnots.find(([x]) => Math.abs(x - 18) < 0.05)?.[1]).toBeCloseTo(11, 2);
     expect(buildMediaWavePath(200, 1, 36)).toBe(full);
 
-    // Short span (< halfPeriod = 18px): span = 9px scales amplitude linearly to 0.5x (3.25px).
+    // Trailing end stays smooth with no degenerate micro-segment tangent jumps across a full cycle.
+    const tailAngleDeg = (d: string): number => {
+      const matches = [
+        ...d.matchAll(
+          /C\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g,
+        ),
+      ];
+      const last = matches[matches.length - 1]!;
+      return (
+        (Math.atan2(Number(last[4]) - Number(last[2]), Number(last[3]) - Number(last[1])) * 180) /
+        Math.PI
+      );
+    };
+    let prevAngle = tailAngleDeg(buildMediaWavePath(197, 1, 0));
+    for (let frame = 1; frame <= 240; frame++) {
+      const angle = tailAngleDeg(buildMediaWavePath(197 + frame * 0.03, 1, frame * (9 / 60)));
+      expect(Math.abs(angle - prevAngle)).toBeLessThan(1.5);
+      prevAngle = angle;
+    }
+
+    // Short span (< halfPeriod = 18px): span = 9px scales amplitude linearly to 0.5x (1.5px).
     const shortKnots = parseKnots(buildMediaWavePath(13, 1, 0));
-    expect(shortKnots.find(([x]) => Math.abs(x - 9) < 0.05)?.[1]).toBeCloseTo(14 - 3.25, 2);
+    expect(shortKnots.find(([x]) => Math.abs(x - 9) < 0.05)?.[1]).toBeCloseTo(14 - 1.5, 2);
 
     // Unknown-duration full-width wave spans symmetrically from x = 4 to x = 324.
     const fullWidthKnots = parseKnots(buildMediaWavePath(MEDIA_WAVE_FULL_END_PX, 1, 0));

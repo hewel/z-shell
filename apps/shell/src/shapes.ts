@@ -225,13 +225,14 @@ const MEDIA_WAVE_START_PX = 4;
 export const MEDIA_WAVE_FULL_END_PX = 324;
 const MEDIA_WAVE_MID_Y = 14;
 const MEDIA_WAVE_HALF_PERIOD_PX = 18;
-const MEDIA_WAVE_AMPLITUDE_PX = 6.5;
+const MEDIA_WAVE_AMPLITUDE_PX = 3;
+const MEDIA_WAVE_KNOT_CLEARANCE_PX = 1.5;
 /** Slow linear horizontal phase travel (`36px` wavelength / `4.0s` = `9 px/s`). */
 export const MEDIA_WAVE_SPEED_PX_PER_SEC = 9;
 
 /**
  * Generates an analytically regular sinusoidal playback progress SVG path on `0 0 328 28`.
- * Uses a 36px wavelength and 6.5px amplitude (17px outer stroke height inside the 20px thumb).
+ * Uses a 36px wavelength and 3px amplitude (10px outer stroke height inside the 20px thumb).
  * Returns `""` when `waveEnd <= 4` so low progress never overlaps the scrubber thumb, tapers
  * amplitude linearly when the active span is shorter than half a wavelength (18px), and flattens
  * to a crisp straight line when `amplitudeScale === 0` (paused or reduced motion).
@@ -249,7 +250,7 @@ export function buildMediaWavePath(
   const spanScale = Math.min(1, span / MEDIA_WAVE_HALF_PERIOD_PX);
   const amplitude = MEDIA_WAVE_AMPLITUDE_PX * Math.max(0, Math.min(1, amplitudeScale)) * spanScale;
   if (amplitude < 0.05) {
-    return `M ${MEDIA_WAVE_START_PX} ${MEDIA_WAVE_MID_Y} L ${waveEnd.toFixed(2)} ${MEDIA_WAVE_MID_Y}`;
+    return `M ${MEDIA_WAVE_START_PX} ${MEDIA_WAVE_MID_Y} L ${waveEnd.toFixed(3)} ${MEDIA_WAVE_MID_Y}`;
   }
   const period = MEDIA_WAVE_HALF_PERIOD_PX * 2;
   const phaseOffset = ((phasePx % period) + period) % period;
@@ -257,17 +258,21 @@ export function buildMediaWavePath(
   const yAt = (x: number): number => MEDIA_WAVE_MID_Y - Math.sin((x - phaseOffset) * k) * amplitude;
   const dyAt = (x: number): number => -Math.cos((x - phaseOffset) * k) * amplitude * k;
 
-  // Split at every quarter-period knot so each Hermite cubic Bezier segment spans <= pi/2
-  // with exact C1 tangents (0 slope at peaks/troughs) and < 0.05px deviation from sin(x).
+  // Split at quarter-period knots while keeping >= 1.5px clearance from both endpoints so no
+  // degenerate micro-segment ever forms or quantizes the trailing round-cap tangent.
   const knots: number[] = [MEDIA_WAVE_START_PX];
   const firstIndex = Math.floor((MEDIA_WAVE_START_PX - phaseOffset) / quarterPeriod) + 1;
-  for (let x = phaseOffset + firstIndex * quarterPeriod; x < waveEnd - 0.05; x += quarterPeriod) {
-    if (x > MEDIA_WAVE_START_PX + 0.05) knots.push(x);
+  for (
+    let x = phaseOffset + firstIndex * quarterPeriod;
+    x < waveEnd - MEDIA_WAVE_KNOT_CLEARANCE_PX;
+    x += quarterPeriod
+  ) {
+    if (x > MEDIA_WAVE_START_PX + MEDIA_WAVE_KNOT_CLEARANCE_PX) knots.push(x);
   }
   knots.push(waveEnd);
 
   const startY = yAt(MEDIA_WAVE_START_PX);
-  let wave = `M ${MEDIA_WAVE_START_PX.toFixed(2)} ${startY.toFixed(2)}`;
+  let wave = `M ${MEDIA_WAVE_START_PX.toFixed(3)} ${startY.toFixed(3)}`;
   for (let i = 1; i < knots.length; i++) {
     const x0 = knots[i - 1]!;
     const x1 = knots[i]!;
@@ -278,7 +283,7 @@ export function buildMediaWavePath(
     const cy1 = y0 + dyAt(x0) * (dx / 3);
     const cx2 = x1 - dx / 3;
     const cy2 = y1 - dyAt(x1) * (dx / 3);
-    wave += ` C ${cx1.toFixed(2)} ${cy1.toFixed(2)} ${cx2.toFixed(2)} ${cy2.toFixed(2)} ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+    wave += ` C ${cx1.toFixed(3)} ${cy1.toFixed(3)} ${cx2.toFixed(3)} ${cy2.toFixed(3)} ${x1.toFixed(3)} ${y1.toFixed(3)}`;
   }
   return wave;
 }

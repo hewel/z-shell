@@ -11078,7 +11078,7 @@ describe("apps/shell design geometry & pixel lint", () => {
   );
 
   previewTest(
-    "MediaPanel wavy progress: larger 6.5px/36px slow wave, media.set-position click seek, and full-width thumbless unknown-duration stream",
+    "MediaPanel wavy progress: 3px/36px slow wave, media.set-position click seek, and full-width thumbless unknown-duration stream",
     () => {
       const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-media-wave-");
       try {
@@ -11339,7 +11339,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           "known-duration playing wave animates slowly across 300ms",
         ).toBeGreaterThan(0);
 
-        // Verify larger 6.5px amplitude deflects at least 6px above & below centerline across the played half.
+        // Verify 3px amplitude deflects at least 3px above & below centerline without crowding the 20px thumb.
         const centerY = Math.round(trackBounds.y + trackBounds.height / 2);
         const bgSample = pixel(
           known0.image,
@@ -11350,15 +11350,15 @@ describe("apps/shell design geometry & pixel lint", () => {
         let sawLowerTrough = false;
         for (let offset = 16; offset < Math.round(trackBounds.width * 0.5); offset += 2) {
           const sx = Math.round(trackBounds.x + offset);
-          if (pixelChannelDiff(pixel(known0.image, sx, centerY - 6), bgSample) > 20) {
+          if (pixelChannelDiff(pixel(known0.image, sx, centerY - 3), bgSample) > 20) {
             sawUpperCrest = true;
           }
-          if (pixelChannelDiff(pixel(known0.image, sx, centerY + 6), bgSample) > 20) {
+          if (pixelChannelDiff(pixel(known0.image, sx, centerY + 3), bgSample) > 20) {
             sawLowerTrough = true;
           }
         }
-        expect(sawUpperCrest, "6.5px wave reaches y - 6 above centerline").toBe(true);
-        expect(sawLowerTrough, "6.5px wave reaches y + 6 below centerline").toBe(true);
+        expect(sawUpperCrest, "3px wave reaches y - 3 above centerline").toBe(true);
+        expect(sawLowerTrough, "3px wave reaches y + 3 below centerline").toBe(true);
 
         // Unknown-duration track hides thumb, shows "—", animates full-width wave while playing,
         // and settles to a flat static line across both halves when paused.
@@ -11381,8 +11381,8 @@ describe("apps/shell design geometry & pixel lint", () => {
         ) {
           const sx = Math.round(trackBounds.x + offset);
           if (
-            pixelChannelDiff(pixel(unknownPlay0.image, sx, centerY - 6), bgSample) > 20 ||
-            pixelChannelDiff(pixel(unknownPlay0.image, sx, centerY + 6), bgSample) > 20
+            pixelChannelDiff(pixel(unknownPlay0.image, sx, centerY - 3), bgSample) > 20 ||
+            pixelChannelDiff(pixel(unknownPlay0.image, sx, centerY + 3), bgSample) > 20
           ) {
             sawRightHalfWave = true;
           }

@@ -13,7 +13,7 @@ import {
   type Accessor,
 } from "@hewel/zgui";
 import { M3Collapsible } from "@z-shell/sdk/primitives";
-import { useDaemonMedia } from "@z-shell/sdk/zgui";
+import { registerFrameTicker, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
 import { SPRING_EPSILON, createM3Spring, createPhaseLoop, useMotionScheme } from "../motion.ts";
 import {
@@ -63,10 +63,11 @@ function WavyProgressTrack(props: {
   const clamped = () => Math.max(0.03, Math.min(0.97, props.fraction ?? 0));
   const isFlat = () => !props.playing || scheme() === "reduced";
   // Track inner width is 340px (396 - 56 padding); viewBox 0..328 is centered at x=[6, 334].
-  const playheadX = () => Math.round(clamped() * 340) - 6;
+  // Keep playheadX subpixel-accurate so the trailing wave end moves in lockstep with the thumb.
+  const playheadX = () => clamped() * 340 - 6;
   const waveEnd = () => (hasDuration() ? playheadX() - 7 : MEDIA_WAVE_FULL_END_PX);
   const wavePath = createMemo(() => buildMediaWavePath(waveEnd(), waveAmplitude(), phase()));
-  const restPct = () => `${Math.max(0, 100 - clamped() * 100 - 3.0).toFixed(2)}%`;
+  const restPct = () => `${Math.max(0, 100 - clamped() * 100 - 3.0).toFixed(3)}%`;
 
   return (
     <control
@@ -124,7 +125,7 @@ function WavyProgressTrack(props: {
           testId="media-progress-thumb"
           data-slider-thumb="true"
           class={styles.wavyThumb}
-          style={{ left: `${(clamped() * 100).toFixed(2)}%` }}
+          style={{ left: `${(clamped() * 100).toFixed(3)}%` }}
         />
       </Show>
     </control>
@@ -136,29 +137,50 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
   const { src } = useDaemonMedia(hostClient, () => media.data()?.cover, {
     fetchCommand: "media.fetch-blob",
   });
+  const scheme = useMotionScheme();
   const [nowMs, setNowMs] = createSignal(Date.now());
   const positionDelay = createDelay();
-  onCleanup(() => positionDelay.cancel());
+  let unregisterPositionFrame: (() => void) | undefined;
+  const stopPositionTicker = () => {
+    positionDelay.cancel();
+    unregisterPositionFrame?.();
+    unregisterPositionFrame = undefined;
+  };
+  onCleanup(stopPositionTicker);
 
   const playing = () => props.player().playback_status === "playing";
   const length = () => {
     const raw = props.player().metadata.length_us;
     return raw != null && raw > 0 ? raw : null;
   };
-  const shouldTickPosition = createMemo(
-    () =>
-      playing() &&
-      props.player().position_us != null &&
-      props.player().position_updated_at_ms != null,
-  );
-  createEffect(shouldTickPosition, (active) => {
-    positionDelay.cancel();
-    if (!active) return;
+  const positionClockMode = createMemo<"frame" | "timer" | "off">(() => {
+    if (
+      !playing() ||
+      props.player().position_us == null ||
+      props.player().position_updated_at_ms == null
+    ) {
+      return "off";
+    }
+    return scheme() === "reduced" ? "timer" : "frame";
+  });
+  createEffect(positionClockMode, (mode) => {
+    stopPositionTicker();
+    if (mode === "off") return;
+    setNowMs(Date.now());
+    if (mode === "frame") {
+      // Ride the exact same vsync frame loop as the playing wave so playhead and trailing tip
+      // advance continuously without 4Hz timer stepping.
+      unregisterPositionFrame = registerFrameTicker(() => {
+        setNowMs(Date.now());
+        return true;
+      });
+      return;
+    }
     const tick = () => {
       setNowMs(Date.now());
       positionDelay.schedule(positionTickMs, tick);
     };
-    tick();
+    positionDelay.schedule(positionTickMs, tick);
   });
 
   const position = createMemo(() => estimateMediaPositionUs(props.player(), nowMs()));
