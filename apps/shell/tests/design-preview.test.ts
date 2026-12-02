@@ -5149,9 +5149,9 @@ describe("apps/shell design geometry & pixel lint", () => {
           settingsDefaultOffCap,
         );
         expect(
-          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          treeNode(settingsDefaultOffCap.tree, "settings-blur-protocol").text,
           "AppearancePane reports live compositor blur protocol even while toggle is off",
-        ).toContain(treeNode(settingsDefaultOffCap.tree, "settings-blur-protocol").text);
+        ).toBe("ext_background_effect_v1 (region)");
         expect(defaultOff.dockAlpha, "default-off Dock stays 100% solid").toBe(255);
         expect(defaultOff.barAlpha, "default-off Floating Bar stays 100% solid").toBe(255);
         expect(defaultOff.qsAlpha, "default-off Popover stays 100% solid").toBe(255);
@@ -5171,9 +5171,9 @@ describe("apps/shell design geometry & pixel lint", () => {
         const settingsGlassCap = readCapture(outLive, "settings-window", "settings-glass");
         const glass = sampleSurfaceAlpha(barGlassCap, dockGlassCap, qsGlassCap, settingsGlassCap);
         expect(
-          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          treeNode(settingsGlassCap.tree, "settings-blur-protocol").text,
           "AppearancePane truthfully reports live blur protocol",
-        ).toContain(treeNode(settingsGlassCap.tree, "settings-blur-protocol").text);
+        ).toBe("ext_background_effect_v1 (region)");
         expect(glass.dockAlpha, "glass Dock Tier C (42%) translucent").toBeGreaterThanOrEqual(85);
         expect(glass.dockAlpha, "glass Dock Tier C (42%) translucent").toBeLessThanOrEqual(145);
         expect(glass.barAlpha, "glass Floating Bar (56%) translucent").toBeGreaterThanOrEqual(125);
@@ -5382,9 +5382,9 @@ describe("apps/shell design geometry & pixel lint", () => {
           settingsBootOffCap,
         );
         expect(
-          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          treeNode(settingsBootOffCap.tree, "settings-blur-protocol").text,
           "profile backgroundBlur=true with backdrop_blur=false still reports compositor protocol",
-        ).toContain(treeNode(settingsBootOffCap.tree, "settings-blur-protocol").text);
+        ).toBe("ext_background_effect_v1 (region)");
         expect(bootOff.dockAlpha, "boot default-off Dock stays 100% solid").toBe(255);
         expect(bootOff.barAlpha, "boot default-off Floating Bar stays 100% solid").toBe(255);
         expect(bootOff.qsAlpha, "boot default-off Popover stays 100% solid").toBe(255);
@@ -5411,9 +5411,9 @@ describe("apps/shell design geometry & pixel lint", () => {
           settingsBootOnCap,
         );
         expect(
-          ["ext_background_effect_v1 (region)", "Advertised (protocol unknown)"],
+          treeNode(settingsBootOnCap.tree, "settings-blur-protocol").text,
           "profile backgroundBlur=true truthfully reports blur protocol",
-        ).toContain(treeNode(settingsBootOnCap.tree, "settings-blur-protocol").text);
+        ).toBe("ext_background_effect_v1 (region)");
         expect(
           bootGlass.dockAlpha,
           "profile backgroundBlur=true + backdrop_blur=true boots Dock into glass",

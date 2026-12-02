@@ -1,125 +1,30 @@
-import * as zgui from "@hewel/zgui";
 import {
   LayerSurface,
   createEffect,
-  createSignal,
-  flush,
-  getBackgroundBlurSupported,
+  getBackgroundBlurMode,
   onCleanup,
   type Accessor,
+  type BackgroundBlurMode,
   type LayerSurfaceProps,
   type NativeChild,
 } from "@hewel/zgui";
 
-export type BackgroundBlurMode = "none" | "region" | "shape" | "unknown";
-
-interface ShellBlurBridge {
-  readonly getBackgroundBlurMode?: () => unknown;
-  readonly subscribeBackgroundBlurMode?: (listener: (mode: unknown) => void) => () => void;
-  readonly getBackgroundBlurSupported?: () => unknown;
-  readonly subscribeBackgroundBlurSupported?: (
-    listener: (supported: unknown) => void,
-  ) => () => void;
-}
-
-function parseBackgroundBlurMode(value: unknown): BackgroundBlurMode | null {
-  return value === "none" || value === "region" || value === "shape" || value === "unknown"
-    ? value
-    : null;
-}
-
-function readShellBlurBridge(): ShellBlurBridge | undefined {
-  const candidate = Reflect.get(globalThis, "__zguiShell");
-  return typeof candidate === "object" && candidate !== null
-    ? (candidate as ShellBlurBridge)
-    : undefined;
-}
-
-function readOptionalZguiBlurMode(): (() => BackgroundBlurMode) | undefined {
-  const fn = Reflect.get(zgui, "getBackgroundBlurMode");
-  return typeof fn === "function" ? (fn as () => BackgroundBlurMode) : undefined;
-}
-
-function readBooleanBlurFallback(): BackgroundBlurMode {
-  try {
-    return getBackgroundBlurSupported() ? "unknown" : "none";
-  } catch {
-    return "none";
-  }
-}
-
-function subscribeBridgeBlur(
-  readInitial: () => BackgroundBlurMode,
-  subscribe: ((listener: (next: unknown) => void) => () => void) | undefined,
-  parse: (value: unknown) => BackgroundBlurMode | null,
-): Accessor<BackgroundBlurMode> {
-  let current: BackgroundBlurMode;
-  try {
-    current = readInitial();
-  } catch {
-    current = "none";
-  }
-  const [mode, setMode] = createSignal<BackgroundBlurMode>(current);
-  let mounting = true;
-  const unsubscribe = subscribe?.((next) => {
-    const parsed = parse(next);
-    if (!parsed || parsed === current) return;
-    current = parsed;
-    setMode(parsed);
-    if (!mounting) flush();
-  });
-  mounting = false;
-  onCleanup(() => {
-    unsubscribe?.();
-  });
-  return mode;
-}
+export type { BackgroundBlurMode };
 
 /**
  * Reactive Wayland background-blur protocol mode advertised by the native host.
  *
- * Uses `@hewel/zgui`'s `getBackgroundBlurMode()` when available, or reads the
- * optional `getBackgroundBlurMode` / `subscribeBackgroundBlurMode` shell bridge
- * directly so older `@hewel/zgui` JS bundles still observe live `region` / `shape`
- * modes on newer `zgui-host` binaries. Older hosts exposing only boolean blur
- * support report `"unknown"` when true and `"none"` when false.
+ * Delegates directly to `@hewel/zgui`'s `getBackgroundBlurMode()`, falling back
+ * to `"none"` outside a mounted shell session.
  */
 export function useBackgroundBlurMode(): Accessor<BackgroundBlurMode> {
-  const zguiBlurMode = readOptionalZguiBlurMode();
-  if (zguiBlurMode) {
-    return () => {
-      try {
-        return parseBackgroundBlurMode(zguiBlurMode()) ?? "none";
-      } catch {
-        return "none";
-      }
-    };
-  }
-
-  const shell = readShellBlurBridge();
-  if (
-    shell &&
-    (typeof shell.getBackgroundBlurMode === "function" ||
-      typeof shell.subscribeBackgroundBlurMode === "function")
-  ) {
-    return subscribeBridgeBlur(
-      () =>
-        parseBackgroundBlurMode(shell.getBackgroundBlurMode?.()) ??
-        (shell.getBackgroundBlurSupported?.() === true ? "unknown" : "none"),
-      shell.subscribeBackgroundBlurMode,
-      parseBackgroundBlurMode,
-    );
-  }
-
-  if (shell && typeof shell.subscribeBackgroundBlurSupported === "function") {
-    return subscribeBridgeBlur(
-      () => (shell.getBackgroundBlurSupported?.() === true ? "unknown" : "none"),
-      shell.subscribeBackgroundBlurSupported,
-      (next) => (next === true ? "unknown" : "none"),
-    );
-  }
-
-  return readBooleanBlurFallback;
+  return () => {
+    try {
+      return getBackgroundBlurMode();
+    } catch {
+      return "none";
+    }
+  };
 }
 
 export function formatBackgroundBlurMode(mode: BackgroundBlurMode): string {

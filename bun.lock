@@ -6,10 +6,10 @@
       "name": "z-shell",
       "devDependencies": {
         "@effect/tsgo": "0.74.1",
-        "@hewel/zgui": "0.1.6",
-        "@hewel/zgui-build": "0.1.6",
-        "@hewel/zgui-cli": "0.1.6",
-        "@hewel/zgui-services": "0.1.6",
+        "@hewel/zgui": "0.1.8",
+        "@hewel/zgui-build": "0.1.8",
+        "@hewel/zgui-cli": "0.1.8",
+        "@hewel/zgui-services": "0.1.8",
         "@tabler/icons": "3.53.0",
         "@z-shell/composer": "workspace:*",
         "@z-shell/plugin-api": "workspace:*",
@@ -26,8 +26,8 @@
       "name": "@z-shell/shell",
       "version": "0.1.0",
       "dependencies": {
-        "@hewel/zgui": "0.1.6",
-        "@hewel/zgui-services": "0.1.6",
+        "@hewel/zgui": "0.1.8",
+        "@hewel/zgui-services": "0.1.8",
         "@stylexjs/stylex": "0.19.2",
         "@z-shell/plugin-api": "workspace:*",
         "@z-shell/sdk": "workspace:*",
@@ -36,7 +36,7 @@
         "styleq": "0.2.1",
       },
       "devDependencies": {
-        "@hewel/zgui-build": "0.1.6",
+        "@hewel/zgui-build": "0.1.8",
         "@types/bun": "1.4.4",
       },
     },
@@ -44,7 +44,7 @@
       "name": "@z-shell/composer",
       "version": "0.1.0",
       "dependencies": {
-        "@hewel/zgui-build": "0.1.6",
+        "@hewel/zgui-build": "0.1.8",
         "@z-shell/plugin-api": "workspace:*",
         "@z-shell/sdk": "workspace:*",
       },
@@ -100,15 +100,15 @@
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@1.2.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-ELEBe8PsLvvJ6QMr0zLt8ffvOHW/dc1m3CEzNMg7aJUv3bMaoDtw2TXyDAwkYBuroxxuHEwhRTLJSe5sya547g=="],
 
-    "@hewel/zgui": ["@hewel/zgui@0.1.6", "", { "dependencies": { "@solidjs/signals": "2.0.1", "@solidjs/universal": "2.0.1", "solid-js": "2.0.1" }, "peerDependencies": { "eslint-plugin-solid": "^0.20.0" }, "optionalPeers": ["eslint-plugin-solid"] }, "sha512-E5tJS8PkTRAnuTmCSZZp2D1TpKUajWcX2+HcwiI3ChQZKKEo4DUMYgKdSJWEgcvp0yMmNqSFPv3vGoKg6B3kog=="],
+    "@hewel/zgui": ["@hewel/zgui@0.1.8", "", { "dependencies": { "@solidjs/signals": "2.0.1", "@solidjs/universal": "2.0.1", "solid-js": "2.0.1" }, "peerDependencies": { "eslint-plugin-solid": "^0.20.0" }, "optionalPeers": ["eslint-plugin-solid"] }, "sha512-fz8Nld50xrLy5OxvAyX8OkmxeVSluV6e2ZX/k0xZn0eV0MolqdD73JlIFC+HVqKBqekqsBsqupGIuCn5jFocIw=="],
 
-    "@hewel/zgui-build": ["@hewel/zgui-build@0.1.6", "", { "dependencies": { "@solidjs/compiler": "2.0.1", "lightningcss": "1.33.0", "rolldown": "1.3.2", "solid-js": "2.0.1", "tsrs": "7.1.0-beta.tsrs2" } }, "sha512-AENSQbIkQiWNknD4lEl5DC96pMnwAKmU3KTTVSu6uSQxdJZW2PbtZDl68Dnissif5+5oIqd6opFw5cGs45d5Kw=="],
+    "@hewel/zgui-build": ["@hewel/zgui-build@0.1.8", "", { "dependencies": { "@solidjs/compiler": "2.0.1", "lightningcss": "1.33.0", "rolldown": "1.3.2", "solid-js": "2.0.1", "tsrs": "7.1.0-beta.tsrs2" } }, "sha512-0Yx38M23kv7itZgasfzyTw4xoZrEwxLVdcX/sbI+mDCSa4yfDSpY5bYQRJQctfbXVZ5hRtBIyRxritx0AesUKQ=="],
 
-    "@hewel/zgui-cli": ["@hewel/zgui-cli@0.1.6", "", { "dependencies": { "@hewel/zgui-build": "0.1.6" }, "optionalDependencies": { "@hewel/zgui-host-linux-x64": "0.1.6" }, "bin": { "zgui-js": "src/cli.ts" } }, "sha512-0o6F6DFXwQQtA26MNDLKXuHCDLY1Ig/CqgMfBD4p6XRjbKsQSCZWYXvU2loL/LEEMEqndiWQbI79P+W5cmrqcg=="],
+    "@hewel/zgui-cli": ["@hewel/zgui-cli@0.1.8", "", { "dependencies": { "@hewel/zgui-build": "0.1.8" }, "optionalDependencies": { "@hewel/zgui-host-linux-x64": "0.1.8" }, "bin": { "zgui-js": "src/cli.ts" } }, "sha512-26prW/zxzb8m3lEV6knzCNrAgGiNbSEVNplgHKduNcvVY7tHhOgmX6ua9T2pCpwfRnMwJuc1tcD0UcKlhKSdPQ=="],
 
-    "@hewel/zgui-host-linux-x64": ["@hewel/zgui-host-linux-x64@0.1.6", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-lMN+oqJeq8GLVcvb6YMrjWvq+1O48ddpb1r2VZ7IJRHUHDTePYV+uVvPA1siSY789WZwA58BGmqCwfuplFOcnQ=="],
+    "@hewel/zgui-host-linux-x64": ["@hewel/zgui-host-linux-x64@0.1.8", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-sbUTnWBdoXTi9ynjLLcjfn+eQ07jGp+Igm50iE8osZs0WXLEuVfCr0qys/DC0Px1UfI21jdFJuS+KdiMigDHug=="],
 
-    "@hewel/zgui-services": ["@hewel/zgui-services@0.1.6", "", { "dependencies": { "@hewel/zgui": "0.1.6", "solid-js": "2.0.1" } }, "sha512-BCUNEcrYxy5SiEdIFr4n59Ilz3yUiyqhEfWDzUs6ZPx4cp/yTT3MKecc0Du9YKM78NgStlSUot0G+ZAKd6/UwQ=="],
+    "@hewel/zgui-services": ["@hewel/zgui-services@0.1.8", "", { "dependencies": { "@hewel/zgui": "0.1.8", "solid-js": "2.0.1" } }, "sha512-9R5UiOR+wt5WTXzPCN/93+fUDlTbLweTEh+b4QZk6Lr/wbbvWrTaOWK+NwFH6MgiC/Hbc81Zd0BLOk2kQd8/Cg=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.6", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2" } }, "sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw=="],
 

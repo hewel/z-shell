@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
-import { createEffect, createSignal, flush } from "@hewel/zgui";
+import { createEffect, createSignal, flush, renderShell } from "@hewel/zgui";
 import type { HostServiceError, UnixSocketOptions } from "@hewel/zgui-services";
 import type { createRoot as SolidCreateRoot } from "solid-js";
 import {
@@ -62,6 +62,19 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
       roots.add(stop);
       return { state: setup(), dispose: stop };
     });
+  }
+
+  function mountShell<T>(setup: () => T) {
+    let state!: T;
+    const dispose = renderShell(() => {
+      state = setup();
+      return null;
+    });
+    const stop = () => {
+      if (roots.delete(stop)) dispose();
+    };
+    roots.add(stop);
+    return { state, dispose: stop };
   }
 
   afterEach(() => {
@@ -172,7 +185,7 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         for (const listener of listeners) listener(next);
       };
       const observed: BackgroundBlurMode[] = [];
-      const root = mount(() => {
+      const root = mountShell(() => {
         const mode = useBackgroundBlurMode();
         createEffect(mode, (value) => {
           observed.push(value);
@@ -220,7 +233,7 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         supported = next;
         for (const listener of listeners) listener(next);
       };
-      const root = mount(() => useBackgroundBlurMode());
+      const root = mountShell(() => useBackgroundBlurMode());
       flush();
       expect(root.state()).toBe("unknown");
 
