@@ -459,11 +459,12 @@ resolve_host_binary() {
 
   local resolved=""
   if [[ -n "$upstream_root" ]]; then
-    if [[ ! -x "$upstream_root/target/release/zgui-host" ]]; then
-      if (( SKIP_BUILD == 1 )); then
+    if (( SKIP_BUILD == 1 )); then
+      if [[ ! -x "$upstream_root/target/release/zgui-host" ]]; then
         echo "error: linked upstream zgui-host not built at $upstream_root/target/release/zgui-host (drop --skip-build or build it first)" >&2
         exit 1
       fi
+    else
       echo "Building linked upstream zgui-host in $upstream_root..." >&2
       local host_cargo_args=(build --release -p zgui-host)
       if (( OFFLINE == 1 )); then
