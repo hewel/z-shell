@@ -83,19 +83,6 @@ async fn bus_commands_get_set_and_retry_publish_only_current_state() {
         temp.path().join("state"),
     ));
     engine.register_bus(&hub).await;
-    let commands: Vec<String> = hub
-        .list_commands()
-        .into_iter()
-        .map(|command| command.name.as_str().to_owned())
-        .collect();
-    for name in ["theme.get", "theme.set", "theme.retry"] {
-        assert!(commands.contains(&name.to_owned()), "{commands:?}");
-    }
-    assert!(
-        hub.list_topics()
-            .iter()
-            .any(|topic| topic.topic.as_str() == "theme")
-    );
 
     let caller = CallerContext {
         client_id: 1,

@@ -13,30 +13,26 @@ fn png(pixel: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
 }
 
 #[test]
-fn extracts_representative_chromatic_png_seed_and_generates_palette() {
-    let bytes = png(|x, _| {
+fn extracts_chromatic_and_monochrome_png_seeds_deterministically() {
+    let chromatic = png(|x, _| {
         if x < 60 {
             [128, 128, 128]
         } else {
             [229, 56, 53]
         }
     });
-    let seed = dominant_color(&bytes).unwrap();
+    let seed = dominant_color(&chromatic).unwrap();
     assert_eq!(seed.to_hex(), "#e53835");
     let scheme = ColorScheme::generate(seed, ThemeVariant::Vibrant, true);
     assert_eq!(scheme.to_map().len(), 31);
     assert_ne!(scheme.primary, scheme.surface);
-}
 
-#[test]
-fn monochrome_wallpaper_still_has_deterministic_seed() {
-    let bytes = png(|x, y| {
+    let monochrome = png(|x, y| {
         if (x + y) % 5 == 0 {
             [245, 245, 245]
         } else {
             [32, 32, 32]
         }
     });
-    let seed = dominant_color(&bytes).unwrap();
-    assert_eq!(seed.to_hex(), "#202020");
+    assert_eq!(dominant_color(&monochrome).unwrap().to_hex(), "#202020");
 }

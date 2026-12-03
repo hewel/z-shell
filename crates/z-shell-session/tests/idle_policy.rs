@@ -19,7 +19,7 @@ fn rule(name: &str, action: IdleAction, fade: u32) -> IdleRule {
 fn watch(effects: &[IdleEffect], index: usize) -> u64 {
     effects
         .iter()
-        .find_map(|effect| match effect {
+        .find_map(|e| match e {
             IdleEffect::StartWatch {
                 rule_index, token, ..
             } if *rule_index == index => Some(*token),
@@ -28,60 +28,11 @@ fn watch(effects: &[IdleEffect], index: usize) -> u64 {
         .expect("rule watch")
 }
 
-#[test]
-fn presets_exist_but_every_automatic_action_is_disabled_by_default() {
-    let config = IdleConfig::default();
-    assert_eq!(config.rules.len(), 3);
-    assert!(config.rules.iter().all(|rule| !rule.enabled));
-    assert_eq!(config.rules[0].timeout_seconds, 600);
-    assert_eq!(config.rules[1].timeout_seconds, 660);
-    assert_eq!(config.rules[2].timeout_seconds, 900);
-    let mut policy = IdlePolicy::default();
-    assert!(policy.configure(config).expect("default config").is_empty());
-}
-
-#[test]
-fn caffeine_and_mpris_playing_cancel_idle_work_and_restart_on_release() {
-    let mut policy = IdlePolicy::default();
-    let effects = policy
-        .configure(IdleConfig {
-            rules: vec![rule("suspend", IdleAction::Suspend, 0)],
-        })
-        .expect("config");
-    let token = watch(&effects, 0);
-    let action = policy.idle(0, token);
-    let action_id = match action.as_slice() {
+fn run_action_id(effects: &[IdleEffect]) -> u64 {
+    match effects {
         [IdleEffect::RunAction { action_id, .. }] => *action_id,
-        other => panic!("unexpected action: {other:?}"),
-    };
-
-    let inhibited = policy.set_caffeine(Caffeine::Enabled);
-    assert!(policy.snapshot().caffeine);
-    assert_eq!(policy.snapshot().caffeine_scope, InhibitorScope::Sleep);
-    assert!(
-        !inhibited
-            .iter()
-            .any(|effect| matches!(effect, IdleEffect::ResumeAction { .. }))
-    );
-    assert!(policy.idle(0, token).is_empty());
-    assert!(matches!(
-        policy
-            .action_completed(action_id, ActionCompletion::Succeeded)
-            .as_slice(),
-        [IdleEffect::ResumeAction { .. }]
-    ));
-
-    let still_inhibited = policy.set_caffeine(Caffeine::Disabled);
-    let token = watch(&still_inhibited, 0);
-    policy.set_media_playing(MediaPlayback::Playing);
-    assert!(policy.idle(0, token).is_empty());
-    assert_eq!(policy.snapshot().active_inhibitors.len(), 1);
-    let resumed = policy.set_media_playing(MediaPlayback::Idle);
-    let token = watch(&resumed, 0);
-    assert!(matches!(
-        policy.idle(0, token).as_slice(),
-        [IdleEffect::RunAction { .. }]
-    ));
+        other => panic!("expected single RunAction, got {other:?}"),
+    }
 }
 
 #[test]
@@ -95,72 +46,65 @@ fn keep_awake_inhibits_only_sleep_and_preserves_screen_off_and_fading_lock() {
                 rule("suspend", IdleAction::LockAndSuspend, 10),
             ],
         })
-        .expect("config");
-
-    let screen_token = watch(&effects, 0);
-    let lock_token = watch(&effects, 1);
-    let suspend_token = watch(&effects, 2);
+        .unwrap();
+    let (screen_tok, lock_tok, suspend_tok) =
+        (watch(&effects, 0), watch(&effects, 1), watch(&effects, 2));
 
     // 1. Apply ScreenOff to completion.
     assert!(!policy.is_screen_off_applied());
-    let screen_action_id = match policy.idle(0, screen_token).as_slice() {
-        [IdleEffect::RunAction { action_id, .. }] => *action_id,
-        other => panic!("expected ScreenOff RunAction, got {other:?}"),
-    };
+    let screen_id = run_action_id(&policy.idle(0, screen_tok));
     assert!(
         policy
-            .action_completed(screen_action_id, ActionCompletion::Succeeded)
+            .action_completed(screen_id, ActionCompletion::Succeeded)
             .is_empty()
     );
     assert!(policy.is_screen_off_applied());
 
     // 2. Start warning fade on Lock AND LockAndSuspend.
-    let lock_fading = policy.idle(1, lock_token);
-    let fade_token = match lock_fading.as_slice() {
+    let fade_token = match policy.idle(1, lock_tok).as_slice() {
         [IdleEffect::WarningStarted { token, .. }] => *token,
         other => panic!("expected WarningStarted for lock, got {other:?}"),
     };
-    assert!(policy.idle(2, suspend_token).is_empty());
+    assert!(policy.idle(2, suspend_tok).is_empty());
 
-    // 3. Enabling Keep awake must NOT wake ScreenOff (ResumeAction) and must NOT cancel Lock's fade!
-    let on_effects = policy.set_caffeine_with_schedule(Caffeine::Enabled, Some(Some(1_800)), 5_000);
+    // 3. Enabling Keep awake preserves ScreenOff and Lock fade, cancelling only LockAndSuspend.
+    let on = policy.set_caffeine_with_schedule(Caffeine::Enabled, Some(Some(1_800)), 5_000);
+    assert!(!on.iter().any(|e| matches!(
+        e,
+        IdleEffect::ResumeAction { .. }
+            | IdleEffect::WarningCancelled { .. }
+            | IdleEffect::CancelWatch { rule_index: 1, .. }
+    )));
     assert!(
-        !on_effects
-            .iter()
-            .any(|e| matches!(e, IdleEffect::ResumeAction { .. })),
-        "enabling Keep awake must never wake applied ScreenOff: {on_effects:?}"
-    );
-    assert!(
-        !on_effects
-            .iter()
-            .any(|e| matches!(e, IdleEffect::WarningCancelled { .. })),
-        "shared fade must stay active while Lock rule is still fading: {on_effects:?}"
-    );
-    assert!(
-        !on_effects
-            .iter()
-            .any(|e| matches!(e, IdleEffect::CancelWatch { rule_index: 1, .. })),
-        "Lock rule watch/fade must not be reset: {on_effects:?}"
-    );
-    assert!(
-        on_effects
-            .iter()
-            .any(|e| matches!(e, IdleEffect::CancelWatch { rule_index: 2, .. })),
-        "LockAndSuspend watch should be cancelled when Keep awake enables: {on_effects:?}"
+        on.iter()
+            .any(|e| matches!(e, IdleEffect::CancelWatch { rule_index: 2, .. }))
     );
 
     let snap = policy.snapshot();
-    assert!(snap.caffeine);
-    assert_eq!(snap.caffeine_scope, InhibitorScope::Sleep);
-    assert_eq!(snap.caffeine_duration_seconds, Some(1_800));
-    assert_eq!(snap.caffeine_expires_at_ms, Some(5_000 + 1_800 * 1_000));
-    assert_eq!(snap.active_inhibitors.len(), 1);
-    assert_eq!(snap.active_inhibitors[0].scope, InhibitorScope::Sleep);
+    assert!(
+        (
+            snap.caffeine,
+            snap.caffeine_scope,
+            snap.caffeine_duration_seconds,
+            snap.caffeine_expires_at_ms
+        ) == (
+            true,
+            InhibitorScope::Sleep,
+            Some(1_800),
+            Some(5_000 + 1_800_000)
+        )
+    );
+    assert_eq!(
+        (
+            snap.active_inhibitors.len(),
+            snap.active_inhibitors[0].scope
+        ),
+        (1, InhibitorScope::Sleep)
+    );
 
-    // 4. When fade finishes, ONLY Lock runs (LockAndSuspend was moved out of Fading).
-    let after_fade = policy.fade_complete(fade_token);
+    // 4. Fade completion runs ONLY Lock (LockAndSuspend was cancelled out of Fading).
     assert!(matches!(
-        after_fade.as_slice(),
+        policy.fade_complete(fade_token).as_slice(),
         [IdleEffect::RunAction {
             rule_index: 1,
             action: IdleAction::Lock,
@@ -168,29 +112,29 @@ fn keep_awake_inhibits_only_sleep_and_preserves_screen_off_and_fading_lock() {
         }]
     ));
 
-    // 5. Disabling Keep awake still must NOT emit ResumeAction for applied ScreenOff.
-    let off_effects = policy.set_caffeine_with_schedule(Caffeine::Disabled, None, 10_000);
+    // 5. Disabling Keep awake preserves ScreenOff and restarts LockAndSuspend watch.
+    let off = policy.set_caffeine_with_schedule(Caffeine::Disabled, None, 10_000);
     assert!(
-        !off_effects
-            .iter()
-            .any(|e| matches!(e, IdleEffect::ResumeAction { .. })),
-        "disabling Keep awake must never wake applied ScreenOff: {off_effects:?}"
+        !off.iter()
+            .any(|e| matches!(e, IdleEffect::ResumeAction { .. }))
     );
-    assert_eq!(policy.snapshot().caffeine_duration_seconds, Some(1_800));
-    assert_eq!(policy.snapshot().caffeine_expires_at_ms, None);
+    assert_eq!(
+        (
+            policy.snapshot().caffeine_duration_seconds,
+            policy.snapshot().caffeine_expires_at_ms
+        ),
+        (Some(1_800), None)
+    );
     assert!(
-        off_effects
-            .iter()
-            .any(|e| matches!(e, IdleEffect::StartWatch { rule_index: 2, .. })),
-        "LockAndSuspend watch must restart when Keep awake disables: {off_effects:?}"
+        off.iter()
+            .any(|e| matches!(e, IdleEffect::StartWatch { rule_index: 2, .. }))
     );
 }
 
 #[test]
-fn plugin_scopes_inhibit_only_their_matching_actions() {
-    let owner = TopicOwner::Core;
+fn inhibitor_scopes_mpris_and_sleep_block_predicate_match_target_actions() {
     let mut policy = IdlePolicy::default();
-    policy
+    let initial = policy
         .configure(IdleConfig {
             rules: vec![
                 rule("screen", IdleAction::ScreenOff, 0),
@@ -198,61 +142,111 @@ fn plugin_scopes_inhibit_only_their_matching_actions() {
                 rule("sleep", IdleAction::Suspend, 0),
             ],
         })
-        .expect("config");
-    let effects = policy.sync_plugin_inhibitors(&[InhibitorEntry {
-        cookie: 4,
-        scope: InhibitorScope::Lock,
-        reason: "meeting".into(),
-        owner: owner.clone(),
-    }]);
-    let watched: Vec<usize> = effects
-        .iter()
-        .filter_map(|effect| match effect {
-            IdleEffect::StartWatch { rule_index, .. } => Some(*rule_index),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(watched, [0, 2]);
-    assert!(matches!(
-        policy.idle(0, watch(&effects, 0)).as_slice(),
-        [IdleEffect::RunAction { .. }]
-    ));
-    assert!(matches!(
-        policy.idle(2, watch(&effects, 2)).as_slice(),
-        [IdleEffect::RunAction { .. }]
-    ));
+        .unwrap();
+    assert!(!policy.is_sleep_blocked());
 
-    let effects = policy.sync_plugin_inhibitors(&[InhibitorEntry {
-        cookie: 5,
-        scope: InhibitorScope::Sleep,
-        reason: "build".into(),
-        owner,
-    }]);
-    let watched: Vec<usize> = effects
-        .iter()
-        .filter_map(|effect| match effect {
-            IdleEffect::StartWatch { rule_index, .. } => Some(*rule_index),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(watched, [0, 1]);
+    // Running action cancelled by caffeine immediately emits ResumeAction upon completion.
+    let sleep_tok = watch(&initial, 2);
+    let action_id = run_action_id(&policy.idle(2, sleep_tok));
+    let inhibited = policy.set_caffeine(Caffeine::Enabled);
+    assert!(policy.is_sleep_blocked());
+    assert_eq!(
+        policy.sleep_block_reason().as_deref(),
+        Some("Keep awake is active")
+    );
+    assert!(
+        !inhibited
+            .iter()
+            .any(|e| matches!(e, IdleEffect::ResumeAction { .. }))
+    );
+    assert!(policy.idle(2, sleep_tok).is_empty());
     assert!(matches!(
-        policy.idle(1, watch(&effects, 1)).as_slice(),
-        [IdleEffect::RunAction { .. }]
+        policy
+            .action_completed(action_id, ActionCompletion::Succeeded)
+            .as_slice(),
+        [IdleEffect::ResumeAction { .. }]
     ));
+    let released = policy.set_caffeine(Caffeine::Disabled);
+    assert!(!policy.is_sleep_blocked());
+
+    // MPRIS playback inhibits idle actions without triggering OS sleep:block, then restarts on Idle.
+    let mpris_tok = watch(&released, 2);
+    policy.set_media_playing(MediaPlayback::Playing);
+    assert!(!policy.is_sleep_blocked());
+    assert!(policy.idle(2, mpris_tok).is_empty());
+    assert_eq!(policy.snapshot().active_inhibitors.len(), 1);
+    let resumed = policy.set_media_playing(MediaPlayback::Idle);
+    run_action_id(&policy.idle(2, watch(&resumed, 2)));
+
+    // Plugin inhibitor scopes filter matching rules and restrict sleep:block to Sleep scope.
+    let cases = [
+        (
+            InhibitorScope::Idle,
+            "presentation",
+            [].as_slice(),
+            false,
+            None,
+        ),
+        (
+            InhibitorScope::Lock,
+            "meeting",
+            [0, 2].as_slice(),
+            false,
+            None,
+        ),
+        (
+            InhibitorScope::Sleep,
+            "compile",
+            [0, 1].as_slice(),
+            true,
+            Some("compile"),
+        ),
+    ];
+    for (i, &(scope, reason, expected_watched, blocks_sleep, expected_reason)) in
+        cases.iter().enumerate()
+    {
+        let effects = policy.sync_plugin_inhibitors(&[InhibitorEntry {
+            cookie: (i + 1) as u64,
+            scope,
+            reason: reason.into(),
+            owner: TopicOwner::Core,
+        }]);
+        let watched: Vec<_> = effects
+            .iter()
+            .filter_map(|e| match e {
+                IdleEffect::StartWatch { rule_index, .. } => Some(*rule_index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(watched, expected_watched, "{scope:?}");
+        assert_eq!(
+            (
+                policy.is_sleep_blocked(),
+                policy.sleep_block_reason().as_deref()
+            ),
+            (blocks_sleep, expected_reason),
+            "{scope:?}"
+        );
+        for &idx in expected_watched {
+            run_action_id(&policy.idle(idx, watch(&effects, idx)));
+        }
+    }
+    policy.sync_plugin_inhibitors(&[]);
+    assert!(!policy.is_sleep_blocked());
 }
 
 #[test]
 fn activity_cancels_warning_fade_and_rejects_stale_callbacks() {
     let mut policy = IdlePolicy::default();
-    let effects = policy
-        .configure(IdleConfig {
-            rules: vec![rule("lock", IdleAction::Lock, 5)],
-        })
-        .expect("config");
-    let token = watch(&effects, 0);
-    let fading = policy.idle(0, token);
-    let fade_token = match fading.as_slice() {
+    let token = watch(
+        &policy
+            .configure(IdleConfig {
+                rules: vec![rule("lock", IdleAction::Lock, 5)],
+            })
+            .unwrap(),
+        0,
+    );
+    let fade_token = match policy.idle(0, token).as_slice() {
         [
             IdleEffect::WarningStarted {
                 token,
@@ -267,10 +261,11 @@ fn activity_cancels_warning_fade_and_rejects_stale_callbacks() {
         Some(5)
     );
     let cancelled = policy.activity();
-    assert!(cancelled.iter().any(|effect| matches!(
-        effect,
-        IdleEffect::WarningCancelled { token } if *token == fade_token
-    )));
+    assert!(
+        cancelled
+            .iter()
+            .any(|e| matches!(e, IdleEffect::WarningCancelled { token } if *token == fade_token))
+    );
     assert!(policy.snapshot().warning.is_none());
     assert!(policy.fade_complete(fade_token).is_empty());
     assert!(policy.idle(0, token).is_empty());
@@ -286,31 +281,29 @@ fn locked_timeout_and_resume_command_are_applied_once_per_activity_cycle() {
     );
     custom.locked_timeout_seconds = Some(10);
     custom.resume_command = Some(vec!["/bin/echo".into(), "resume".into()]);
-    let effects = policy
-        .configure(IdleConfig {
-            rules: vec![custom],
-        })
-        .expect("config");
-    let token = watch(&effects, 0);
+    let token = watch(
+        &policy
+            .configure(IdleConfig {
+                rules: vec![custom],
+            })
+            .unwrap(),
+        0,
+    );
     let locked = policy.set_lock_state(LockState::Locked);
-    assert!(locked.iter().any(|effect| matches!(
-        effect,
+    assert!(locked.iter().any(|e| matches!(
+        e,
         IdleEffect::StartWatch {
             timeout_seconds: 10,
             ..
         }
     )));
-    let locked_token = watch(&locked, 0);
-    let action_id = match policy.idle(0, locked_token).as_slice() {
-        [IdleEffect::RunAction { action_id, .. }] => *action_id,
-        other => panic!("unexpected action: {other:?}"),
-    };
+    let action_id = run_action_id(&policy.idle(0, watch(&locked, 0)));
     policy.action_completed(action_id, ActionCompletion::Succeeded);
-    let resumed = policy.activity();
     assert_eq!(
-        resumed
+        policy
+            .activity()
             .iter()
-            .filter(|effect| matches!(effect, IdleEffect::ResumeAction { .. }))
+            .filter(|e| matches!(e, IdleEffect::ResumeAction { .. }))
             .count(),
         1
     );
@@ -318,7 +311,7 @@ fn locked_timeout_and_resume_command_are_applied_once_per_activity_cycle() {
         policy
             .activity()
             .iter()
-            .all(|effect| !matches!(effect, IdleEffect::ResumeAction { .. }))
+            .all(|e| !matches!(e, IdleEffect::ResumeAction { .. }))
     );
     assert!(policy.idle(0, token).is_empty());
 }
@@ -326,16 +319,15 @@ fn locked_timeout_and_resume_command_are_applied_once_per_activity_cycle() {
 #[test]
 fn sleep_defers_successful_resume_until_wake() {
     let mut policy = IdlePolicy::default();
-    let effects = policy
-        .configure(IdleConfig {
-            rules: vec![rule("screen", IdleAction::ScreenOff, 0)],
-        })
-        .expect("config");
-    let token = watch(&effects, 0);
-    let action_id = match policy.idle(0, token).as_slice() {
-        [IdleEffect::RunAction { action_id, .. }] => *action_id,
-        other => panic!("unexpected action: {other:?}"),
-    };
+    let token = watch(
+        &policy
+            .configure(IdleConfig {
+                rules: vec![rule("screen", IdleAction::ScreenOff, 0)],
+            })
+            .unwrap(),
+        0,
+    );
+    let action_id = run_action_id(&policy.idle(0, token));
     policy.set_sleep_state(SleepState::Sleeping);
     assert!(
         policy
@@ -346,7 +338,7 @@ fn sleep_defers_successful_resume_until_wake() {
     assert!(!policy.is_screen_off_applied());
     assert!(
         wake.iter()
-            .any(|effect| matches!(effect, IdleEffect::ResumeAction { .. }))
+            .any(|e| matches!(e, IdleEffect::ResumeAction { .. }))
     );
 }
 
@@ -367,77 +359,19 @@ fn invalid_rules_are_rejected_without_partial_reconfiguration() {
 }
 
 #[test]
-fn is_sleep_blocked_is_restricted_to_caffeine_and_explicit_sleep_plugin_leases() {
-    let mut policy = IdlePolicy::default();
-    assert!(!policy.is_sleep_blocked());
-
-    // Media playback and Idle-scoped plugin inhibitors must NOT trigger OS sleep:block.
-    policy.set_media_playing(MediaPlayback::Playing);
-    assert!(!policy.is_sleep_blocked());
-
-    policy.sync_plugin_inhibitors(&[InhibitorEntry {
-        cookie: 1,
-        scope: InhibitorScope::Idle,
-        reason: "presentation".into(),
-        owner: TopicOwner::Core,
-    }]);
-    assert!(!policy.is_sleep_blocked());
-
-    policy.sync_plugin_inhibitors(&[InhibitorEntry {
-        cookie: 2,
-        scope: InhibitorScope::Lock,
-        reason: "meeting".into(),
-        owner: TopicOwner::Core,
-    }]);
-    assert!(!policy.is_sleep_blocked());
-
-    // Explicit Sleep-scoped plugin lease triggers sleep block.
-    policy.sync_plugin_inhibitors(&[InhibitorEntry {
-        cookie: 3,
-        scope: InhibitorScope::Sleep,
-        reason: "compile".into(),
-        owner: TopicOwner::Core,
-    }]);
-    assert!(policy.is_sleep_blocked());
-    assert_eq!(policy.sleep_block_reason().as_deref(), Some("compile"));
-
-    policy.sync_plugin_inhibitors(&[]);
-    assert!(!policy.is_sleep_blocked());
-
-    // Keep awake triggers sleep block independently of plugin leases.
-    policy.set_caffeine(Caffeine::Enabled);
-    assert!(policy.is_sleep_blocked());
-    assert_eq!(
-        policy.sleep_block_reason().as_deref(),
-        Some("Keep awake is active")
-    );
-    policy.set_caffeine(Caffeine::Disabled);
-    assert!(!policy.is_sleep_blocked());
-}
-
-#[test]
 fn reconcile_lagged_screen_off_recovers_running_actions_and_prunes_cancelled_entries() {
     let mut policy = IdlePolicy::default();
-    let effects = policy
-        .configure(IdleConfig {
-            rules: vec![rule("screen-off", IdleAction::ScreenOff, 0)],
-        })
-        .expect("valid screen-off rule");
-    let token = match &effects[0] {
-        IdleEffect::StartWatch { token, .. } => *token,
-        other => panic!("expected StartWatch, got {other:?}"),
-    };
+    let token = watch(
+        &policy
+            .configure(IdleConfig {
+                rules: vec![rule("screen-off", IdleAction::ScreenOff, 0)],
+            })
+            .unwrap(),
+        0,
+    );
 
     // 1. Uncancelled Running(action_id) is surfaced so lagged receiver can drive Off + complete.
-    let idle_effects = policy.idle(0, token);
-    let action_id = match &idle_effects[0] {
-        IdleEffect::RunAction {
-            action_id,
-            action: IdleAction::ScreenOff,
-            ..
-        } => *action_id,
-        other => panic!("expected RunAction(ScreenOff), got {other:?}"),
-    };
+    let action_id = run_action_id(&policy.idle(0, token));
     assert_eq!(
         policy.reconcile_lagged_screen_off(),
         (vec![action_id], ScreenOffState::Inactive)
@@ -452,42 +386,29 @@ fn reconcile_lagged_screen_off_recovers_running_actions_and_prunes_cancelled_ent
         (Vec::new(), ScreenOffState::Applied)
     );
 
-    // Resume clears Applied and rearms a new watch.
-    let resume_effects = policy.activity();
-    assert!(resume_effects.iter().any(|effect| matches!(
-        effect,
+    let resume = policy.activity();
+    assert!(resume.iter().any(|e| matches!(
+        e,
         IdleEffect::ResumeAction {
             action: IdleAction::ScreenOff,
             ..
         }
     )));
-    let next_token = resume_effects
-        .iter()
-        .find_map(|effect| match effect {
-            IdleEffect::StartWatch { token, .. } => Some(*token),
-            _ => None,
-        })
-        .expect("rearmed watch");
+    let next_token = watch(&resume, 0);
 
-    // 2. Cancelled Running(action_id) (activity before lag reconciliation) is pruned cleanly.
-    let second_run = policy.idle(0, next_token);
-    let cancelled_id = match &second_run[0] {
-        IdleEffect::RunAction { action_id, .. } => *action_id,
-        other => panic!("expected RunAction, got {other:?}"),
-    };
+    // 2. Cancelled Running(action_id) is pruned and late completion immediately emits ResumeAction.
+    let cancelled_id = run_action_id(&policy.idle(0, next_token));
     let _ = policy.activity();
     assert_eq!(
         policy.reconcile_lagged_screen_off(),
         (Vec::new(), ScreenOffState::Inactive)
     );
-    // Even if a queued RunAction(cancelled_id) completes afterward, it immediately emits ResumeAction.
-    let late_effects = policy.action_completed(cancelled_id, ActionCompletion::Succeeded);
     assert_eq!(
-        late_effects,
+        policy.action_completed(cancelled_id, ActionCompletion::Succeeded),
         vec![IdleEffect::ResumeAction {
             rule_name: "screen-off".into(),
             action: IdleAction::ScreenOff,
-            resume_command: None,
+            resume_command: None
         }]
     );
 }

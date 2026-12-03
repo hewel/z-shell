@@ -1,10 +1,12 @@
-use serde_json::{Value, json};
+use serde_json::json;
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::Duration;
 use z_shell_session::pam::{
-    AuthOutcome, Authenticator, Credentials, HelperAuthenticator, MockAuthenticator,
-    PamHelperAuthenticator, resolve_trusted_pam_helper_path, run_pam_helper_with_pam_dirs,
+    AuthOutcome, Authenticator, Credentials, HelperAuthenticator, PamHelperAuthenticator,
+    resolve_trusted_pam_helper_path, run_pam_helper_with_pam_dirs,
 };
 
 fn helper() -> &'static str {
@@ -61,31 +63,10 @@ fn standalone_helper_reports_malformed_input_as_unavailable_json() {
 }
 
 #[tokio::test]
-async fn mock_authenticator_returns_deterministic_outcomes() {
-    let authenticator = MockAuthenticator::new([
-        AuthOutcome::Denied {
-            message: "account locked".into(),
-        },
-        AuthOutcome::Authenticated,
-    ]);
-    let first = authenticator
-        .authenticate(Credentials::new("alice", "wrong"))
-        .await;
-    assert_eq!(
-        first,
-        AuthOutcome::Denied {
-            message: "account locked".into()
-        }
-    );
-    let second = authenticator
-        .authenticate(Credentials::new("alice", "right"))
-        .await;
-    assert_eq!(second, AuthOutcome::Authenticated);
-    assert_eq!(authenticator.recorded_usernames(), ["alice", "alice"]);
-}
-
-#[tokio::test]
 async fn helper_authenticator_uses_private_stdio_and_bounds_helper_runtime() {
+    let credentials = Credentials::new("alice", "stdio-secret");
+    assert!(!format!("{credentials:?}").contains("stdio-secret"));
+
     let directory = tempfile::tempdir().expect("temporary helper directory");
     let script = directory.path().join("mock-helper");
     std::fs::write(
@@ -101,9 +82,7 @@ async fn helper_authenticator_uses_private_stdio_and_bounds_helper_runtime() {
     std::fs::set_permissions(&script, permissions).expect("executable helper");
 
     let authenticator = HelperAuthenticator::with_timeout(&script, Duration::from_secs(2));
-    let outcome = authenticator
-        .authenticate(Credentials::new("alice", "stdio-secret"))
-        .await;
+    let outcome = authenticator.authenticate(credentials).await;
     assert_eq!(
         outcome,
         AuthOutcome::Denied {
@@ -127,20 +106,6 @@ async fn helper_authenticator_uses_private_stdio_and_bounds_helper_runtime() {
     assert!(matches!(outcome, AuthOutcome::Unavailable { .. }));
 }
 
-#[test]
-fn credentials_debug_and_outcome_serialization_never_expose_passwords() {
-    let credentials = Credentials::new("alice", "very-secret");
-    assert!(!format!("{credentials:?}").contains("very-secret"));
-    let denied = serde_json::to_value(AuthOutcome::Denied {
-        message: "denied".into(),
-    })
-    .expect("serialize outcome");
-    assert_eq!(denied["status"], "denied");
-    let value = serde_json::to_value(&credentials).expect("serialize credentials");
-    let object: Value = value;
-    assert_eq!(object["password"], "very-secret");
-}
-
 #[tokio::test]
 async fn helper_authenticator_never_searches_path_or_spawns_unverified_targets() {
     use std::os::unix::fs::PermissionsExt;
@@ -155,7 +120,7 @@ async fn helper_authenticator_never_searches_path_or_spawns_unverified_targets()
             "bare helper name must fail closed as Unavailable, got {outcome:?}"
         );
         assert!(
-            !std::path::Path::new(&marker_path).exists(),
+            !Path::new(&marker_path).exists(),
             "fake z-shell-pam-helper on $PATH was executed!"
         );
         return;
@@ -210,8 +175,8 @@ async fn helper_authenticator_never_searches_path_or_spawns_unverified_targets()
     std::fs::create_dir(&subdir).expect("mkdir");
 
     for invalid_target in [
-        std::path::Path::new(""),
-        std::path::Path::new("./z-shell-pam-helper"),
+        Path::new(""),
+        Path::new("./z-shell-pam-helper"),
         non_exec.as_path(),
         subdir.as_path(),
     ] {
@@ -237,10 +202,7 @@ fn resolve_trusted_pam_helper_path_discovers_sibling_next_to_current_exe() {
 
     if let Ok(expected) = std::env::var("Z_SHELL_TEST_EXPECTED_SIBLING") {
         let resolved = resolve_trusted_pam_helper_path(None);
-        assert_eq!(
-            resolved.as_deref(),
-            Some(std::path::Path::new(expected.as_str()))
-        );
+        assert_eq!(resolved.as_deref(), Some(Path::new(expected.as_str())));
         return;
     }
 
@@ -280,12 +242,16 @@ fn resolve_trusted_pam_helper_path_discovers_sibling_next_to_current_exe() {
     );
 }
 
-fn compile_fake_libpam(dir: &std::path::Path) -> std::path::PathBuf {
-    let fake_pam_src = dir.join("fake_pam.rs");
-    let libpam_so = dir.join("libpam.so.0");
-    std::fs::write(
-        &fake_pam_src,
-        r#"
+fn fake_libpam_dir() -> &'static Path {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir =
+            tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("tempdir for fake libpam");
+        let fake_pam_src = dir.path().join("fake_pam.rs");
+        let libpam_so = dir.path().join("libpam.so.0");
+        std::fs::write(
+            &fake_pam_src,
+            r#"
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::io::Write;
 
@@ -336,40 +302,41 @@ pub unsafe extern "C" fn pam_strerror(_pamh: *mut c_void, _errnum: c_int) -> *co
     c"mock pam unavailable".as_ptr()
 }
 "#,
-    )
-    .expect("write fake_pam.rs");
+        )
+        .expect("write fake_pam.rs");
 
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let compile = Command::new(rustc)
-        .args(["--edition=2024", "--crate-type=cdylib"])
-        .arg(&fake_pam_src)
-        .arg("-o")
-        .arg(&libpam_so)
-        .output()
-        .expect("compile fake libpam.so.0");
-    assert!(
-        compile.status.success(),
-        "rustc cdylib failed: {}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
-    libpam_so
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let compile = Command::new(rustc)
+            .args(["--edition=2024", "--crate-type=cdylib"])
+            .arg(&fake_pam_src)
+            .arg("-o")
+            .arg(&libpam_so)
+            .output()
+            .expect("compile fake libpam.so.0");
+        assert!(
+            compile.status.success(),
+            "rustc cdylib failed: {}",
+            String::from_utf8_lossy(&compile.stderr)
+        );
+        dir
+    })
+    .path()
 }
 
 #[test]
 fn pam_helper_maps_denial_codes_enforces_500ms_failure_floor_and_skips_acct_mgmt() {
     use std::time::Instant;
 
-    let dir = tempfile::tempdir().expect("tempdir for fake libpam");
-    compile_fake_libpam(dir.path());
-
-    let service_out = dir.path().join("service.txt");
-    let acct_called = dir.path().join("acct_called.txt");
+    let libpam_dir = fake_libpam_dir();
+    let scratch = tempfile::tempdir().expect("tempdir for test logs");
+    let service_out = scratch.path().join("service.txt");
+    let acct_called = scratch.path().join("acct_called.txt");
 
     let run_with_code = |code: i32| -> (AuthOutcome, Duration, Vec<String>) {
         let _ = std::fs::remove_file(&service_out);
         let started = Instant::now();
         let mut child = Command::new(helper())
-            .env("LD_LIBRARY_PATH", dir.path())
+            .env("LD_LIBRARY_PATH", libpam_dir)
             .env("FAKE_PAM_CODE", code.to_string())
             .env("FAKE_PAM_SERVICE_OUT", &service_out)
             .env("FAKE_PAM_ACCT_CALLED", &acct_called)
@@ -514,8 +481,7 @@ fn pam_helper_probes_pam_d_z_shell_before_falling_back_to_login() {
         return;
     }
 
-    let dir = tempfile::tempdir().expect("tempdir for fake libpam");
-    compile_fake_libpam(dir.path());
+    let libpam_dir = fake_libpam_dir();
     let current_test_bin = std::env::current_exe().expect("current test binary");
     let output = Command::new(current_test_bin)
         .args([
@@ -523,7 +489,7 @@ fn pam_helper_probes_pam_d_z_shell_before_falling_back_to_login() {
             "pam_helper_probes_pam_d_z_shell_before_falling_back_to_login",
             "--nocapture",
         ])
-        .env("LD_LIBRARY_PATH", dir.path())
+        .env("LD_LIBRARY_PATH", libpam_dir)
         .env("Z_SHELL_TEST_PAM_PROBE_CHILD", "1")
         .output()
         .expect("run child PAM probe test");

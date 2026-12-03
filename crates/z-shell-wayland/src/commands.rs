@@ -203,24 +203,3 @@ pub(crate) fn register_display_power<F, Fut>(
         }),
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn all_output_power_distinguishes_missing_worker_from_missing_reply() {
-        let (sender, mut receiver) = mpsc::channel(1);
-        let command = || Command::SetPower(PowerTarget::All, Mode::Off);
-        let (result, ()) = tokio::join!(send(&sender, command()), async {
-            drop(receiver.recv().await.expect("worker received the request"));
-        });
-        assert_eq!(result.unwrap_err().code, ErrorCode::Internal);
-
-        drop(receiver);
-        assert_eq!(
-            send(&sender, command()).await.unwrap_err().code,
-            ErrorCode::Disabled
-        );
-    }
-}

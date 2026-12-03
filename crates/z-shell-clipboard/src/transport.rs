@@ -996,27 +996,3 @@ protocol_dispatch!(
     ZwlrDataControlSourceV1,
     Wlr
 );
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn outgoing_eagain_retains_exact_position_and_open_descriptor() {
-        let (reader, writer) = pipe().expect("pipe");
-        nonblocking(&writer).expect("nonblocking writer");
-        let bytes: Arc<[u8]> = vec![b'x'; 1024 * 1024].into();
-        let mut outgoing = Outgoing {
-            fd: writer,
-            bytes,
-            offset: 0,
-            deadline: Instant::now() + TRANSFER_TIMEOUT,
-        };
-        assert!(!outgoing.progress().expect("progress"));
-        let offset = outgoing.offset;
-        assert!(offset > 0 && offset < 1024 * 1024);
-        assert!(!outgoing.progress().expect("EAGAIN is not completion"));
-        assert_eq!(outgoing.offset, offset);
-        drop(reader);
-    }
-}

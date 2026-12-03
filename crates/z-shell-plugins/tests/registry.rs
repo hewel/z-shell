@@ -1,315 +1,359 @@
-use serde_json::Value;
-use std::fs;
+use flate2::{Compression, write::GzEncoder};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use tar::{Builder, Header};
 use tempfile::tempdir;
-use z_shell_config::ShellPaths;
-use z_shell_plugins::registry::{OfflinePolicy, PluginManager};
+use z_shell_config::{ConfigStore, PluginSourceKind, PluginSourceSettings, ShellPaths};
+use z_shell_plugins::bundle::bundle_dir_for;
+use z_shell_plugins::catalog::{CatalogStore, ResolvedCatalogRelease, catalog_cache_paths};
+use z_shell_plugins::digest::content_digest;
+use z_shell_plugins::registry::{
+    OfflinePolicy, PluginError, PluginManager, RemoveSettingsPolicy, ResolvedFrom, StagedUpgrade,
+    UpgradeApprovalMode,
+};
+use z_shell_protocol::PluginId;
 
-fn manifest(root: &Path, commands: &str) {
-    fs::write(
-        root.join("plugin.toml"),
-        format!(
-            r#"id = "demo/hello"
-name = "Hello"
-version = "1.0.0"
-plugin_api = 1
-[host_capabilities]
-commands = [{commands}]
-[[service]]
-id = "worker"
-entry = "worker.ts"
-title = "Worker"
-[[setting]]
-key = "token"
-type = "string"
-default = "not-for-the-bus"
-secret = true
-"#
-        ),
-    )
+struct Fx {
+    paths: ShellPaths,
+    mgr: PluginManager,
+    cat: CatalogStore,
+}
+
+impl Fx {
+    fn new(r: &Path) -> Self {
+        let paths = ShellPaths::from_roots(
+            r.join("config"),
+            r.join("state"),
+            r.join("run"),
+            r.join("run/bus.sock"),
+        )
+        .with_cache_dir(r.join("cache"));
+        Self {
+            mgr: PluginManager::new(paths.clone()),
+            cat: CatalogStore::new(paths.clone()),
+            paths,
+        }
+    }
+    fn resolve(
+        &self,
+        srcs: &[PluginSourceSettings],
+        id: &PluginId,
+        ver: Option<&str>,
+        src: &str,
+        pol: OfflinePolicy,
+    ) -> ResolvedCatalogRelease {
+        self.cat
+            .resolve_install(srcs, id, ver, Some(src), pol)
+            .unwrap()
+    }
+    fn commit(
+        &self,
+        stg: &StagedUpgrade,
+        mode: UpgradeApprovalMode,
+    ) -> Result<z_shell_plugins::registry::PluginSummary, PluginError> {
+        self.mgr
+            .commit_upgrade(stg, &stg.from_digest, &stg.to_digest, mode)
+    }
+}
+
+fn write_v1(root: &Path, id: &str, commands: &str, extra: &str) {
+    fs::create_dir_all(root).unwrap();
+    fs::write(root.join("worker.ts"), "export default 0").unwrap();
+    let toml = format!(
+        "id='{id}'\nname='Hello'\nversion='1.0.0'\nplugin_api=1\n\
+         [host_capabilities]\ncommands=[{commands}]\n[[service]]\nid='worker'\nentry='worker.ts'\n\
+         [[setting]]\nkey='token'\ntype='string'\ndefault='not-for-the-bus'\nsecret=true\n{extra}\n"
+    );
+    fs::write(root.join("plugin.toml"), toml).unwrap();
+}
+
+struct V2Art {
+    version: String,
+    digest: String,
+    archive: PathBuf,
+    sha256: String,
+    size: u64,
+}
+
+fn write_v2_bundle(dir: &Path, id: &str, version: &str, commands: &[&str]) -> String {
+    fs::create_dir_all(dir.join("dist/entries")).unwrap();
+    let svc = format!("export default {{ v: {version:?}, setup() {{}} }};\n");
+    let bm = serde_json::to_vec(&json!({
+        "schema_version": 1, "shared_runtime_abi": "1.0",
+        "files": { "dist/entries/service.mjs": format!("sha256:{:x}", Sha256::digest(svc.as_bytes())) }
+    }))
     .unwrap();
+    let cmds = commands
+        .iter()
+        .map(|c| format!("{c:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let cap = if commands.is_empty() {
+        String::new()
+    } else {
+        format!("[host_capabilities]\ncommands=[{cmds}]\n")
+    };
+    let toml = format!(
+        "id='{id}'\nname='Demo'\nversion='{version}'\nplugin_api=2\n\
+         [build]\nmanifest='dist/manifest.build.json'\nshared_runtime_abi='1.0'\n{cap}\
+         [[service]]\nid='service'\nbundle='dist/entries/service.mjs'\n"
+    );
+    fs::write(dir.join("dist/entries/service.mjs"), &svc).unwrap();
+    fs::write(dir.join("dist/manifest.build.json"), &bm).unwrap();
+    fs::write(dir.join("plugin.toml"), &toml).unwrap();
+    content_digest(dir).unwrap()
+}
+
+fn pack_v2(root: &Path, id: &str, version: &str, commands: &[&str]) -> V2Art {
+    let slug = id.replace('/', "_");
+    let stage = root.join(format!("stage-{slug}-{version}"));
+    let digest = write_v2_bundle(&stage, id, version, commands);
+    let archive = root.join(format!("{slug}-{version}.tar.gz"));
+    let mut b = Builder::new(GzEncoder::new(
+        File::create(&archive).unwrap(),
+        Compression::default(),
+    ));
+    for rel in [
+        "plugin.toml",
+        "dist/entries/service.mjs",
+        "dist/manifest.build.json",
+    ] {
+        let data = fs::read(stage.join(rel)).unwrap();
+        let mut h = Header::new_gnu();
+        h.set_size(data.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        b.append_data(&mut h, rel, data.as_slice()).unwrap();
+    }
+    b.into_inner().unwrap().finish().unwrap();
+    let bytes = fs::read(&archive).unwrap();
+    V2Art {
+        version: version.into(),
+        digest,
+        sha256: format!("sha256:{:x}", Sha256::digest(&bytes)),
+        size: bytes.len() as u64,
+        archive,
+    }
+}
+
+fn write_index(
+    dest: &Path,
+    source_id: &str,
+    plugin_id: &str,
+    art: &V2Art,
+    url_override: Option<&str>,
+) {
+    let url = url_override
+        .map(str::to_owned)
+        .unwrap_or_else(|| art.archive.to_string_lossy().into());
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    let doc = json!({
+        "schema_version": 1, "source_id": source_id, "updated_at": "2026-11-26T00:00:00Z",
+        "plugins": [{
+            "id": plugin_id, "name": "Demo", "author": "z-shell", "summary": "Demo",
+            "category": "system", "tags": [], "latest_version": art.version,
+            "releases": [{
+                "version": art.version, "plugin_api": 2, "shared_runtime_abi": "1.0", "content_digest": art.digest,
+                "artifact": { "kind": "archive", "url": url, "archive_sha256": art.sha256, "size_bytes": art.size }
+            }]
+        }]
+    });
+    fs::write(dest, serde_json::to_vec(&doc).unwrap()).unwrap();
+}
+
+fn src_cfg(
+    id: &str,
+    kind: PluginSourceKind,
+    url: &str,
+    seed: Option<PathBuf>,
+    prio: u32,
+) -> PluginSourceSettings {
+    PluginSourceSettings {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        url: url.into(),
+        ref_name: None,
+        index_path: None,
+        local_seed_dir: seed,
+        enabled: true,
+        priority: prio,
+    }
 }
 
 #[test]
-fn display_power_grant_tracks_enable_cycles_and_manifest_reduction() {
+fn path_lifecycle_pins_content_tracks_grants_and_never_restores_revoked_approval() {
     let work = tempdir().unwrap();
-    let state = tempdir().unwrap();
-    let paths = ShellPaths::from_roots(
-        state.path().join("config"),
-        state.path().to_owned(),
-        state.path().join("run"),
-        state.path().join("run/bus.sock"),
-    );
-    let manager = PluginManager::new(paths.clone());
-    let root = work.path();
-    fs::write(root.join("worker.ts"), "export default 0").unwrap();
-    manifest(root, "");
-    let path = root.join("plugin.toml");
-    let reduced = fs::read_to_string(&path).unwrap();
-    fs::write(
-        &path,
-        format!("{reduced}\n[bus_permissions]\ndisplay_power = true\n"),
-    )
-    .unwrap();
+    let fx = Fx::new(work.path());
+    let mgr = &fx.mgr;
 
-    let installed = manager.add_path(root).unwrap();
-    let id = &installed.id;
-    let digest = &installed.content_digest;
-    manager.approve(id).unwrap();
-    manager.enable(id).unwrap();
-    let epoch = manager
-        .display_power_grant_epoch(id, digest)
+    // 1. Empty capabilities still require explicit initial approval before enabling.
+    let empty_root = work.path().join("empty-cap");
+    write_v1(&empty_root, "demo/empty", "", "");
+    let empty_id = mgr.add_path(&empty_root).unwrap().id;
+    assert!(
+        !mgr.audit(&empty_id).unwrap().diff.requires_approval() && mgr.enable(&empty_id).is_err()
+    );
+    mgr.approve(&empty_id).unwrap();
+    assert!(mgr.enable(&empty_id).unwrap().enabled);
+
+    // 2. Display-power grant epoch increments across external enable cycles & clears on reduction.
+    let dp_root = work.path().join("dp-plugin");
+    write_v1(
+        &dp_root,
+        "demo/dp",
+        "",
+        "[bus_permissions]\ndisplay_power = true",
+    );
+    let dp = mgr.add_path(&dp_root).unwrap();
+    mgr.approve(&dp.id).unwrap();
+    mgr.enable(&dp.id).unwrap();
+    let epoch = mgr
+        .display_power_grant_epoch(&dp.id, &dp.content_digest)
         .unwrap()
         .unwrap();
-
-    let external_manager = PluginManager::new(paths);
-    external_manager.disable(id).unwrap();
-    external_manager.enable(id).unwrap();
+    let ext = PluginManager::new(fx.paths.clone());
+    ext.disable(&dp.id).unwrap();
+    ext.enable(&dp.id).unwrap();
     assert!(
-        manager
-            .display_power_grant_epoch(id, digest)
+        mgr.display_power_grant_epoch(&dp.id, &dp.content_digest)
             .unwrap()
             .unwrap()
             > epoch
     );
 
-    fs::write(path, reduced).unwrap();
-    let synced = manager.sync(id, OfflinePolicy::Offline).unwrap();
-    assert!(synced.enabled);
-    assert!(
-        !manager
-            .approved_bus_permissions(id, &synced.content_digest)
-            .unwrap()
-            .unwrap()
-            .display_power
-    );
+    write_v1(&dp_root, "demo/dp", "", "");
+    let dp_sync = mgr.sync(&dp.id, OfflinePolicy::Offline).unwrap();
+    let perms = mgr
+        .approved_bus_permissions(&dp.id, &dp_sync.content_digest)
+        .unwrap()
+        .unwrap();
+    assert!(dp_sync.enabled && !perms.display_power);
     assert_eq!(
-        manager
-            .display_power_grant_epoch(id, &synced.content_digest)
+        mgr.display_power_grant_epoch(&dp.id, &dp_sync.content_digest)
             .unwrap(),
         None
     );
-}
 
-#[test]
-fn path_lifecycle_pins_content_and_never_restores_revoked_approval() {
-    let work = tempdir().unwrap();
-    let state = tempdir().unwrap();
-    let state = state.path();
-    let paths = ShellPaths::from_roots(
-        state.join("config"),
-        state.to_owned(),
-        state.join("run"),
-        state.join("run/bus.sock"),
-    );
-    let manager = PluginManager::new(paths);
-    let root = work.path();
-    fs::write(root.join("worker.ts"), "export default 0").unwrap();
-    manifest(root, r#""tool", "tool""#);
-
-    let added = manager.add_path(root).unwrap();
+    // 3. Content pinning, drift rejection, revocation, capability expansion/reduction, and 0600 registry.
+    let root = work.path().join("main-plugin");
+    write_v1(&root, "demo/hello", r#""tool", "tool""#, "");
+    let added = mgr.add_path(&root).unwrap();
     let id = &added.id;
-    assert!(!added.enabled);
-    assert!(manager.enable(id).is_err());
-    let audit = manager.audit(id).unwrap();
-    assert!(audit.digest_matches);
-    assert!(audit.diff.requires_approval());
+    assert!(!added.enabled && mgr.enable(id).is_err());
+    let audit = mgr.audit(id).unwrap();
+    assert!(audit.digest_matches && audit.diff.requires_approval());
     assert_eq!(
         audit.diff.added.host.commands.iter().collect::<Vec<_>>(),
         &["tool"]
     );
 
-    manager.approve(id).unwrap();
-    assert!(manager.enable(id).unwrap().enabled);
-    manager.disable(id).unwrap();
+    mgr.approve(id).unwrap();
+    assert!(mgr.enable(id).unwrap().enabled);
+    mgr.disable(id).unwrap();
     assert!(
-        manager.enable(id).unwrap().enabled,
+        mgr.enable(id).unwrap().enabled,
         "disable preserves approval"
     );
-    fs::write(root.join("worker.ts"), "export default 1").unwrap();
-    assert!(!manager.audit(id).unwrap().digest_matches);
-    assert!(manager.enable(id).is_err());
 
-    manager.revoke(id).unwrap();
-    let synced = manager.sync(id, OfflinePolicy::Offline).unwrap();
-    assert!(!synced.enabled);
-    assert!(synced.revoked);
-    assert!(manager.enable(id).is_err());
-    assert!(manager.audit(id).unwrap().diff.requires_approval());
+    fs::write(root.join("worker.ts"), "export default 1").unwrap();
+    assert!(!mgr.audit(id).unwrap().digest_matches && mgr.enable(id).is_err());
+
+    mgr.revoke(id).unwrap();
+    let synced = mgr.sync(id, OfflinePolicy::Offline).unwrap();
+    assert!(!synced.enabled && synced.revoked && mgr.enable(id).is_err());
+    assert!(mgr.audit(id).unwrap().diff.requires_approval());
     assert!(
-        !serde_json::to_string(&manager.list().unwrap())
+        !serde_json::to_string(&mgr.list().unwrap())
             .unwrap()
             .contains("not-for-the-bus")
     );
 
-    let file = state.join("plugins/registry.json");
+    let reg = fx.paths.plugins_registry_file();
     assert_eq!(
-        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        fs::metadata(&reg).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    let disk: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
-    assert_eq!(disk["schema_version"], 2);
-    assert!(disk["desired_revision"].as_u64().unwrap() >= 1);
-    let record = &disk["plugins"][id.as_str()];
-    assert!(record.get("quarantine").is_none());
-    assert!(record.get("accepted_build_id").is_none());
-    assert_eq!(record["source"]["root"], root.to_str().unwrap());
+    let disk: Value = serde_json::from_slice(&fs::read(reg).unwrap()).unwrap();
+    assert!(disk["schema_version"] == 2 && disk["desired_revision"].as_u64().unwrap() >= 1);
+    let rec = &disk["plugins"][id.as_str()];
     assert!(
-        record["source"]["bundle_path"]
+        rec.get("quarantine").is_none()
+            && rec.get("accepted_build_id").is_none()
+            && rec["approval"].is_null()
+    );
+    assert_eq!(rec["source"]["root"], root.to_str().unwrap());
+    assert!(
+        rec["source"]["bundle_path"]
             .as_str()
             .unwrap()
             .contains("/plugins/bundles/demo__hello/")
     );
-    assert_eq!(
-        record["requested_capabilities"]["host"]["imagePrefixes"],
-        serde_json::json!([])
-    );
-    assert_eq!(
-        record["requested_capabilities"]["bus"]["topicsRead"],
-        serde_json::json!([])
-    );
-    assert!(record["approval"].is_null());
 
-    manager.approve(id).unwrap();
-    assert!(manager.enable(id).unwrap().enabled);
-    manifest(root, r#""tool", "other""#);
-    assert!(!manager.sync(id, OfflinePolicy::Offline).unwrap().enabled);
-    assert!(manager.enable(id).is_err());
+    // Capability expansion disables & requires re-approval; reduction is covered by existing approval.
+    mgr.approve(id).unwrap();
+    assert!(mgr.enable(id).unwrap().enabled);
+    write_v1(&root, "demo/hello", r#""tool", "other""#, "");
+    assert!(!mgr.sync(id, OfflinePolicy::Offline).unwrap().enabled && mgr.enable(id).is_err());
     assert_eq!(
-        manager
-            .audit(id)
-            .unwrap()
-            .diff
-            .added
-            .host
-            .commands
-            .iter()
-            .collect::<Vec<_>>(),
-        &["other"]
+        mgr.audit(id).unwrap().diff.added.host.commands,
+        BTreeSet::from(["other".into()])
     );
-    manifest(root, "");
-    manager.sync(id, OfflinePolicy::Offline).unwrap();
-    assert!(!manager.audit(id).unwrap().diff.requires_approval());
-    assert!(
-        manager.enable(id).unwrap().enabled,
-        "approved superset covers a reduction"
-    );
-}
-
-#[test]
-fn empty_capabilities_still_require_explicit_initial_approval() {
-    let work = tempdir().unwrap();
-    let state = tempdir().unwrap();
-    let paths = ShellPaths::from_roots(
-        state.path().join("config"),
-        state.path().to_owned(),
-        state.path().join("run"),
-        state.path().join("run/bus.sock"),
-    );
-    fs::write(work.path().join("worker.ts"), "export default 0").unwrap();
-    manifest(work.path(), "");
-    let manager = PluginManager::new(paths);
-    let id = manager.add_path(work.path()).unwrap().id;
-    assert!(!manager.audit(&id).unwrap().diff.requires_approval());
-    assert!(manager.enable(&id).is_err());
-    manager.approve(&id).unwrap();
-    assert!(manager.enable(&id).unwrap().enabled);
+    write_v1(&root, "demo/hello", "", "");
+    mgr.sync(id, OfflinePolicy::Offline).unwrap();
+    assert!(!mgr.audit(id).unwrap().diff.requires_approval() && mgr.enable(id).unwrap().enabled);
 }
 
 #[test]
 fn v1_to_v2_migration_never_escalates_privileges_and_preserves_local_source() {
     let work = tempdir().unwrap();
-    let state = tempdir().unwrap();
-    let state_path = state.path();
+    let fx = Fx::new(work.path());
     let src_dir = work.path().join("legacy-plugin");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("worker.ts"), "export default 0").unwrap();
-    manifest(&src_dir, r#""legacy-tool""#);
-    let digest = z_shell_plugins::digest::content_digest(&src_dir).unwrap();
+    write_v1(&src_dir, "demo/hello", r#""legacy-tool""#, "");
+    let digest = content_digest(&src_dir).unwrap();
 
-    let plugins_dir = state_path.join("plugins");
+    let plugins_dir = fx
+        .paths
+        .plugins_registry_file()
+        .parent()
+        .unwrap()
+        .to_path_buf();
     fs::create_dir_all(&plugins_dir).unwrap();
-    let legacy = serde_json::json!({
+    let caps = json!({
+        "host": { "commands": ["legacy-tool"], "imagePrefixes": [], "unixSockets": [], "namedSockets": [], "shellSurfaces": false, "controlChannel": false },
+        "bus": { "topicsRead": [], "topicsPublish": [], "commandsRegister": [], "inhibitors": false }
+    });
+    let legacy = json!({
         "schema_version": 1,
-        "plugins": {
-            "demo/hello": {
-                "id": "demo/hello",
-                "name": "Hello",
-                "version": "1.0.0",
-                "plugin_api": 1,
-                "source": { "kind": "path", "root": src_dir },
-                "content_digest": digest,
-                "enabled": true,
-                "revoked": false,
-                "requested_capabilities": {
-                    "host": {
-                        "commands": ["legacy-tool"],
-                        "imagePrefixes": [],
-                        "unixSockets": [],
-                        "namedSockets": [],
-                        "shellSurfaces": false,
-                        "controlChannel": false
-                    },
-                    "bus": {
-                        "topicsRead": [],
-                        "topicsPublish": [],
-                        "commandsRegister": [],
-                        "inhibitors": false
-                    }
-                },
-                "approved_capabilities": {
-                    "host": {
-                        "commands": ["legacy-tool"],
-                        "imagePrefixes": [],
-                        "unixSockets": [],
-                        "namedSockets": [],
-                        "shellSurfaces": false,
-                        "controlChannel": false
-                    },
-                    "bus": {
-                        "topicsRead": [],
-                        "topicsPublish": [],
-                        "commandsRegister": [],
-                        "inhibitors": false
-                    }
-                },
-                "accepted_build_id": "legacy-build"
-            }
-        }
+        "plugins": { "demo/hello": {
+            "id": "demo/hello", "name": "Hello", "version": "1.0.0", "plugin_api": 1,
+            "source": { "kind": "path", "root": src_dir }, "content_digest": digest,
+            "enabled": true, "revoked": false,
+            "requested_capabilities": caps, "approved_capabilities": caps, "accepted_build_id": "legacy-build"
+        }}
     });
     fs::write(
         plugins_dir.join("registry.json"),
-        serde_json::to_vec_pretty(&legacy).unwrap(),
+        serde_json::to_vec(&legacy).unwrap(),
     )
     .unwrap();
 
-    let paths = ShellPaths::from_roots(
-        state_path.join("config"),
-        state_path.to_owned(),
-        state_path.join("run"),
-        state_path.join("run/bus.sock"),
-    );
-    let manager = PluginManager::new(paths);
-    let list = manager.list().unwrap();
+    let list = fx.mgr.list().unwrap();
     assert_eq!(list.len(), 1);
     let item = &list[0];
+    assert!(!item.enabled && !item.approved && item.migration_reapproval_required);
     assert!(
-        !item.enabled,
-        "v1 enabled plugin must be disabled on v2 migration"
+        plugins_dir.join("registry.v1.bak.json").is_file() && src_dir.join("worker.ts").is_file()
     );
+    assert!(fx.mgr.enable(&item.id).is_err());
     assert!(
-        !item.approved,
-        "v1 approval must not silently carry over to v2"
-    );
-    assert!(item.migration_reapproval_required);
-    assert!(plugins_dir.join("registry.v1.bak.json").is_file());
-    assert!(src_dir.join("worker.ts").is_file());
-    assert!(manager.enable(&item.id).is_err());
-
-    let doctor = manager.doctor().unwrap();
-    assert!(
-        doctor
+        fx.mgr
+            .doctor()
+            .unwrap()
             .iter()
             .any(|f| f.code == "migration_reapproval_required")
     );
@@ -317,807 +361,323 @@ fn v1_to_v2_migration_never_escalates_privileges_and_preserves_local_source() {
 
 #[test]
 fn cross_source_conflict_safe_remove_bundled_upgrade_offline_cache_and_toctou_upgrade() {
-    use flate2::Compression;
-    use flate2::write::GzEncoder;
-    use sha2::{Digest, Sha256};
-    use std::collections::BTreeSet;
-    use std::fs::File;
-    use tar::{Builder, Header};
-    use z_shell_config::{ConfigStore, PluginSourceKind, PluginSourceSettings};
-    use z_shell_plugins::StoreCategory;
-    use z_shell_plugins::catalog::{CatalogStore, catalog_cache_paths};
-    use z_shell_plugins::registry::{
-        PluginError, RemoveSettingsPolicy, ResolvedFrom, UpgradeApprovalMode,
-    };
-
     let work = tempdir().unwrap();
     let root = work.path();
-    let paths = ShellPaths::from_roots(
-        root.join("config"),
-        root.join("state"),
-        root.join("run"),
-        root.join("run/bus.sock"),
-    )
-    .with_cache_dir(root.join("cache"));
+    let fx = Fx::new(root);
+    let id: PluginId = "z-shell/sample-keep".parse().unwrap();
 
-    // Prepare official bundled local seed v0.1.0 for z-shell/sample-keep
-    let seed_dir = root.join("bundled-plugins");
-    let nosleep_v1 = seed_dir.join("sample-keep");
-    fs::create_dir_all(nosleep_v1.join("dist/entries")).unwrap();
-    let svc1 = b"export default { v: 1, setup() {} };\n";
-    let svc1_sha = format!("sha256:{:x}", Sha256::digest(svc1));
-    fs::write(nosleep_v1.join("dist/entries/service.mjs"), svc1).unwrap();
-    fs::write(
-        nosleep_v1.join("dist/manifest.build.json"),
-        serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": 1,
-            "shared_runtime_abi": "1.0",
-            "files": { "dist/entries/service.mjs": svc1_sha }
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    fs::write(
-        nosleep_v1.join("plugin.toml"),
-        r#"
-id = "z-shell/sample-keep"
-name = "SampleKeep"
-version = "0.1.0"
-plugin_api = 2
-[build]
-manifest = "dist/manifest.build.json"
-shared_runtime_abi = "1.0"
-[host_capabilities]
-commands = ["caffeinate"]
-[[service]]
-id = "service"
-bundle = "dist/entries/service.mjs"
-"#,
-    )
-    .unwrap();
-
-    let sources = vec![PluginSourceSettings {
-        id: "official".to_owned(),
-        name: "Official".to_owned(),
-        kind: PluginSourceKind::HttpsJson,
-        url: "https://plugins.z-shell.org/catalog-v1.json".to_owned(),
-        ref_name: None,
-        index_path: None,
-        local_seed_dir: Some(seed_dir.clone()),
-        enabled: true,
-        priority: 100,
-    }];
-
-    let catalog = CatalogStore::new(paths.clone());
-    let manager = PluginManager::new(paths.clone());
-    let resolved_seed = catalog
-        .resolve_install(
-            &sources,
-            &"z-shell/sample-keep".parse().unwrap(),
-            None,
-            Some("official"),
-            OfflinePolicy::Offline,
-        )
+    // 1. Offline install from bundled official seed v0.1.0.
+    let seed = root.join("bundled-plugins");
+    write_v2_bundle(
+        &seed.join("sample-keep"),
+        id.as_str(),
+        "0.1.0",
+        &["caffeinate"],
+    );
+    let sources = vec![src_cfg(
+        "official",
+        PluginSourceKind::HttpsJson,
+        "https://plugins.z-shell.org/catalog-v1.json",
+        Some(seed),
+        100,
+    )];
+    let res_seed = fx.resolve(&sources, &id, None, "official", OfflinePolicy::Offline);
+    let out = fx
+        .mgr
+        .install_from_catalog(&res_seed, OfflinePolicy::Offline)
         .unwrap();
+    assert_eq!(out.resolved_from, ResolvedFrom::BundledOfficialSeed);
+    fx.mgr.approve(&id).unwrap();
+    fx.mgr.enable(&id).unwrap();
 
-    let outcome = manager
-        .install_from_catalog(&resolved_seed, OfflinePolicy::Offline)
-        .unwrap();
-    assert_eq!(outcome.resolved_from, ResolvedFrom::BundledOfficialSeed);
-    let nosleep_id = outcome.summary.id.clone();
-    manager.approve(&nosleep_id).unwrap();
-    manager.enable(&nosleep_id).unwrap();
-
-    // Cross-source takeover with same PluginId via --path must hard-fail with SourceConflict.
-    let rogue_path = root.join("rogue-nosleep");
-    fs::create_dir_all(&rogue_path).unwrap();
-    fs::write(rogue_path.join("worker.ts"), "export default 1").unwrap();
-    manifest(&rogue_path, "");
-    fs::write(
-        rogue_path.join("plugin.toml"),
-        fs::read_to_string(rogue_path.join("plugin.toml"))
-            .unwrap()
-            .replace("demo/hello", "z-shell/sample-keep"),
-    )
-    .unwrap();
-    let err = manager.add_path(&rogue_path).unwrap_err();
-    assert!(matches!(err, PluginError::SourceConflict { .. }));
-
-    // Build online official v0.2.0 archive (same source_identity, NO capability expansion).
-    let v2_stage = root.join("v2-stage");
-    fs::create_dir_all(v2_stage.join("dist/entries")).unwrap();
-    let svc2 = b"export default { v: 2, setup() {} };\n";
-    let svc2_sha = format!("sha256:{:x}", Sha256::digest(svc2));
-    let bm2 = serde_json::to_vec_pretty(&serde_json::json!({
-        "schema_version": 1,
-        "shared_runtime_abi": "1.0",
-        "files": { "dist/entries/service.mjs": svc2_sha }
-    }))
-    .unwrap();
-    let toml2 = br#"
-id = "z-shell/sample-keep"
-name = "SampleKeep"
-version = "0.2.0"
-plugin_api = 2
-[build]
-manifest = "dist/manifest.build.json"
-shared_runtime_abi = "1.0"
-[host_capabilities]
-commands = ["caffeinate"]
-[[service]]
-id = "service"
-bundle = "dist/entries/service.mjs"
-"#;
-    fs::write(v2_stage.join("dist/entries/service.mjs"), svc2).unwrap();
-    fs::write(v2_stage.join("dist/manifest.build.json"), &bm2).unwrap();
-    fs::write(v2_stage.join("plugin.toml"), toml2).unwrap();
-    let v2_content_digest = z_shell_plugins::digest::content_digest(&v2_stage).unwrap();
-
-    let tgz2_path = root.join("nosleep-0.2.0.tar.gz");
-    {
-        let gz = GzEncoder::new(File::create(&tgz2_path).unwrap(), Compression::default());
-        let mut builder = Builder::new(gz);
-        for (rel, data) in [
-            ("plugin.toml", toml2.as_slice()),
-            ("dist/entries/service.mjs", svc2.as_slice()),
-            ("dist/manifest.build.json", bm2.as_slice()),
-        ] {
-            let mut h = Header::new_gnu();
-            h.set_size(data.len() as u64);
-            h.set_mode(0o644);
-            h.set_cksum();
-            builder.append_data(&mut h, rel, data).unwrap();
-        }
-        builder.finish().unwrap();
-    }
-    let tgz2_sha = format!("sha256:{:x}", Sha256::digest(fs::read(&tgz2_path).unwrap()));
-    let _category_check: StoreCategory = StoreCategory::System;
-
-    // Populate the official catalog cache on disk so CatalogStore::resolve_install produces v0.2.0.
-    let cat_cache = paths.plugin_catalog_cache_dir();
-    fs::create_dir_all(&cat_cache).unwrap();
-    let official_cache_path = catalog_cache_paths(&paths, &sources[0]).0;
-    fs::write(
-        &official_cache_path,
-        serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": 1,
-            "source_id": "official",
-            "updated_at": "2026-11-25T00:00:00Z",
-            "plugins": [{
-                "id": "z-shell/sample-keep",
-                "name": "NoSleep",
-                "author": "z-shell",
-                "summary": "Keep display awake",
-                "category": "system",
-                "tags": [],
-                "latest_version": "0.2.0",
-                "releases": [{
-                    "version": "0.2.0",
-                    "plugin_api": 2,
-                    "shared_runtime_abi": "1.0",
-                    "content_digest": v2_content_digest,
-                    "artifact": {
-                        "kind": "archive",
-                        "url": tgz2_path.to_string_lossy(),
-                        "archive_sha256": tgz2_sha,
-                        "size_bytes": fs::metadata(&tgz2_path).unwrap().len()
-                    }
-                }]
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-
-    let resolved_v2 = catalog
-        .resolve_install(
-            &sources,
-            &nosleep_id,
-            Some("0.2.0"),
-            Some("official"),
-            OfflinePolicy::Online,
-        )
-        .unwrap();
-
-    let staged = manager
-        .stage_upgrade(&nosleep_id, &resolved_v2, OfflinePolicy::Online)
-        .unwrap();
-    assert!(!staged.requires_reapproval);
-    // TOCTOU mismatch rejected
+    // 2. Cross-source takeover via --path fails with SourceConflict.
+    let rogue = root.join("rogue-nosleep");
+    write_v1(&rogue, id.as_str(), "", "");
     assert!(matches!(
-        manager.commit_upgrade(
-            &staged,
-            "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-            &staged.to_digest,
-            UpgradeApprovalMode::KeepExistingOnly,
+        fx.mgr.add_path(&rogue).unwrap_err(),
+        PluginError::SourceConflict { .. }
+    ));
+
+    // 3. Same-capability upgrade v0.1.0 -> v0.2.0: TOCTOU mismatch fails; matching commit succeeds & cleans old bundle.
+    let v2 = pack_v2(root, id.as_str(), "0.2.0", &["caffeinate"]);
+    let cache = catalog_cache_paths(&fx.paths, &sources[0]).0;
+    write_index(&cache, "official", id.as_str(), &v2, None);
+    let res_v2 = fx.resolve(
+        &sources,
+        &id,
+        Some("0.2.0"),
+        "official",
+        OfflinePolicy::Online,
+    );
+    let stg = fx
+        .mgr
+        .stage_upgrade(&id, &res_v2, OfflinePolicy::Online)
+        .unwrap();
+    assert!(!stg.requires_reapproval);
+    let bad_dig = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    assert!(matches!(
+        fx.mgr.commit_upgrade(
+            &stg,
+            bad_dig,
+            &stg.to_digest,
+            UpgradeApprovalMode::KeepExistingOnly
         ),
         Err(PluginError::ToctouMismatch)
     ));
-    let upgraded = manager
-        .commit_upgrade(
-            &staged,
-            &staged.from_digest,
-            &staged.to_digest,
-            UpgradeApprovalMode::KeepExistingOnly,
-        )
+    let up = fx
+        .commit(&stg, UpgradeApprovalMode::KeepExistingOnly)
         .unwrap();
-    assert_eq!(upgraded.version, "0.2.0");
-    assert!(upgraded.enabled);
+    assert!(up.version == "0.2.0" && up.enabled);
+    assert!(
+        !bundle_dir_for(
+            &fx.paths.plugins_bundles_dir(),
+            &id,
+            &out.summary.content_digest
+        )
+        .exists()
+    );
 
-    // Offline local verified bundle cache hit after remove (when bundle already exists on disk),
-    // and OfflineModeBlocked when bundle is absent for a remote URL.
-    manager
-        .remove(&nosleep_id, RemoveSettingsPolicy::KeepSettings)
+    // 4. Offline remote install: missing bundle -> OfflineModeBlocked; cached bundle -> LocalVerifiedCache.
+    fx.mgr
+        .remove(&id, RemoveSettingsPolicy::KeepSettings)
         .unwrap();
-    let remote_sources = vec![PluginSourceSettings {
-        id: "remote-test".to_owned(),
-        name: "Remote Test".to_owned(),
-        kind: PluginSourceKind::HttpsJson,
-        url: "https://plugins.z-shell.org/remote-test.json".to_owned(),
-        ref_name: None,
-        index_path: None,
-        local_seed_dir: None,
-        enabled: true,
-        priority: 200,
-    }];
-    fs::write(
-        catalog_cache_paths(&paths, &remote_sources[0]).0,
-        serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": 1,
-            "source_id": "remote-test",
-            "updated_at": "2026-11-25T00:00:00Z",
-            "plugins": [{
-                "id": "z-shell/sample-keep",
-                "name": "NoSleep",
-                "author": "z-shell",
-                "summary": "Keep display awake",
-                "category": "system",
-                "tags": [],
-                "latest_version": "0.3.0",
-                "releases": [{
-                    "version": "0.3.0",
-                    "plugin_api": 2,
-                    "shared_runtime_abi": "1.0",
-                    "content_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                    "artifact": {
-                        "kind": "archive",
-                        "url": "https://plugins.z-shell.org/missing.tar.gz",
-                        "archive_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                        "size_bytes": 100
-                    }
-                }]
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let remote_missing = catalog
-        .resolve_install(
-            &remote_sources,
-            &nosleep_id,
-            Some("0.3.0"),
-            Some("remote-test"),
-            OfflinePolicy::Offline,
-        )
-        .unwrap();
+    let rem_srcs = vec![src_cfg(
+        "remote-test",
+        PluginSourceKind::HttpsJson,
+        "https://plugins.z-shell.org/remote-test.json",
+        None,
+        200,
+    )];
+    let missing = V2Art {
+        version: "0.3.0".into(),
+        digest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
+        archive: PathBuf::new(),
+        sha256: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+        size: 100,
+    };
+    write_index(
+        &catalog_cache_paths(&fx.paths, &rem_srcs[0]).0,
+        "remote-test",
+        id.as_str(),
+        &missing,
+        Some("https://plugins.z-shell.org/missing.tar.gz"),
+    );
+    let res_miss = fx.resolve(
+        &rem_srcs,
+        &id,
+        Some("0.3.0"),
+        "remote-test",
+        OfflinePolicy::Offline,
+    );
     assert!(matches!(
-        manager.install_from_catalog(&remote_missing, OfflinePolicy::Offline),
+        fx.mgr
+            .install_from_catalog(&res_miss, OfflinePolicy::Offline),
         Err(PluginError::OfflineModeBlocked)
     ));
 
-    // Re-install v0.2.0 via remote URL in offline mode when its staged bundle is cached on disk:
-    // re-stage v0.2.0? No, v0.1.0 was cleaned up by commit_upgrade, so install v0.1.0 seed first,
-    // pre-stage v0.2.0 into bundles_dir, remove v0.1.0, and verify offline remote install of v0.2.0
-    // hits LocalVerifiedCache!
-    let old_v1_bundle = z_shell_plugins::bundle::bundle_dir_for(
-        &paths.plugins_bundles_dir(),
-        &nosleep_id,
-        &outcome.summary.content_digest,
+    fx.mgr
+        .install_from_catalog(&res_seed, OfflinePolicy::Offline)
+        .unwrap();
+    let _pre = fx
+        .mgr
+        .stage_upgrade(&id, &res_v2, OfflinePolicy::Online)
+        .unwrap();
+    fx.mgr
+        .remove(&id, RemoveSettingsPolicy::KeepSettings)
+        .unwrap();
+    write_index(
+        &cache,
+        "official",
+        id.as_str(),
+        &v2,
+        Some("https://plugins.z-shell.org/cached-0.2.0.tar.gz"),
     );
-    assert!(
-        !old_v1_bundle.exists(),
-        "commit_upgrade must clean up replaced unreferenced bundle"
+    let res_cached = fx.resolve(
+        &sources,
+        &id,
+        Some("0.2.0"),
+        "official",
+        OfflinePolicy::Offline,
     );
+    assert_eq!(
+        fx.mgr
+            .install_from_catalog(&res_cached, OfflinePolicy::Offline)
+            .unwrap()
+            .resolved_from,
+        ResolvedFrom::LocalVerifiedCache
+    );
+    fx.mgr.approve(&id).unwrap();
+    fx.mgr.enable(&id).unwrap();
 
-    let reseed = manager
-        .install_from_catalog(&resolved_seed, OfflinePolicy::Offline)
+    // 5. Capability-expanding upgrade fails under KeepExistingOnly, succeeds under ApproveExpanded.
+    let v3 = pack_v2(
+        root,
+        id.as_str(),
+        "0.3.0",
+        &["caffeinate", "systemd-inhibit"],
+    );
+    write_index(&cache, "official", id.as_str(), &v3, None);
+    let res_v3 = fx.resolve(
+        &sources,
+        &id,
+        Some("0.3.0"),
+        "official",
+        OfflinePolicy::Online,
+    );
+    let stg3 = fx
+        .mgr
+        .stage_upgrade(&id, &res_v3, OfflinePolicy::Online)
         .unwrap();
-    assert_eq!(reseed.resolved_from, ResolvedFrom::BundledOfficialSeed);
-    fs::write(
-        &official_cache_path,
-        serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": 1,
-            "source_id": "official",
-            "updated_at": "2026-11-25T00:00:00Z",
-            "plugins": [{
-                "id": "z-shell/sample-keep",
-                "name": "NoSleep",
-                "author": "z-shell",
-                "summary": "Keep display awake",
-                "category": "system",
-                "tags": [],
-                "latest_version": "0.2.0",
-                "releases": [{
-                    "version": "0.2.0",
-                    "plugin_api": 2,
-                    "shared_runtime_abi": "1.0",
-                    "content_digest": v2_content_digest,
-                    "artifact": {
-                        "kind": "archive",
-                        "url": tgz2_path.to_string_lossy(),
-                        "archive_sha256": tgz2_sha,
-                        "size_bytes": fs::metadata(&tgz2_path).unwrap().len()
-                    }
-                }]
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let v2_for_cache = catalog
-        .resolve_install(
-            &sources,
-            &nosleep_id,
-            Some("0.2.0"),
-            Some("official"),
-            OfflinePolicy::Online,
-        )
-        .unwrap();
-    let _pre_staged_v2 = manager
-        .stage_upgrade(&nosleep_id, &v2_for_cache, OfflinePolicy::Online)
-        .unwrap();
-    manager
-        .remove(&nosleep_id, RemoveSettingsPolicy::KeepSettings)
-        .unwrap();
-
-    fs::write(
-        &official_cache_path,
-        serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": 1,
-            "source_id": "official",
-            "updated_at": "2026-11-25T00:00:00Z",
-            "plugins": [{
-                "id": "z-shell/sample-keep",
-                "name": "NoSleep",
-                "author": "z-shell",
-                "summary": "Keep display awake",
-                "category": "system",
-                "tags": [],
-                "latest_version": "0.2.0",
-                "releases": [{
-                    "version": "0.2.0",
-                    "plugin_api": 2,
-                    "shared_runtime_abi": "1.0",
-                    "content_digest": v2_content_digest,
-                    "artifact": {
-                        "kind": "archive",
-                        "url": "https://plugins.z-shell.org/cached-0.2.0.tar.gz",
-                        "archive_sha256": tgz2_sha,
-                        "size_bytes": fs::metadata(&tgz2_path).unwrap().len()
-                    }
-                }]
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let cached_remote = catalog
-        .resolve_install(
-            &sources,
-            &nosleep_id,
-            Some("0.2.0"),
-            Some("official"),
-            OfflinePolicy::Offline,
-        )
-        .unwrap();
-    let cached_hit = manager
-        .install_from_catalog(&cached_remote, OfflinePolicy::Offline)
-        .unwrap();
-    assert_eq!(cached_hit.resolved_from, ResolvedFrom::LocalVerifiedCache);
-    manager.approve(&nosleep_id).unwrap();
-    manager.enable(&nosleep_id).unwrap();
-
-    // Test capability-expanding upgrade rejection under KeepExistingOnly vs success under ApproveExpanded.
-    let v3_stage = root.join("v3-stage");
-    fs::create_dir_all(v3_stage.join("dist/entries")).unwrap();
-    let svc3 = b"export default { v: 3, setup() {} };\n";
-    let svc3_sha = format!("sha256:{:x}", Sha256::digest(svc3));
-    let bm3 = serde_json::to_vec_pretty(&serde_json::json!({
-        "schema_version": 1,
-        "shared_runtime_abi": "1.0",
-        "files": { "dist/entries/service.mjs": svc3_sha }
-    }))
-    .unwrap();
-    let toml3 = br#"
-id = "z-shell/sample-keep"
-name = "SampleKeep"
-version = "0.3.0"
-plugin_api = 2
-[build]
-manifest = "dist/manifest.build.json"
-shared_runtime_abi = "1.0"
-[host_capabilities]
-commands = ["caffeinate", "systemd-inhibit"]
-[[service]]
-id = "service"
-bundle = "dist/entries/service.mjs"
-"#;
-    fs::write(v3_stage.join("dist/entries/service.mjs"), svc3).unwrap();
-    fs::write(v3_stage.join("dist/manifest.build.json"), &bm3).unwrap();
-    fs::write(v3_stage.join("plugin.toml"), toml3).unwrap();
-    let v3_content_digest = z_shell_plugins::digest::content_digest(&v3_stage).unwrap();
-    let tgz3_path = root.join("nosleep-0.3.0.tar.gz");
-    {
-        let gz = GzEncoder::new(File::create(&tgz3_path).unwrap(), Compression::default());
-        let mut builder = Builder::new(gz);
-        for (rel, data) in [
-            ("plugin.toml", toml3.as_slice()),
-            ("dist/entries/service.mjs", svc3.as_slice()),
-            ("dist/manifest.build.json", bm3.as_slice()),
-        ] {
-            let mut h = Header::new_gnu();
-            h.set_size(data.len() as u64);
-            h.set_mode(0o644);
-            h.set_cksum();
-            builder.append_data(&mut h, rel, data).unwrap();
-        }
-        builder.finish().unwrap();
-    }
-    let tgz3_sha = format!("sha256:{:x}", Sha256::digest(fs::read(&tgz3_path).unwrap()));
-    fs::write(
-        &official_cache_path,
-        serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": 1,
-            "source_id": "official",
-            "updated_at": "2026-11-25T00:00:00Z",
-            "plugins": [{
-                "id": "z-shell/sample-keep",
-                "name": "NoSleep",
-                "author": "z-shell",
-                "summary": "Keep display awake",
-                "category": "system",
-                "tags": [],
-                "latest_version": "0.3.0",
-                "releases": [{
-                    "version": "0.3.0",
-                    "plugin_api": 2,
-                    "shared_runtime_abi": "1.0",
-                    "content_digest": v3_content_digest,
-                    "artifact": {
-                        "kind": "archive",
-                        "url": tgz3_path.to_string_lossy(),
-                        "archive_sha256": tgz3_sha,
-                        "size_bytes": fs::metadata(&tgz3_path).unwrap().len()
-                    }
-                }]
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let resolved_v3 = catalog
-        .resolve_install(
-            &sources,
-            &nosleep_id,
-            Some("0.3.0"),
-            Some("official"),
-            OfflinePolicy::Online,
-        )
-        .unwrap();
-    let staged_v3 = manager
-        .stage_upgrade(&nosleep_id, &resolved_v3, OfflinePolicy::Online)
-        .unwrap();
-    assert!(staged_v3.requires_reapproval);
+    assert!(stg3.requires_reapproval);
     assert!(matches!(
-        manager.commit_upgrade(
-            &staged_v3,
-            &staged_v3.from_digest,
-            &staged_v3.to_digest,
-            UpgradeApprovalMode::KeepExistingOnly,
-        ),
+        fx.commit(&stg3, UpgradeApprovalMode::KeepExistingOnly),
         Err(PluginError::CapabilityExpansionRequiresApproval(_))
     ));
-    let upgraded_v3 = manager
-        .commit_upgrade(
-            &staged_v3,
-            &staged_v3.from_digest,
-            &staged_v3.to_digest,
-            UpgradeApprovalMode::ApproveExpanded,
-        )
+    let up3 = fx
+        .commit(&stg3, UpgradeApprovalMode::ApproveExpanded)
         .unwrap();
-    assert_eq!(upgraded_v3.version, "0.3.0");
-    assert!(upgraded_v3.approved);
-    assert!(upgraded_v3.enabled);
+    assert!(up3.version == "0.3.0" && up3.approved && up3.enabled);
 
-    // Safe remove for --path plugin never deletes user source dir and honors PurgeSettings.
+    // 6. Safe remove for --path preserves source, honors PurgeSettings, and audit computes net_added.
     let dev_src = root.join("dev-plugin");
-    fs::create_dir_all(&dev_src).unwrap();
-    fs::write(dev_src.join("worker.ts"), "export default 0").unwrap();
-    manifest(&dev_src, r#""dev-cmd""#);
-    let dev_summary = manager.add_path(&dev_src).unwrap();
-    let cfg_store = ConfigStore::new(paths.clone());
-    let mut patch = serde_json::Map::new();
-    patch.insert("token".to_owned(), serde_json::json!("dev-secret"));
-    cfg_store
-        .patch_plugin_settings(&dev_summary.id, &patch)
-        .unwrap();
-    assert!(
-        cfg_store
-            .load_settings()
-            .unwrap()
-            .plugin_settings
-            .contains_key(&dev_summary.id)
-    );
-
-    // Check net_added_host_capabilities in audit when another plugin already covers a command.
-    let audit = manager.audit(&dev_summary.id).unwrap();
+    write_v1(&dev_src, "demo/hello", r#""dev-cmd""#, "");
+    let dev = fx.mgr.add_path(&dev_src).unwrap();
+    let cfg = ConfigStore::new(fx.paths);
+    let patch = serde_json::Map::from_iter([("token".into(), json!("dev-secret"))]);
+    cfg.patch_plugin_settings(&dev.id, &patch).unwrap();
     assert_eq!(
-        audit.net_added_host_capabilities.commands,
-        BTreeSet::from(["dev-cmd".to_owned()])
+        fx.mgr
+            .audit(&dev.id)
+            .unwrap()
+            .net_added_host_capabilities
+            .commands,
+        BTreeSet::from(["dev-cmd".into()])
     );
-
-    manager
-        .remove(&dev_summary.id, RemoveSettingsPolicy::PurgeSettings)
+    fx.mgr
+        .remove(&dev.id, RemoveSettingsPolicy::PurgeSettings)
         .unwrap();
     assert!(
-        dev_src.join("worker.ts").is_file(),
-        "--path remove must never delete user source"
-    );
-    assert!(
-        !cfg_store
-            .load_settings()
-            .unwrap()
-            .plugin_settings
-            .contains_key(&dev_summary.id)
+        dev_src.join("worker.ts").is_file()
+            && !cfg
+                .load_settings()
+                .unwrap()
+                .plugin_settings
+                .contains_key(&dev.id)
     );
 }
 
 #[test]
 fn revocation_between_preview_and_confirmation_fails_without_mutating_registry_and_redacts_paths() {
     let work = tempdir().unwrap();
-    let state = tempdir().unwrap();
     let root = work.path();
-    let paths = ShellPaths::from_roots(
-        state.path().join("config"),
-        state.path().to_owned(),
-        state.path().join("run"),
-        state.path().join("run/bus.sock"),
-    )
-    .with_cache_dir(state.path().join("cache"));
-    let manager = PluginManager::new(paths.clone());
+    let fx = Fx::new(root);
 
-    let local_dir = root.join("secret-local-plugin");
-    fs::create_dir_all(&local_dir).unwrap();
-    fs::write(local_dir.join("worker.ts"), "export default 0").unwrap();
-    manifest(&local_dir, r#""local-tool""#);
-
-    let staged = manager.stage_install_path(&local_dir).unwrap();
-    let outcome = manager
+    let local = root.join("secret-local-plugin");
+    write_v1(&local, "demo/hello", r#""local-tool""#, "");
+    let stg = fx.mgr.stage_install_path(&local).unwrap();
+    let out = fx
+        .mgr
         .commit_install(
-            &staged,
-            &staged.source_identity,
-            &staged.content_digest,
-            &staged.requested_capabilities,
+            &stg,
+            &stg.source_identity,
+            &stg.content_digest,
+            &stg.requested_capabilities,
             false,
         )
         .unwrap();
-    let redacted = outcome.summary.redacted_for_public();
     assert!(
-        !redacted.source_identity.contains("secret-local-plugin"),
-        "public summary must redact raw filesystem path: {}",
-        redacted.source_identity
+        !out.summary
+            .redacted_for_public()
+            .source_identity
+            .contains("secret-local-plugin")
     );
 
-    let (preview_summary, preview_caps) = manager.plugin_capabilities(&outcome.summary.id).unwrap();
-    manager.revoke(&outcome.summary.id).unwrap();
-    let reg_before = fs::read(paths.plugins_registry_file()).unwrap();
-
-    // Concurrent revocation before approve_reviewed must fail cleanly without mutating registry.json.
-    let err = manager
+    // Concurrent revocation before approve_reviewed fails without mutating registry.json.
+    let (prev, caps) = fx.mgr.plugin_capabilities(&out.summary.id).unwrap();
+    fx.mgr.revoke(&out.summary.id).unwrap();
+    let reg_before = fs::read(fx.paths.plugins_registry_file()).unwrap();
+    let err = fx
+        .mgr
         .approve_reviewed(
-            &preview_summary.id,
-            &preview_summary.source_identity,
-            &preview_summary.content_digest,
-            &preview_caps,
+            &prev.id,
+            &prev.source_identity,
+            &prev.content_digest,
+            &caps,
             false,
         )
         .unwrap_err();
-    assert!(matches!(
-        err,
-        z_shell_plugins::registry::PluginError::Revoked(_)
-    ));
-    assert_eq!(fs::read(paths.plugins_registry_file()).unwrap(), reg_before);
-
-    // Concurrent revocation between stage_upgrade and commit_upgrade must also fail without mutating registry.json.
-    let seed_dir = root.join("seed");
-    fs::create_dir_all(seed_dir.join("demo/dist/entries")).unwrap();
-    let svc1 = b"export default { v: 1, setup() {} };\n";
-    let svc1_sha = format!("sha256:{:x}", <sha2::Sha256 as sha2::Digest>::digest(svc1));
-    fs::write(seed_dir.join("demo/dist/entries/service.mjs"), svc1).unwrap();
-    fs::write(
-        seed_dir.join("demo/dist/manifest.build.json"),
-        serde_json::to_vec(&serde_json::json!({
-            "schema_version": 1,
-            "shared_runtime_abi": "1.0",
-            "files": { "dist/entries/service.mjs": svc1_sha }
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    fs::write(
-        seed_dir.join("demo/plugin.toml"),
-        r#"
-id = "acme/demo"
-name = "Demo"
-version = "0.1.0"
-plugin_api = 2
-[build]
-manifest = "dist/manifest.build.json"
-shared_runtime_abi = "1.0"
-[[service]]
-id = "service"
-bundle = "dist/entries/service.mjs"
-"#,
-    )
-    .unwrap();
-
-    let v2_dir = root.join("v2");
-    fs::create_dir_all(v2_dir.join("dist/entries")).unwrap();
-    let svc2 = b"export default { v: 2, setup() {} };\n";
-    let svc2_sha = format!("sha256:{:x}", <sha2::Sha256 as sha2::Digest>::digest(svc2));
-    let bm2 = serde_json::to_vec(&serde_json::json!({
-        "schema_version": 1,
-        "shared_runtime_abi": "1.0",
-        "files": { "dist/entries/service.mjs": svc2_sha }
-    }))
-    .unwrap();
-    let toml2 = br#"
-id = "acme/demo"
-name = "Demo"
-version = "0.2.0"
-plugin_api = 2
-[build]
-manifest = "dist/manifest.build.json"
-shared_runtime_abi = "1.0"
-[[service]]
-id = "service"
-bundle = "dist/entries/service.mjs"
-"#;
-    fs::write(v2_dir.join("dist/entries/service.mjs"), svc2).unwrap();
-    fs::write(v2_dir.join("dist/manifest.build.json"), &bm2).unwrap();
-    fs::write(v2_dir.join("plugin.toml"), toml2).unwrap();
-    let v2_digest = z_shell_plugins::digest::content_digest(&v2_dir).unwrap();
-
-    let tgz2 = root.join("demo-0.2.0.tar.gz");
-    {
-        let gz = flate2::write::GzEncoder::new(
-            fs::File::create(&tgz2).unwrap(),
-            flate2::Compression::default(),
-        );
-        let mut builder = tar::Builder::new(gz);
-        for (rel, data) in [
-            ("plugin.toml", toml2.as_slice()),
-            ("dist/entries/service.mjs", svc2.as_slice()),
-            ("dist/manifest.build.json", bm2.as_slice()),
-        ] {
-            let mut h = tar::Header::new_gnu();
-            h.set_size(data.len() as u64);
-            h.set_mode(0o644);
-            h.set_cksum();
-            builder.append_data(&mut h, rel, data).unwrap();
-        }
-        builder.finish().unwrap();
-    }
-    let tgz2_sha = format!(
-        "sha256:{:x}",
-        <sha2::Sha256 as sha2::Digest>::digest(fs::read(&tgz2).unwrap())
+    assert!(
+        matches!(err, PluginError::Revoked(_))
+            && fs::read(fx.paths.plugins_registry_file()).unwrap() == reg_before
     );
 
-    let index_path = root.join("catalog-v1.json");
-    fs::write(
-        &index_path,
-        serde_json::to_vec(&serde_json::json!({
-            "schema_version": 1,
-            "source_id": "official",
-            "updated_at": "2026-11-26T00:00:00Z",
-            "plugins": [{
-                "id": "acme/demo",
-                "name": "Demo",
-                "author": "acme",
-                "summary": "Demo",
-                "category": "system",
-                "tags": [],
-                "latest_version": "0.2.0",
-                "releases": [{
-                    "version": "0.2.0",
-                    "plugin_api": 2,
-                    "shared_runtime_abi": "1.0",
-                    "content_digest": v2_digest,
-                    "artifact": {
-                        "kind": "archive",
-                        "url": tgz2.to_string_lossy(),
-                        "archive_sha256": tgz2_sha,
-                        "size_bytes": fs::metadata(&tgz2).unwrap().len()
-                    }
-                }]
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let sources = vec![z_shell_config::PluginSourceSettings {
-        id: "official".to_owned(),
-        name: "Official".to_owned(),
-        kind: z_shell_config::PluginSourceKind::LocalFile,
-        url: index_path.to_string_lossy().into_owned(),
-        ref_name: None,
-        index_path: None,
-        local_seed_dir: Some(seed_dir),
-        enabled: true,
-        priority: 100,
-    }];
-    let catalog = z_shell_plugins::catalog::CatalogStore::new(paths.clone());
-    let rel_v1 = catalog
-        .resolve_install(
-            &sources,
-            &"acme/demo".parse().unwrap(),
-            Some("0.1.0"),
-            Some("official"),
-            OfflinePolicy::Offline,
-        )
-        .unwrap();
-    manager
-        .install_from_catalog(&rel_v1, OfflinePolicy::Offline)
-        .unwrap();
-    manager.approve(&"acme/demo".parse().unwrap()).unwrap();
+    // Concurrent revocation between stage_upgrade and commit_upgrade_reviewed also fails cleanly.
+    let seed = root.join("seed");
+    write_v2_bundle(&seed.join("demo"), "acme/demo", "0.1.0", &[]);
+    let v2 = pack_v2(root, "acme/demo", "0.2.0", &[]);
+    let idx = root.join("catalog-v1.json");
+    write_index(&idx, "official", "acme/demo", &v2, None);
+    let srcs = vec![src_cfg(
+        "official",
+        PluginSourceKind::LocalFile,
+        idx.to_str().unwrap(),
+        Some(seed),
+        100,
+    )];
+    let demo_id: PluginId = "acme/demo".parse().unwrap();
 
-    let rel_v2 = catalog
-        .resolve_install(
-            &sources,
-            &"acme/demo".parse().unwrap(),
-            Some("0.2.0"),
-            Some("official"),
-            OfflinePolicy::Offline,
-        )
+    let r1 = fx.resolve(
+        &srcs,
+        &demo_id,
+        Some("0.1.0"),
+        "official",
+        OfflinePolicy::Offline,
+    );
+    fx.mgr
+        .install_from_catalog(&r1, OfflinePolicy::Offline)
         .unwrap();
-    let staged_upgrade = manager
-        .stage_upgrade(
-            &"acme/demo".parse().unwrap(),
-            &rel_v2,
-            OfflinePolicy::Offline,
-        )
+    fx.mgr.approve(&demo_id).unwrap();
+    let r2 = fx.resolve(
+        &srcs,
+        &demo_id,
+        Some("0.2.0"),
+        "official",
+        OfflinePolicy::Offline,
+    );
+    let stg_up = fx
+        .mgr
+        .stage_upgrade(&demo_id, &r2, OfflinePolicy::Offline)
         .unwrap();
 
-    // Concurrent revocation after staging!
-    manager.revoke(&"acme/demo".parse().unwrap()).unwrap();
-    let reg_after_revoke = fs::read(paths.plugins_registry_file()).unwrap();
-    let upgrade_err = manager
+    fx.mgr.revoke(&demo_id).unwrap();
+    let reg_rev = fs::read(fx.paths.plugins_registry_file()).unwrap();
+    let u_err = fx
+        .mgr
         .commit_upgrade_reviewed(
-            &staged_upgrade,
-            &staged_upgrade.from_digest,
-            &staged_upgrade.to_digest,
-            staged_upgrade.requested_capabilities(),
-            z_shell_plugins::registry::UpgradeApprovalMode::ApproveExpanded,
+            &stg_up,
+            &stg_up.from_digest,
+            &stg_up.to_digest,
+            stg_up.requested_capabilities(),
+            UpgradeApprovalMode::ApproveExpanded,
             true,
         )
         .unwrap_err();
-    assert!(matches!(
-        upgrade_err,
-        z_shell_plugins::registry::PluginError::Revoked(_)
-    ));
-    assert_eq!(
-        fs::read(paths.plugins_registry_file()).unwrap(),
-        reg_after_revoke
+    assert!(
+        matches!(u_err, PluginError::Revoked(_))
+            && fs::read(fx.paths.plugins_registry_file()).unwrap() == reg_rev
     );
 
-    // Missing Source::Path root is cleanly reported by doctor() without panicking.
-    fs::remove_dir_all(&local_dir).unwrap();
-    let findings = manager.doctor().unwrap();
-    assert!(findings.iter().any(|f| f.code == "path_source_unreadable"));
-    let redacted_finding = findings
+    // Missing Source::Path root is reported by doctor() with redacted public message.
+    fs::remove_dir_all(&local).unwrap();
+    let findings = fx.mgr.doctor().unwrap();
+    let finding = findings
         .iter()
         .find(|f| f.code == "path_source_unreadable")
-        .unwrap()
-        .redacted_for_public();
-    assert!(!redacted_finding.message.contains("secret-local-plugin"));
+        .unwrap();
+    assert!(
+        !finding
+            .redacted_for_public()
+            .message
+            .contains("secret-local-plugin")
+    );
 }

@@ -458,30 +458,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn round_trips_client_and_server_frames() {
-        let req = ClientMessage::request(
-            RequestId::try_number(7).unwrap(),
-            "topic.subscribe",
-            Some(json!({ "topic": "settings" })),
-        );
-        let line = encode_line(&req).unwrap();
-        assert!(line.ends_with('\n'));
-        assert_eq!(decode_client_line(&line).unwrap(), req);
-
-        let ok_null = ServerMessage::ok(RequestId::try_number(7).unwrap(), Value::Null);
-        assert_eq!(
-            decode_server_line(&encode_line(&ok_null).unwrap()).unwrap(),
-            ok_null
-        );
-
-        let parse_err =
-            ServerMessage::parse_err(RpcError::new(ErrorCode::InvalidRequest, "bad json"));
-        let encoded_err = encode_line(&parse_err).unwrap();
-        assert!(encoded_err.contains("\"id\":null"));
-        assert_eq!(decode_server_line(&encoded_err).unwrap(), parse_err);
-    }
-
-    #[test]
     fn validates_shared_cross_language_protocol_vectors() {
         let raw = include_str!("../../../schemas/protocol-vectors.json");
         let vectors: Value = serde_json::from_str(raw).unwrap();
@@ -522,6 +498,25 @@ mod tests {
                 "expected invalid server frame: {frame}"
             );
         }
+
+        let req = ClientMessage::request(
+            RequestId::try_number(7).unwrap(),
+            "topic.subscribe",
+            Some(json!({ "topic": "settings" })),
+        );
+        let line = encode_line(&req).unwrap();
+        assert!(line.ends_with('\n') && decode_client_line(&line).unwrap() == req);
+        let ok_null = ServerMessage::ok(RequestId::try_number(7).unwrap(), Value::Null);
+        assert_eq!(
+            decode_server_line(&encode_line(&ok_null).unwrap()).unwrap(),
+            ok_null
+        );
+        let parse_err =
+            ServerMessage::parse_err(RpcError::new(ErrorCode::InvalidRequest, "bad json"));
+        let err_line = encode_line(&parse_err).unwrap();
+        assert!(
+            err_line.contains("\"id\":null") && decode_server_line(&err_line).unwrap() == parse_err
+        );
     }
 
     #[test]

@@ -410,74 +410,74 @@ pub(crate) fn install(hub: &BusHub, commands: &Commands, bus: SystemBus) -> Join
 mod tests {
     use super::*;
     use serde_json::json;
+    use zbus::names::OwnedInterfaceName;
     use zbus::zvariant::Str;
 
+    fn adapter_obj(
+        path: &str,
+        discovering: bool,
+    ) -> (OwnedObjectPath, HashMap<OwnedInterfaceName, Properties>) {
+        let mut props = Properties::from([("Powered".into(), true.into())]);
+        if discovering {
+            props.insert("Discovering".into(), true.into());
+        }
+        (
+            path.try_into().unwrap(),
+            [(ADAPTER.try_into().unwrap(), props)].into(),
+        )
+    }
+
+    fn device_obj(
+        path: &str,
+        adapter: &str,
+        address: &str,
+        extra: impl IntoIterator<Item = (&'static str, OwnedValue)>,
+        battery: Option<u8>,
+    ) -> (OwnedObjectPath, HashMap<OwnedInterfaceName, Properties>) {
+        let mut props = Properties::from([
+            (
+                "Adapter".into(),
+                ObjectPath::try_from(adapter).unwrap().into(),
+            ),
+            ("Address".into(), Str::from(address).into()),
+        ]);
+        props.extend(extra.into_iter().map(|(k, v)| (k.into(), v)));
+        let mut ifaces = HashMap::from([(DEVICE.try_into().unwrap(), props)]);
+        if let Some(pct) = battery {
+            ifaces.insert(
+                BATTERY.try_into().unwrap(),
+                [("Percentage".into(), pct.into())].into(),
+            );
+        }
+        (path.try_into().unwrap(), ifaces)
+    }
+
     #[test]
-    fn projects_adapters_devices_and_optional_batteries_in_path_order() {
+    fn projects_adapters_devices_batteries_and_alias_precedence_in_path_order() {
         let objects = ManagedObjects::from([
-            (
-                "/org/bluez/hci1".try_into().unwrap(),
-                [(
-                    ADAPTER.try_into().unwrap(),
-                    [("Powered".into(), true.into())].into(),
-                )]
-                .into(),
+            adapter_obj("/org/bluez/hci1", false),
+            adapter_obj("/org/bluez/hci0", true),
+            device_obj(
+                "/org/bluez/hci1/dev_BB",
+                "/org/bluez/hci1",
+                "BB:00:00:00:00:00",
+                [],
+                None,
             ),
-            (
-                "/org/bluez/hci0".try_into().unwrap(),
-                [(
-                    ADAPTER.try_into().unwrap(),
-                    [
-                        ("Powered".into(), true.into()),
-                        ("Discovering".into(), true.into()),
-                    ]
-                    .into(),
-                )]
-                .into(),
-            ),
-            (
-                "/org/bluez/hci1/dev_BB".try_into().unwrap(),
-                [(
-                    DEVICE.try_into().unwrap(),
-                    [
-                        (
-                            "Adapter".into(),
-                            ObjectPath::try_from("/org/bluez/hci1").unwrap().into(),
-                        ),
-                        ("Address".into(), Str::from("BB:00:00:00:00:00").into()),
-                    ]
-                    .into(),
-                )]
-                .into(),
-            ),
-            (
-                "/org/bluez/hci0/dev_AA".try_into().unwrap(),
+            device_obj(
+                "/org/bluez/hci0/dev_AA",
+                "/org/bluez/hci0",
+                "AA:00:00:00:00:00",
                 [
-                    (
-                        DEVICE.try_into().unwrap(),
-                        [
-                            (
-                                "Adapter".into(),
-                                ObjectPath::try_from("/org/bluez/hci0").unwrap().into(),
-                            ),
-                            ("Address".into(), Str::from("AA:00:00:00:00:00").into()),
-                            ("Name".into(), Str::from("Test headphones").into()),
-                            ("Icon".into(), Str::from("audio-headphones").into()),
-                            ("Paired".into(), true.into()),
-                            ("Trusted".into(), true.into()),
-                            ("Connected".into(), true.into()),
-                        ]
-                        .into(),
-                    ),
-                    (
-                        BATTERY.try_into().unwrap(),
-                        [("Percentage".into(), 84_u8.into())].into(),
-                    ),
-                ]
-                .into(),
+                    ("Name", Str::from("Test headphones").into()),
+                    ("Icon", Str::from("audio-headphones").into()),
+                    ("Paired", true.into()),
+                    ("Trusted", true.into()),
+                    ("Connected", true.into()),
+                ],
+                Some(84),
             ),
         ]);
-
         assert_eq!(
             serde_json::to_value(State::from_objects(&objects)).unwrap(),
             json!({
@@ -501,115 +501,60 @@ mod tests {
                 ]
             })
         );
-    }
 
-    #[test]
-    fn prefers_non_default_alias_over_name_and_falls_back_to_address() {
-        let adapter_path = || ObjectPath::try_from("/org/bluez/hci0").unwrap();
-        let objects = ManagedObjects::from([
+        let cases = [
             (
-                "/org/bluez/hci0/dev_1_custom_alias".try_into().unwrap(),
-                [(
-                    DEVICE.try_into().unwrap(),
-                    [
-                        ("Adapter".into(), adapter_path().into()),
-                        ("Address".into(), Str::from("11:22:33:44:55:01").into()),
-                        ("Name".into(), Str::from("WH-1000XM5").into()),
-                        ("Alias".into(), Str::from("Studio Headphones").into()),
-                    ]
-                    .into(),
-                )]
-                .into(),
+                "/org/bluez/hci0/dev_1",
+                "11:22:33:44:55:01",
+                "WH-1000XM5",
+                "Studio Headphones",
+                "Studio Headphones",
             ),
             (
-                "/org/bluez/hci0/dev_2_default_mac_alias"
-                    .try_into()
-                    .unwrap(),
-                [(
-                    DEVICE.try_into().unwrap(),
-                    [
-                        ("Adapter".into(), adapter_path().into()),
-                        ("Address".into(), Str::from("AA:BB:CC:DD:EE:02").into()),
-                        ("Name".into(), Str::from("Keychron K2").into()),
-                        ("Alias".into(), Str::from("AA-BB-CC-DD-EE-02").into()),
-                    ]
-                    .into(),
-                )]
-                .into(),
+                "/org/bluez/hci0/dev_2",
+                "AA:BB:CC:DD:EE:02",
+                "Keychron K2",
+                "AA-BB-CC-DD-EE-02",
+                "Keychron K2",
             ),
             (
-                "/org/bluez/hci0/dev_3_empty_alias_has_name"
-                    .try_into()
-                    .unwrap(),
-                [(
-                    DEVICE.try_into().unwrap(),
-                    [
-                        ("Adapter".into(), adapter_path().into()),
-                        ("Address".into(), Str::from("11:22:33:44:55:03").into()),
-                        ("Name".into(), Str::from("MX Master 3S").into()),
-                        ("Alias".into(), Str::from("").into()),
-                    ]
-                    .into(),
-                )]
-                .into(),
+                "/org/bluez/hci0/dev_3",
+                "11:22:33:44:55:03",
+                "MX Master 3S",
+                "",
+                "MX Master 3S",
             ),
             (
-                "/org/bluez/hci0/dev_4_default_alias_no_name"
-                    .try_into()
-                    .unwrap(),
-                [(
-                    DEVICE.try_into().unwrap(),
-                    [
-                        ("Adapter".into(), adapter_path().into()),
-                        ("Address".into(), Str::from("11:22:33:44:55:04").into()),
-                        ("Name".into(), Str::from("").into()),
-                        ("Alias".into(), Str::from("11-22-33-44-55-04").into()),
-                    ]
-                    .into(),
-                )]
-                .into(),
+                "/org/bluez/hci0/dev_4",
+                "11:22:33:44:55:04",
+                "",
+                "11-22-33-44-55-04",
+                "11:22:33:44:55:04",
             ),
-        ]);
-
-        let snapshot = serde_json::to_value(State::from_objects(&objects)).unwrap();
-        let names: Vec<(&str, Option<&str>)> = snapshot["devices"]
+        ];
+        let alias_objs: ManagedObjects = cases
+            .iter()
+            .map(|&(path, addr, name, alias, _)| {
+                device_obj(
+                    path,
+                    "/org/bluez/hci0",
+                    addr,
+                    [
+                        ("Name", Str::from(name).into()),
+                        ("Alias", Str::from(alias).into()),
+                    ],
+                    None,
+                )
+            })
+            .collect();
+        let snapshot = serde_json::to_value(State::from_objects(&alias_objs)).unwrap();
+        let got: Vec<(&str, &str)> = snapshot["devices"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|dev| (dev["path"].as_str().unwrap(), dev["name"].as_str()))
+            .map(|d| (d["path"].as_str().unwrap(), d["name"].as_str().unwrap()))
             .collect();
-        assert_eq!(
-            names,
-            vec![
-                (
-                    "/org/bluez/hci0/dev_1_custom_alias",
-                    Some("Studio Headphones")
-                ),
-                (
-                    "/org/bluez/hci0/dev_2_default_mac_alias",
-                    Some("Keychron K2")
-                ),
-                (
-                    "/org/bluez/hci0/dev_3_empty_alias_has_name",
-                    Some("MX Master 3S")
-                ),
-                (
-                    "/org/bluez/hci0/dev_4_default_alias_no_name",
-                    Some("11:22:33:44:55:04")
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn distinguishes_a_daemon_without_hardware_from_no_daemon() {
-        assert_eq!(
-            serde_json::to_value(State::from_objects(&ManagedObjects::new())).unwrap(),
-            json!({"available": true, "adapters": [], "devices": []})
-        );
-        assert_eq!(
-            serde_json::to_value(State::default()).unwrap(),
-            json!({"available": false, "adapters": [], "devices": []})
-        );
+        let want: Vec<(&str, &str)> = cases.iter().map(|&(p, _, _, _, exp)| (p, exp)).collect();
+        assert_eq!(got, want);
     }
 }

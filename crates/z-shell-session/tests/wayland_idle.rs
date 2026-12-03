@@ -1,18 +1,26 @@
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
+use tokio::time::{Instant, sleep, timeout};
 use wayland_protocols::ext::idle_notify::v1::server::{
     ext_idle_notification_v1 as notification, ext_idle_notifier_v1 as notifier,
 };
 use wayland_server::protocol::wl_seat;
 use wayland_server::{Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New};
-use z_shell_session::wayland_idle::{WaylandIdle, WaylandIdleEvent};
+use z_shell_config::{IdleRuleAction, IdleRuleSettings, IdleSettings};
+use z_shell_session::coordinator::{InhibitorFuture, SleepInhibitor};
+use z_shell_session::idle::{ActionCompletion, IdleAction, IdleEffect};
+use z_shell_session::pam::MockAuthenticator;
+use z_shell_session::service::SessionService;
+use z_shell_session::wayland_idle::{WaylandIdle, WaylandIdleDriver};
 
 #[derive(Default)]
 struct ServerState {
     notifications: Vec<notification::ExtIdleNotificationV1>,
+    destroyed: usize,
 }
 
 enum Command {
@@ -65,6 +73,22 @@ impl Peer {
         self.commands
             .send(Command::Act(Box::new(action)))
             .expect("server action");
+    }
+
+    async fn wait_count(&self, read: fn(&ServerState) -> usize, expected: usize, label: &str) {
+        let seen = Arc::new(AtomicUsize::new(0));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let seen_clone = Arc::clone(&seen);
+            self.act(move |state| {
+                seen_clone.store(read(state), Ordering::SeqCst);
+            });
+            if seen.load(Ordering::SeqCst) == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {label}");
+            sleep(Duration::from_millis(10)).await;
+        }
     }
 }
 
@@ -134,70 +158,35 @@ impl Dispatch<notifier::ExtIdleNotifierV1, ()> for ServerState {
 
 impl Dispatch<notification::ExtIdleNotificationV1, ()> for ServerState {
     fn request(
-        _state: &mut Self,
+        state: &mut Self,
         _client: &Client,
         _resource: &notification::ExtIdleNotificationV1,
-        _request: notification::Request,
+        request: notification::Request,
         _data: &(),
         _handle: &DisplayHandle,
         _init: &mut DataInit<'_, Self>,
     ) {
+        if matches!(request, notification::Request::Destroy) {
+            state.destroyed += 1;
+        }
     }
 }
 
-#[test]
-fn ext_idle_notify_delivers_idle_and_resumed_events_with_watch_tokens() {
-    let (peer, socket) = Peer::new();
-    let mut idle = WaylandIdle::connect_stream(socket).expect("connect Wayland idle client");
-    idle.watch(2, 44, 1).expect("create idle notification");
-    assert!(idle.roundtrip().expect("initial roundtrip").is_empty());
+#[derive(Debug)]
+struct NoopSleepInhibitor;
 
-    peer.act(|state| {
-        state.notifications[0].idled();
-    });
-    assert_eq!(
-        idle.roundtrip().expect("idle event roundtrip"),
-        [WaylandIdleEvent::Idled {
-            rule_index: 2,
-            token: 44,
-        }]
-    );
-    peer.act(|state| {
-        state.notifications[0].resumed();
-    });
-    assert_eq!(
-        idle.roundtrip().expect("resume event roundtrip"),
-        [WaylandIdleEvent::Resumed {
-            rule_index: 2,
-            token: 44,
-        }]
-    );
-    idle.cancel(44);
-    idle.roundtrip().expect("destroy notification");
+impl SleepInhibitor for NoopSleepInhibitor {
+    fn acquire(&self) -> InhibitorFuture<'_> {
+        Box::pin(async { Ok(()) })
+    }
+    fn release(&self) {}
+    fn is_held(&self) -> bool {
+        false
+    }
 }
 
 #[tokio::test]
-async fn wayland_idle_driver_arms_settings_rules_and_delivers_idled_to_session_service() {
-    use std::sync::Arc;
-    use tokio::time::{Duration, sleep};
-    use z_shell_config::{IdleRuleAction, IdleRuleSettings, IdleSettings};
-    use z_shell_session::coordinator::{InhibitorFuture, SleepInhibitor};
-    use z_shell_session::pam::MockAuthenticator;
-    use z_shell_session::service::SessionService;
-    use z_shell_session::wayland_idle::WaylandIdleDriver;
-
-    #[derive(Debug)]
-    struct NoopSleepInhibitor;
-    impl SleepInhibitor for NoopSleepInhibitor {
-        fn acquire(&self) -> InhibitorFuture<'_> {
-            Box::pin(async { Ok(()) })
-        }
-        fn release(&self) {}
-        fn is_held(&self) -> bool {
-            false
-        }
-    }
-
+async fn wayland_idle_driver_arms_delivers_resumes_and_cancels_watches_via_session_service() {
     let (peer, socket) = Peer::new();
     let idle = WaylandIdle::connect_stream(socket).expect("connect mock compositor");
 
@@ -229,35 +218,13 @@ async fn wayland_idle_driver_arms_settings_rules_and_delivers_idled_to_session_s
     )
     .expect("spawn wayland idle driver");
 
-    // Wait for the driver to arm the enabled rule watch on the mock compositor.
-    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    loop {
-        let seen_clone = Arc::clone(&seen);
-        peer.act(move |state| {
-            seen_clone.store(
-                state.notifications.len(),
-                std::sync::atomic::Ordering::SeqCst,
-            );
-        });
-        if seen.load(std::sync::atomic::Ordering::SeqCst) == 1 {
-            break;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "timed out waiting for WaylandIdleDriver to register initial watch"
-        );
-        sleep(Duration::from_millis(10)).await;
-    }
+    peer.wait_count(|s| s.notifications.len(), 1, "initial watch")
+        .await;
 
-    peer.act(|state| {
-        state.notifications[0].idled();
-    });
-
-    // SessionService must receive Idled and emit RunAction(ScreenOff).
-    let (action_id, effect) = tokio::time::timeout(Duration::from_secs(2), async {
+    peer.act(|state| state.notifications[0].idled());
+    let (action_id, effect) = timeout(Duration::from_secs(2), async {
         loop {
-            if let Ok(z_shell_session::idle::IdleEffect::RunAction {
+            if let Ok(IdleEffect::RunAction {
                 action_id, action, ..
             }) = effects.recv().await
             {
@@ -267,35 +234,31 @@ async fn wayland_idle_driver_arms_settings_rules_and_delivers_idled_to_session_s
     })
     .await
     .expect("expected RunAction effect from SessionService");
-    assert_eq!(effect, z_shell_session::idle::IdleAction::ScreenOff);
+    assert_eq!(effect, IdleAction::ScreenOff);
 
-    // Completing ScreenOff as Succeeded (even when a sibling Wayland output failed) marks
-    // ScreenOff applied and causes compositor resumed() to emit ResumeAction(ScreenOff).
+    // Completing ScreenOff as Succeeded marks it applied so resumed() emits ResumeAction.
     service
-        .complete_idle_action(
-            action_id,
-            z_shell_session::idle::ActionCompletion::Succeeded,
-        )
+        .complete_idle_action(action_id, ActionCompletion::Succeeded)
         .await;
     assert!(service.is_screen_off_applied());
 
-    peer.act(|state| {
-        state.notifications[0].resumed();
-    });
-
-    let resumed_action = tokio::time::timeout(Duration::from_secs(2), async {
+    peer.act(|state| state.notifications[0].resumed());
+    let resumed_action = timeout(Duration::from_secs(2), async {
         loop {
-            if let Ok(z_shell_session::idle::IdleEffect::ResumeAction { action, .. }) =
-                effects.recv().await
-            {
+            if let Ok(IdleEffect::ResumeAction { action, .. }) = effects.recv().await {
                 return action;
             }
         }
     })
     .await
     .expect("expected ResumeAction effect on compositor resume");
-    assert_eq!(resumed_action, z_shell_session::idle::IdleAction::ScreenOff);
+    assert_eq!(resumed_action, IdleAction::ScreenOff);
     assert!(!service.is_screen_off_applied());
+
+    // Disabling rules cancels the re-armed watch (after resume already replaced the first).
+    service.apply_settings(&IdleSettings::default()).await;
+    peer.wait_count(|s| s.destroyed, 2, "cancelled notification destroy")
+        .await;
 
     drop(driver);
 }

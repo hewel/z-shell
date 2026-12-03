@@ -1,0 +1,413 @@
+use serde_json::{Map as JsonMap, Value as JsonValue, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::symlink;
+use tempfile::TempDir;
+use z_shell_config::{
+    BarPluginInstance, BarPluginSlot, BarPosition, BarStyle, ConfigError, ConfigStore,
+    MotionScheme, PathError, ShellPaths, TrayDefaultAction, TrayItemRule, UserSettings,
+};
+use z_shell_protocol::PluginId;
+
+fn test_store() -> (TempDir, ConfigStore) {
+    let dir = TempDir::new().expect("tempdir");
+    let r = dir.path();
+    let paths = ShellPaths::from_roots(
+        r.join("config"),
+        r.join("state"),
+        r.join("runtime"),
+        r.join("runtime/bus.sock"),
+    );
+    (dir, ConfigStore::new(paths))
+}
+
+fn patch(store: &ConfigStore, v: JsonValue) -> Result<UserSettings, ConfigError> {
+    let map: JsonMap<String, JsonValue> = serde_json::from_value(v).expect("json object");
+    store.patch_settings(&map)
+}
+
+#[test]
+fn rejects_symlink_runtime_directory() {
+    let dir = TempDir::new().unwrap();
+    let real = dir.path().join("real");
+    fs::create_dir_all(&real).unwrap();
+    let link = dir.path().join("runtime-link");
+    symlink(&real, &link).unwrap();
+    let paths = ShellPaths::from_roots(
+        dir.path().join("config"),
+        dir.path().join("state"),
+        link.clone(),
+        link.join("bus.sock"),
+    );
+    assert!(matches!(
+        paths.ensure_dirs(),
+        Err(PathError::InsecureRuntimeDir { .. })
+    ));
+}
+
+#[test]
+fn rejects_invalid_settings_validation_cases() {
+    let cases = [
+        (
+            "invalid seed_color",
+            "[theme]\nseed_color = 'not-a-color'\n",
+        ),
+        ("bar.gaps out of range", "[bar]\ngaps = 999\n"),
+        ("empty fallback_locker", "[idle]\nfallback_locker = []\n"),
+        ("blank wallpaper dir", "[wallpaper]\ndirectories = [' ']\n"),
+        (
+            "slideshow_seconds > 86400",
+            "[wallpaper]\nslideshow_seconds = 86401\n",
+        ),
+        (
+            "duplicate idle rule names",
+            "[[idle.rules]]\nname='a'\nenabled=true\ntimeout_seconds=300\naction='lock'\n\
+             [[idle.rules]]\nname='a'\nenabled=true\ntimeout_seconds=360\naction='screen_off'\n",
+        ),
+        (
+            "zero-timeout enabled idle rule",
+            "[[idle.rules]]\nname='a'\nenabled=true\ntimeout_seconds=0\naction='lock'\n",
+        ),
+        (
+            "clipboard max_entries = 0",
+            "[clipboard]\nmax_entries = 0\n",
+        ),
+        (
+            "clipboard max_entries = 501",
+            "[clipboard]\nmax_entries = 501\n",
+        ),
+        (
+            "notifications max_entries = 0",
+            "[notifications]\nmax_entries = 0\n",
+        ),
+        (
+            "notifications max_entries = 501",
+            "[notifications]\nmax_entries = 501\n",
+        ),
+        ("blank tray rule key", "[bar.tray.rules]\n' ' = 'hide'\n"),
+        (
+            "duplicate plugin source ids",
+            "[[plugins.sources]]\nid='d'\nname='A'\nkind='local_file'\nurl='/tmp/a.json'\n\
+             [[plugins.sources]]\nid='d'\nname='B'\nkind='local_file'\nurl='/tmp/b.json'\n",
+        ),
+        (
+            "invalid plugin source id",
+            "[[plugins.sources]]\nid='Bad/Slug'\nname='B'\nkind='local_file'\nurl='/tmp/a.json'\n",
+        ),
+        (
+            "git traversal index_path",
+            "[[plugins.sources]]\nid='g'\nname='G'\nkind='git_json'\n\
+             url='https://git.example.invalid/cat.git'\nindex_path='../escape.json'\n",
+        ),
+        (
+            "invalid bar instance id",
+            "[bar.plugins]\nright=[{entry='z-shell/ai-usage:bar-quota',instance='Bad/Inst'}]\n",
+        ),
+        (
+            "duplicate bar instance across zones",
+            "[bar.plugins]\n\
+             left=[{entry='z-shell/ai-usage:bar-quota',instance='dup',output='DP-1'}]\n\
+             right=[{entry='z-shell/ai-usage:bar-quota',instance='dup',output='DP-1'}]\n",
+        ),
+    ];
+    for (label, raw) in cases {
+        let parsed: UserSettings = toml::from_str(raw).unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert!(
+            parsed.validate().is_err(),
+            "expected validation error for {label}"
+        );
+    }
+}
+
+#[test]
+fn patches_settings_preserving_comments_atomicity_redaction_and_idle_rule_semantics() {
+    let (_dir, store) = test_store();
+    store.paths().ensure_dirs().unwrap();
+    let path = store.paths().settings_file();
+    fs::write(
+        &path,
+        r##"# User top-level comment
+[bar]
+# Keep my bar comment
+position = "top" # inline comment
+gaps = 14
+[bar.plugins]
+right = [{ entry = "z-shell/ai-usage:bar-quota", instance = "primary", output = "DP-1", settings = { compact = true, api_token = "bar-secret" } }]
+[theme]
+mode = "dark"
+seed_color = "#A6C8FF"
+"##,
+    )
+    .unwrap();
+
+    let committed = patch(
+        &store,
+        json!({
+            "bar": { "style": "floating", "gaps": 10 },
+            "theme": { "motion_scheme": "expressive", "backdrop_blur": true, "seed_color": null },
+            "clipboard": { "persist_history": false, "max_entries": 250 },
+            "idle": { "rules": [] }
+        }),
+    )
+    .unwrap();
+    assert_eq!(committed.bar.style, BarStyle::Floating);
+    assert_eq!(committed.bar.gaps, 10);
+    assert_eq!(committed.bar.position, BarPosition::Top);
+    assert_eq!(committed.theme.motion_scheme, MotionScheme::Expressive);
+    assert!(committed.theme.backdrop_blur && committed.theme.seed_color.is_none());
+    assert!(!committed.clipboard.persist_history && committed.clipboard.max_entries == 250);
+    assert_eq!(committed.idle.rules, Some(Vec::new()));
+    assert_eq!(store.load_settings().unwrap().idle.rules, Some(Vec::new()));
+
+    let on_disk = fs::read_to_string(&path).unwrap();
+    for c in [
+        "# User top-level comment",
+        "# Keep my bar comment",
+        "# inline comment",
+    ] {
+        assert!(on_disk.contains(c), "missing {c} in:\n{on_disk}");
+    }
+    assert!(!on_disk.contains("seed_color"));
+
+    // idle.rules = null removes key and restores None (built-in presets).
+    assert_eq!(
+        patch(&store, json!({ "idle": { "rules": null } }))
+            .unwrap()
+            .idle
+            .rules,
+        None
+    );
+    let snapshot = fs::read_to_string(&path).unwrap();
+
+    // Validation failures and direct plugin_settings writes fail atomically without mutating disk.
+    for bad in [
+        json!({ "bar": { "gaps": 999 } }),
+        json!({ "plugin_settings": { "z-shell/ai-usage": { "token": "secret" } } }),
+    ] {
+        assert!(matches!(
+            patch(&store, bad),
+            Err(ConfigError::Validation(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), snapshot);
+    }
+
+    let plugin_id = PluginId::try_new("z-shell/ai-usage").unwrap();
+    let plugin_patch: JsonMap<String, JsonValue> = serde_json::from_value(json!({
+        "refresh_seconds": 120,
+        "secret_token": "do-not-broadcast"
+    }))
+    .unwrap();
+    let with_plugin = store
+        .patch_plugin_settings(&plugin_id, &plugin_patch)
+        .unwrap();
+    assert_eq!(
+        with_plugin.plugin_settings[&plugin_id]["refresh_seconds"].as_integer(),
+        Some(120)
+    );
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("# User top-level comment")
+    );
+
+    // Public summary redacts both plugin_settings and BarPluginInstance::settings.
+    let summary = with_plugin.public_summary();
+    assert_eq!(summary.configured_plugins, vec![plugin_id]);
+    assert!(matches!(
+        &summary.bar.plugins.right[0],
+        BarPluginSlot::Instance(inst) if inst.settings.is_empty()
+    ));
+    let json_text = serde_json::to_string(&summary).unwrap();
+    assert!(!json_text.contains("do-not-broadcast") && !json_text.contains("bar-secret"));
+}
+
+#[test]
+fn omits_default_bar_and_notification_sections_for_rollback_and_persists_non_defaults() {
+    let (_dir, store) = test_store();
+
+    let defaults = UserSettings::default();
+    let toml_text = toml::to_string_pretty(&defaults).unwrap();
+    assert!(!toml_text.contains("tray") && !toml_text.contains("workspace_numbers"));
+    let def_json = serde_json::to_value(defaults.public_summary()).unwrap();
+    assert!(def_json["bar"].get("tray").is_none());
+    assert!(def_json["bar"].get("workspace_numbers").is_none());
+
+    // Non-default bar.tray, bar.workspace_numbers, and notification toast fields survive save/reload
+    // even when notification history stays at defaults (skip_serializing_if guard).
+    let patched = patch(
+        &store,
+        json!({
+            "bar": {
+                "workspace_numbers": false,
+                "tray": { "default_action": "collapse", "rules": { "discord": "hide", "nm-applet": "show" } }
+            },
+            "notifications": { "output": "DP-9", "show_over_fullscreen": "all", "position": "top-right" }
+        }),
+    )
+    .unwrap();
+    store.save_settings(&patched).unwrap();
+
+    let reloaded = store.load_settings().unwrap();
+    assert!(!reloaded.bar.workspace_numbers);
+    assert_eq!(
+        reloaded.bar.tray.default_action,
+        TrayDefaultAction::Collapse
+    );
+    assert_eq!(
+        reloaded.bar.tray.rules.get("discord"),
+        Some(&TrayItemRule::Hide)
+    );
+    assert_eq!(
+        reloaded.bar.tray.rules.get("nm-applet"),
+        Some(&TrayItemRule::Show)
+    );
+    let summary = reloaded.public_summary();
+    assert_eq!(
+        json!(summary.notifications),
+        json!({
+            "persist_history": true,
+            "max_entries": 100,
+            "output": "DP-9",
+            "show_over_fullscreen": "all",
+            "position": "top-right"
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(&summary).unwrap()["bar"]["workspace_numbers"],
+        json!(false)
+    );
+
+    let reset = patch(
+        &store,
+        json!({
+            "bar": {
+                "workspace_numbers": true,
+                "tray": { "default_action": "show", "rules": { "discord": null, "nm-applet": null } }
+            }
+        }),
+    )
+    .unwrap();
+    assert!(reset.bar.tray.is_default());
+    let reset_json = serde_json::to_value(reset.public_summary()).unwrap();
+    assert!(reset_json["bar"].get("tray").is_none());
+    assert!(reset_json["bar"].get("workspace_numbers").is_none());
+}
+
+#[test]
+fn bar_plugin_layout_patches_preserve_private_settings_for_regular_and_inline_tables() {
+    let (_dir, store) = test_store();
+    store.paths().ensure_dirs().unwrap();
+    let path = store.paths().settings_file();
+    let entry = "acme/weather:widget";
+    fs::write(
+        &path,
+        r#"# My shell settings
+[bar]
+gaps = 12 # Keep this spacing
+
+# Widget placements
+[bar.plugins]
+left = [] # Leading zone
+right = [
+  { entry = "acme/weather:widget", instance = "work", output = "DP-1", settings = { api_token = "secret-token", units = "metric" } },
+  { entry = "acme/weather:widget", instance = "default", settings = { units = "imperial" } }
+]
+"#,
+    )
+    .unwrap();
+
+    let patch_plugins = |p: JsonValue| patch(&store, json!({ "bar": { "plugins": p } })).unwrap();
+    let mut work_rule = json!({ "entry": entry, "instance": "work", "output": "DP-1" });
+    let moved =
+        patch_plugins(json!({ "left": [work_rule], "center": [], "right": [entry], "hidden": [] }));
+    let raw = fs::read_to_string(&path).unwrap();
+    for c in [
+        "# My shell settings",
+        "# Keep this spacing",
+        "# Widget placements",
+        "# Leading zone",
+    ] {
+        assert!(raw.contains(c), "missing {c}");
+    }
+
+    let mut work = BarPluginInstance {
+        entry: entry.parse().unwrap(),
+        instance: "work".into(),
+        output: Some("DP-1".into()),
+        settings: BTreeMap::from([
+            ("api_token".into(), toml::Value::from("secret-token")),
+            ("units".into(), toml::Value::from("metric")),
+        ]),
+    };
+    let default_slot = BarPluginSlot::Instance(BarPluginInstance {
+        entry: entry.parse().unwrap(),
+        instance: "default".into(),
+        output: None,
+        settings: BTreeMap::from([("units".into(), toml::Value::from("imperial"))]),
+    });
+    assert_eq!(
+        moved.bar.plugins.left,
+        [BarPluginSlot::Instance(work.clone())]
+    );
+    assert_eq!(moved.bar.plugins.right, std::slice::from_ref(&default_slot));
+
+    // Empty settings object from redacted client preserves private settings; non-empty replaces; null clears.
+    work_rule["settings"] = json!({});
+    let hidden = patch_plugins(json!({ "left": [], "hidden": [work_rule] }));
+    assert!(hidden.bar.plugins.left.is_empty());
+    assert_eq!(
+        hidden.bar.plugins.hidden,
+        [BarPluginSlot::Instance(work.clone())]
+    );
+
+    work_rule["settings"] = json!({ "units": "customary" });
+    work.settings = BTreeMap::from([("units".into(), toml::Value::from("customary"))]);
+    assert_eq!(
+        patch_plugins(json!({ "hidden": [work_rule] }))
+            .bar
+            .plugins
+            .hidden,
+        [BarPluginSlot::Instance(work)]
+    );
+
+    patch_plugins(JsonValue::Null);
+    assert_eq!(
+        store.load_settings().unwrap().bar.plugins,
+        Default::default()
+    );
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("# Keep this spacing")
+    );
+
+    // Inline `[bar] plugins = { ... }` tables also preserve private settings and comments.
+    fs::write(
+        &path,
+        "[bar]\nplugins = { center = [\"acme/clock:widget\"], right = [{ entry = \"acme/weather:widget\", instance = \"default\", output = \"DP-1\", settings = { api_token = \"secret-token\" } }] } # Keep widget placements\n",
+    )
+    .unwrap();
+    patch_plugins(
+        json!({ "right": [], "hidden": [{ "entry": entry, "instance": "default", "output": "DP-1" }] }),
+    );
+    let layout = store.load_settings().unwrap().bar.plugins;
+    assert!(layout.right.is_empty());
+    assert_eq!(
+        layout.center,
+        [BarPluginSlot::Entry("acme/clock:widget".parse().unwrap())]
+    );
+    assert_eq!(
+        layout.hidden,
+        [BarPluginSlot::Instance(BarPluginInstance {
+            entry: entry.parse().unwrap(),
+            instance: "default".into(),
+            output: Some("DP-1".into()),
+            settings: BTreeMap::from([("api_token".into(), toml::Value::from("secret-token"))]),
+        })]
+    );
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("# Keep widget placements")
+    );
+}

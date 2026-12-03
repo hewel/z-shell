@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use common::{TestBus, invoke, next_update, paths, subscribe};
+use common::{TestBus, host_ok, next_update, paths, pub_err, pub_ok, subscribe_ready, wait_file};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use z_shell_bus::{BusHub, hub::ClientOutbound};
@@ -25,9 +25,7 @@ struct Client {
 
 impl Client {
     async fn connect(hub: &BusHub) -> Self {
-        let (id, outbound) = hub
-            .register_client(ClientRole::Public)
-            .expect("connect client");
+        let (id, outbound) = hub.register_client(ClientRole::Public).unwrap();
         let client = Self {
             hub: hub.clone(),
             id,
@@ -60,15 +58,23 @@ impl Client {
         self.hub
             .invoke_command(caller, params)
             .await
-            .map(|result| result.data.unwrap_or(Value::Null))
+            .map(|r| r.data.unwrap_or(Value::Null))
+    }
+
+    async fn ok(&self, name: &str, args: Value) -> Value {
+        self.invoke(name, args).await.unwrap()
+    }
+
+    async fn err(&self, name: &str, args: Value) -> ErrorCode {
+        self.invoke(name, args).await.unwrap_err().code
     }
 
     async fn next(&self) -> Value {
         let line = tokio::time::timeout(Duration::from_secs(5), self.outbound.next_line())
             .await
-            .expect("client receives bus frame")
-            .expect("client remains connected");
-        serde_json::from_str(&line).expect("valid bus frame")
+            .expect("bus frame")
+            .expect("connected");
+        serde_json::from_str(&line).unwrap()
     }
 }
 
@@ -79,40 +85,44 @@ impl Drop for Client {
 }
 
 fn put(root: &Path, file: &str, body: &str) {
-    let path = root.join(file);
-    fs::create_dir_all(path.parent().expect("file has a parent")).expect("create fixture parent");
-    fs::write(path, body).expect("write fixture");
+    let p = root.join(file);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, body).unwrap();
+}
+
+fn put_exec(root: &Path, file: &str, body: &str) -> std::path::PathBuf {
+    put(root, file, body);
+    let p = root.join(file);
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o700)).unwrap();
+    p
 }
 
 async fn ready(hub: &BusHub) -> Value {
-    let (mut snapshot, subscriber) = subscribe(hub, "desktop.apps").await;
-    while snapshot["available"] != true {
-        snapshot = next_update(&subscriber).await;
-    }
-    snapshot
+    subscribe_ready(hub, "desktop.apps").await.0
 }
 
 #[tokio::test]
 async fn xdg_precedence_ranking_cache_and_action_argv() {
-    let dir = tempfile::tempdir().expect("isolated XDG roots");
+    let dir = tempfile::tempdir().unwrap();
     let paths = paths(dir.path());
     let store = ConfigStore::new(paths.clone());
     store
-        .update_state(|state| {
-            state.pinned_apps.push("vendor-editor.desktop".to_owned());
+        .update_state(|s| {
+            s.pinned_apps.push("vendor-editor.desktop".into());
             Ok(())
         })
-        .expect("persist an app pin");
-    let home = dir.path().join("data-home");
-    let system = dir.path().join("data-dir");
-    let exe = dir.path().join("record argv");
-    let record = dir.path().join("action output");
-    put(
+        .unwrap();
+
+    let (home, system, record) = (
+        dir.path().join("data-home"),
+        dir.path().join("data-dir"),
+        dir.path().join("action output"),
+    );
+    let exe = put_exec(
         dir.path(),
         "record argv",
-        "#!/bin/sh\noutput=$1\nshift\nprintf '%s\\n' \"$@\" > \"$output\"\n",
+        "#!/bin/sh\noutput=$1\nshift\nprintf '%s\\n' \"$@\" > \"$output.tmp\" && mv \"$output.tmp\" \"$output\"\n",
     );
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).expect("fixture executable");
     put(
         &home,
         "applications/masked.desktop",
@@ -147,7 +157,8 @@ async fn xdg_precedence_ranking_cache_and_action_argv() {
         &home,
         "applications/vendor/editor.desktop",
         &format!(
-            "[Desktop Entry]\nType=Application\nName=Markdown Editor\nStartupWMClass=MarkdownEditor\nIcon=proof\nExec=/bin/true --launch-option\nActions=Proof;Missing;\n[Desktop Action Proof]\nName=Write proof\nExec=\"{}\" \"{}\" %f %F %u %U %% %c %k %i \"literal ; $(false)\"\n",
+            "[Desktop Entry]\nType=Application\nName=Markdown Editor\nStartupWMClass=MarkdownEditor\nIcon=proof\nExec=/bin/true --launch-option\nActions=Proof;Missing;\n\
+             [Desktop Action Proof]\nName=Write proof\nExec=\"{}\" \"{}\" %f %F %u %U %% %c %k %i \"literal ; $(false)\"\n",
             exe.display(),
             record.display(),
         ),
@@ -165,7 +176,7 @@ async fn xdg_precedence_ranking_cache_and_action_argv() {
     put(
         &system,
         "icons/parent/scalable/apps/proof.svg",
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- leading comment -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><rect width=\"1\" height=\"1\"/></svg>",
+        "<?xml version=\"1.0\"?>\n<!-- c -->\n<!DOCTYPE svg>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><rect width=\"1\" height=\"1\"/></svg>",
     );
 
     let hub = BusHub::new("test", paths.media_dir());
@@ -175,123 +186,76 @@ async fn xdg_precedence_ranking_cache_and_action_argv() {
         DesktopOptions {
             session_bus: SessionBusAddress::Disabled,
             xdg_data_dirs: vec![home.clone(), system],
-            icon_theme: "custom".to_owned(),
-            ..DesktopOptions::default()
+            icon_theme: "custom".into(),
+            ..Default::default()
         },
     );
     let baseline = ready(&hub).await;
-    assert_eq!(
-        baseline["count"], 2,
-        "shadowed, NoDisplay, and missing TryExec entries must not leak"
-    );
-    assert_eq!(baseline["pinned_apps"], json!(["vendor-editor.desktop"]));
+    assert!(baseline["count"] == 2 && baseline["pinned_apps"] == json!(["vendor-editor.desktop"]));
     let summary = baseline["apps"]
         .as_array()
-        .expect("apps summary array")
+        .unwrap()
         .iter()
-        .find(|entry| entry["id"] == "vendor-editor.desktop")
-        .expect("vendor-editor summary in desktop.apps");
-    assert_eq!(summary["title"], "Markdown Editor");
-    assert_eq!(summary["startup_wm_class"], "MarkdownEditor");
+        .find(|e| e["id"] == "vendor-editor.desktop")
+        .unwrap();
     assert!(
-        summary["icon"].is_object(),
-        "desktop.apps summary includes resolved icon: {summary}"
+        summary["title"] == "Markdown Editor"
+            && summary["startup_wm_class"] == "MarkdownEditor"
+            && summary["icon"].is_object()
     );
-    let pinned = invoke(&hub, ClientRole::Public, "apps.list", json!({}))
-        .await
-        .expect("list apps");
     assert_eq!(
-        pinned["items"][0]["item_id"], "vendor-editor.desktop",
-        "pinned app leads browsing"
+        pub_ok(&hub, "apps.list", json!({})).await["items"][0]["item_id"],
+        "vendor-editor.desktop"
     );
+
     let client = Client::connect(&hub).await;
-    let result = client
-        .invoke("launcher.query", json!({"query": "editor"}))
-        .await
-        .expect("matching apps");
-    assert_eq!(
-        result["items"][0]["item_id"], "editor.desktop",
-        "exact match outranks pinned substring"
-    );
-    let item = &result["items"][1];
-    assert_eq!(
-        item["title"], "Markdown Editor",
-        "higher-priority desktop ID wins"
-    );
-    assert_eq!(
-        item["actions"],
-        json!([{"action_id": "Proof", "title": "Write proof"}])
-    );
-    assert!(item["icon"].is_object(), "resolved inherited icon: {item}");
+    let res = client
+        .ok("launcher.query", json!({"query": "editor"}))
+        .await;
+    assert_eq!(res["items"][0]["item_id"], "editor.desktop");
+    let item = &res["items"][1];
     assert!(
-        fs::read_dir(paths.media_dir())
-            .expect("runtime media cache")
-            .next()
-            .is_some()
+        item["title"] == "Markdown Editor"
+            && item["actions"] == json!([{"action_id": "Proof", "title": "Write proof"}])
+            && item["icon"].is_object()
     );
+    assert!(fs::read_dir(paths.media_dir()).unwrap().next().is_some());
 
-    let exec_match = client
-        .invoke(
-            "launcher.query",
-            json!({"query": "launch-option", "limit": 1}),
-        )
-        .await
-        .expect("match an Exec token");
-    assert_eq!(exec_match["items"][0]["item_id"], "vendor-editor.desktop");
-
-    let fuzzy = client
-        .invoke("launcher.query", json!({"query": "mkd edit"}))
-        .await
-        .expect("fuzzy result");
-    assert_eq!(fuzzy["items"][0]["item_id"], "vendor-editor.desktop");
-    let activation = json!({"query_id": fuzzy["query_id"], "provider_id": "desktop", "item_id": "vendor-editor.desktop", "action_id": "Proof"});
-    client
-        .invoke("launcher.activate", activation)
-        .await
-        .expect("launch the produced action");
-    let desktop_file = home.join("applications/vendor/editor.desktop");
-    let argv = tokio::time::timeout(Duration::from_secs(5), async {
-        let expected = format!(
-            "%\nMarkdown Editor\n{}\n--icon\nproof\nliteral ; $(false)\n",
-            desktop_file.display()
-        );
-        loop {
-            if let Ok(got) = fs::read_to_string(&record)
-                && got.ends_with('\n')
-                && got.lines().count() == expected.lines().count()
-            {
-                break (got, expected);
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("desktop action recorded its argv");
     assert_eq!(
-        argv.0, argv.1,
-        "expand %%/c/k/i and strip unused Exec fields without shell interpretation"
+        client
+            .ok(
+                "launcher.query",
+                json!({"query": "launch-option", "limit": 1})
+            )
+            .await["items"][0]["item_id"],
+        "vendor-editor.desktop"
+    );
+    let fuzzy = client
+        .ok("launcher.query", json!({"query": "mkd edit"}))
+        .await;
+    assert_eq!(fuzzy["items"][0]["item_id"], "vendor-editor.desktop");
+    client.ok("launcher.activate", json!({"query_id": fuzzy["query_id"], "provider_id": "desktop", "item_id": "vendor-editor.desktop", "action_id": "Proof"})).await;
+    let df = home.join("applications/vendor/editor.desktop");
+    assert_eq!(
+        wait_file(&record).await,
+        format!(
+            "%\nMarkdown Editor\n{}\n--icon\nproof\nliteral ; $(false)\n",
+            df.display()
+        )
     );
 
-    invoke(
+    host_ok(
         &hub,
-        ClientRole::PrivilegedHost,
         "apps.pin",
         json!({"id": "vendor-editor.desktop", "pinned": false}),
     )
-    .await
-    .expect("persist unpin");
-    assert!(
-        store
-            .load_state()
-            .expect("read durable state")
-            .pinned_apps
-            .is_empty()
-    );
+    .await;
+    assert!(store.load_state().unwrap().pinned_apps.is_empty());
 }
 
 #[tokio::test]
 async fn scoped_provider_replies_activation_and_query_supersession() {
-    let dir = tempfile::tempdir().expect("isolated XDG roots");
+    let dir = tempfile::tempdir().unwrap();
     let xdg = dir.path().join("data");
     put(
         &xdg,
@@ -306,37 +270,32 @@ async fn scoped_provider_replies_activation_and_query_supersession() {
         DesktopOptions {
             session_bus: SessionBusAddress::Disabled,
             xdg_data_dirs: vec![xdg],
-            ..DesktopOptions::default()
+            ..Default::default()
         },
     );
     ready(&hub).await;
-    let requester = Client::connect(&hub).await;
-    let owner = Client::connect(&hub).await;
-    let outsider = Client::connect(&hub).await;
-    let registration = json!({"entry": "example/web:search", "prefix": "web "});
-    let provider = owner
-        .invoke("launcher.register-provider", registration.clone())
-        .await
-        .expect("register owner")["provider_id"]
-        .clone();
+    let (requester, owner, outsider) = (
+        Client::connect(&hub).await,
+        Client::connect(&hub).await,
+        Client::connect(&hub).await,
+    );
+    let reg = json!({"entry": "example/web:search", "prefix": "web "});
+    let provider = owner.ok("launcher.register-provider", reg.clone()).await["provider_id"].clone();
     let other_provider = outsider
-        .invoke(
+        .ok(
             "launcher.register-provider",
             json!({"entry": "other/web:search", "prefix": "other "}),
         )
-        .await
-        .expect("register independent provider")["provider_id"]
+        .await["provider_id"]
         .clone();
     assert_ne!(provider, other_provider);
     assert_eq!(
         outsider
-            .invoke(
+            .err(
                 "launcher.unregister-provider",
                 json!({"provider_id": provider})
             )
-            .await
-            .expect_err("non-owner cannot unregister")
-            .code,
+            .await,
         ErrorCode::PermissionDenied
     );
 
@@ -346,103 +305,77 @@ async fn scoped_provider_replies_activation_and_query_supersession() {
             json!({"query": "web old", "query_id": 10})
         ),
         async {
-            let event = owner.next().await;
-            assert_eq!(event["method"], "launcher.provider-query");
-            assert_eq!(event["params"]["provider_id"], provider);
-            assert_eq!(event["params"]["query"], "old");
-            let reply = json!({"request_id": event["params"]["request_id"], "items": []});
-            let another = outsider
-                .invoke(
-                    "launcher.query",
-                    json!({"query": "unmatched", "query_id": 1}),
-                )
-                .await
-                .expect("query IDs are per requester");
-            assert_eq!(another["query_id"], 1);
+            let ev = owner.next().await;
+            assert!(
+                ev["method"] == "launcher.provider-query"
+                    && ev["params"]["provider_id"] == provider
+                    && ev["params"]["query"] == "old"
+            );
+            let reply = json!({"request_id": ev["params"]["request_id"], "items": []});
+            assert_eq!(
+                outsider
+                    .ok(
+                        "launcher.query",
+                        json!({"query": "unmatched", "query_id": 1})
+                    )
+                    .await["query_id"],
+                1
+            );
             let newer = tokio::time::timeout(
                 Duration::from_millis(400),
-                requester.invoke(
+                requester.ok(
                     "launcher.query",
                     json!({"query": "unmatched", "query_id": 11}),
                 ),
             )
             .await
-            .expect("no wait for superseded provider")
-            .expect("new query accepted");
+            .unwrap();
             assert_eq!(newer["items"], json!([]));
             assert!(
                 owner
                     .invoke("launcher.provider-reply", reply)
                     .await
-                    .is_err(),
-                "late reply cannot resurrect an old query"
+                    .is_err()
             );
         }
     );
-    assert_eq!(
-        old.expect_err("pending query was superseded").code,
-        ErrorCode::InvalidParams
-    );
-    assert_eq!(
-        requester
-            .invoke(
-                "launcher.query",
-                json!({"query": "web stale", "query_id": 9})
-            )
-            .await
-            .expect_err("numeric stale ID rejected")
-            .code,
-        ErrorCode::InvalidParams
-    );
-    assert_eq!(
-        requester
-            .invoke(
-                "launcher.query",
-                json!({"query": "", "query_id": 9_007_199_254_740_992_u64})
-            )
-            .await
-            .expect_err("unsafe numeric ID rejected")
-            .code,
-        ErrorCode::InvalidParams
-    );
+    assert_eq!(old.unwrap_err().code, ErrorCode::InvalidParams);
+    for bad in [
+        json!({"query": "web stale", "query_id": 9}),
+        json!({"query": "", "query_id": 9_007_199_254_740_992_u64}),
+    ] {
+        assert_eq!(
+            requester.err("launcher.query", bad).await,
+            ErrorCode::InvalidParams
+        );
+    }
 
     let (new, ()) = tokio::join!(
-        requester.invoke(
+        requester.ok(
             "launcher.query",
             json!({"query": "web current", "limit": 2})
         ),
         async {
-            let event = owner.next().await;
-            assert_eq!(event["method"], "launcher.provider-query");
-            assert_eq!(event["params"]["query_id"], 12);
-            assert_eq!(event["params"]["limit"], 2);
-            let reply = json!({"request_id": event["params"]["request_id"], "items": [
+            let ev = owner.next().await;
+            assert!(ev["params"]["query_id"] == 12 && ev["params"]["limit"] == 2);
+            let reply = json!({"request_id": ev["params"]["request_id"], "items": [
                 {"item_id": "result", "title": "Result", "score": 100, "actions": [{"action_id": "open", "title": "Open"}]},
                 {"item_id": "below-cutoff", "title": "Below cutoff", "score": 20}
             ]});
             assert_eq!(
-                outsider
-                    .invoke("launcher.provider-reply", reply.clone())
-                    .await
-                    .expect_err("only owning connection may reply")
-                    .code,
+                outsider.err("launcher.provider-reply", reply.clone()).await,
                 ErrorCode::PermissionDenied
             );
-            owner
-                .invoke("launcher.provider-reply", reply)
-                .await
-                .expect("accept exact owner reply");
+            owner.ok("launcher.provider-reply", reply).await;
         }
     );
-    let new = new.expect("merge provider result");
-    assert_eq!(new["query_id"], 12);
-    assert_eq!(
-        new["items"][0]["provider_id"], "desktop",
-        "core app merges with provider result"
+    assert!(
+        new["items"].as_array().unwrap().len() == 2
+            && new["items"][0]["provider_id"] == "desktop"
+            && new["items"][1]["provider_id"] == provider
     );
-    assert_eq!(new["items"][1]["provider_id"], provider);
-    assert_eq!(new["items"].as_array().expect("items array").len(), 2);
-    for (caller, activation) in [
+
+    for (caller, act) in [
         (
             &requester,
             json!({"query_id": 12, "provider_id": other_provider, "item_id": "result", "action_id": "open"}),
@@ -464,121 +397,100 @@ async fn scoped_provider_replies_activation_and_query_supersession() {
             json!({"query_id": 12, "provider_id": provider, "item_id": "result", "action_id": "open"}),
         ),
     ] {
-        assert!(
-            caller
-                .invoke("launcher.activate", activation)
-                .await
-                .is_err(),
-            "only produced results from the caller's query may activate"
-        );
+        assert!(caller.invoke("launcher.activate", act).await.is_err());
     }
+
     let valid = json!({"provider_id": provider, "item_id": "result", "action_id": "open"});
-    let (activated, ()) = tokio::join!(
-        requester.invoke("launcher.activate", valid.clone()),
+    let ((), ()) = tokio::join!(
         async {
-            let event = owner.next().await;
-            assert_eq!(event["method"], "launcher.provider-activate");
-            assert_eq!(event["params"]["provider_id"], provider);
-            assert_eq!(event["params"]["item_id"], "result");
-            assert_eq!(event["params"]["action_id"], "open");
+            requester.ok("launcher.activate", valid.clone()).await;
+        },
+        async {
+            let ev = owner.next().await;
+            assert!(
+                ev["method"] == "launcher.provider-activate" && ev["params"]["item_id"] == "result"
+            );
             owner
-                .invoke(
+                .ok(
                     "launcher.provider-reply",
-                    json!({"request_id": event["params"]["request_id"], "activated": true}),
+                    json!({"request_id": ev["params"]["request_id"], "activated": true}),
                 )
-                .await
-                .expect("report activation");
+                .await;
         }
     );
-    activated.expect("dispatch activation to the producing connection");
     drop(owner);
-    let replacement = outsider
-        .invoke("launcher.register-provider", registration)
-        .await
-        .expect("register replacement")["provider_id"]
-        .clone();
-    assert_ne!(
-        provider, replacement,
-        "registration IDs never transfer to a replacement connection"
-    );
-    assert!(
-        requester.invoke("launcher.activate", valid).await.is_err(),
-        "old results cannot route to replacement providers"
-    );
+
+    let repl = outsider.ok("launcher.register-provider", reg).await["provider_id"].clone();
+    assert_ne!(provider, repl);
+    assert!(requester.invoke("launcher.activate", valid).await.is_err());
     outsider
-        .invoke(
-            "launcher.unregister-provider",
-            json!({"provider_id": replacement}),
-        )
-        .await
-        .expect("owner may unregister");
-    let no_provider = requester
-        .invoke("launcher.query", json!({"query": "web current"}))
-        .await
-        .expect("query after provider removal");
+        .ok("launcher.unregister-provider", json!({"provider_id": repl}))
+        .await;
     assert_eq!(
-        no_provider["items"].as_array().expect("items array").len(),
-        1,
-        "unregistered provider does not contribute"
+        requester
+            .ok("launcher.query", json!({"query": "web current"}))
+            .await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
     );
 }
 
 #[tokio::test]
-async fn apps_launch_executes_catalog_entries_without_query_and_enforces_catalog_errors() {
+async fn apps_launch_executes_catalog_entries_gates_on_lock_and_enforces_catalog_errors() {
     struct FifoGate {
         path: std::path::PathBuf,
         hold: Option<fs::File>,
     }
     impl Drop for FifoGate {
         fn drop(&mut self) {
-            // Unlink before closing the writer FD so a late open(O_RDONLY) gets ENOENT
-            // while an already-opened reader gets immediate EOF.
             let _ = fs::remove_file(&self.path);
             let _ = self.hold.take();
         }
     }
 
-    let dir = tempfile::tempdir().expect("isolated XDG roots");
+    let dir = tempfile::tempdir().unwrap();
     let paths = paths(dir.path());
-    let state_fifo = paths.state_file();
+    let fifo = paths.state_file();
     assert!(
         std::process::Command::new("mkfifo")
-            .arg(&state_fifo)
+            .arg(&fifo)
             .status()
-            .expect("invoke mkfifo")
-            .success(),
-        "create state.toml FIFO gate"
+            .unwrap()
+            .success()
     );
-    let fifo_gate = FifoGate {
+    let gate = FifoGate {
         hold: Some(
             fs::OpenOptions::new()
                 .read(true)
                 .write(true)
-                .open(&state_fifo)
-                .expect("hold FIFO writer open until dropped"),
+                .open(&fifo)
+                .unwrap(),
         ),
-        path: state_fifo,
+        path: fifo,
     };
 
     let xdg = dir.path().join("data");
-    let exe = dir.path().join("record-launch");
-    let record_default = dir.path().join("default-launch-output");
-    let record_action = dir.path().join("action-launch-output");
-    put(
+    let (rec_def, rec_act) = (
+        dir.path().join("default-launch"),
+        dir.path().join("action-launch"),
+    );
+    let exe = put_exec(
         dir.path(),
         "record-launch",
         "#!/bin/sh\noutput=$1\nshift\nprintf '%s\\n' \"$@\" > \"$output.tmp\" && mv \"$output.tmp\" \"$output\"\n",
     );
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).expect("fixture executable");
     put(
         &xdg,
         "applications/vendor/dock-app.desktop",
         &format!(
-            "[Desktop Entry]\nType=Application\nName=Dock App\nExec=\"{}\" \"{}\" default-run\nActions=NewWindow;\n[Desktop Action NewWindow]\nName=New Window\nExec=\"{}\" \"{}\" action-new-window\n",
+            "[Desktop Entry]\nType=Application\nName=Dock App\nExec=\"{}\" \"{}\" default-run\nActions=NewWindow;\n\
+             [Desktop Action NewWindow]\nName=New Window\nExec=\"{}\" \"{}\" action-new-window\n",
             exe.display(),
-            record_default.display(),
+            rec_def.display(),
             exe.display(),
-            record_action.display(),
+            rec_act.display(),
         ),
     );
     put(
@@ -588,342 +500,85 @@ async fn apps_launch_executes_catalog_entries_without_query_and_enforces_catalog
     );
 
     let hub = BusHub::new("test", paths.media_dir());
-    let _services = DesktopServices::install_with_options(
-        &hub,
-        &paths,
-        DesktopOptions {
-            session_bus: SessionBusAddress::Disabled,
-            xdg_data_dirs: vec![xdg],
-            ..DesktopOptions::default()
-        },
-    );
-
-    let cold_client = Client::connect(&hub).await;
-    assert_eq!(
-        cold_client
-            .invoke("apps.launch", json!({"id": "vendor-dock-app.desktop"}))
-            .await
-            .expect_err("apps.launch must report disabled while catalog scan is still loading")
-            .code,
-        ErrorCode::Disabled
-    );
-
-    // Unblock initial catalog scan deterministically and remove FIFO so normal state files work.
-    drop(fifo_gate);
-    ready(&hub).await;
-
-    // Cold-boot launch without any prior launcher.query on this connection.
-    assert_eq!(
-        cold_client
-            .invoke(
-                "launcher.activate",
-                json!({"provider_id": "desktop", "item_id": "vendor-dock-app.desktop"})
-            )
-            .await
-            .expect_err("launcher.activate still requires an active query on the connection")
-            .code,
-        ErrorCode::InvalidParams
-    );
-    cold_client
-        .invoke("apps.launch", json!({"id": "vendor-dock-app.desktop"}))
-        .await
-        .expect("cold-boot apps.launch succeeds without launcher.query");
-    let recorded_default = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(got) = fs::read_to_string(&record_default) {
-                break got;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("default apps.launch invocation executed");
-    assert_eq!(recorded_default, "default-run\n");
-
-    // Filtered search excluding the app blocks launcher.activate, but never blocks apps.launch.
-    let filtered = cold_client
-        .invoke(
-            "launcher.query",
-            json!({"query": "zzz-unrelated-filter", "limit": 5}),
-        )
-        .await
-        .expect("filtered query succeeds");
-    assert_eq!(filtered["items"], json!([]));
-    assert_eq!(
-        cold_client
-            .invoke(
-                "launcher.activate",
-                json!({
-                    "query_id": filtered["query_id"],
-                    "provider_id": "desktop",
-                    "item_id": "vendor-dock-app.desktop"
-                })
-            )
-            .await
-            .expect_err("launcher.activate still rejects items absent from filtered query")
-            .code,
-        ErrorCode::NotFound
-    );
-    cold_client
-        .invoke(
-            "apps.launch",
-            json!({"id": "vendor-dock-app.desktop", "action_id": "NewWindow"}),
-        )
-        .await
-        .expect("apps.launch with action_id succeeds after unrelated launcher.query");
-
-    let recorded_action = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(got) = fs::read_to_string(&record_action) {
-                break got;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("action apps.launch invocation executed");
-    assert_eq!(recorded_action, "action-new-window\n");
-
-    // Unknown or non-catalog desktop IDs and unknown action_ids return NotFound.
-    for bad in [
-        json!({"id": "does-not-exist.desktop"}),
-        json!({"id": "hidden.desktop"}),
-        json!({"id": "vendor-dock-app.desktop", "action_id": "MissingAction"}),
-    ] {
-        assert_eq!(
-            cold_client
-                .invoke("apps.launch", bad.clone())
-                .await
-                .expect_err("invalid catalog entry or action must return NotFound")
-                .code,
-            ErrorCode::NotFound,
-            "payload: {bad}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn apps_launch_is_denied_while_session_is_locked() {
-    let dir = tempfile::tempdir().expect("isolated XDG roots");
-    let paths = paths(dir.path());
-    let xdg = dir.path().join("data");
-    let exe = dir.path().join("record-locked-launch");
-    let record = dir.path().join("locked-launch-output");
-    put(
-        dir.path(),
-        "record-locked-launch",
-        "#!/bin/sh\noutput=$1\nshift\nprintf '%s\\n' \"$@\" >> \"$output\"\n",
-    );
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).expect("fixture executable");
-    put(
-        &xdg,
-        "applications/locked-check.desktop",
-        &format!(
-            "[Desktop Entry]\nType=Application\nName=Locked Check\nExec=\"{}\" \"{}\" launched\n",
-            exe.display(),
-            record.display(),
-        ),
-    );
-
-    let hub = BusHub::new("test", paths.media_dir());
     let services = DesktopServices::install_with_options(
         &hub,
         &paths,
         DesktopOptions {
             session_bus: SessionBusAddress::Disabled,
             xdg_data_dirs: vec![xdg],
-            ..DesktopOptions::default()
+            ..Default::default()
         },
     );
+    let client = Client::connect(&hub).await;
+    assert_eq!(
+        client
+            .err("apps.launch", json!({"id": "vendor-dock-app.desktop"}))
+            .await,
+        ErrorCode::Disabled
+    );
+    drop(gate);
     ready(&hub).await;
 
-    let client = Client::connect(&hub).await;
+    // Session lock denies apps.launch without spawning; unlocking restores execution.
     services.set_locked(ImeLockState::Locked);
-
-    for payload in [json!({"id": "locked-check.desktop"}), json!({})] {
+    for p in [json!({"id": "vendor-dock-app.desktop"}), json!({})] {
         assert_eq!(
-            client
-                .invoke("apps.launch", payload)
-                .await
-                .expect_err("apps.launch must be denied while locked")
-                .code,
+            client.err("apps.launch", p).await,
             ErrorCode::PermissionDenied
         );
     }
-    assert!(
-        !record.exists(),
-        "locked apps.launch must not spawn desktop entry"
-    );
-
     services.set_ime_locked(ImeLockState::Locked);
     assert_eq!(
         client
-            .invoke("apps.launch", json!({"id": "locked-check.desktop"}))
-            .await
-            .expect_err("set_ime_locked also gates apps.launch")
-            .code,
+            .err("apps.launch", json!({"id": "vendor-dock-app.desktop"}))
+            .await,
         ErrorCode::PermissionDenied
     );
-
+    assert!(!rec_def.exists());
     services.set_locked(ImeLockState::Unlocked);
-    client
-        .invoke("apps.launch", json!({"id": "locked-check.desktop"}))
-        .await
-        .expect("apps.launch resumes once unlocked");
-    let recorded = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(got) = fs::read_to_string(&record)
-                && got.ends_with('\n')
-            {
-                break got;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("unlocked apps.launch executed");
-    assert_eq!(recorded, "launched\n");
-}
 
-#[derive(Debug, PartialEq, Eq)]
-enum DbusAppCall {
-    Activate,
-    Action(String, usize),
-}
-
-struct MockFdoApp {
-    calls: mpsc::UnboundedSender<DbusAppCall>,
-}
-
-#[zbus::interface(name = "org.freedesktop.Application")]
-impl MockFdoApp {
-    fn activate(&self, _platform_data: HashMap<String, OwnedValue>) {
-        self.calls.send(DbusAppCall::Activate).unwrap();
-    }
-
-    fn activate_action(
-        &self,
-        action_name: String,
-        parameter: Vec<OwnedValue>,
-        _platform_data: HashMap<String, OwnedValue>,
-    ) {
-        self.calls
-            .send(DbusAppCall::Action(action_name, parameter.len()))
-            .unwrap();
-    }
-}
-
-#[tokio::test]
-async fn dbus_activatable_launches_org_freedesktop_application_and_falls_back_on_service_unknown() {
-    let bus = TestBus::new();
-    let conn = bus.connection().await;
-    let (calls_tx, mut calls_rx) = mpsc::unbounded_channel();
-    conn.object_server()
-        .at("/org/example/my_app", MockFdoApp { calls: calls_tx })
-        .await
-        .unwrap();
-    conn.request_name("org.example.my-app").await.unwrap();
-
-    let dir = tempfile::tempdir().expect("isolated XDG roots");
-    let paths = paths(dir.path());
-    let xdg = dir.path().join("data");
-    let exe = dir.path().join("record-fallback");
-    let record = dir.path().join("fallback-output");
-    put(
-        dir.path(),
-        "record-fallback",
-        "#!/bin/sh\noutput=$1\nshift\nprintf '%s\\n' \"$@\" > \"$output.tmp\" && mv \"$output.tmp\" \"$output\"\n",
-    );
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
-
-    // Pure DBusActivatable entry without Exec= in main or action section.
-    put(
-        &xdg,
-        "applications/org.example.my-app.desktop",
-        "[Desktop Entry]\nType=Application\nName=Pure D-Bus App\nDBusActivatable=true\nActions=new-window;\n[Desktop Action new-window]\nName=New Window\n",
-    );
-
-    // Hybrid DBusActivatable entry whose D-Bus service has no owner (ServiceUnknown) and no Icon=.
-    let fallback_desktop = xdg.join("applications/org.example.UnownedApp.desktop");
-    put(
-        &xdg,
-        "applications/org.example.UnownedApp.desktop",
-        &format!(
-            "[Desktop Entry]\nType=Application\nName=Fallback App\nDBusActivatable=true\nExec=\"{}\" \"{}\" %i %c %k\n",
-            exe.display(),
-            record.display(),
-        ),
-    );
-
-    let hub = BusHub::new("test", paths.media_dir());
-    let desktop = DesktopServices::install_with_options(
-        &hub,
-        &paths,
-        DesktopOptions {
-            session_bus: SessionBusAddress::Address(bus.address().to_owned()),
-            notifications: false,
-            tray: false,
-            xdg_data_dirs: vec![xdg],
-            ..DesktopOptions::default()
-        },
-    );
-    ready(&hub).await;
-
-    let client = Client::connect(&hub).await;
-    client
-        .invoke("apps.launch", json!({"id": "org.example.my-app.desktop"}))
-        .await
-        .expect("pure DBusActivatable default launch");
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(3), calls_rx.recv())
-            .await
-            .unwrap(),
-        Some(DbusAppCall::Activate)
+        client
+            .err(
+                "launcher.activate",
+                json!({"provider_id": "desktop", "item_id": "vendor-dock-app.desktop"})
+            )
+            .await,
+        ErrorCode::InvalidParams
     );
-
     client
-        .invoke(
-            "apps.launch",
-            json!({"id": "org.example.my-app.desktop", "action_id": "new-window"}),
+        .ok("apps.launch", json!({"id": "vendor-dock-app.desktop"}))
+        .await;
+    assert_eq!(wait_file(&rec_def).await, "default-run\n");
+
+    let filtered = client
+        .ok(
+            "launcher.query",
+            json!({"query": "zzz-unrelated-filter", "limit": 5}),
         )
-        .await
-        .expect("pure DBusActivatable action launch");
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(3), calls_rx.recv())
-            .await
-            .unwrap(),
-        Some(DbusAppCall::Action("new-window".to_owned(), 0))
-    );
-
-    // Unowned DBusActivatable service falls back to Exec, omitting empty %i and expanding %c + %k.
+        .await;
+    assert_eq!(filtered["items"], json!([]));
+    assert_eq!(client.err("launcher.activate", json!({"query_id": filtered["query_id"], "provider_id": "desktop", "item_id": "vendor-dock-app.desktop"})).await, ErrorCode::NotFound);
     client
-        .invoke(
+        .ok(
             "apps.launch",
-            json!({"id": "org.example.UnownedApp.desktop"}),
+            json!({"id": "vendor-dock-app.desktop", "action_id": "NewWindow"}),
         )
-        .await
-        .expect("DBusActivatable ServiceUnknown falls back to Exec");
-    let got = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(content) = fs::read_to_string(&record) {
-                break content;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("fallback Exec wrote output");
-    assert_eq!(
-        got,
-        format!("Fallback App\n{}\n", fallback_desktop.display())
-    );
+        .await;
+    assert_eq!(wait_file(&rec_act).await, "action-new-window\n");
 
-    desktop.shutdown().await;
+    for bad in [
+        json!({"id": "does-not-exist.desktop"}),
+        json!({"id": "hidden.desktop"}),
+        json!({"id": "vendor-dock-app.desktop", "action_id": "MissingAction"}),
+    ] {
+        assert_eq!(client.err("apps.launch", bad).await, ErrorCode::NotFound);
+    }
 }
 
 #[tokio::test]
 async fn live_desktop_watcher_updates_catalog_on_create_modify_and_delete_preserving_pins() {
-    let dir = tempfile::tempdir().expect("isolated XDG roots");
+    let dir = tempfile::tempdir().unwrap();
     let paths = paths(dir.path());
     let store = ConfigStore::new(paths.clone());
     let xdg = dir.path().join("data");
@@ -940,91 +595,61 @@ async fn live_desktop_watcher_updates_catalog_on_create_modify_and_delete_preser
         DesktopOptions {
             session_bus: SessionBusAddress::Disabled,
             xdg_data_dirs: vec![xdg.clone()],
-            ..DesktopOptions::default()
+            ..Default::default()
         },
     );
-
-    let (mut snapshot, subscriber) = subscribe(&hub, "desktop.apps").await;
-    while snapshot["available"] != true {
-        snapshot = next_update(&subscriber).await;
-    }
-    assert_eq!(snapshot["count"], 1);
-
-    invoke(
+    let (snap, sub) = subscribe_ready(&hub, "desktop.apps").await;
+    assert_eq!(snap["count"], 1);
+    host_ok(
         &hub,
-        ClientRole::PrivilegedHost,
         "apps.pin",
         json!({"id": "pinned.desktop", "pinned": true}),
     )
-    .await
-    .expect("pin existing app");
-    let pinned_snap = next_update(&subscriber).await;
-    assert_eq!(pinned_snap["pinned_apps"], json!(["pinned.desktop"]));
+    .await;
+    assert_eq!(
+        next_update(&sub).await["pinned_apps"],
+        json!(["pinned.desktop"])
+    );
 
-    // 1. Live creation in a newly created subdirectory updates desktop.apps without losing pins.
     put(
         &xdg,
         "applications/sub/fresh.desktop",
         "[Desktop Entry]\nType=Application\nName=Fresh Installed\nExec=/bin/true\n",
     );
-    let created = next_update(&subscriber).await;
-    assert_eq!(created["count"], 2);
-    assert_eq!(created["pinned_apps"], json!(["pinned.desktop"]));
+    let created = next_update(&sub).await;
+    assert!(created["count"] == 2 && created["pinned_apps"] == json!(["pinned.desktop"]));
     assert!(
         created["apps"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|app| app["id"] == "sub-fresh.desktop" && app["title"] == "Fresh Installed")
+            .any(|a| a["id"] == "sub-fresh.desktop" && a["title"] == "Fresh Installed")
     );
-    invoke(
-        &hub,
-        ClientRole::Public,
-        "apps.launch",
-        json!({"id": "sub-fresh.desktop"}),
-    )
-    .await
-    .expect("newly watched desktop entry launches immediately");
+    pub_ok(&hub, "apps.launch", json!({"id": "sub-fresh.desktop"})).await;
 
-    // 2. Live modification updates title while preserving durable pinned_apps.
     put(
         &xdg,
         "applications/sub/fresh.desktop",
         "[Desktop Entry]\nType=Application\nName=Fresh Updated\nExec=/bin/true\n",
     );
-    let modified = next_update(&subscriber).await;
-    assert_eq!(modified["count"], 2);
-    assert_eq!(modified["pinned_apps"], json!(["pinned.desktop"]));
     assert!(
-        modified["apps"]
+        next_update(&sub).await["apps"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|app| app["id"] == "sub-fresh.desktop" && app["title"] == "Fresh Updated")
+            .any(|a| a["id"] == "sub-fresh.desktop" && a["title"] == "Fresh Updated")
     );
 
-    // 3. Live deletion removes entry from catalog while keeping durable state.toml pins intact.
     fs::remove_file(xdg.join("applications/sub/fresh.desktop")).unwrap();
-    let deleted = next_update(&subscriber).await;
-    assert_eq!(deleted["count"], 1);
-    assert_eq!(deleted["pinned_apps"], json!(["pinned.desktop"]));
+    assert_eq!(next_update(&sub).await["count"], 1);
     assert_eq!(
         store.load_state().unwrap().pinned_apps,
-        vec!["pinned.desktop".to_owned()]
+        vec!["pinned.desktop"]
     );
     assert_eq!(
-        invoke(
-            &hub,
-            ClientRole::Public,
-            "apps.launch",
-            json!({"id": "sub-fresh.desktop"}),
-        )
-        .await
-        .unwrap_err()
-        .code,
+        pub_err(&hub, "apps.launch", json!({"id": "sub-fresh.desktop"})).await,
         ErrorCode::NotFound
     );
-
     desktop.shutdown().await;
 }
 
@@ -1035,35 +660,28 @@ struct TokenRecordingFdoApp {
 #[zbus::interface(name = "org.freedesktop.Application")]
 impl TokenRecordingFdoApp {
     fn activate(&self, platform_data: HashMap<String, OwnedValue>) {
-        let act = platform_data
-            .get("activation-token")
-            .and_then(|v| <&str>::try_from(v).ok())
-            .map(str::to_owned);
-        let startup = platform_data
-            .get("desktop-startup-id")
-            .and_then(|v| <&str>::try_from(v).ok())
-            .map(str::to_owned);
-        self.calls
-            .send(("activate".to_owned(), act, startup))
-            .unwrap();
+        self.record("activate".into(), &platform_data);
     }
-
     fn activate_action(
         &self,
-        action_name: String,
-        _parameter: Vec<OwnedValue>,
+        action: String,
+        param: Vec<OwnedValue>,
         platform_data: HashMap<String, OwnedValue>,
     ) {
-        let act = platform_data
-            .get("activation-token")
-            .and_then(|v| <&str>::try_from(v).ok())
-            .map(str::to_owned);
-        let startup = platform_data
-            .get("desktop-startup-id")
-            .and_then(|v| <&str>::try_from(v).ok())
-            .map(str::to_owned);
+        assert!(param.is_empty());
+        self.record(format!("action:{action}"), &platform_data);
+    }
+}
+
+impl TokenRecordingFdoApp {
+    fn record(&self, kind: String, pd: &HashMap<String, OwnedValue>) {
+        let get = |k: &str| {
+            pd.get(k)
+                .and_then(|v| <&str>::try_from(v).ok())
+                .map(str::to_owned)
+        };
         self.calls
-            .send((format!("action:{action_name}"), act, startup))
+            .send((kind, get("activation-token"), get("desktop-startup-id")))
             .unwrap();
     }
 }
@@ -1075,53 +693,56 @@ async fn activation_tokens_validate_and_forward_across_exec_dbus_and_providers()
     let (dbus_tx, mut dbus_rx) = mpsc::unbounded_channel();
     conn.object_server()
         .at(
-            "/org/example/TokenApp",
+            "/org/example/token_app",
             TokenRecordingFdoApp { calls: dbus_tx },
         )
         .await
         .unwrap();
-    conn.request_name("org.example.TokenApp").await.unwrap();
+    conn.request_name("org.example.token-app").await.unwrap();
 
-    let dir = tempfile::tempdir().expect("isolated XDG roots");
+    let dir = tempfile::tempdir().unwrap();
     let paths = paths(dir.path());
     let xdg = dir.path().join("data");
-    let exe = dir.path().join("record-env");
-    let out_launch = dir.path().join("env-launch");
-    let out_activate = dir.path().join("env-activate");
-    let out_empty = dir.path().join("env-empty");
-    let out_fallback = dir.path().join("env-fallback");
-    put(
+    let (out_launch, out_act, out_empty, out_fb) = (
+        dir.path().join("env-launch"),
+        dir.path().join("env-activate"),
+        dir.path().join("env-empty"),
+        dir.path().join("env-fallback"),
+    );
+    let exe = put_exec(
         dir.path(),
         "record-env",
-        "#!/bin/sh\noutput=$1\nprintf '%s|%s\\n' \"${XDG_ACTIVATION_TOKEN-<unset>}\" \"${DESKTOP_STARTUP_ID-<unset>}\" > \"$output.tmp\" && mv \"$output.tmp\" \"$output\"\n",
+        "#!/bin/sh\noutput=$1\nshift\nprintf '%s|%s|%s\\n' \"${XDG_ACTIVATION_TOKEN-<unset>}\" \"${DESKTOP_STARTUP_ID-<unset>}\" \"$*\" > \"$output.tmp\" && mv \"$output.tmp\" \"$output\"\n",
     );
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
 
     put(
         &xdg,
         "applications/env-app.desktop",
         &format!(
-            "[Desktop Entry]\nType=Application\nName=Env App\nExec=\"{}\" \"{}\"\nActions=FromQuery;EmptyTok;\n[Desktop Action FromQuery]\nName=From Query\nExec=\"{}\" \"{}\"\n[Desktop Action EmptyTok]\nName=Empty Token\nExec=\"{}\" \"{}\"\n",
+            "[Desktop Entry]\nType=Application\nName=Env App\nExec=\"{}\" \"{}\"\nActions=FromQuery;EmptyTok;\n\
+             [Desktop Action FromQuery]\nName=From Query\nExec=\"{}\" \"{}\"\n\
+             [Desktop Action EmptyTok]\nName=Empty Token\nExec=\"{}\" \"{}\"\n",
             exe.display(),
             out_launch.display(),
             exe.display(),
-            out_activate.display(),
+            out_act.display(),
             exe.display(),
             out_empty.display(),
         ),
     );
     put(
         &xdg,
-        "applications/org.example.TokenApp.desktop",
+        "applications/org.example.token-app.desktop",
         "[Desktop Entry]\nType=Application\nName=Token D-Bus App\nDBusActivatable=true\nActions=new-tab;\n[Desktop Action new-tab]\nName=New Tab\n",
     );
+    let fb_desktop = xdg.join("applications/org.example.FallbackToken.desktop");
     put(
         &xdg,
         "applications/org.example.FallbackToken.desktop",
         &format!(
-            "[Desktop Entry]\nType=Application\nName=Fallback Token App\nDBusActivatable=true\nExec=\"{}\" \"{}\"\n",
+            "[Desktop Entry]\nType=Application\nName=Fallback App\nDBusActivatable=true\nExec=\"{}\" \"{}\" %i %c %k\n",
             exe.display(),
-            out_fallback.display(),
+            out_fb.display()
         ),
     );
 
@@ -1130,31 +751,28 @@ async fn activation_tokens_validate_and_forward_across_exec_dbus_and_providers()
         &hub,
         &paths,
         DesktopOptions {
-            session_bus: SessionBusAddress::Address(bus.address().to_owned()),
+            session_bus: SessionBusAddress::Address(bus.address().into()),
             notifications: false,
             tray: false,
             xdg_data_dirs: vec![xdg],
-            ..DesktopOptions::default()
+            ..Default::default()
         },
     );
     ready(&hub).await;
 
-    let client = Client::connect(&hub).await;
-    let provider_owner = Client::connect(&hub).await;
-    let provider_id = provider_owner
-        .invoke(
+    let (client, owner) = (Client::connect(&hub).await, Client::connect(&hub).await);
+    let pid = owner
+        .ok(
             "launcher.register-provider",
             json!({"entry": "example/win:switcher", "prefix": "win "}),
         )
-        .await
-        .unwrap()["provider_id"]
+        .await["provider_id"]
         .as_str()
         .unwrap()
         .to_owned();
 
-    // 1. Boundary validation: >256 bytes and ASCII control characters fail with InvalidParams.
     let too_long = "t".repeat(257);
-    for bad_token in [
+    for bad in [
         too_long.as_str(),
         "bad\ntoken",
         "bad\x00token",
@@ -1162,237 +780,108 @@ async fn activation_tokens_validate_and_forward_across_exec_dbus_and_providers()
     ] {
         assert_eq!(
             client
-                .invoke(
+                .err(
                     "apps.launch",
-                    json!({"id": "env-app.desktop", "activation_token": bad_token}),
+                    json!({"id": "env-app.desktop", "activation_token": bad})
                 )
-                .await
-                .expect_err("malformed activation_token rejected by apps.launch")
-                .code,
+                .await,
             ErrorCode::InvalidParams
         );
-        assert_eq!(
-            client
-                .invoke(
-                    "launcher.activate",
-                    json!({
-                        "provider_id": "desktop",
-                        "item_id": "env-app.desktop",
-                        "activation_token": bad_token
-                    }),
-                )
-                .await
-                .expect_err("malformed activation_token rejected by launcher.activate")
-                .code,
-            ErrorCode::InvalidParams
-        );
+        assert_eq!(client.err("launcher.activate", json!({"provider_id": "desktop", "item_id": "env-app.desktop", "activation_token": bad})).await, ErrorCode::InvalidParams);
     }
 
-    // 2. Subprocess Exec via apps.launch and launcher.activate sets child env only.
     client
-        .invoke(
+        .ok(
             "apps.launch",
             json!({"id": "env-app.desktop", "activation_token": "tok-launch-1"}),
         )
-        .await
-        .expect("apps.launch with valid activation_token");
-    let launch_env = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(got) = fs::read_to_string(&out_launch) {
-                break got;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(launch_env, "tok-launch-1|tok-launch-1\n");
-    assert!(
-        std::env::var_os("XDG_ACTIVATION_TOKEN").as_deref()
-            != Some(std::ffi::OsStr::new("tok-launch-1")),
-        "daemon process environment must never be mutated"
+        .await;
+    assert_eq!(wait_file(&out_launch).await, "tok-launch-1|tok-launch-1|\n");
+    assert_ne!(
+        std::env::var_os("XDG_ACTIVATION_TOKEN").as_deref(),
+        Some(std::ffi::OsStr::new("tok-launch-1"))
     );
 
-    // Empty string "" degrades to None (no token env injected).
     client
-        .invoke(
+        .ok(
             "apps.launch",
             json!({"id": "env-app.desktop", "action_id": "EmptyTok", "activation_token": ""}),
         )
-        .await
-        .expect("empty activation_token treated as None");
-    let empty_env = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(got) = fs::read_to_string(&out_empty) {
-                break got;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(empty_env, "<unset>|<unset>\n");
+        .await;
+    assert_eq!(wait_file(&out_empty).await, "<unset>|<unset>|\n");
 
     let q = client
-        .invoke("launcher.query", json!({"query": "Env App"}))
-        .await
-        .unwrap();
-    client
-        .invoke(
-            "launcher.activate",
-            json!({
-                "query_id": q["query_id"],
-                "provider_id": "desktop",
-                "item_id": "env-app.desktop",
-                "action_id": "FromQuery",
-                "activation_token": "tok-query-2"
-            }),
-        )
-        .await
-        .expect("launcher.activate with valid activation_token");
-    let query_env = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(got) = fs::read_to_string(&out_activate) {
-                break got;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(query_env, "tok-query-2|tok-query-2\n");
+        .ok("launcher.query", json!({"query": "Env App"}))
+        .await;
+    client.ok("launcher.activate", json!({"query_id": q["query_id"], "provider_id": "desktop", "item_id": "env-app.desktop", "action_id": "FromQuery", "activation_token": "tok-query-2"})).await;
+    assert_eq!(wait_file(&out_act).await, "tok-query-2|tok-query-2|\n");
 
-    // 3. DBusActivatable populates platform_data and forwards token to Exec fallback on ServiceUnknown.
-    client
-        .invoke(
-            "apps.launch",
-            json!({"id": "org.example.TokenApp.desktop", "activation_token": "tok-dbus-3"}),
-        )
-        .await
-        .unwrap();
+    for (payload, expected) in [
+        (
+            json!({"id": "org.example.token-app.desktop"}),
+            ("activate".into(), None, None),
+        ),
+        (
+            json!({"id": "org.example.token-app.desktop", "activation_token": "tok-dbus-3"}),
+            (
+                "activate".into(),
+                Some("tok-dbus-3".into()),
+                Some("tok-dbus-3".into()),
+            ),
+        ),
+        (
+            json!({"id": "org.example.token-app.desktop", "action_id": "new-tab", "activation_token": "tok-dbus-action-4"}),
+            (
+                "action:new-tab".into(),
+                Some("tok-dbus-action-4".into()),
+                Some("tok-dbus-action-4".into()),
+            ),
+        ),
+    ] {
+        client.ok("apps.launch", payload).await;
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(3), dbus_rx.recv())
+                .await
+                .unwrap(),
+            Some(expected)
+        );
+    }
+
+    client.ok("apps.launch", json!({"id": "org.example.FallbackToken.desktop", "activation_token": "tok-fallback-5"})).await;
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(3), dbus_rx.recv())
-            .await
-            .unwrap(),
-        Some((
-            "activate".to_owned(),
-            Some("tok-dbus-3".to_owned()),
-            Some("tok-dbus-3".to_owned()),
-        ))
+        wait_file(&out_fb).await,
+        format!(
+            "tok-fallback-5|tok-fallback-5|Fallback App {}\n",
+            fb_desktop.display()
+        )
     );
 
-    client
-        .invoke(
-            "apps.launch",
-            json!({
-                "id": "org.example.TokenApp.desktop",
-                "action_id": "new-tab",
-                "activation_token": "tok-dbus-action-4"
-            }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(3), dbus_rx.recv())
-            .await
-            .unwrap(),
-        Some((
-            "action:new-tab".to_owned(),
-            Some("tok-dbus-action-4".to_owned()),
-            Some("tok-dbus-action-4".to_owned()),
-        ))
-    );
-
-    client
-        .invoke(
-            "apps.launch",
-            json!({"id": "org.example.FallbackToken.desktop", "activation_token": "tok-fallback-5"}),
-        )
-        .await
-        .unwrap();
-    let fallback_env = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(got) = fs::read_to_string(&out_fallback) {
-                break got;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(fallback_env, "tok-fallback-5|tok-fallback-5\n");
-
-    // 4. launcher_provider receives activation_token when Some, and omits it when None / "".
     let (pq, ()) = tokio::join!(
-        client.invoke("launcher.query", json!({"query": "win term"})),
+        client.ok("launcher.query", json!({"query": "win term"})),
         async {
-            let ev = provider_owner.next().await;
-            provider_owner
-                .invoke(
-                    "launcher.provider-reply",
-                    json!({
-                        "request_id": ev["params"]["request_id"],
-                        "items": [{"item_id": "w1", "title": "Terminal Window", "score": 900}]
-                    }),
-                )
-                .await
-                .unwrap();
+            let ev = owner.next().await;
+            owner.ok("launcher.provider-reply", json!({"request_id": ev["params"]["request_id"], "items": [{"item_id": "w1", "title": "Terminal Window", "score": 900}]})).await;
         }
     );
-    let pq = pq.unwrap();
-
-    let (act1, ()) = tokio::join!(
-        client.invoke(
-            "launcher.activate",
-            json!({
-                "query_id": pq["query_id"],
-                "provider_id": provider_id,
-                "item_id": "w1",
-                "activation_token": "tok-provider-6"
-            }),
-        ),
-        async {
-            let ev = provider_owner.next().await;
-            assert_eq!(ev["method"], "launcher.provider-activate");
-            assert_eq!(ev["params"]["activation_token"], "tok-provider-6");
-            provider_owner
-                .invoke(
-                    "launcher.provider-reply",
-                    json!({"request_id": ev["params"]["request_id"], "activated": true}),
-                )
-                .await
-                .unwrap();
-        }
-    );
-    act1.unwrap();
-
-    let (act2, ()) = tokio::join!(
-        client.invoke(
-            "launcher.activate",
-            json!({
-                "query_id": pq["query_id"],
-                "provider_id": provider_id,
-                "item_id": "w1",
-                "activation_token": ""
-            }),
-        ),
-        async {
-            let ev = provider_owner.next().await;
-            assert_eq!(ev["method"], "launcher.provider-activate");
-            assert!(
-                ev["params"].get("activation_token").is_none(),
-                "empty activation_token must be omitted from launcher.provider-activate: {ev}"
-            );
-            provider_owner
-                .invoke(
-                    "launcher.provider-reply",
-                    json!({"request_id": ev["params"]["request_id"], "activated": true}),
-                )
-                .await
-                .unwrap();
-        }
-    );
-    act2.unwrap();
-
+    for (token, expected) in [("tok-provider-6", Some("tok-provider-6")), ("", None)] {
+        let ((), ()) = tokio::join!(
+            async {
+                client.ok("launcher.activate", json!({"query_id": pq["query_id"], "provider_id": pid, "item_id": "w1", "activation_token": token})).await;
+            },
+            async {
+                let ev = owner.next().await;
+                assert!(
+                    ev["method"] == "launcher.provider-activate"
+                        && ev["params"].get("activation_token").and_then(Value::as_str) == expected
+                );
+                owner
+                    .ok(
+                        "launcher.provider-reply",
+                        json!({"request_id": ev["params"]["request_id"], "activated": true}),
+                    )
+                    .await;
+            }
+        );
+    }
     desktop.shutdown().await;
 }

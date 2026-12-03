@@ -24,6 +24,7 @@ use z_shell_protocol::{ClientRole, CommandInvokeParams, CommandName};
 struct PeerState {
     device: Option<device::ExtDataControlDeviceV1>,
     receives: Vec<(String, OwnedFd)>,
+    destroyed_offers: usize,
     sources: Vec<source::ExtDataControlSourceV1>,
     mimes: HashMap<wayland_server::backend::ObjectId, Vec<String>>,
 }
@@ -220,8 +221,10 @@ impl Dispatch<offer::ExtDataControlOfferV1, usize> for PeerState {
         _handle: &DisplayHandle,
         _init: &mut DataInit<'_, Self>,
     ) {
-        if let offer::Request::Receive { mime_type, fd } = request {
-            state.receives.push((mime_type, fd));
+        match request {
+            offer::Request::Receive { mime_type, fd } => state.receives.push((mime_type, fd)),
+            offer::Request::Destroy => state.destroyed_offers += 1,
+            _ => {}
         }
     }
 }
@@ -254,6 +257,15 @@ async fn ext_data_control_captures_and_bus_copy_serves_verbatim_large_bytes() {
     let hub = BusHub::new("test", PathBuf::from("/tmp/z-shell-clipboard-test-media"));
     service.install_on_bus(&hub);
     peer.pump_until(|peer| peer.state.device.is_some());
+
+    // Sensitive selections carrying x-kde-passwordManagerHint are destroyed without reading.
+    peer.offer(&["text/plain;charset=utf-8", "x-kde-passwordManagerHint"]);
+    peer.pump_until(|peer| peer.state.destroyed_offers == 1);
+    assert!(
+        peer.state.receives.is_empty(),
+        "sensitive offer must not trigger a Wayland receive"
+    );
+    assert_eq!(service.snapshot().entry_count, 0);
 
     let original = (0..512 * 1024)
         .map(|index| b'a' + (index % 26) as u8)

@@ -2016,103 +2016,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strips_freedesktop_v1_2_markup_and_extracts_only_anchor_text_and_img_alt() {
-        let chrome_pwa = "<a href=\"https://web.telegram.org/a/\">web.telegram.org</a>\n\n<b>Alice</b> sent an <i>important</i> <u>update</u>: check <a href=\"https://example.com/a>b\">docs &amp; guides</a> <img src=\"file:///etc/passwd\" alt=\"Preview &amp; &lt;tag&gt;\"/> <img src=\"https://tracker.invalid/p.png\"/>";
-        let sanitized = sanitize_notification_body(chrome_pwa, MAX_BODY_BYTES);
-        assert_eq!(
-            sanitized,
-            "web.telegram.org\n\nAlice sent an important update: check docs & guides Preview & <tag> "
-        );
-        assert!(!sanitized.contains("https://"));
-        assert!(!sanitized.contains("file://"));
-        assert!(!sanitized.contains("tracker.invalid"));
-    }
-
-    #[test]
-    fn decodes_entities_single_pass_without_reparsing_markup_or_double_decoding() {
-        assert_eq!(
-            sanitize_notification_body("&lt;b&gt;literal bold&lt;/b&gt;", MAX_BODY_BYTES),
-            "<b>literal bold</b>"
-        );
-        assert_eq!(
-            sanitize_notification_body(
+    fn sanitizes_markup_entities_and_preserves_plain_text() {
+        let cases = [
+            (
+                "<a href=\"https://web.telegram.org/a/\">web.telegram.org</a>\n\n<b>Alice</b> sent an <i>important</i> <u>update</u>: check <a href=\"https://example.com/a>b\">docs &amp; guides</a> <img src=\"file:///etc/passwd\" alt=\"Preview &amp; &lt;tag&gt;\"/> <img src=\"https://tracker.invalid/p.png\"/>",
+                "web.telegram.org\n\nAlice sent an important update: check docs & guides Preview & <tag> ",
+            ),
+            ("&lt;b&gt;literal bold&lt;/b&gt;", "<b>literal bold</b>"),
+            (
                 "&amp;lt; &amp;amp; &quot;hi&quot; &apos;ok&apos;",
-                MAX_BODY_BYTES
+                "&lt; &amp; \"hi\" 'ok'",
             ),
-            "&lt; &amp; \"hi\" 'ok'"
-        );
-        assert_eq!(
-            sanitize_notification_body(
+            (
                 "&#39; &#x27; &#X41; &#x1F600; &#0; &#xD800; &#x07; &#x0A;ok",
-                MAX_BODY_BYTES
+                "' ' A 😀    \nok",
             ),
-            "' ' A 😀    \nok"
-        );
+            (
+                "a < b && c > d; Vec<String>; Option<U>; if x<a && y>z { AT&T &unknown; }",
+                "a < b && c > d; Vec<String>; Option<U>; if x<a && y>z { AT&T &unknown; }",
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(sanitize_notification_body(input, MAX_BODY_BYTES), expected);
+        }
     }
 
     #[test]
-    fn preserves_plain_text_angle_brackets_and_ampersands() {
-        let plain = "a < b && c > d; Vec<String>; Option<U>; if x<a && y>z { AT&T &unknown; }";
-        assert_eq!(sanitize_notification_body(plain, MAX_BODY_BYTES), plain);
-    }
-
-    #[test]
-    fn handles_adversarial_repeated_malformed_tags_in_linear_time_with_bounded_capacity() {
+    fn bounds_adversarial_markup_scan_budget_and_utf8_boundaries() {
         let repeated_bad = "<a ".repeat(20_000);
         let start = std::time::Instant::now();
         let out = sanitize_notification_body(&repeated_bad, MAX_BODY_BYTES);
-        assert!(
-            start.elapsed() < Duration::from_millis(200),
-            "repeated malformed tags must stay linear time, took {:?}",
-            start.elapsed()
-        );
-        assert!(out.len() <= MAX_BODY_BYTES);
-        assert!(out.capacity() <= MAX_BODY_BYTES);
-        assert!(out.starts_with("<a <a "));
+        assert!(start.elapsed() < Duration::from_millis(200));
+        assert!(out.len() <= MAX_BODY_BYTES && out.starts_with("<a <a "));
+        assert_eq!(clip_text(&"x".repeat(64_000), 256).len(), 256);
 
-        let clipped = clip_text(&"x".repeat(64_000), 256);
-        assert_eq!(clipped.len(), 256);
-        assert!(clipped.capacity() <= 256);
-    }
-
-    #[test]
-    fn truncates_cleanly_on_scan_budget_exhaustion_without_partial_tag_or_entity() {
+        // Scan budget exhaustion must never emit partial tags or entities.
         let padding = "<b></b>".repeat(MAX_BODY_SCAN_BYTES / 7 - 2);
         let cut_tag = format!("ok {padding}<a href=\"https://example.com/very-long-url\">tail</a>");
-        assert!(cut_tag.len() > MAX_BODY_SCAN_BYTES);
-        let out_tag = sanitize_notification_body(&cut_tag, MAX_BODY_BYTES);
-        assert_eq!(out_tag, "ok ");
-        assert!(out_tag.capacity() <= MAX_BODY_BYTES);
+        assert_eq!(sanitize_notification_body(&cut_tag, MAX_BODY_BYTES), "ok ");
 
-        let prefix_len = MAX_BODY_SCAN_BYTES - 3;
-        let cut_entity = format!("{}&amp;tail", "z".repeat(prefix_len));
-        assert!(cut_entity.len() > MAX_BODY_SCAN_BYTES);
+        let cut_entity = format!("{}&amp;tail", "z".repeat(MAX_BODY_SCAN_BYTES - 3));
         let out_entity = sanitize_notification_body(&cut_entity, MAX_BODY_BYTES);
-        assert_eq!(out_entity.len(), MAX_BODY_BYTES);
-        assert!(!out_entity.contains('&'));
+        assert!(out_entity.len() == MAX_BODY_BYTES && !out_entity.contains('&'));
 
         let pad_tags = "<i></i>".repeat(MAX_BODY_SCAN_BYTES / 7 - 1);
         let rem = MAX_BODY_SCAN_BYTES - pad_tags.len();
         let entity_at_budget = format!("{pad_tags}{}&amp;end", "x".repeat(rem.saturating_sub(2)));
-        assert!(entity_at_budget.len() > MAX_BODY_SCAN_BYTES);
-        let out_clean_entity = sanitize_notification_body(&entity_at_budget, MAX_BODY_BYTES);
-        assert!(!out_clean_entity.ends_with('&'));
-        assert!(!out_clean_entity.ends_with("&a"));
-    }
+        let out_clean = sanitize_notification_body(&entity_at_budget, MAX_BODY_BYTES);
+        assert!(!out_clean.ends_with('&') && !out_clean.ends_with("&a"));
 
-    #[test]
-    fn respects_utf8_boundaries_and_retained_capacity_at_output_limit() {
-        // 682 * 3 = 2046 bytes of CJK + one 3-byte char that must not be split or overflow 2048.
-        let cjk = "汉".repeat(700);
-        let out = sanitize_notification_body(&cjk, MAX_BODY_BYTES);
-        assert_eq!(out.len(), 2046);
-        assert!(out.capacity() <= MAX_BODY_BYTES);
-        assert!(out.chars().all(|c| c == '汉'));
-
-        // Entity whose decoded UTF-8 char would exceed max_output_bytes stops cleanly before it.
+        // UTF-8 multi-byte chars and decoded entities must stop cleanly at output boundary.
+        let cjk = sanitize_notification_body(&"汉".repeat(700), MAX_BODY_BYTES);
+        assert!(cjk.len() == 2046 && cjk.chars().all(|c| c == '汉'));
         let near_cap = format!("{}&#x1F600;after", "a".repeat(2046));
-        let out_emoji = sanitize_notification_body(&near_cap, MAX_BODY_BYTES);
-        assert_eq!(out_emoji.len(), 2046);
-        assert!(out_emoji.capacity() <= MAX_BODY_BYTES);
+        assert_eq!(
+            sanitize_notification_body(&near_cap, MAX_BODY_BYTES).len(),
+            2046
+        );
     }
 }

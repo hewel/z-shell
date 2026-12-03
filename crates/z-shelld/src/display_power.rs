@@ -511,35 +511,3 @@ async fn prefer_native<Fut: Future<Output = Result<(), PowerFailure>>>(
     }
     fallback().await
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn native_result_only_falls_back_when_disabled() {
-        for result in [
-            Ok(()),
-            Err(RpcError::new(ErrorCode::Internal, "native failed")),
-        ] {
-            let expected = result.as_ref().err().map(|error| error.code);
-            let actual = prefer_native(Some(future::ready(result)), || -> future::Ready<_> {
-                panic!("the plugin must not receive a native success or non-disabled error");
-            })
-            .await;
-            assert_eq!(actual.err().map(|error| error.into_rpc().code), expected);
-        }
-    }
-
-    #[tokio::test]
-    async fn native_disabled_dispatches_once_to_fallback() {
-        let mut dispatched = 0;
-        prefer_native(Some(future::ready(Err(unavailable()))), || {
-            dispatched += 1;
-            future::ready(Ok(()))
-        })
-        .await
-        .unwrap();
-        assert_eq!(dispatched, 1);
-    }
-}

@@ -1,21 +1,20 @@
 mod common;
 
-use std::future::poll_fn;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use common::{TestBus, invoke, next_update, paths, subscribe};
-use serde_json::{Value, json};
+use common::{
+    TIMEOUT, TestBus, host_ok, next_stream_item, next_topic_update, paths, pub_err, pub_ok,
+    subscribe, subscribe_ready, wait_update,
+};
+use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
-use z_shell_bus::{BusHub, hub::ClientOutbound};
+use z_shell_bus::BusHub;
 use z_shell_config::{CandidateLayout, ImeMode, ImeSettings};
 use z_shell_desktop::{
     DesktopHandle, DesktopOptions, DesktopServices, ImeLockState, SessionBusAddress,
 };
-use z_shell_protocol::{ClientRole, ErrorCode, TopicUpdate};
-use zbus::export::futures_core::Stream;
+use z_shell_protocol::ErrorCode;
 use zbus::fdo::{DBusProxy, MonitoringProxy, RequestNameFlags, RequestNameReply};
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
@@ -28,7 +27,6 @@ const IM: &str = "org.kde.kimpanel.inputmethod";
 const PANELS: &str = "org.kde.impanel";
 const PANELS2: &str = "org.kde.impanel2";
 const PATH: &str = "/org/kde/impanel";
-const LIMIT: Duration = Duration::from_secs(5);
 
 struct Controller {
     current: Arc<Mutex<&'static str>>,
@@ -44,9 +42,8 @@ impl Controller {
             1
         }
     }
-
     fn current_input_method(&self) -> &str {
-        *self.current.lock().expect("current IM lock")
+        *self.current.lock().unwrap()
     }
 
     #[zbus(out_args(
@@ -87,34 +84,27 @@ impl Controller {
     fn current_input_method_group(&self) -> &str {
         "Default"
     }
-
     #[zbus(out_args("default_layout", "entries"))]
     fn input_method_group_info(&self, group: &str) -> (&str, Vec<(&str, &str)>) {
         assert_eq!(group, "Default");
         ("us", vec![("keyboard-us", "us"), ("pinyin", "")])
     }
-
     fn toggle(&self) {
-        self.actions.send("toggle".into()).expect("observe action");
+        self.actions.send("toggle".into()).unwrap();
     }
-
     #[zbus(name = "SetCurrentIM")]
     fn set_current_im(&self, unique_name: &str) {
-        self.actions
-            .send(unique_name.into())
-            .expect("observe action");
+        self.actions.send(unique_name.into()).unwrap();
     }
 }
 
 struct TrayItem;
-
 #[zbus::interface(name = "org.kde.StatusNotifierItem")]
 impl TrayItem {
     #[zbus(property)]
     fn id(&self) -> &str {
         "fcitx5"
     }
-
     #[zbus(property)]
     fn title(&self) -> &str {
         "Fcitx5"
@@ -131,7 +121,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let session = TestBus::new();
-        let dir = tempfile::tempdir().expect("temporary shell root");
+        let dir = tempfile::tempdir().unwrap();
         let paths = paths(dir.path());
         let hub = BusHub::new("ime-test", paths.media_dir());
         Self {
@@ -141,7 +131,6 @@ impl Fixture {
             paths,
         }
     }
-
     fn install(&self, mode: ImeMode) -> DesktopHandle {
         DesktopServices::install_with_options(
             &self.hub,
@@ -151,105 +140,69 @@ impl Fixture {
                 notifications: false,
                 ime: ImeSettings {
                     mode,
-                    ..ImeSettings::default()
+                    ..Default::default()
                 },
                 xdg_data_dirs: vec![],
-                ..DesktopOptions::default()
+                ..Default::default()
             },
         )
     }
 }
 
-async fn update(outbound: &ClientOutbound) -> TopicUpdate {
-    let line = timeout(LIMIT, outbound.next_line())
-        .await
-        .expect("topic update timeout")
-        .expect("topic subscription closed");
-    let frame: Value = serde_json::from_str(&line).expect("valid NDJSON");
-    assert_eq!(frame["method"], "topic.update", "{frame}");
-    serde_json::from_value(frame["params"].clone()).expect("valid topic update")
-}
-
-async fn updated_until(outbound: &ClientOutbound, ready: impl Fn(&Value) -> bool) -> TopicUpdate {
-    timeout(LIMIT, async {
-        loop {
-            let update = update(outbound).await;
-            if ready(&update.data) {
-                break update;
-            }
-        }
-    })
-    .await
-    .expect("expected matching topic update")
-}
-
-async fn signal<T>(app: &Connection, path: &str, iface: &str, member: &str, body: &T)
-where
-    T: serde::Serialize + zbus::zvariant::DynamicType,
-{
+async fn signal<T: serde::Serialize + zbus::zvariant::DynamicType>(
+    app: &Connection,
+    path: &str,
+    iface: &str,
+    member: &str,
+    body: &T,
+) {
     app.emit_signal(None::<&str>, path, iface, member, body)
         .await
-        .expect("send D-Bus signal");
+        .unwrap();
 }
-
-async fn input<T>(app: &Connection, member: &str, body: &T)
-where
-    T: serde::Serialize + zbus::zvariant::DynamicType,
-{
+async fn input<T: serde::Serialize + zbus::zvariant::DynamicType>(
+    app: &Connection,
+    member: &str,
+    body: &T,
+) {
     signal(app, "/kimpanel", IM, member, body).await;
 }
-
-async fn method<T>(app: &Connection, member: &str, body: &T)
-where
-    T: serde::Serialize + zbus::zvariant::DynamicType,
-{
+async fn method<T: serde::Serialize + zbus::zvariant::DynamicType>(
+    app: &Connection,
+    member: &str,
+    body: &T,
+) {
     app.call_method(Some(PANELS), PATH, Some(PANELS2), member, body)
         .await
-        .expect("call impanel2 method");
+        .unwrap();
 }
-
 async fn signals(connection: &Connection) -> MessageStream {
-    MessageStream::for_match_rule(
-        MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .path(PATH)
-            .expect("valid path")
-            .build(),
-        connection,
-        None,
-    )
-    .await
-    .expect("subscribe before panel starts")
-}
-
-async fn next_signal(stream: &mut MessageStream, member: &str, iface: &str) -> Message {
-    let msg = timeout(LIMIT, poll_fn(|cx| Pin::new(&mut *stream).poll_next(cx)))
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .path(PATH)
+        .unwrap()
+        .build();
+    MessageStream::for_match_rule(rule, connection, None)
         .await
-        .expect("D-Bus signal timeout")
-        .expect("D-Bus stream closed")
-        .expect("D-Bus signal");
-    assert_eq!(
-        msg.header().member().expect("signal member").as_str(),
-        member
-    );
-    assert_eq!(
-        msg.header().interface().expect("signal interface").as_str(),
-        iface
+        .unwrap()
+}
+async fn next_signal(stream: &mut MessageStream, member: &str, iface: &str) -> Message {
+    let msg = next_stream_item(stream).await.unwrap();
+    assert!(
+        msg.header().member().unwrap().as_str() == member
+            && msg.header().interface().unwrap().as_str() == iface
     );
     msg
 }
-
 async fn has_owner(dbus: &DBusProxy<'_>, name: &'static str) -> bool {
-    dbus.name_has_owner(name.try_into().expect("valid name"))
-        .await
-        .expect("query bus name")
+    dbus.name_has_owner(name.try_into().unwrap()).await.unwrap()
 }
 
 #[tokio::test]
 async fn indicator_tracks_controller_via_tray_and_group_signals_without_claiming_panel() {
     let f = Fixture::new();
     let app = f.session.connection().await;
-    let dbus = DBusProxy::new(&app).await.expect("D-Bus proxy");
+    let dbus = DBusProxy::new(&app).await.unwrap();
     let current = Arc::new(Mutex::new("keyboard-us"));
     let (actions, mut observed) = mpsc::unbounded_channel();
     app.object_server()
@@ -261,34 +214,34 @@ async fn indicator_tracks_controller_via_tray_and_group_signals_without_claiming
             },
         )
         .await
-        .expect("export Controller1");
+        .unwrap();
     app.object_server()
         .at("/StatusNotifierItem", TrayItem)
         .await
-        .expect("export SNI");
+        .unwrap();
+
     let desktop = f.install(ImeMode::IndicatorOnly);
     let (_, status) = subscribe(&f.hub, STATUS).await;
-    let (mut tray, tray_updates) = subscribe(&f.hub, "desktop.tray").await;
-    while tray["available"] != true {
-        tray = next_update(&tray_updates).await;
-    }
+    let _ = subscribe_ready(&f.hub, "desktop.tray").await;
 
-    app.request_name(FCITX).await.expect("start Controller1");
-    let baseline = updated_until(&status, |s| s["available"] == true).await;
-    assert!(baseline.source_baseline);
-    assert_eq!(baseline.data["active_im"]["short_label"], "EN");
-    assert_eq!(baseline.data["enabled"], false);
-    assert_eq!(baseline.data["group_ims"][0]["layout"], "us");
+    app.request_name(FCITX).await.unwrap();
+    let base = wait_update(&status, |s| s["available"] == true).await;
     assert!(
-        baseline.data["group_ims"]
+        base.source_baseline
+            && base.data["active_im"]["short_label"] == "EN"
+            && base.data["enabled"] == false
+    );
+    assert_eq!(base.data["group_ims"][0]["layout"], "us");
+    assert!(
+        base.data["group_ims"]
             .as_array()
-            .expect("group list")
+            .unwrap()
             .iter()
             .any(|im| im["unique_name"] == "pinyin")
     );
     assert!(!has_owner(&dbus, PANELS).await);
 
-    *current.lock().expect("current IM lock") = "pinyin";
+    *current.lock().unwrap() = "pinyin";
     app.call_method(
         Some(WATCHER),
         "/StatusNotifierWatcher",
@@ -297,13 +250,15 @@ async fn indicator_tracks_controller_via_tray_and_group_signals_without_claiming
         &("/StatusNotifierItem",),
     )
     .await
-    .expect("register Fcitx5 SNI");
-    let changed = updated_until(&status, |s| s["active_im"]["unique_name"] == "pinyin").await;
-    assert!(!changed.source_baseline);
-    assert_eq!(changed.data["enabled"], true);
-    assert_eq!(changed.data["active_im"]["short_label"], "拼");
+    .unwrap();
+    let ch = wait_update(&status, |s| s["active_im"]["unique_name"] == "pinyin").await;
+    assert!(
+        !ch.source_baseline
+            && ch.data["enabled"] == true
+            && ch.data["active_im"]["short_label"] == "拼"
+    );
 
-    *current.lock().expect("current IM lock") = "keyboard-us";
+    *current.lock().unwrap() = "keyboard-us";
     signal(
         &app,
         "/StatusNotifierItem",
@@ -312,11 +267,10 @@ async fn indicator_tracks_controller_via_tray_and_group_signals_without_claiming
         &(),
     )
     .await;
-    let changed = updated_until(&status, |s| s["active_im"]["short_label"] == "EN").await;
-    assert!(!changed.source_baseline);
-    assert_eq!(changed.data["enabled"], false);
+    let ch = wait_update(&status, |s| s["active_im"]["short_label"] == "EN").await;
+    assert!(!ch.source_baseline && ch.data["enabled"] == false);
 
-    *current.lock().expect("current IM lock") = "legacy";
+    *current.lock().unwrap() = "legacy";
     signal(
         &app,
         "/controller",
@@ -325,47 +279,44 @@ async fn indicator_tracks_controller_via_tray_and_group_signals_without_claiming
         &(),
     )
     .await;
-    let changed = updated_until(&status, |s| s["active_im"]["unique_name"] == "legacy").await;
-    assert!(!changed.source_baseline);
-    assert_eq!(changed.data["active_im"]["label"], "legacy");
-    assert_eq!(changed.data["active_im"]["short_label"], "le");
-    for (command, body, expected) in [
+    let ch = wait_update(&status, |s| s["active_im"]["unique_name"] == "legacy").await;
+    assert!(
+        !ch.source_baseline
+            && ch.data["active_im"]["label"] == "legacy"
+            && ch.data["active_im"]["short_label"] == "le"
+    );
+
+    for (cmd, body, expected) in [
         ("ime.toggle", json!({}), "toggle"),
         ("ime.set-im", json!({"unique_name": "pinyin"}), "pinyin"),
     ] {
-        invoke(&f.hub, ClientRole::Public, command, body)
-            .await
-            .expect("dispatch Controller1 command");
+        pub_ok(&f.hub, cmd, body).await;
         assert_eq!(
-            timeout(LIMIT, observed.recv())
-                .await
-                .expect("Controller1 command timeout")
-                .as_deref(),
+            timeout(TIMEOUT, observed.recv()).await.unwrap().as_deref(),
             Some(expected)
         );
     }
     let (panel, _) = subscribe(&f.hub, PANEL).await;
-    assert_eq!(panel["visible"], false);
-    assert_eq!(panel["lookup_table"]["texts"], json!([]));
+    assert!(panel["visible"] == false && panel["lookup_table"]["texts"] == json!([]));
     desktop.shutdown().await;
 }
 
 #[tokio::test]
 async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_on_disconnect() {
     let f = Fixture::new();
-    let app = f.session.connection().await;
-    let observer = f.session.connection().await;
-    let dbus = DBusProxy::new(&observer).await.expect("D-Bus proxy");
+    let (app, observer) = (f.session.connection().await, f.session.connection().await);
+    let dbus = DBusProxy::new(&observer).await.unwrap();
     let mut wire = signals(&observer).await;
-    app.request_name(FCITX).await.expect("start Fcitx5");
-    app.request_name(IM).await.expect("start Kimpanel source");
+    app.request_name(FCITX).await.unwrap();
+    app.request_name(IM).await.unwrap();
+
     let desktop = f.install(ImeMode::Kimpanel);
     let (_, status) = subscribe(&f.hub, STATUS).await;
     let (_, panel) = subscribe(&f.hub, PANEL).await;
     next_signal(&mut wire, "PanelCreated", PANELS).await;
     next_signal(&mut wire, "PanelCreated2", PANELS2).await;
-    assert!(has_owner(&dbus, PANELS).await);
-    assert!(!has_owner(&dbus, "org.fcitx.GnomeHelper").await);
+    assert!(has_owner(&dbus, PANELS).await && !has_owner(&dbus, "org.fcitx.GnomeHelper").await);
+
     input(
         &app,
         "RegisterProperties",
@@ -375,32 +326,33 @@ async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_
         ],),
     )
     .await;
-    let baseline = updated_until(&status, |s| s["active_im"]["short_label"] == "拼").await;
-    assert!(baseline.source_baseline);
-    assert_eq!(
-        baseline.data["properties"][0]["hints"],
-        json!(["menu", "label=拼音"])
+    let base = wait_update(&status, |s| s["active_im"]["short_label"] == "拼").await;
+    assert!(
+        base.source_baseline
+            && base.data["properties"][0]["hints"] == json!(["menu", "label=拼音"])
     );
+
     input(
         &app,
         "UpdateProperty",
         &("/Fcitx/im:English::raw:label=EN-US",),
     )
     .await;
-    let changed = updated_until(&status, |s| s["active_im"]["short_label"] == "EN").await;
-    assert!(!changed.source_baseline);
-    assert_eq!(changed.data["active_im"]["text"], "raw");
-    input(&app, "Enable", &(false,)).await;
-    let disabled = updated_until(&status, |s| s["enabled"] == false).await;
-    assert!(!disabled.source_baseline);
-    input(&app, "Enable", &(true,)).await;
-    let enabled = updated_until(&status, |s| s["enabled"] == true).await;
-    assert!(!enabled.source_baseline);
+    let ch = wait_update(&status, |s| s["active_im"]["short_label"] == "EN").await;
+    assert!(!ch.source_baseline && ch.data["active_im"]["text"] == "raw");
+    for enabled in [false, true] {
+        input(&app, "Enable", &(enabled,)).await;
+        assert!(
+            !wait_update(&status, |s| s["enabled"] == enabled)
+                .await
+                .source_baseline
+        );
+    }
     input(&app, "ExecMenu", &(vec!["/Fcitx/pinyin:Pinyin:::"],)).await;
-    let menu = updated_until(&status, |s| !s["exec_menu"].is_null()).await;
+    let menu = wait_update(&status, |s| !s["exec_menu"].is_null()).await;
     assert_eq!(menu.data["exec_menu"]["items"][0]["key"], "/Fcitx/pinyin");
 
-    // A different session client cannot feed a fake spot rectangle.
+    // Different session client cannot spoof spot rectangle.
     method(&observer, "SetSpotRect", &(900_i32, 0_i32, 1_i32, 1_i32)).await;
     method(
         &app,
@@ -408,11 +360,11 @@ async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_
         &(20_i32, -4_i32, 2_i32, 16_i32, 1.25_f64),
     )
     .await;
-    let positioned = update(&panel).await;
     assert_eq!(
-        positioned.data["spot_rect"],
-        json!({"x":20,"y":-4,"w":2,"h":16,"relative":true,"scale":1.25})
+        next_topic_update(&panel).await.data["spot_rect"],
+        json!({"x": 20, "y": -4, "w": 2, "h": 16, "relative": true, "scale": 1.25})
     );
+
     input(&app, "UpdatePreeditText", &("pin", "")).await;
     input(&app, "UpdatePreeditCaret", &(2_i32,)).await;
     input(&app, "UpdateAux", &("hint", "")).await;
@@ -430,33 +382,31 @@ async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_
         ),
     )
     .await;
-    input(&app, "ShowLookupTable", &(true,)).await;
-    input(&app, "ShowPreedit", &(true,)).await;
-    input(&app, "ShowAux", &(true,)).await;
-    let composed = updated_until(&panel, |p| {
+    for sig in ["ShowLookupTable", "ShowPreedit", "ShowAux"] {
+        input(&app, sig, &(true,)).await;
+    }
+    let comp = wait_update(&panel, |p| {
         p["visible"] == true
             && p["aux"] == "hint"
             && p["caret"] == 2
             && p["lookup_table"]["texts"] == json!(["拼"])
     })
     .await;
-    assert_eq!(composed.data["preedit"], "pin");
+    assert_eq!(comp.data["preedit"], "pin");
     assert_eq!(
-        composed.data["lookup_table"],
+        comp.data["lookup_table"],
         json!({"labels":["1"],"texts":["拼"],"attrs":["color"],"cursor":0,"has_prev":true,"has_next":false,"layout":"vertical"})
     );
-    // Another status signal fences the prior inputmethod signal traffic. Its revision
-    // must directly follow ExecMenu: no keystroke changes (or spoofed messages) there.
+
+    // Status revision directly follows ExecMenu: composition traffic stayed isolated on desktop.ime.panel.
     input(&app, "RemoveProperty", &("/Fcitx/punct",)).await;
-    let removed = updated_until(&status, |s| {
-        s["properties"]
-            .as_array()
-            .is_some_and(|props| props.len() == 1)
+    let rem = wait_update(&status, |s| {
+        s["properties"].as_array().is_some_and(|p| p.len() == 1)
     })
     .await;
-    assert_eq!(removed.revision, menu.revision + 1);
+    assert_eq!(rem.revision, menu.revision + 1);
 
-    for (command, body, member) in [
+    for (cmd, body, member) in [
         (
             "ime.select-candidate",
             json!({"index": 3}),
@@ -473,20 +423,15 @@ async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_
         ("ime.reload-config", json!({}), "ReloadConfig"),
         ("ime.configure", json!({}), "Configure"),
     ] {
-        invoke(&f.hub, ClientRole::Public, command, body)
-            .await
-            .expect("route panel action");
-        let signal = next_signal(&mut wire, member, PANELS).await;
+        pub_ok(&f.hub, cmd, body).await;
+        let sig = next_signal(&mut wire, member, PANELS).await;
         match member {
-            "SelectCandidate" => {
-                assert_eq!(signal.body().deserialize::<i32>().expect("candidate"), 3)
+            "SelectCandidate" => assert_eq!(sig.body().deserialize::<i32>().unwrap(), 3),
+            "MovePreeditCaret" => assert_eq!(sig.body().deserialize::<i32>().unwrap(), 2),
+            "TriggerProperty" => {
+                assert_eq!(sig.body().deserialize::<&str>().unwrap(), "/Fcitx/pinyin")
             }
-            "MovePreeditCaret" => assert_eq!(signal.body().deserialize::<i32>().expect("caret"), 2),
-            "TriggerProperty" => assert_eq!(
-                signal.body().deserialize::<&str>().expect("property"),
-                "/Fcitx/pinyin"
-            ),
-            _ => assert!(signal.body().is_empty()),
+            _ => assert!(sig.body().is_empty()),
         }
     }
 
@@ -495,22 +440,28 @@ async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_
         candidate_layout: CandidateLayout::Horizontal,
         switch_osd: false,
     });
-    let relaid = updated_until(&panel, |p| p["lookup_table"]["layout"] == "horizontal").await;
-    assert_eq!(relaid.data["lookup_table"]["texts"], json!(["拼"]));
+    assert_eq!(
+        wait_update(&panel, |p| p["lookup_table"]["layout"] == "horizontal")
+            .await
+            .data["lookup_table"]["texts"],
+        json!(["拼"])
+    );
+
+    // Locking clears panel, drops incoming composition signals, denies public commands, and keeps PrivilegedHost allowed.
     desktop.set_ime_locked(ImeLockState::Locked);
-    let cleared = updated_until(&panel, |p| p["spot_rect"].is_null()).await;
-    assert_eq!(cleared.data["visible"], false);
-    assert_eq!(cleared.data["aux"], "");
-    assert_eq!(cleared.data["preedit"], "");
-    assert_eq!(cleared.data["lookup_table"]["texts"], json!([]));
+    let cleared = wait_update(&panel, |p| p["spot_rect"].is_null()).await;
+    assert!(
+        cleared.data["visible"] == false
+            && cleared.data["preedit"] == ""
+            && cleared.data["lookup_table"]["texts"] == json!([])
+    );
     input(&app, "UpdatePreeditText", &("password", "")).await;
     input(&app, "ShowPreedit", &(true,)).await;
     method(&app, "SetSpotRect", &(10_i32, 0_i32, 1_i32, 1_i32)).await;
-    // Status still flows while locked, fencing the previous composition signals.
     input(&app, "UpdateProperty", &("/Fcitx/im:Chinese:::label=中文",)).await;
-    updated_until(&status, |s| s["active_im"]["short_label"] == "中").await;
-    let (snapshot, _) = subscribe(&f.hub, PANEL).await;
-    assert_eq!(snapshot, cleared.data);
+    wait_update(&status, |s| s["active_im"]["short_label"] == "中").await;
+    assert_eq!(subscribe(&f.hub, PANEL).await.0, cleared.data);
+
     for name in [
         "ime.toggle",
         "ime.set-im",
@@ -523,70 +474,61 @@ async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_
         "ime.configure",
     ] {
         assert_eq!(
-            invoke(&f.hub, ClientRole::Public, name, json!({}))
-                .await
-                .expect_err("public command denied while locked")
-                .code,
+            pub_err(&f.hub, name, json!({})).await,
             ErrorCode::PermissionDenied
         );
     }
-    invoke(
-        &f.hub,
-        ClientRole::PrivilegedHost,
-        "ime.page-down",
-        json!({}),
-    )
-    .await
-    .expect("trusted host remains allowed");
+    host_ok(&f.hub, "ime.page-down", json!({})).await;
     next_signal(&mut wire, "LookupTablePageDown", PANELS).await;
 
     desktop.set_ime_locked(ImeLockState::Unlocked);
     input(&app, "UpdatePreeditText", &("new", "")).await;
     input(&app, "ShowPreedit", &(true,)).await;
-    let resumed = updated_until(&panel, |p| p["preedit"] == "new" && p["visible"] == true).await;
+    let resumed = wait_update(&panel, |p| p["preedit"] == "new" && p["visible"] == true).await;
     assert_eq!(
         resumed.revision,
         cleared.revision + 2,
         "locked signals must not publish any composition"
     );
-    app.close().await.expect("disconnect input method sender");
-    let lost = updated_until(&status, |s| s["available"] == false).await;
-    assert!(lost.source_baseline);
-    assert!(lost.data["active_im"].is_null());
-    assert!(lost.data["exec_menu"].is_null());
-    let lost = updated_until(&panel, |p| p["preedit"] == "").await;
-    assert!(lost.source_baseline);
-    assert_eq!(lost.data["visible"], false);
+
+    // Disconnect and restart clear & re-baseline both topics; dropping only kimpanel addon also clears state.
+    app.close().await.unwrap();
+    let lost_s = wait_update(&status, |s| s["available"] == false).await;
+    assert!(
+        lost_s.source_baseline
+            && lost_s.data["active_im"].is_null()
+            && lost_s.data["exec_menu"].is_null()
+    );
+    let lost_p = wait_update(&panel, |p| p["preedit"] == "").await;
+    assert!(lost_p.source_baseline && lost_p.data["visible"] == false);
 
     let restarted = f.session.connection().await;
-    restarted.request_name(FCITX).await.expect("restart Fcitx5");
-    restarted
-        .request_name(IM)
-        .await
-        .expect("restart Kimpanel source");
+    restarted.request_name(FCITX).await.unwrap();
+    restarted.request_name(IM).await.unwrap();
     input(
         &restarted,
         "RegisterProperties",
         &(vec!["/Fcitx/im:English:::label=EN"],),
     )
     .await;
-    let reconnected = updated_until(&status, |s| s["available"] == true).await;
-    assert!(reconnected.source_baseline);
-    assert_eq!(reconnected.data["active_im"]["short_label"], "EN");
+    let reconn = wait_update(&status, |s| s["available"] == true).await;
+    assert!(reconn.source_baseline && reconn.data["active_im"]["short_label"] == "EN");
     let (empty, _) = subscribe(&f.hub, PANEL).await;
-    assert!(empty["spot_rect"].is_null());
-    assert_eq!(empty["lookup_table"]["texts"], json!([]));
+    assert!(empty["spot_rect"].is_null() && empty["lookup_table"]["texts"] == json!([]));
 
     method(&restarted, "SetSpotRect", &(3_i32, 4_i32, 1_i32, 12_i32)).await;
-    updated_until(&panel, |p| p["spot_rect"]["x"] == 3).await;
-    restarted
-        .release_name(IM)
-        .await
-        .expect("stop just the kimpanel addon");
-    let disconnected = updated_until(&status, |s| s["available"] == false).await;
-    assert!(disconnected.source_baseline);
-    let cleared = updated_until(&panel, |p| p["spot_rect"].is_null()).await;
-    assert!(cleared.source_baseline);
+    wait_update(&panel, |p| p["spot_rect"]["x"] == 3).await;
+    restarted.release_name(IM).await.unwrap();
+    assert!(
+        wait_update(&status, |s| s["available"] == false)
+            .await
+            .source_baseline
+    );
+    assert!(
+        wait_update(&panel, |p| p["spot_rect"].is_null())
+            .await
+            .source_baseline
+    );
     assert!(has_owner(&dbus, FCITX).await);
 
     desktop.set_ime_settings(ImeSettings::default());
@@ -598,92 +540,78 @@ async fn kimpanel_composition_is_split_from_status_redacted_on_lock_and_cleared_
 async fn kimpanel_preserves_an_incumbent_and_releases_its_name_on_mode_switch_and_shutdown() {
     let f = Fixture::new();
     let incumbent = f.session.connection().await;
-    let dbus = DBusProxy::new(&incumbent).await.expect("D-Bus proxy");
+    let dbus = DBusProxy::new(&incumbent).await.unwrap();
     incumbent
         .request_name_with_flags(PANELS, RequestNameFlags::AllowReplacement.into())
         .await
-        .expect("incumbent owns panel");
+        .unwrap();
     let mut wire = signals(&incumbent).await;
+
     let monitor = f.session.connection().await;
     let mut traffic = MessageStream::from(&monitor);
-    let request_name = MatchRule::builder()
+    let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::MethodCall)
         .interface("org.freedesktop.DBus")
-        .expect("bus interface")
+        .unwrap()
         .member("RequestName")
-        .expect("name request")
+        .unwrap()
         .arg(0, PANELS)
-        .expect("panel name")
+        .unwrap()
         .build();
     MonitoringProxy::new(&monitor)
         .await
-        .expect("D-Bus monitoring proxy")
-        .become_monitor(&[request_name], 0)
+        .unwrap()
+        .become_monitor(&[rule], 0)
         .await
-        .expect("watch name requests on the isolated bus");
+        .unwrap();
+
     let desktop = f.install(ImeMode::Kimpanel);
-    let request = timeout(LIMIT, async {
+    let req = timeout(TIMEOUT, async {
         loop {
-            let request = poll_fn(|cx| Pin::new(&mut traffic).poll_next(cx))
-                .await
-                .expect("monitor is still open")
-                .expect("bus message");
-            if request
+            let msg = next_stream_item(&mut traffic).await.unwrap();
+            if msg
                 .header()
                 .member()
-                .is_some_and(|member| member.as_str() == "RequestName")
+                .is_some_and(|m| m.as_str() == "RequestName")
             {
-                break request;
+                break msg;
             }
         }
     })
     .await
-    .expect("panel name request timeout");
-    let request = request.body();
-    let (_, flags): (&str, u32) = request.deserialize().expect("request-name arguments");
+    .unwrap();
+    let (_, flags): (&str, u32) = req.body().deserialize().unwrap();
     assert_eq!(flags, RequestNameFlags::DoNotQueue as u32);
-    let owner = dbus
-        .get_name_owner(PANELS.try_into().expect("valid name"))
-        .await
-        .expect("incumbent still owns panel");
     assert_eq!(
-        &owner,
-        incumbent.unique_name().expect("incumbent unique name")
+        &dbus
+            .get_name_owner(PANELS.try_into().unwrap())
+            .await
+            .unwrap(),
+        incumbent.unique_name().unwrap()
     );
     assert_eq!(
-        dbus.list_queued_owners(PANELS.try_into().expect("valid name"))
+        dbus.list_queued_owners(PANELS.try_into().unwrap())
             .await
-            .expect("query queue")
+            .unwrap()
             .len(),
         1
     );
-    incumbent
-        .release_name(PANELS)
-        .await
-        .expect("incumbent releases panel");
+
+    incumbent.release_name(PANELS).await.unwrap();
     next_signal(&mut wire, "PanelCreated", PANELS).await;
     next_signal(&mut wire, "PanelCreated2", PANELS2).await;
 
     let mut names = dbus
         .receive_name_owner_changed_with_args(&[(0, PANELS)])
         .await
-        .expect("watch panel ownership");
+        .unwrap();
     desktop.set_ime_settings(ImeSettings::default());
-    let lost = timeout(LIMIT, poll_fn(|cx| Pin::new(&mut names).poll_next(cx)))
-        .await
-        .expect("mode change releases name")
-        .expect("owner change signal");
-    assert!(
-        lost.args()
-            .expect("ownership args")
-            .new_owner()
-            .as_ref()
-            .is_none()
-    );
-    assert!(!has_owner(&dbus, PANELS).await);
+    let lost = next_stream_item(&mut names).await;
+    assert!(lost.args().unwrap().new_owner().as_ref().is_none() && !has_owner(&dbus, PANELS).await);
+
     desktop.set_ime_settings(ImeSettings {
         mode: ImeMode::Kimpanel,
-        ..ImeSettings::default()
+        ..Default::default()
     });
     next_signal(&mut wire, "PanelCreated", PANELS).await;
     next_signal(&mut wire, "PanelCreated2", PANELS2).await;
@@ -693,7 +621,7 @@ async fn kimpanel_preserves_an_incumbent_and_releases_its_name_on_mode_switch_an
         incumbent
             .request_name_with_flags(PANELS, RequestNameFlags::DoNotQueue.into())
             .await
-            .expect("reclaim name"),
+            .unwrap(),
         RequestNameReply::PrimaryOwner
     );
 }

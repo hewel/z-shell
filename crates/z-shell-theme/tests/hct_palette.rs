@@ -59,10 +59,6 @@ fn hct_matches_material_reference_colors_and_round_trips() {
             );
         }
     }
-}
-
-#[test]
-fn tonal_palette_matches_material_baseline() {
     let palette = TonalPalette::from_seed(rgb("#6750a4"), ThemeVariant::Tonal);
     assert_eq!(palette.primary.tone(40.0), "#65558f");
     assert_eq!(palette.primary.tone(80.0), "#cfbdfe");
@@ -83,7 +79,7 @@ fn every_variant_and_mode_has_valid_contrasting_roles() {
                 assert_eq!(scheme.to_map().len(), 31, "{seed} {variant:?} dark={dark}");
 
                 // WCAG 2.2 SC 1.4.3: normal text role pairs must meet >= 4.5:1.
-                let text_pairs = [
+                let role_pairs = [
                     ("on_primary / primary", &scheme.on_primary, &scheme.primary),
                     (
                         "on_primary_container / primary_container",
@@ -121,89 +117,39 @@ fn every_variant_and_mode_has_valid_contrasting_roles() {
                         &scheme.inverse_on_surface,
                         &scheme.inverse_surface,
                     ),
-                    ("on_surface / surface", &scheme.on_surface, &scheme.surface),
-                    (
-                        "on_surface / surface_dim",
-                        &scheme.on_surface,
-                        &scheme.surface_dim,
-                    ),
-                    (
-                        "on_surface / surface_bright",
-                        &scheme.on_surface,
-                        &scheme.surface_bright,
-                    ),
-                    (
-                        "on_surface / surface_container_lowest",
-                        &scheme.on_surface,
-                        &scheme.surface_container_lowest,
-                    ),
-                    (
-                        "on_surface / surface_container_low",
-                        &scheme.on_surface,
-                        &scheme.surface_container_low,
-                    ),
-                    (
-                        "on_surface / surface_container",
-                        &scheme.on_surface,
-                        &scheme.surface_container,
-                    ),
-                    (
-                        "on_surface / surface_container_high",
-                        &scheme.on_surface,
-                        &scheme.surface_container_high,
-                    ),
-                    (
-                        "on_surface / surface_container_highest",
-                        &scheme.on_surface,
-                        &scheme.surface_container_highest,
-                    ),
-                    (
-                        "on_surface_variant / surface",
-                        &scheme.on_surface_variant,
-                        &scheme.surface,
-                    ),
-                    (
-                        "on_surface_variant / surface_dim",
-                        &scheme.on_surface_variant,
-                        &scheme.surface_dim,
-                    ),
-                    (
-                        "on_surface_variant / surface_bright",
-                        &scheme.on_surface_variant,
-                        &scheme.surface_bright,
-                    ),
-                    (
-                        "on_surface_variant / surface_container_lowest",
-                        &scheme.on_surface_variant,
-                        &scheme.surface_container_lowest,
-                    ),
-                    (
-                        "on_surface_variant / surface_container_low",
-                        &scheme.on_surface_variant,
-                        &scheme.surface_container_low,
-                    ),
-                    (
-                        "on_surface_variant / surface_container",
-                        &scheme.on_surface_variant,
-                        &scheme.surface_container,
-                    ),
-                    (
-                        "on_surface_variant / surface_container_high",
-                        &scheme.on_surface_variant,
-                        &scheme.surface_container_high,
-                    ),
-                    (
-                        "on_surface_variant / surface_container_highest",
-                        &scheme.on_surface_variant,
-                        &scheme.surface_container_highest,
-                    ),
                 ];
-                for (pair, fg, bg) in text_pairs {
+                for (pair, fg, bg) in role_pairs {
                     let ratio = contrast(fg, bg);
                     assert!(
                         ratio >= 4.5,
                         "WCAG SC 1.4.3 failed for {pair} ({fg} on {bg}) = {ratio:.2}:1 (seed={seed}, variant={variant:?}, dark={dark})"
                     );
+                }
+                let surface_fgs = [
+                    ("on_surface", &scheme.on_surface),
+                    ("on_surface_variant", &scheme.on_surface_variant),
+                ];
+                let surface_bgs = [
+                    ("surface", &scheme.surface),
+                    ("surface_dim", &scheme.surface_dim),
+                    ("surface_bright", &scheme.surface_bright),
+                    ("surface_container_lowest", &scheme.surface_container_lowest),
+                    ("surface_container_low", &scheme.surface_container_low),
+                    ("surface_container", &scheme.surface_container),
+                    ("surface_container_high", &scheme.surface_container_high),
+                    (
+                        "surface_container_highest",
+                        &scheme.surface_container_highest,
+                    ),
+                ];
+                for (fg_name, fg) in surface_fgs {
+                    for (bg_name, bg) in surface_bgs {
+                        let ratio = contrast(fg, bg);
+                        assert!(
+                            ratio >= 4.5,
+                            "WCAG SC 1.4.3 failed for {fg_name} / {bg_name} ({fg} on {bg}) = {ratio:.2}:1 (seed={seed}, variant={variant:?}, dark={dark})"
+                        );
+                    }
                 }
 
                 // WCAG 2.2 SC 1.4.11: non-text UI accents and control borders must meet >= 3.0:1.
@@ -286,11 +232,8 @@ fn light_mode_reference_matches_design_md_hierarchy_and_contrast() {
         light.surface_container_highest
     );
 
-    // Primary and error accents stay dark/legible against light surfaces, while containers stay calm and light.
+    // Primary stays dark/legible against light surfaces, while containers stay calm and light.
     assert!(contrast(&light.primary, &light.surface_container) >= 4.5);
-    assert!(contrast(&light.on_primary_container, &light.primary_container) >= 4.5);
-    assert!(contrast(&light.on_secondary_container, &light.secondary_container) >= 4.5);
-    assert!(contrast(&light.on_error_container, &light.error_container) >= 4.5);
     assert!(luminance(rgb(&light.primary_container)) > 0.65);
     assert!(luminance(rgb(&light.on_surface)) < 0.05);
 }

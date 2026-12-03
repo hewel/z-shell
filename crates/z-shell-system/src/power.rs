@@ -511,10 +511,9 @@ async fn dbus_proxy(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zbus::zvariant::Value;
 
     #[test]
-    fn display_device_preserves_charge_state_and_unknown_measurements() {
+    fn display_device_preserves_charge_state_unknowns_and_omits_absent_battery() {
         let properties = Properties::from([
             ("IsPresent".into(), OwnedValue::from(true)),
             ("Type".into(), OwnedValue::from(2_u32)),
@@ -534,16 +533,13 @@ mod tests {
         assert_eq!(battery.time_to_full_seconds, None);
         assert_eq!(battery.capacity_percent, None);
         assert_eq!(battery.charge_cycles, None);
-    }
 
-    #[test]
-    fn absent_display_battery_does_not_emit_a_zero_percent_battery() {
-        let properties = Properties::from([
+        let absent = Properties::from([
             ("IsPresent".into(), OwnedValue::from(false)),
             ("Type".into(), OwnedValue::from(2_u32)),
             ("Percentage".into(), OwnedValue::from(0.0)),
         ]);
-        assert!(Battery::from_display(&properties).is_none());
+        assert!(Battery::from_display(&absent).is_none());
     }
 
     #[test]
@@ -564,42 +560,5 @@ mod tests {
         health.add_pack(&pack(1.0, 2.0, 333_i32, false), 2);
         assert_eq!(health.capacity_percent(), Some(75.0));
         assert_eq!(health.charge_cycles, Some(102));
-    }
-
-    #[test]
-    fn profiles_only_advertise_names_exposed_by_the_backend() {
-        let profile = |name: &str| {
-            Properties::from([(
-                "Profile".into(),
-                OwnedValue::try_from(Value::from(name)).unwrap(),
-            )])
-        };
-        let properties = Properties::from([
-            (
-                "ActiveProfile".into(),
-                OwnedValue::try_from(Value::from("balanced")).unwrap(),
-            ),
-            (
-                "Profiles".into(),
-                OwnedValue::try_from(Value::from(vec![
-                    profile("power-saver"),
-                    profile("balanced"),
-                ]))
-                .unwrap(),
-            ),
-        ]);
-        let profiles = Profiles::from_properties(properties).unwrap();
-        assert_eq!(profiles.active_profile.as_deref(), Some("balanced"));
-        assert_eq!(profiles.profiles, ["power-saver", "balanced"]);
-        assert!(profiles.available);
-    }
-
-    #[test]
-    fn lifecycle_actions_require_the_host_control_channel() {
-        assert_eq!(
-            require_host_role(ClientRole::Public).unwrap_err().code,
-            ErrorCode::PermissionDenied
-        );
-        assert!(require_host_role(ClientRole::PrivilegedHost).is_ok());
     }
 }

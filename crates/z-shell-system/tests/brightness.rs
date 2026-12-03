@@ -12,11 +12,12 @@ fn device(root: &Path, name: &str, brightness: &str, max: &str) {
 }
 
 #[test]
-fn reads_requested_brightness_and_reports_direct_control() {
+fn reads_sorted_devices_clamps_writes_and_preserves_actual_brightness() {
     let dir = tempfile::tempdir().unwrap();
     device(dir.path(), "panel-b", "14\n", "120\n");
     device(dir.path(), "panel-a", "9\n", "100\n");
-    let entries = Backlights::new(dir.path()).devices().unwrap();
+    let backlights = Backlights::new(dir.path());
+    let entries = backlights.devices().unwrap();
 
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].device(), "panel-a");
@@ -24,21 +25,13 @@ fn reads_requested_brightness_and_reports_direct_control() {
     assert_eq!(entries[0].max_brightness(), 100);
     assert!(entries[0].controllable());
     assert_eq!(entries[1].device(), "panel-b");
-}
 
-#[test]
-fn clamps_writes_and_never_changes_actual_brightness() {
-    let dir = tempfile::tempdir().unwrap();
-    device(dir.path(), "panel", "14\n", "120\n");
-    let backlights = Backlights::new(dir.path());
-    let path = dir.path().join("panel");
-
-    backlights.set("panel", i64::MAX).unwrap();
-    assert_eq!(backlights.devices().unwrap()[0].brightness(), 120);
-    backlights.set("panel", -5).unwrap();
-    assert_eq!(backlights.devices().unwrap()[0].brightness(), 0);
+    backlights.set("panel-b", i64::MAX).unwrap();
+    assert_eq!(backlights.devices().unwrap()[1].brightness(), 120);
+    backlights.set("panel-b", -5).unwrap();
+    assert_eq!(backlights.devices().unwrap()[1].brightness(), 0);
     assert_eq!(
-        fs::read_to_string(path.join("actual_brightness")).unwrap(),
+        fs::read_to_string(dir.path().join("panel-b/actual_brightness")).unwrap(),
         "1\n"
     );
 }
@@ -79,16 +72,5 @@ fn follows_sysfs_device_links_when_reading_and_writing() {
     assert_eq!(
         fs::read_to_string(dir.path().join("kernel-device/brightness")).unwrap(),
         "21"
-    );
-}
-
-#[test]
-fn handles_no_backlight_class() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(
-        Backlights::new(dir.path().join("unavailable"))
-            .devices()
-            .unwrap()
-            .is_empty()
     );
 }

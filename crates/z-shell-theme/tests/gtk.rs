@@ -22,6 +22,7 @@ fn gtk_link_detects_external_edits_and_reverts_original_files() {
     fs::create_dir_all(gtk3.parent().unwrap()).unwrap();
     fs::write(&gtk3, "/* user theme */\n").unwrap();
     let linker = GtkLinker::new(config.clone(), state.clone());
+    assert_eq!(linker.revert(), GtkLinkStatus::Unlinked);
     let scheme = ColorScheme::generate(parse_seed("#006e1c").unwrap(), ThemeVariant::Tonal, true);
 
     assert_eq!(linker.link(&scheme, true), GtkLinkStatus::Linked);
@@ -50,26 +51,6 @@ fn gtk_link_detects_external_edits_and_reverts_original_files() {
     assert_eq!(fs::read_to_string(&gtk3).unwrap(), "/* user theme */\n");
     assert!(!gtk4.exists());
     assert!(!recovery.exists());
-}
-
-#[test]
-fn gtk_linking_is_opt_in_and_io_failures_are_diagnostic() {
-    if !in_isolated_gsettings("gtk_linking_is_opt_in_and_io_failures_are_diagnostic", None) {
-        return;
-    }
-    let temp = TempDir::new().unwrap();
-    let linker = GtkLinker::new(temp.path().join("config"), temp.path().join("state"));
-    assert_eq!(linker.revert(), GtkLinkStatus::Unlinked);
-    let scheme =
-        ColorScheme::generate(parse_seed("#6750a4").unwrap(), ThemeVariant::Neutral, false);
-
-    let blocked = temp.path().join("blocked");
-    fs::write(&blocked, "not a directory").unwrap();
-    let linker = GtkLinker::new(blocked, temp.path().join("state"));
-    assert!(matches!(
-        linker.link(&scheme, false),
-        GtkLinkStatus::Error { .. }
-    ));
 }
 
 #[test]

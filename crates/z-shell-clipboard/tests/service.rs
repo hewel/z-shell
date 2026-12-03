@@ -159,44 +159,7 @@ async fn locked_screen_denies_public_list_and_copy_and_hides_topic_entries() {
 }
 
 #[tokio::test]
-async fn pin_forget_and_clear_commands_update_topic_state() {
-    let (service, text, image, _) = service_with_history();
-    let hub = hub();
-    service.install_on_bus(&hub);
-    invoke(
-        &hub,
-        ClientRole::Public,
-        "clipboard.pin",
-        json!({"id": text}),
-    )
-    .await
-    .expect("pin");
-    assert_eq!(service.snapshot().entries[0].id, text);
-    invoke(
-        &hub,
-        ClientRole::Public,
-        "clipboard.unpin",
-        json!({"id": text}),
-    )
-    .await
-    .expect("unpin");
-    invoke(
-        &hub,
-        ClientRole::Public,
-        "clipboard.forget",
-        json!({"id": image}),
-    )
-    .await
-    .expect("forget");
-    assert_eq!(service.snapshot().entry_count, 1);
-    invoke(&hub, ClientRole::Public, "clipboard.clear", json!({}))
-        .await
-        .expect("clear");
-    assert_eq!(service.snapshot().entry_count, 0);
-}
-
-#[tokio::test]
-async fn clear_preserves_pinned_by_default_and_persistence_settings_toggle_encrypted_file() {
+async fn pin_unpin_forget_clear_and_persistence_settings_toggle_encrypted_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let history_path = dir.path().join("clipboard").join("history.enc");
     let provider = z_shell_clipboard::MockKeyProvider::new([0x11; 32]);
@@ -234,8 +197,9 @@ async fn clear_preserves_pinned_by_default_and_persistence_settings_toggle_encry
     service.ingest(Payload::new("UTF8_STRING", b"unpinned-1".as_slice()).expect("text"));
     service.ingest(Payload::new("UTF8_STRING", b"unpinned-2".as_slice()).expect("text"));
 
-    // max_entries = 2 keeps pinned-keep + most recent unpinned-2.
+    // max_entries = 2 keeps pinned-keep at front + most recent unpinned-2.
     assert_eq!(service.snapshot().entry_count, 2);
+    assert_eq!(service.snapshot().entries[0].id, pinned_id);
     assert!(
         history_path.exists(),
         "encrypted snapshot must exist on disk"
@@ -287,7 +251,36 @@ async fn clear_preserves_pinned_by_default_and_persistence_settings_toggle_encry
         z_shell_clipboard::PersistenceMode::MemoryOnly { .. }
     ));
 
-    // Explicit include_pinned = true clears pinned entries too.
+    // Exercise unpin, forget, re-pin, and explicit include_pinned clear.
+    invoke(
+        &hub,
+        ClientRole::Public,
+        "clipboard.unpin",
+        json!({ "id": pinned_id }),
+    )
+    .await
+    .expect("unpin");
+    assert!(!service.snapshot().entries[0].pinned);
+    service.ingest(Payload::new("UTF8_STRING", b"ephemeral".as_slice()).expect("text"));
+    let ephemeral_id = service.snapshot().entries[0].id;
+    invoke(
+        &hub,
+        ClientRole::Public,
+        "clipboard.forget",
+        json!({ "id": ephemeral_id }),
+    )
+    .await
+    .expect("forget");
+    assert_eq!(service.snapshot().entry_count, 1);
+    invoke(
+        &hub,
+        ClientRole::Public,
+        "clipboard.pin",
+        json!({ "id": pinned_id }),
+    )
+    .await
+    .expect("re-pin");
+
     invoke(
         &hub,
         ClientRole::Public,

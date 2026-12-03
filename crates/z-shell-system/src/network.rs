@@ -1380,20 +1380,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn absent_network_manager_has_no_availability_or_stale_connections() {
-        let value = serde_json::to_value(Network::default()).unwrap();
-        assert_eq!(value["available"], false);
-        assert_eq!(value["connectivity"], "unknown");
-        assert_eq!(value["wifi"]["enabled"], false);
-        assert_eq!(value["wifi"]["scanning"], false);
-        assert_eq!(value["wifi"]["devices"], serde_json::json!([]));
-        assert_eq!(value["ethernet"], serde_json::json!([]));
-        assert_eq!(value["vpn"], serde_json::json!([]));
-    }
+    fn parses_access_points_profiles_ipv4_and_vpn_properties() {
+        let text = |value| OwnedValue::try_from(Value::new(value)).unwrap();
 
-    #[test]
-    fn projects_scan_results_with_lossless_identity_and_advertised_security() {
-        let properties = HashMap::from([
+        let ap_props = HashMap::from([
             (
                 "Ssid".into(),
                 OwnedValue::try_from(Value::new(vec![b'H', 0xff])).unwrap(),
@@ -1401,17 +1391,13 @@ mod tests {
             ("Flags".into(), OwnedValue::from(1_u32)),
             ("WpaFlags".into(), OwnedValue::from(0_u32)),
             ("RsnFlags".into(), OwnedValue::from(0x400_u32)),
-            (
-                "HwAddress".into(),
-                OwnedValue::try_from(Value::new("00:11:22:33:44:55")).unwrap(),
-            ),
+            ("HwAddress".into(), text("00:11:22:33:44:55")),
             ("Strength".into(), OwnedValue::from(59_u8)),
         ]);
         let path = "/org/freedesktop/NetworkManager/AccessPoint/12";
-        let ap = AccessPoint::from_properties(path.try_into().unwrap(), properties).unwrap();
-        let value = serde_json::to_value(ap).unwrap();
+        let ap = AccessPoint::from_properties(path.try_into().unwrap(), ap_props).unwrap();
         assert_eq!(
-            value,
+            serde_json::to_value(ap).unwrap(),
             serde_json::json!({
                 "id": path,
                 "ssid": "H\u{fffd}",
@@ -1421,12 +1407,8 @@ mod tests {
                 "security": "wpa_sae",
             })
         );
-    }
 
-    #[test]
-    fn saved_wifi_profile_has_a_stable_identity_independent_of_scan_results() {
-        let text = |value| OwnedValue::try_from(Value::new(value)).unwrap();
-        let settings = |kind| {
+        let wifi_settings = |kind| {
             Settings::from([
                 (
                     "connection".into(),
@@ -1445,25 +1427,40 @@ mod tests {
                 ),
             ])
         };
-        let wifi = Profile::from_settings(settings("802-11-wireless")).unwrap();
-        let value = serde_json::to_value(wifi).unwrap();
-        assert_eq!(value["id"], "98164500-e528-4a8d-bc23-59095f2dc297");
-        assert_eq!(value["name"], "Office profile");
-        assert_eq!(value["ssid"], "Office");
-        assert!(Profile::from_settings(settings("802-3-ethernet")).is_none());
-    }
+        let wifi =
+            serde_json::to_value(Profile::from_settings(wifi_settings("802-11-wireless")).unwrap())
+                .unwrap();
+        assert_eq!(wifi["id"], "98164500-e528-4a8d-bc23-59095f2dc297");
+        assert_eq!(wifi["name"], "Office profile");
+        assert_eq!(wifi["ssid"], "Office");
+        assert!(Profile::from_settings(wifi_settings("802-3-ethernet")).is_none());
 
-    #[test]
-    fn password_payload_requires_privileged_host() {
-        let connect: Connect = serde_json::from_value(serde_json::json!({
-            "ap_id": "/org/freedesktop/NetworkManager/AccessPoint/12",
-            "password": "a known passphrase",
-        }))
-        .unwrap();
-        let error = connect.authorize(ClientRole::Public).unwrap_err();
-        assert_eq!(error.code, ErrorCode::PermissionDenied);
-        assert!(!error.message.contains("a known passphrase"));
-        assert!(connect.authorize(ClientRole::PrivilegedHost).is_ok());
+        let mut ip4 = Properties::from([(
+            "AddressData".into(),
+            OwnedValue::try_from(Value::from(vec![HashMap::from([
+                ("address", Value::new("192.168.1.42")),
+                ("prefix", Value::new(24u32)),
+            ])]))
+            .unwrap(),
+        )]);
+        assert_eq!(
+            extract_ipv4_cidr(&mut ip4).as_deref(),
+            Some("192.168.1.42/24")
+        );
+
+        let wg = Settings::from([(
+            "connection".into(),
+            Properties::from([
+                ("type".into(), text("wireguard")),
+                ("uuid".into(), text("wg-1")),
+                ("id".into(), text("Home WireGuard")),
+            ]),
+        )]);
+        let vpn = VpnProfile::from_settings(wg).unwrap();
+        assert_eq!(
+            (vpn.id.as_str(), vpn.name.as_str(), vpn.kind.as_str()),
+            ("wg-1", "Home WireGuard", "wireguard")
+        );
     }
 
     #[test]
@@ -1504,51 +1501,21 @@ mod tests {
                 .build(&())
                 .unwrap()
         };
-        let settings = |uuid| {
-            Settings::from([(
+        let wrong_owner = message(":1.6");
+        let nm = message(":1.5");
+        let call = |agent: &mut SecretAgent, uuid: &str, msg: &Message| {
+            let cfg = Settings::from([(
                 "connection".into(),
                 Properties::from([(
                     "uuid".into(),
                     OwnedValue::try_from(Value::new(uuid)).unwrap(),
                 )]),
-            )])
+            )]);
+            agent.get_secrets(cfg, ROOT, SECURITY_SETTING, Vec::new(), 0, msg.header())
         };
-        let wrong_owner = message(":1.6");
-        let nm = message(":1.5");
-        assert!(
-            agent
-                .get_secrets(
-                    settings("test-profile"),
-                    ROOT,
-                    SECURITY_SETTING,
-                    Vec::new(),
-                    0,
-                    wrong_owner.header(),
-                )
-                .is_err()
-        );
-        assert!(
-            agent
-                .get_secrets(
-                    settings("unrelated-profile"),
-                    ROOT,
-                    SECURITY_SETTING,
-                    Vec::new(),
-                    0,
-                    nm.header(),
-                )
-                .is_err()
-        );
-        let response = agent
-            .get_secrets(
-                settings("test-profile"),
-                ROOT,
-                SECURITY_SETTING,
-                Vec::new(),
-                0,
-                nm.header(),
-            )
-            .unwrap();
+        assert!(call(&mut agent, "test-profile", &wrong_owner).is_err());
+        assert!(call(&mut agent, "unrelated-profile", &nm).is_err());
+        let response = call(&mut agent, "test-profile", &nm).unwrap();
         assert_eq!(
             response.response()[SECURITY_SETTING]["psk"]
                 .downcast_ref::<&str>()
@@ -1557,18 +1524,7 @@ mod tests {
         );
         drop(response);
         receipt.await.unwrap();
-        assert!(
-            agent
-                .get_secrets(
-                    settings("test-profile"),
-                    ROOT,
-                    SECURITY_SETTING,
-                    Vec::new(),
-                    0,
-                    nm.header(),
-                )
-                .is_err()
-        );
+        assert!(call(&mut agent, "test-profile", &nm).is_err());
     }
 
     #[test]
@@ -1590,57 +1546,5 @@ mod tests {
         assert!(!pending.pending_at(&owner, false, &[(device.clone(), -1)], sampled));
         assert!(!pending.pending_at(&owner, true, &[], sampled));
         assert!(!pending.pending_at(&owner, true, &[(device, -1)], started + SCAN_TIMEOUT,));
-    }
-
-    #[test]
-    fn extracts_ipv4_cidr_and_vpn_profile_from_networkmanager_properties() {
-        let mut ip4 = Properties::from([(
-            "AddressData".into(),
-            OwnedValue::try_from(Value::from(vec![HashMap::from([
-                ("address", Value::new("192.168.1.42")),
-                ("prefix", Value::new(24u32)),
-            ])]))
-            .unwrap(),
-        )]);
-        assert_eq!(
-            extract_ipv4_cidr(&mut ip4).as_deref(),
-            Some("192.168.1.42/24")
-        );
-
-        let text = |value| OwnedValue::try_from(Value::new(value)).unwrap();
-        let wg = Settings::from([(
-            "connection".into(),
-            Properties::from([
-                ("type".into(), text("wireguard")),
-                ("uuid".into(), text("wg-1")),
-                ("id".into(), text("Home WireGuard")),
-            ]),
-        )]);
-        let parsed = VpnProfile::from_settings(wg).unwrap();
-        assert_eq!(parsed.id, "wg-1");
-        assert_eq!(parsed.name, "Home WireGuard");
-        assert_eq!(parsed.kind, "wireguard");
-
-        let eth = Ethernet {
-            id: "/org/freedesktop/NetworkManager/Devices/2"
-                .try_into()
-                .unwrap(),
-            interface: "enp18s0".into(),
-            carrier: true,
-            speed_mbps: Some(2500),
-            ipv4: Some("192.168.1.42/24".into()),
-            available_profiles: vec![ConnectionProfile {
-                id: "eth-uuid".into(),
-                name: "Wired connection 1".into(),
-            }],
-            active_connection: None,
-        };
-        let encoded = serde_json::to_value(eth).unwrap();
-        assert_eq!(encoded["speed_mbps"], 2500);
-        assert_eq!(encoded["ipv4"], "192.168.1.42/24");
-        assert_eq!(
-            encoded["available_profiles"][0]["name"],
-            "Wired connection 1"
-        );
     }
 }

@@ -143,6 +143,21 @@ impl Observer {
         });
         handle
     }
+
+    async fn add_second_output_and_wait(&self, compositor: &mut Mock) -> Value {
+        compositor.act(|state, handle| state.add_second_output(handle));
+        let mut output_update = None;
+        let mut power_ready = false;
+        while output_update.is_none() || !power_ready {
+            let update = self.update(false).await;
+            match update.topic.as_str() {
+                OUTPUTS => output_update = Some(update.data),
+                POWER => power_ready = update.data["outputs"][1]["mode"] == "on",
+                _ => panic!("unexpected update: {update:?}"),
+            }
+        }
+        output_update.unwrap()
+    }
 }
 
 #[tokio::test]
@@ -310,18 +325,7 @@ async fn hotplug_does_not_retarget_stale_output_ids() {
     let first = baseline[OUTPUTS]["outputs"][0]["output_instance_id"]
         .as_u64()
         .unwrap();
-    compositor.act(|state, handle| state.add_second_output(handle));
-    let mut output_update = None;
-    let mut power_ready = false;
-    while output_update.is_none() || !power_ready {
-        let update = observer.update(false).await;
-        match update.topic.as_str() {
-            OUTPUTS => output_update = Some(update.data),
-            POWER => power_ready = update.data["outputs"][1]["mode"] == "on",
-            _ => panic!("unexpected update: {update:?}"),
-        }
-    }
-    let output_update = output_update.unwrap();
+    let output_update = observer.add_second_output_and_wait(&mut compositor).await;
     let outputs = output_update["outputs"].as_array().unwrap();
     assert_eq!(outputs.len(), 2);
     assert_eq!(outputs[0]["output_instance_id"], first);
@@ -527,17 +531,7 @@ async fn all_outputs_power_isolates_failed_output_and_wakes_healthy_outputs() {
         .updates(true, &[OUTPUTS, WORKSPACES, WINDOWS, POWER])
         .await;
 
-    compositor.act(|state, handle| state.add_second_output(handle));
-    let mut output_update = None;
-    let mut power_ready = false;
-    while output_update.is_none() || !power_ready {
-        let update = observer.update(false).await;
-        match update.topic.as_str() {
-            OUTPUTS => output_update = Some(update.data),
-            POWER => power_ready = update.data["outputs"][1]["mode"] == "on",
-            _ => panic!("unexpected update: {update:?}"),
-        }
-    }
+    observer.add_second_output_and_wait(&mut compositor).await;
 
     // Fail DP-1's zwlr_output_power_v1 handle while DP-2 remains controllable.
     compositor.act(|state, _| state.fail_power());

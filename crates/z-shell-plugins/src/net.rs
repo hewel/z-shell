@@ -341,16 +341,17 @@ mod tests {
     use std::thread;
 
     #[test]
-    fn https_redirect_rejects_http_and_localhost_downgrade() {
+    fn blocks_private_ips_and_insecure_https_redirects() {
         assert!(validate_redirect_target(true, "https://cdn.example.org/a.tar.gz").is_ok());
-        assert!(validate_redirect_target(true, "http://example.com/a.tar.gz").is_err());
-        assert!(validate_redirect_target(true, "http://127.0.0.1:8080/secret").is_err());
-        assert!(validate_redirect_target(true, "http://localhost:8080/secret").is_err());
         assert!(validate_redirect_target(false, "http://127.0.0.1:8080/local.tar.gz").is_ok());
-    }
+        for bad in [
+            "http://example.com/a.tar.gz",
+            "http://127.0.0.1:8080/secret",
+            "http://localhost:8080/secret",
+        ] {
+            assert!(validate_redirect_target(true, bad).is_err(), "{bad}");
+        }
 
-    #[test]
-    fn blocks_private_loopback_link_local_cgnat_and_v4_mapped_ips() {
         for forbidden in [
             "127.0.0.1",
             "10.0.0.1",
@@ -367,25 +368,24 @@ mod tests {
             "::ffff:127.0.0.1",
             "::ffff:10.0.0.1",
         ] {
-            let ip: IpAddr = forbidden.parse().unwrap();
-            assert!(is_forbidden_remote_ip(ip), "expected {ip} to be forbidden");
+            assert!(
+                is_forbidden_remote_ip(forbidden.parse().unwrap()),
+                "{forbidden}"
+            );
         }
         for allowed in ["93.184.216.34", "1.1.1.1", "2606:4700:4700::1111"] {
-            let ip: IpAddr = allowed.parse().unwrap();
-            assert!(!is_forbidden_remote_ip(ip), "expected {ip} to be allowed");
+            assert!(
+                !is_forbidden_remote_ip(allowed.parse().unwrap()),
+                "{allowed}"
+            );
         }
-    }
 
-    #[test]
-    fn https_fetch_rejects_loopback_ip_and_localhost_redirect_to_external_ip() {
-        // Direct https:// to loopback must be blocked by SSRF resolver before connecting.
-        let err = get_validated("https://127.0.0.1:8443/catalog.json", None).unwrap_err();
-        assert!(
-            err.contains("SSRF") || err.contains("PermissionDenied") || err.contains("blocked"),
-            "{err}"
-        );
+        let is_ssrf =
+            |e: &str| e.contains("SSRF") || e.contains("blocked") || e.contains("PermissionDenied");
+        assert!(is_ssrf(
+            &get_validated("https://127.0.0.1:8443/catalog.json", None).unwrap_err()
+        ));
 
-        // Redirect from localhost HTTP to an https:// loopback address must also be blocked.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
@@ -399,24 +399,21 @@ mod tests {
         });
         let err = get_validated(&format!("http://{addr}/redirect"), None).unwrap_err();
         server.join().unwrap();
-        assert!(
-            err.contains("SSRF") || err.contains("blocked") || err.contains("PermissionDenied"),
-            "{err}"
-        );
+        assert!(is_ssrf(&err), "{err}");
     }
 
     #[test]
     fn cancel_token_aborts_in_flight_remote_fetch() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (req_tx, req_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
         let server = thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut req = [0u8; 512];
                 let _ = stream.read(&mut req);
-                let _ = tx.send(());
-                // Hold the socket open without sending headers until client shuts down.
-                thread::sleep(Duration::from_millis(500));
+                let _ = req_tx.send(());
+                let _ = done_rx.recv();
                 let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
             }
         });
@@ -427,9 +424,10 @@ mod tests {
         let client_handle =
             thread::spawn(move || get_validated_cancellable(&url, None, Some(&token_clone)));
 
-        rx.recv().unwrap();
+        req_rx.recv().unwrap();
         token.cancel();
         let res = client_handle.join().unwrap();
+        let _ = done_tx.send(());
         server.join().unwrap();
         assert!(res.is_err());
     }

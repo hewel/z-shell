@@ -52,6 +52,36 @@ where
         .to_owned()
 }
 
+fn init_bare_and_work(root: &Path, bare_name: &str, work_name: &str) -> (String, PathBuf) {
+    let url = root.join(bare_name).into_os_string().into_string().unwrap();
+    git(
+        root,
+        [
+            "init",
+            "--bare",
+            "--template=",
+            "--initial-branch=main",
+            &url,
+        ],
+    );
+    let work = root.join(work_name);
+    git(
+        root,
+        ["init", "--template=", "--initial-branch=main", work_name],
+    );
+    git(&work, ["config", "user.name", "Plugin Test"]);
+    git(&work, ["config", "user.email", "plugin@example.invalid"]);
+    git(&work, ["remote", "add", "origin", &url]);
+    (url, work)
+}
+
+fn commit_and_push(work: &Path, msg: &str) -> String {
+    git(work, ["add", "--all"]);
+    git(work, ["commit", "-m", msg]);
+    git(work, ["push", "origin", "main"]);
+    git(work, ["rev-parse", "HEAD"])
+}
+
 struct Fixture {
     temp: TempDir,
     work: PathBuf,
@@ -61,98 +91,61 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let temp = tempdir().expect("create test directory");
-        let canonical_root = fs::canonicalize(temp.path()).expect("resolve test directory");
-        let root = canonical_root.as_path();
-        let url = root
-            .join("remote.git")
-            .into_os_string()
-            .into_string()
-            .expect("UTF-8 remote path");
-        git(
-            root,
-            [
-                "init",
-                "--bare",
-                "--template=",
-                "--initial-branch=main",
-                &url,
-            ],
-        );
-        let work = root.join("work");
-        git(
-            root,
-            ["init", "--template=", "--initial-branch=main", "work"],
-        );
-        git(&work, ["config", "user.name", "Plugin Test"]);
-        git(&work, ["config", "user.email", "plugin@example.invalid"]);
-        git(&work, ["remote", "add", "origin", &url]);
-        fs::create_dir(work.join("src")).expect("create source directory");
-        fs::write(work.join("plugin.toml"), MANIFEST).expect("write manifest");
-        fs::write(work.join("src/worker.ts"), FIRST_WORKER).expect("write worker");
-        symlink("src/worker.ts", work.join("alias.ts")).expect("add internal link");
+        let temp = tempdir().expect("tempdir");
+        let canonical = fs::canonicalize(temp.path()).expect("canonicalize");
+        let root = canonical.as_path();
+        let (url, work) = init_bare_and_work(root, "remote.git", "work");
+        fs::create_dir(work.join("src")).unwrap();
+        fs::write(work.join("plugin.toml"), MANIFEST).unwrap();
+        fs::write(work.join("src/worker.ts"), FIRST_WORKER).unwrap();
+        symlink("src/worker.ts", work.join("alias.ts")).unwrap();
         fs::write(
             work.join(".gitattributes"),
             "plugin.toml export-ignore\nsrc/worker.ts export-subst\n",
         )
-        .expect("write attributes");
+        .unwrap();
         let paths = ShellPaths::from_roots(
             root.join("config"),
             root.join("state"),
             root.join("runtime"),
             root.join("runtime/bus.sock"),
         );
-        let manager = PluginManager::new(paths);
         Self {
             temp,
             work,
             url,
-            manager,
+            manager: PluginManager::new(paths),
         }
     }
 
     fn commit(&self) -> String {
-        git(&self.work, ["add", "--all"]);
-        git(&self.work, ["commit", "-m", "plugin revision"]);
-        git(&self.work, ["push", "origin", "main"]);
-        git(&self.work, ["rev-parse", "HEAD"])
+        commit_and_push(&self.work, "plugin revision")
     }
 
     fn plugins_dir(&self) -> PathBuf {
-        self.work
-            .parent()
-            .expect("fixture root")
-            .join("state/plugins")
+        self.work.parent().unwrap().join("state/plugins")
     }
 
-    fn source(&self) -> Value {
-        let file = fs::read(self.plugins_dir().join("registry.json")).expect("read registry");
-        let registry: Value = serde_json::from_slice(&file).expect("parse registry");
-        registry["plugins"][PLUGIN_ID]["source"].clone()
+    fn registry(&self) -> Value {
+        serde_json::from_slice(&fs::read(self.plugins_dir().join("registry.json")).unwrap())
+            .unwrap()
     }
 
-    fn assert_source(
-        &self,
-        ref_name: &str,
-        rev: &str,
-        subdir: Option<&str>,
-        digest: &str,
-    ) -> PathBuf {
+    fn assert_source(&self, ref_name: &str, rev: &str, digest: &str) -> PathBuf {
         let bundle_path = self
             .plugins_dir()
             .join("bundles/example__git-plugin")
             .join(digest.replace(':', "_"));
-        let mut expected = serde_json::json!({
-            "kind": "git",
-            "url": self.url,
-            "ref_name": ref_name,
-            "rev": rev,
-            "bundle_path": bundle_path,
-        });
-        if let Some(sub) = subdir {
-            expected["subdir"] = serde_json::json!(sub);
-        }
-        assert_eq!(self.source(), expected);
+        assert_eq!(
+            self.registry()["plugins"][PLUGIN_ID]["source"],
+            serde_json::json!({
+                "kind": "git",
+                "url": self.url,
+                "ref_name": ref_name,
+                "rev": rev,
+                "bundle_path": bundle_path,
+            })
+        );
         assert!(
             !bundle_path.join(".git").exists(),
             "bundle must not be a checkout"
@@ -173,78 +166,66 @@ fn git_source_pins_raw_tree_and_only_advances_on_online_sync() {
         fixture
             .manager
             .add_git(&fixture.url, "HEAD", OfflinePolicy::Offline)
-            .is_err(),
-        "offline add must reject even a reachable local remote"
+            .is_err()
     );
     assert!(!fixture.plugins_dir().join("git-cache").exists());
 
-    let cwd = std::env::current_dir().expect("resolve test working directory");
+    let cwd = std::env::current_dir().unwrap();
     let relative = std::iter::repeat_n("..", cwd.components().count() - 1)
         .collect::<PathBuf>()
-        .join(
-            Path::new(&fixture.url)
-                .strip_prefix("/")
-                .expect("absolute remote"),
-        );
+        .join(Path::new(&fixture.url).strip_prefix("/").unwrap());
     let installed = fixture
         .manager
-        .add_git(
-            relative.to_str().expect("UTF-8 relative remote"),
-            "HEAD",
-            OfflinePolicy::Online,
-        )
-        .expect("install default HEAD from bare remote");
+        .add_git(relative.to_str().unwrap(), "HEAD", OfflinePolicy::Online)
+        .unwrap();
     assert_eq!(installed.id.as_str(), PLUGIN_ID);
-    let first_root = fixture.assert_source("HEAD", &first, None, &installed.content_digest);
+    let first_root = fixture.assert_source("HEAD", &first, &installed.content_digest);
     assert_eq!(
-        fs::read_to_string(first_root.join("src/worker.ts")).expect("read tracked source"),
-        FIRST_WORKER,
-        "export must not apply export-subst"
+        fs::read_to_string(first_root.join("src/worker.ts")).unwrap(),
+        FIRST_WORKER
     );
     assert_eq!(
-        fs::read_to_string(first_root.join("plugin.toml")).expect("read tracked manifest"),
-        MANIFEST,
-        "export must not apply export-ignore"
+        fs::read_to_string(first_root.join("plugin.toml")).unwrap(),
+        MANIFEST
     );
     assert_eq!(
-        fs::read_link(first_root.join("alias.ts")).expect("read tracked symlink"),
+        fs::read_link(first_root.join("alias.ts")).unwrap(),
         Path::new("src/worker.ts")
     );
 
-    // Syncing same commit repairs a corrupted bundle without fetching? No, bundle is immutable 0o500/0o400
-    // and re-syncing re-verifies or recreates the bundle cleanly.
-    fs::write(fixture.work.join("src/worker.ts"), SECOND_WORKER).expect("update worker");
+    fs::write(fixture.work.join("src/worker.ts"), SECOND_WORKER).unwrap();
     let second = fixture.commit();
     assert!(
         fixture
             .manager
             .sync(&installed.id, OfflinePolicy::Offline)
-            .is_err(),
-        "offline sync must not fetch a reachable remote"
+            .is_err()
     );
     assert_eq!(
-        fixture.assert_source("HEAD", &first, None, &installed.content_digest),
+        fixture.assert_source("HEAD", &first, &installed.content_digest),
         first_root
     );
+
     let synced = fixture
         .manager
         .sync(&installed.id, OfflinePolicy::Online)
-        .expect("sync changed remote HEAD");
+        .unwrap();
     assert_ne!(synced.content_digest, installed.content_digest);
-    let second_root = fixture.assert_source("HEAD", &second, None, &synced.content_digest);
+    let second_root = fixture.assert_source("HEAD", &second, &synced.content_digest);
     assert_eq!(
-        fs::read_to_string(second_root.join("src/worker.ts")).expect("read updated source"),
+        fs::read_to_string(second_root.join("src/worker.ts")).unwrap(),
         SECOND_WORKER
     );
     assert_eq!(
-        fs::read_to_string(first_root.join("src/worker.ts")).expect("read original pinned source"),
+        fs::read_to_string(first_root.join("src/worker.ts")).unwrap(),
         FIRST_WORKER
     );
 
+    // Escaping symlink or plugin ID rename in upstream commit must fail sync without moving pinned rev.
     let outside = fixture.temp.path().join("outside.ts");
-    fs::write(&outside, "outside plugin").expect("create external file");
-    symlink(outside, fixture.work.join("src/unsafe-link")).expect("add escaping link");
-    let _unsafe_rev = fixture.commit();
+    fs::write(&outside, "outside plugin").unwrap();
+    symlink(outside, fixture.work.join("src/unsafe-link")).unwrap();
+    fixture.commit();
     assert!(
         fixture
             .manager
@@ -252,17 +233,17 @@ fn git_source_pins_raw_tree_and_only_advances_on_online_sync() {
             .is_err()
     );
     assert_eq!(
-        fixture.assert_source("HEAD", &second, None, &synced.content_digest),
+        fixture.assert_source("HEAD", &second, &synced.content_digest),
         second_root
     );
 
-    fs::remove_file(fixture.work.join("src/unsafe-link")).expect("remove escaping link");
+    fs::remove_file(fixture.work.join("src/unsafe-link")).unwrap();
     fs::write(
         fixture.work.join("plugin.toml"),
         MANIFEST.replace(PLUGIN_ID, "example/renamed"),
     )
-    .expect("change plugin identity");
-    let _renamed_rev = fixture.commit();
+    .unwrap();
+    fixture.commit();
     assert!(
         fixture
             .manager
@@ -270,7 +251,7 @@ fn git_source_pins_raw_tree_and_only_advances_on_online_sync() {
             .is_err()
     );
     assert_eq!(
-        fixture.assert_source("HEAD", &second, None, &synced.content_digest),
+        fixture.assert_source("HEAD", &second, &synced.content_digest),
         second_root
     );
     assert!(
@@ -284,48 +265,17 @@ fn git_source_pins_raw_tree_and_only_advances_on_online_sync() {
 #[test]
 fn git_monorepo_subdir_exports_only_subtree_and_blocks_escape_symlinks() {
     let fixture = Fixture::new();
-    let mono_work = fixture.temp.path().join("mono");
-    let mono_url = fixture
-        .temp
-        .path()
-        .join("mono-remote.git")
-        .into_os_string()
-        .into_string()
-        .unwrap();
-    git(
-        fixture.temp.path(),
-        [
-            "init",
-            "--bare",
-            "--template=",
-            "--initial-branch=main",
-            &mono_url,
-        ],
-    );
-    git(
-        fixture.temp.path(),
-        ["init", "--template=", "--initial-branch=main", "mono"],
-    );
-    git(&mono_work, ["config", "user.name", "Plugin Test"]);
-    git(
-        &mono_work,
-        ["config", "user.email", "plugin@example.invalid"],
-    );
-    git(&mono_work, ["remote", "add", "origin", &mono_url]);
+    let (mono_url, mono_work) = init_bare_and_work(fixture.temp.path(), "mono-remote.git", "mono");
     fs::create_dir_all(mono_work.join("plugins/demo/src")).unwrap();
     fs::write(mono_work.join("README.md"), "repo root secret").unwrap();
     fs::write(
         mono_work.join("plugins/demo/plugin.toml"),
-        MANIFEST.replace("example/git-plugin", "example/mono-demo"),
+        MANIFEST.replace(PLUGIN_ID, "example/mono-demo"),
     )
     .unwrap();
     fs::write(mono_work.join("plugins/demo/src/worker.ts"), FIRST_WORKER).unwrap();
-    git(&mono_work, ["add", "--all"]);
-    git(&mono_work, ["commit", "-m", "mono init"]);
-    git(&mono_work, ["push", "origin", "main"]);
-    let rev = git(&mono_work, ["rev-parse", "HEAD"]);
+    let rev = commit_and_push(&mono_work, "mono init");
 
-    // Reject invalid subdirs.
     for bad in ["../escape", "/abs", ".git", "plugins//demo"] {
         assert!(
             fixture
@@ -345,15 +295,11 @@ fn git_monorepo_subdir_exports_only_subtree_and_blocks_escape_symlinks() {
         .plugins_dir()
         .join("bundles/example__mono-demo")
         .join(summary.content_digest.replace(':', "_"));
-    assert!(bundle.join("plugin.toml").is_file());
-    assert!(!bundle.join("README.md").exists());
+    assert!(bundle.join("plugin.toml").is_file() && !bundle.join("README.md").exists());
 
-    // Symlink inside subdir escaping to repo-level sibling must be rejected.
     fs::write(mono_work.join("sibling.ts"), "outside subtree").unwrap();
     symlink("../../sibling.ts", mono_work.join("plugins/demo/escape.ts")).unwrap();
-    git(&mono_work, ["add", "--all"]);
-    git(&mono_work, ["commit", "-m", "escape symlink"]);
-    git(&mono_work, ["push", "origin", "main"]);
+    commit_and_push(&mono_work, "escape symlink");
     assert!(
         fixture
             .manager
@@ -361,18 +307,9 @@ fn git_monorepo_subdir_exports_only_subtree_and_blocks_escape_symlinks() {
             .is_err()
     );
 
-    let registry: Value = serde_json::from_reader(
-        fs::File::open(fixture.plugins_dir().join("registry.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        registry["plugins"]["example/mono-demo"]["source"]["rev"],
-        rev
-    );
-    assert_eq!(
-        registry["plugins"]["example/mono-demo"]["source"]["subdir"],
-        "plugins/demo"
-    );
+    let src = &fixture.registry()["plugins"]["example/mono-demo"]["source"];
+    assert_eq!(src["rev"], rev);
+    assert_eq!(src["subdir"], "plugins/demo");
 }
 
 #[test]
@@ -384,7 +321,7 @@ fn git_source_resolves_branches_annotated_tags_full_refs_and_commit_ids() {
         ["tag", "-a", "fixture", "-m", "annotated tag"],
     );
     git(&fixture.work, ["push", "origin", "refs/tags/fixture"]);
-    fs::write(fixture.work.join("src/worker.ts"), SECOND_WORKER).expect("update worker");
+    fs::write(fixture.work.join("src/worker.ts"), SECOND_WORKER).unwrap();
     let second = fixture.commit();
 
     for (i, (ref_name, rev)) in [
@@ -404,15 +341,13 @@ fn git_source_resolves_branches_annotated_tags_full_refs_and_commit_ids() {
             state.join("runtime"),
             state.join("runtime/bus.sock"),
         );
-        let manager = PluginManager::new(paths);
-        let summary = manager
+        let summary = PluginManager::new(paths)
             .add_git(&fixture.url, ref_name, OfflinePolicy::Online)
-            .unwrap_or_else(|error| panic!("install {ref_name}: {error}"));
+            .unwrap_or_else(|e| panic!("install {ref_name}: {e}"));
         assert_eq!(summary.id.as_str(), PLUGIN_ID);
-        let registry: Value = serde_json::from_reader(
-            fs::File::open(state.join("plugins/registry.json")).expect("open registry"),
-        )
-        .expect("parse registry");
+        let registry: Value =
+            serde_json::from_slice(&fs::read(state.join("plugins/registry.json")).unwrap())
+                .unwrap();
         assert_eq!(registry["plugins"][PLUGIN_ID]["source"]["rev"], rev);
     }
 }

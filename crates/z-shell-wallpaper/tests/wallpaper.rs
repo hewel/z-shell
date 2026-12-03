@@ -68,6 +68,13 @@ impl Fixture {
         BusHub::new("test", self.store.paths().media_dir())
     }
 
+    fn install(&self, settings: &WallpaperSettings) -> (BusHub, WallpaperService) {
+        let hub = self.hub();
+        let service = self.service(settings);
+        service.install_on_bus(&hub);
+        (hub, service)
+    }
+
     fn media(&self) -> PathBuf {
         self.store.paths().media_dir().join("wallpapers")
     }
@@ -87,6 +94,46 @@ async fn call(hub: &BusHub, command: &str, payload: Value) -> Result<Value, RpcE
     )
     .await
     .map(|result| result.data.unwrap_or(Value::Null))
+}
+
+async fn subscribe_wallpaper(hub: &BusHub) -> (z_shell_bus::hub::ClientOutbound, Value) {
+    let (id, outbound) = hub.register_client(ClientRole::Public).unwrap();
+    for (n, method, params) in [
+        (
+            1,
+            methods::BUS_HELLO,
+            json!({"protocol_version": z_shell_protocol::PROTOCOL_VERSION}),
+        ),
+        (
+            2,
+            methods::TOPIC_SUBSCRIBE,
+            json!({"topic": WALLPAPER_TOPIC}),
+        ),
+    ] {
+        hub.handle_inline_message(
+            id,
+            ClientMessage::request(RequestId::Number(n), method, Some(params)),
+        );
+    }
+    outbound.next_line().await.unwrap();
+    let ServerMessage::Ok { result, .. } =
+        decode_server_line(&outbound.next_line().await.unwrap()).unwrap()
+    else {
+        panic!("expected subscribe response");
+    };
+    (outbound, result["data"].clone())
+}
+
+async fn next_update(outbound: &z_shell_bus::hub::ClientOutbound) -> TopicUpdate {
+    loop {
+        let ServerMessage::Notification { method, params } =
+            decode_server_line(&outbound.next_line().await.unwrap()).unwrap()
+        else {
+            continue;
+        };
+        assert_eq!(method, methods::TOPIC_UPDATE);
+        return serde_json::from_value(params).unwrap();
+    }
 }
 
 fn assert_media(media: &Value, cache: &Path, prefix: &str, mime: &str) -> PathBuf {
@@ -133,9 +180,7 @@ async fn scans_deduplicates_and_paginates_bounded_png_thumbnails() {
             .to_owned(),
     );
 
-    let hub = fixture.hub();
-    let service = fixture.service(&fixture.settings);
-    service.install_on_bus(&hub);
+    let (hub, _service) = fixture.install(&fixture.settings);
     assert_eq!(
         fs::metadata(fixture.media()).unwrap().permissions().mode() & 0o777,
         0o700
@@ -256,9 +301,7 @@ async fn clears_assignments_independently_and_collects_only_unreferenced_media()
     let fixture = Fixture::new();
     let a = fixture.image("a.png", ImageFormat::Png, [1, 2, 3]);
     let b = fixture.image("b.png", ImageFormat::Png, [3, 2, 1]);
-    let hub = fixture.hub();
-    let service = fixture.service(&fixture.settings);
-    service.install_on_bus(&hub);
+    let (hub, _service) = fixture.install(&fixture.settings);
     let first = call(&hub, "wallpaper.set", json!({"path": a}))
         .await
         .unwrap();
@@ -271,9 +314,7 @@ async fn clears_assignments_independently_and_collects_only_unreferenced_media()
     call(&hub, "wallpaper.set", json!({"path": a, "output": "DP-1"}))
         .await
         .unwrap();
-    let other_hub = fixture.hub();
-    let other_display = fixture.service(&fixture.settings);
-    other_display.install_on_bus(&other_hub);
+    let (_other_hub, other_display) = fixture.install(&fixture.settings);
     let second = call(&hub, "wallpaper.set", json!({"path": b}))
         .await
         .unwrap();
@@ -285,7 +326,7 @@ async fn clears_assignments_independently_and_collects_only_unreferenced_media()
     );
     assert!(
         media_a.is_file(),
-        "overriding the global must preserve output media"
+        "overriding global must preserve output media"
     );
     let cleared = call(&hub, "wallpaper.clear", json!({"output": "DP-1"}))
         .await
@@ -308,16 +349,13 @@ async fn clears_assignments_independently_and_collects_only_unreferenced_media()
     let cleared = call(&hub, "wallpaper.clear", json!({})).await.unwrap();
     assert!(cleared["current"].is_null());
     assert!(fixture.store.load_state().unwrap().last_wallpaper.is_none());
-    assert!(!media_a.exists());
-    assert!(!media_b.exists());
+    assert!(!media_a.exists() && !media_b.exists());
 }
 
 #[tokio::test]
 async fn cycles_wrap_and_random_never_repeats_when_an_alternative_exists() {
     let fixture = Fixture::new();
-    let hub = fixture.hub();
-    let service = fixture.service(&fixture.settings);
-    service.install_on_bus(&hub);
+    let (hub, _service) = fixture.install(&fixture.settings);
     for name in ["wallpaper.next", "wallpaper.previous", "wallpaper.random"] {
         assert_eq!(
             call(&hub, name, json!({})).await.unwrap_err().code,
@@ -352,9 +390,7 @@ async fn rejects_cache_symlinks_and_failed_persistence_preserves_active_assignme
     let fixture = Fixture::new();
     let a = fixture.image("a.png", ImageFormat::Png, [1, 2, 3]);
     let b = fixture.image("b.png", ImageFormat::Png, [3, 2, 1]);
-    let hub = fixture.hub();
-    let service = fixture.service(&fixture.settings);
-    service.install_on_bus(&hub);
+    let (hub, service) = fixture.install(&fixture.settings);
     let first = call(&hub, "wallpaper.set", json!({"path": a}))
         .await
         .unwrap();
@@ -387,26 +423,29 @@ async fn rejects_cache_symlinks_and_failed_persistence_preserves_active_assignme
         ErrorCode::Internal
     );
     assert_eq!(service.snapshot(), before);
-}
 
-#[tokio::test]
-async fn refuses_to_stage_through_a_symlinked_cache_directory() {
-    let fixture = Fixture::new();
-    let a = fixture.image("a.png", ImageFormat::Png, [1, 2, 3]);
-    let other = fixture.dir.path().join("outside");
-    fs::create_dir(&other).unwrap();
-    symlink(&other, fixture.media()).unwrap();
-    let hub = fixture.hub();
-    let service = fixture.service(&fixture.settings);
-    service.install_on_bus(&hub);
-    assert!(service.snapshot().last_error.is_some());
+    // Symlinked cache directory must also be refused without writing outside it.
+    let dir_fixture = Fixture::new();
+    let src = dir_fixture.image("a.png", ImageFormat::Png, [1, 2, 3]);
+    let outside = dir_fixture.dir.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    symlink(&outside, dir_fixture.media()).unwrap();
+    let (dir_hub, dir_service) = dir_fixture.install(&dir_fixture.settings);
+    assert!(dir_service.snapshot().last_error.is_some());
     assert!(
-        call(&hub, "wallpaper.set", json!({"path": a}))
+        call(&dir_hub, "wallpaper.set", json!({"path": src}))
             .await
             .is_err()
     );
-    assert!(fs::read_dir(other).unwrap().next().is_none());
-    assert!(fixture.store.load_state().unwrap().last_wallpaper.is_none());
+    assert!(fs::read_dir(outside).unwrap().next().is_none());
+    assert!(
+        dir_fixture
+            .store
+            .load_state()
+            .unwrap()
+            .last_wallpaper
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -414,37 +453,10 @@ async fn slideshow_rearms_and_pauses_while_locked_or_sleeping() {
     let fixture = Fixture::new();
     let a = fixture.image("a.png", ImageFormat::Png, [1, 2, 3]);
     let b = fixture.image("b.png", ImageFormat::Png, [3, 2, 1]);
-    let hub = fixture.hub();
-    let service = fixture.service(&fixture.settings);
-    service.install_on_bus(&hub);
-    let (id, outbound) = hub.register_client(ClientRole::Public).unwrap();
-    for (id_num, method, params) in [
-        (
-            1,
-            methods::BUS_HELLO,
-            json!({"protocol_version": z_shell_protocol::PROTOCOL_VERSION}),
-        ),
-        (
-            2,
-            methods::TOPIC_SUBSCRIBE,
-            json!({"topic": WALLPAPER_TOPIC}),
-        ),
-    ] {
-        hub.handle_inline_message(
-            id,
-            ClientMessage::request(RequestId::Number(id_num), method, Some(params)),
-        );
-    }
-    outbound.next_line().await.unwrap();
-    outbound.next_line().await.unwrap();
+    let (hub, service) = fixture.install(&fixture.settings);
+    let (outbound, _) = subscribe_wallpaper(&hub).await;
     let next_wallpaper = || async {
-        let line = outbound.next_line().await.unwrap();
-        let ServerMessage::Notification { method, params } = decode_server_line(&line).unwrap()
-        else {
-            panic!("expected a wallpaper topic update");
-        };
-        assert_eq!(method, methods::TOPIC_UPDATE);
-        let update: TopicUpdate = serde_json::from_value(params).unwrap();
+        let update = next_update(&outbound).await;
         assert!(!update.source_baseline);
         update.data
     };
@@ -470,18 +482,22 @@ async fn slideshow_rearms_and_pauses_while_locked_or_sleeping() {
     assert!(service.snapshot().current.is_none());
 
     service.set_locked(WallpaperLockState::Unlocked);
-    let first = timeout(Duration::from_secs(4), next_wallpaper())
-        .await
-        .unwrap();
-    assert_eq!(first["current"]["source_path"], json!(a));
+    assert_eq!(
+        timeout(Duration::from_secs(4), next_wallpaper())
+            .await
+            .unwrap()["current"]["source_path"],
+        json!(a)
+    );
     service.set_sleeping(WallpaperSleepState::Sleeping);
     assert!(timeout(window, next_wallpaper()).await.is_err());
     assert_eq!(fixture.store.load_state().unwrap().last_wallpaper, Some(a));
     service.set_sleeping(WallpaperSleepState::Awake);
-    let second = timeout(Duration::from_secs(4), next_wallpaper())
-        .await
-        .unwrap();
-    assert_eq!(second["current"]["source_path"], json!(b));
+    assert_eq!(
+        timeout(Duration::from_secs(4), next_wallpaper())
+            .await
+            .unwrap()["current"]["source_path"],
+        json!(b)
+    );
     service.apply_settings(&fixture.settings).await.unwrap();
     assert_eq!(next_wallpaper().await["slideshow_seconds"], 0);
     assert!(timeout(window, next_wallpaper()).await.is_err());
@@ -515,52 +531,26 @@ async fn deferred_startup_populates_catalog_and_restores_assignments_asynchronou
     )
     .with_theme_sync(record_theme);
     let initial = service.snapshot();
-    assert!(!initial.available);
-    assert_eq!(initial.catalog_count, 0);
-    assert!(initial.current.is_none());
+    assert!(
+        (
+            !initial.available,
+            initial.catalog_count,
+            initial.current.is_none()
+        ) == (true, 0, true)
+    );
 
     let hub = fixture.hub();
-    let (id, outbound) = hub.register_client(ClientRole::Public).unwrap();
     service.install_on_bus(&hub);
-    for (id_num, method, params) in [
-        (
-            1,
-            methods::BUS_HELLO,
-            json!({"protocol_version": z_shell_protocol::PROTOCOL_VERSION}),
-        ),
-        (
-            2,
-            methods::TOPIC_SUBSCRIBE,
-            json!({"topic": WALLPAPER_TOPIC}),
-        ),
-    ] {
-        hub.handle_inline_message(
-            id,
-            ClientMessage::request(RequestId::Number(id_num), method, Some(params)),
-        );
-    }
-    outbound.next_line().await.unwrap();
-    let subscribed_line = outbound.next_line().await.unwrap();
-    let ServerMessage::Ok { result, .. } = decode_server_line(&subscribed_line).unwrap() else {
-        panic!("expected subscribe response");
-    };
-    let ready = if result["data"]["available"] == true {
-        result["data"].clone()
+    let (outbound, initial_data) = subscribe_wallpaper(&hub).await;
+    let ready = if initial_data["available"] == true {
+        initial_data
     } else {
         timeout(Duration::from_secs(5), async {
             loop {
-                let line = outbound.next_line().await.unwrap();
-                let ServerMessage::Notification { method, params } =
-                    decode_server_line(&line).unwrap()
-                else {
-                    continue;
-                };
-                if method == methods::TOPIC_UPDATE {
-                    let update: TopicUpdate = serde_json::from_value(params).unwrap();
-                    if update.data["available"] == true {
-                        assert!(update.source_baseline);
-                        break update.data;
-                    }
+                let update = next_update(&outbound).await;
+                if update.data["available"] == true {
+                    assert!(update.source_baseline);
+                    break update.data;
                 }
             }
         })
