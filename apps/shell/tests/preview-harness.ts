@@ -34,9 +34,7 @@ export function buildPublishedShell(): Promise<PublishedApplication> {
   return cachedBuild;
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 
 export interface DecodedPng {
   readonly width: number;
@@ -131,11 +129,19 @@ export interface PreviewTreeNode {
   readonly token?: string;
   readonly testId?: string;
   readonly role?: string;
+  readonly name?: string;
   readonly text?: string;
+  readonly state?: {
+    readonly enabled?: boolean;
+    readonly focused?: boolean;
+    readonly [k: string]: unknown;
+  };
   readonly boundsLogical?: DeviceBounds;
   readonly boundsDevice?: DeviceBounds;
   readonly scrollMetrics?: PreviewScrollMetrics;
 }
+
+export type PreviewTree = { readonly nodes: readonly PreviewTreeNode[] };
 
 /**
  * Allocates a workspace directory for preview runs.
@@ -160,13 +166,18 @@ export function createPreviewWorkspace(prefix: string): {
   return { workspace, out, cleanup: () => rmSync(workspace, { recursive: true, force: true }) };
 }
 
-/**
- * Tracks cumulative virtual time across preview scenario steps so fixture command reply
- * timestamps stay aligned automatically when intermediate `clock.advance` steps change.
- */
+/** Tracks cumulative virtual time across preview scenario steps so reply timestamps stay aligned. */
 export function createVirtualTimeline() {
   let elapsedMs = 0;
+  let seq = 0;
   const steps: Record<string, unknown>[] = [];
+  const nextId = (prefix: string) => `${prefix}-${++seq}`;
+  const step = (entry: Record<string, unknown>): void => {
+    if (entry.op === "clock.advance" && typeof entry.byMs === "number") {
+      elapsedMs += entry.byMs;
+    }
+    steps.push(entry);
+  };
   return {
     get nowMs(): number {
       return elapsedMs;
@@ -174,18 +185,72 @@ export function createVirtualTimeline() {
     get steps(): readonly Record<string, unknown>[] {
       return steps;
     },
-    step(entry: Record<string, unknown>): void {
-      if (entry.op === "clock.advance" && typeof entry.byMs === "number") {
-        elapsedMs += entry.byMs;
-      }
-      steps.push(entry);
-    },
+    step,
     advance(id: string, byMs: number): void {
-      elapsedMs += byMs;
-      steps.push({ id, op: "clock.advance", byMs });
+      step({ id, op: "clock.advance", byMs });
     },
     after(offsetMs = 20): number {
       return elapsedMs + offsetMs;
+    },
+    boot(monitors: readonly Record<string, unknown>[], waitMs = 30): void {
+      step({ id: nextId("outputs"), op: "monitors.set", monitors });
+      step({ id: "daemon-events", op: "clock.advance", byMs: waitMs });
+      step({ id: nextId("settle"), op: "settle" });
+    },
+    monitors(monitors: readonly Record<string, unknown>[], id = nextId("outputs")): void {
+      step({ id, op: "monitors.set", monitors });
+    },
+    click(
+      surface: string,
+      testId: string,
+      button: "primary" | "secondary" = "primary",
+      id = nextId("click"),
+    ): void {
+      step({ id, op: "pointer.click", target: { surface, testId }, button });
+    },
+    move(surface: string, testId: string, id = nextId("move")): void {
+      step({ id, op: "pointer.move", target: { surface, testId } });
+    },
+    capture(surface: string, captureId: string, waitMsOrId?: number | string): void {
+      if (typeof waitMsOrId === "number") {
+        step({ id: `wait-${captureId}-${++seq}`, op: "clock.advance", byMs: waitMsOrId });
+        step({ id: `capture-${captureId}`, op: "capture", surface, captureId });
+        return;
+      }
+      step({ id: waitMsOrId ?? `capture-${captureId}`, op: "capture", surface, captureId });
+    },
+    hover(surface: string, testId: string, captureId: string, waitMs = 150): void {
+      step({ id: nextId("move"), op: "pointer.move", target: { surface, testId } });
+      step({ id: `h-${captureId}-${++seq}`, op: "clock.advance", byMs: waitMs });
+      step({ id: `capture-${captureId}`, op: "capture", surface, captureId });
+    },
+    key(surface: string, key: string, id = nextId("key")): void {
+      step({ id, op: "key.press", surface, key });
+    },
+    text(surface: string, text: string, id = nextId("text")): void {
+      step({ id, op: "text.commit", surface, text });
+    },
+    control(args: readonly string[], replyText: string, id = nextId("ctrl")): void {
+      step({
+        id,
+        op: "service.emit",
+        channel: "control.message",
+        value: { args, reply: { text: replyText } },
+      });
+    },
+    wheel(surface: string, testId: string, y: number, id = nextId("wheel")): void {
+      step({ id, op: "wheel", target: { surface, testId }, delta: { x: 0, y, unit: "pixels" } });
+    },
+    settle(id = nextId("settle")): void {
+      step({ id, op: "settle" });
+    },
+    assert(
+      surface: string,
+      testId: string,
+      check: Record<string, unknown>,
+      id = nextId("assert"),
+    ): void {
+      step({ id, op: "assert", target: { surface, testId }, check });
     },
   };
 }
@@ -215,8 +280,7 @@ function resolvePreviewProfile(profilePath: string, outDir: string): string {
   };
   const manifest = profile.fonts?.manifest;
   if (!manifest) return profilePath;
-  const manifestAbs = resolve(dirname(profilePath), manifest);
-  if (existsSync(manifestAbs)) return profilePath;
+  if (existsSync(resolve(dirname(profilePath), manifest))) return profilePath;
   const resolvedManifest = resolvePreviewFontManifest();
   if (!resolvedManifest) return profilePath;
   const resolvedProfilePath = join(dirname(outDir), "resolved-profile.json");
@@ -330,12 +394,12 @@ export function readCapture(out: string, surface: string, captureId: string) {
   const capture = join(out, "captures/surfaces", surface, captureId);
   return {
     frame: readCaptureFrame(out, surface, captureId),
-    tree: JSON.parse(readFileSync(`${capture}.tree.json`, "utf8")) as {
-      readonly nodes: readonly PreviewTreeNode[];
-    },
+    tree: JSON.parse(readFileSync(`${capture}.tree.json`, "utf8")) as PreviewTree,
     image: pngRgba(`${capture}.png`),
   };
 }
+
+export type PreviewCapture = ReturnType<typeof readCapture>;
 
 export function blurRegionCoversPoint(
   blurRegion: RecordedBlurRegion | undefined,
@@ -362,15 +426,10 @@ export function blurRegionIntersectsRect(
 }
 
 export interface RoundedBlurStripOptions {
-  /** Maximum top-row horizontal inset for superellipse(2.83) tangent coverage (e.g. `14` for R=22px). */
   readonly maxTopInset?: number;
 }
 
-/**
- * Verifies that a captured surface publishes integer horizontal blur strips (`<= 256`) strictly
- * contained within `bounds`, covering the full middle span, excluding all four sharp outer corners,
- * and (when `maxTopInset` is given) preserving superellipse tangent interior coverage.
- */
+/** Verifies integer horizontal blur strips (<=256) strictly inside `bounds` with rounded corners excluded. */
 export function assertRoundedBlurStrips(
   blurRegion: RecordedBlurRegion | undefined,
   bounds: DeviceBounds,
@@ -382,71 +441,64 @@ export function assertRoundedBlurStrips(
   const strips = blurRegion as readonly DeviceBounds[];
   expect(strips.length, `${label}: non-empty blur strips`).toBeGreaterThan(0);
   expect(strips.length, `${label}: blur strips <= 256 protocol cap`).toBeLessThanOrEqual(256);
-  const x0 = bounds.x - 1;
-  const y0 = bounds.y - 1;
-  const x1 = bounds.x + bounds.width + 1;
-  const y1 = bounds.y + bounds.height + 1;
-  for (const strip of strips) {
-    expect(Number.isInteger(strip.x), `${label}: integer strip x`).toBe(true);
-    expect(Number.isInteger(strip.y), `${label}: integer strip y`).toBe(true);
-    expect(Number.isInteger(strip.width), `${label}: integer strip width`).toBe(true);
-    expect(Number.isInteger(strip.height), `${label}: integer strip height`).toBe(true);
-    expect(strip.x, `${label}: strip left >= card left`).toBeGreaterThanOrEqual(x0);
-    expect(strip.y, `${label}: strip top >= card top`).toBeGreaterThanOrEqual(y0);
-    expect(strip.x + strip.width, `${label}: strip right <= card right`).toBeLessThanOrEqual(x1);
-    expect(strip.y + strip.height, `${label}: strip bottom <= card bottom`).toBeLessThanOrEqual(y1);
+  const [x0, y0, x1, y1] = [
+    bounds.x - 1,
+    bounds.y - 1,
+    bounds.x + bounds.width + 1,
+    bounds.y + bounds.height + 1,
+  ];
+  for (const s of strips) {
+    expect(
+      Number.isInteger(s.x) &&
+        Number.isInteger(s.y) &&
+        Number.isInteger(s.width) &&
+        Number.isInteger(s.height),
+      `${label}: integer strip`,
+    ).toBe(true);
+    expect(s.x, `${label}: left`).toBeGreaterThanOrEqual(x0);
+    expect(s.y, `${label}: top`).toBeGreaterThanOrEqual(y0);
+    expect(s.x + s.width, `${label}: right`).toBeLessThanOrEqual(x1);
+    expect(s.y + s.height, `${label}: bottom`).toBeLessThanOrEqual(y1);
   }
   const midY = Math.floor(bounds.y + bounds.height / 2);
   const midStrips = strips.filter((s) => midY >= s.y && midY < s.y + s.height);
-  expect(midStrips.length, `${label}: middle band covered at y=${midY}`).toBeGreaterThan(0);
-  const midLeft = Math.min(...midStrips.map((s) => s.x));
-  const midRight = Math.max(...midStrips.map((s) => s.x + s.width));
-  expect(midLeft, `${label}: middle full-width left aligns with card`).toBeLessThanOrEqual(
+  expect(midStrips.length, `${label}: middle band covered`).toBeGreaterThan(0);
+  expect(Math.min(...midStrips.map((s) => s.x)), `${label}: mid left`).toBeLessThanOrEqual(
     Math.ceil(bounds.x) + 1,
   );
-  expect(midRight, `${label}: middle full-width right aligns with card`).toBeGreaterThanOrEqual(
-    Math.floor(bounds.x + bounds.width) - 1,
-  );
+  expect(
+    Math.max(...midStrips.map((s) => s.x + s.width)),
+    `${label}: mid right`,
+  ).toBeGreaterThanOrEqual(Math.floor(bounds.x + bounds.width) - 1);
 
   if (radius >= 8) {
-    // All four sharp outer bounding-box corners must NOT be covered by any blur strip (zero corner leak).
-    const rightCornerX = Math.floor(bounds.x + bounds.width - 0.01);
-    const bottomCornerY = Math.floor(bounds.y + bounds.height - 0.01);
-    const leftCornerX = Math.floor(bounds.x);
-    const topCornerY = Math.floor(bounds.y);
-    for (const [corner, cx, cy] of [
-      ["top-left", leftCornerX, topCornerY],
-      ["top-right", rightCornerX, topCornerY],
-      ["bottom-left", leftCornerX, bottomCornerY],
-      ["bottom-right", rightCornerX, bottomCornerY],
+    const [lx, rx, ty, by] = [
+      Math.floor(bounds.x),
+      Math.floor(bounds.x + bounds.width - 0.01),
+      Math.floor(bounds.y),
+      Math.floor(bounds.y + bounds.height - 0.01),
+    ];
+    for (const [cx, cy] of [
+      [lx, ty],
+      [rx, ty],
+      [lx, by],
+      [rx, by],
     ] as const) {
-      expect(
-        blurRegionCoversPoint(strips, cx, cy),
-        `${label}: ${corner} rounded corner (${cx},${cy}) excluded from blurRegion`,
-      ).toBe(false);
+      expect(blurRegionCoversPoint(strips, cx, cy), `${label}: corner (${cx},${cy}) excluded`).toBe(
+        false,
+      );
     }
   }
-
   if (options?.maxTopInset !== undefined) {
     const minY = Math.min(...strips.map((s) => s.y));
     const topStrips = strips.filter((s) => s.y === minY);
-    const topLeft = Math.min(...topStrips.map((s) => s.x));
-    const topRight = Math.max(...topStrips.map((s) => s.x + s.width));
-    const leftInset = topLeft - bounds.x;
-    const rightInset = bounds.x + bounds.width - topRight;
-    expect(minY, `${label}: top strip starts at card top edge`).toBeLessThanOrEqual(
-      Math.ceil(bounds.y) + 1,
-    );
-    expect(leftInset, `${label}: superellipse top-left tangent inset > 0`).toBeGreaterThan(0);
-    expect(
-      leftInset,
-      `${label}: superellipse top-left tangent inset <= ${options.maxTopInset}px`,
-    ).toBeLessThanOrEqual(options.maxTopInset);
-    expect(rightInset, `${label}: superellipse top-right tangent inset > 0`).toBeGreaterThan(0);
-    expect(
-      rightInset,
-      `${label}: superellipse top-right tangent inset <= ${options.maxTopInset}px`,
-    ).toBeLessThanOrEqual(options.maxTopInset);
+    const leftInset = Math.min(...topStrips.map((s) => s.x)) - bounds.x;
+    const rightInset = bounds.x + bounds.width - Math.max(...topStrips.map((s) => s.x + s.width));
+    expect(minY, `${label}: top strip y`).toBeLessThanOrEqual(Math.ceil(bounds.y) + 1);
+    expect(leftInset, `${label}: left tangent inset`).toBeGreaterThan(0);
+    expect(leftInset, `${label}: left tangent inset`).toBeLessThanOrEqual(options.maxTopInset);
+    expect(rightInset, `${label}: right tangent inset`).toBeGreaterThan(0);
+    expect(rightInset, `${label}: right tangent inset`).toBeLessThanOrEqual(options.maxTopInset);
   }
 }
 
@@ -475,9 +527,8 @@ function previewStep(out: string, stepId: string): PreviewStep {
   return step!;
 }
 
-export function previewSurfaces(out: string, stepId: string): readonly string[] {
-  return previewStep(out, stepId).result?.surfaces ?? [];
-}
+export const previewSurfaces = (out: string, stepId: string): readonly string[] =>
+  previewStep(out, stepId).result?.surfaces ?? [];
 
 export function previewSessionLock(out: string, stepId: string): SessionLockSnapshot {
   const snapshot = previewStep(out, stepId).result?.readiness?.sessionLock;
@@ -494,18 +545,37 @@ export function sessionLockTrace(out: string): SessionLockSnapshot {
   return record!.detail;
 }
 
-export function treeNode(
-  tree: { readonly nodes: readonly PreviewTreeNode[] },
-  testId: string,
-): PreviewTreeNode {
+export function treeNode(tree: PreviewTree, testId: string): PreviewTreeNode {
   const node = tree.nodes.find((candidate) => candidate.testId === testId);
   expect(node, testId).toBeDefined();
   return node!;
 }
 
+export const hasNode = (tree: PreviewTree, testId: string): boolean =>
+  tree.nodes.some((n) => n.testId === testId);
+
+export const hasText = (tree: PreviewTree, text: string): boolean =>
+  tree.nodes.some((n) => n.text === text);
+
+export function expectNodes(tree: PreviewTree, ids: readonly string[]): void {
+  for (const id of ids) expect(treeNode(tree, id).boundsLogical, id).toBeDefined();
+}
+
+export const diffNode = (a: PreviewCapture, b: PreviewCapture, testId: string): number =>
+  diffRegionPixels(a.image, b.image, treeNode(a.tree, testId).boundsDevice!);
+
 export function pixel(image: DecodedPng, x: number, y: number): number[] {
   const offset = (y * image.width + x) * 4;
   return Array.from(image.data.subarray(offset, offset + 4));
+}
+
+export function centerPixel(image: DecodedPng, bounds: DeviceBounds | undefined): number[] {
+  expect(bounds).toBeDefined();
+  return pixel(
+    image,
+    Math.floor(bounds!.x + bounds!.width / 2),
+    Math.floor(bounds!.y + bounds!.height / 2),
+  );
 }
 
 export function maxRowAlpha(image: DecodedPng, y: number): number {
@@ -535,10 +605,6 @@ export function pixelChannelDiff(a: readonly number[], b: readonly number[]): nu
   );
 }
 
-/**
- * Counts RGBA pixels inside `bounds` whose max per-channel difference between `before` and `after`
- * exceeds `threshold`. Used by L4 interaction & in-flight animation invariant checks.
- */
 export function diffRegionPixels(
   before: DecodedPng,
   after: DecodedPng,
@@ -577,4 +643,156 @@ export function assertSameBounds(a: DeviceBounds, b: DeviceBounds, label: string
   expect(a.y, `${label} y`).toBe(b.y);
   expect(a.width, `${label} width`).toBe(b.width);
   expect(a.height, `${label} height`).toBe(b.height);
+}
+
+const INTERACTIVE_ROLES = new Set([
+  "button",
+  "switch",
+  "slider",
+  "menuItem",
+  "menuItemCheckBox",
+  "menuItemRadio",
+  "tab",
+  "radio",
+]);
+
+/** WCAG 2.2 SC 2.5.8: every visible interactive control meets >= 24x24px hit area. */
+export function assertMinHitTargets(tree: PreviewTree, label: string): void {
+  const controls = tree.nodes.filter(
+    (node) => node.role && INTERACTIVE_ROLES.has(node.role) && node.boundsLogical,
+  );
+  expect(controls.length, label).toBeGreaterThan(0);
+  for (const node of controls) {
+    expect(
+      node.boundsLogical!.width,
+      `${label} ${node.testId ?? node.role} width`,
+    ).toBeGreaterThanOrEqual(24);
+    expect(
+      node.boundsLogical!.height,
+      `${label} ${node.testId ?? node.role} height`,
+    ).toBeGreaterThanOrEqual(24);
+  }
+}
+
+/** Verifies PopupSurface transparent corners, shadow bleed <= 8, windowGeometry insets, and optional blurRegion. */
+export function assertPopupChrome(
+  capture: PreviewCapture,
+  rootTestId: string,
+  label: string,
+  opts: { readonly width?: number; readonly maxHeight?: number; readonly blurRadius?: number } = {},
+): void {
+  const w = capture.image.width - 1;
+  const h = capture.image.height - 1;
+  for (const [cx, cy] of [
+    [0, 0],
+    [w, 0],
+    [0, h],
+    [w, h],
+  ] as const) {
+    expect(pixel(capture.image, cx, cy), `${label} corner (${cx},${cy}) transparent`).toEqual([
+      0, 0, 0, 0,
+    ]);
+  }
+  expect(maxRowAlpha(capture.image, 0), `${label} top shadow <= 8`).toBeLessThanOrEqual(8);
+  expect(maxRowAlpha(capture.image, h), `${label} bottom shadow <= 8`).toBeLessThanOrEqual(8);
+  expect(maxColAlpha(capture.image, 0), `${label} left shadow <= 8`).toBeLessThanOrEqual(8);
+  expect(maxColAlpha(capture.image, w), `${label} right shadow <= 8`).toBeLessThanOrEqual(8);
+
+  const geom = capture.frame.windowGeometry!;
+  expect(geom, `${label} windowGeometry`).toBeDefined();
+  expect([geom.x, geom.y], `${label} geometryInsets`).toEqual([28, 20]);
+  if (opts.width !== undefined) {
+    expect(geom.width, `${label} width`).toBe(opts.width);
+    expect(capture.image.width, `${label} buffer width`).toBe(opts.width + 56);
+  }
+  expect(capture.image.height, `${label} buffer height`).toBe(geom.height + 58);
+  if (opts.maxHeight !== undefined)
+    expect(geom.height, `${label} maxHeight`).toBeLessThanOrEqual(opts.maxHeight);
+
+  const card = treeNode(capture.tree, rootTestId).boundsLogical!;
+  expect([Math.round(card.x), Math.round(card.y)], `${label} card offset`).toEqual([28, 20]);
+  expect(
+    pixel(
+      capture.image,
+      Math.round(geom.x + geom.width / 2),
+      Math.round(geom.y + geom.height + 6),
+    )[3],
+    `${label} drop shadow visible`,
+  ).toBeGreaterThan(15);
+  if (opts.blurRadius !== undefined) {
+    assertRoundedBlurStrips(capture.frame.blurRegion, geom, opts.blurRadius, `${label} blurRegion`);
+  }
+}
+
+export function assertRoundedHoverCorners(
+  beforeImg: DecodedPng,
+  afterImg: DecodedPng,
+  bounds: DeviceBounds,
+  label: string,
+): void {
+  const [x0, y0, x1, y1] = [
+    Math.floor(bounds.x),
+    Math.floor(bounds.y),
+    Math.ceil(bounds.x + bounds.width) - 1,
+    Math.ceil(bounds.y + bounds.height) - 1,
+  ];
+  for (const [cx, cy] of [
+    [x0, y0],
+    [x1, y0],
+    [x0, y1],
+    [x1, y1],
+  ] as const) {
+    expect(
+      pixelChannelDiff(pixel(beforeImg, cx, cy), pixel(afterImg, cx, cy)),
+      `${label} corner (${cx},${cy})`,
+    ).toBe(0);
+  }
+}
+
+/** Verifies full-card hover paints both left & right card edges while preserving rounded outer corners. */
+export function assertCardHover(
+  rest: PreviewCapture,
+  hover: PreviewCapture,
+  cardTestId: string,
+  label: string,
+): void {
+  const card = treeNode(rest.tree, cardTestId).boundsDevice!;
+  expect(
+    diffRegionPixels(rest.image, hover.image, {
+      x: card.x + 4,
+      y: card.y + 12,
+      width: 20,
+      height: 24,
+    }),
+    `${label} left edge hover`,
+  ).toBeGreaterThan(10);
+  expect(
+    diffRegionPixels(rest.image, hover.image, {
+      x: card.x + card.width - 14,
+      y: card.y + Math.max(12, card.height - 28),
+      width: 10,
+      height: Math.min(20, Math.max(10, card.height - 14)),
+    }),
+    `${label} right edge hover`,
+  ).toBeGreaterThan(10);
+  assertRoundedHoverCorners(rest.image, hover.image, card, label);
+}
+
+/** Verifies hovering an embedded secondary control highlights only that control and leaves the card body unchanged. */
+export function assertIsolatedHover(
+  rest: PreviewCapture,
+  hover: PreviewCapture,
+  targetTestId: string,
+  quietRect: DeviceBounds,
+  label: string,
+): void {
+  const target = treeNode(rest.tree, targetTestId).boundsDevice!;
+  expect(
+    diffRegionPixels(rest.image, hover.image, target),
+    `${label} target highlight`,
+  ).toBeGreaterThan(10);
+  expect(
+    diffRegionPixels(rest.image, hover.image, quietRect),
+    `${label} quiet region unchanged`,
+  ).toBe(0);
 }

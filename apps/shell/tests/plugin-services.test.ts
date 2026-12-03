@@ -5,6 +5,7 @@ import { BusRpcError, FixtureTransport, ZShellClient } from "@z-shell/sdk";
 import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import type { ComposedServiceDescriptor } from "../src/plugins/composed.ts";
 import {
   createComposedServiceController,
@@ -15,15 +16,20 @@ class TestServiceError extends Data.TaggedError("TestServiceError")<{
   readonly message: string;
 }> {}
 
+type ServiceSetup<C extends Record<string, unknown> = Record<string, unknown>> = (
+  ctx: PluginContext<C>,
+) => Effect.Effect<void, unknown, Scope.Scope>;
+
 function makeServiceDescriptor(
   pluginId: string,
-  importKey: string,
+  importKey = `${pluginId}:service`,
   settings: Record<string, unknown> = {},
+  approvedBusPermissions: ComposedServiceDescriptor["approvedBusPermissions"] = {},
 ): ComposedServiceDescriptor {
   return {
     pluginId,
     contentDigest: `sha256:${"a".repeat(64)}`,
-    approvedBusPermissions: {},
+    approvedBusPermissions,
     id: "service",
     entryId: `${pluginId}:service`,
     kind: "service",
@@ -34,81 +40,89 @@ function makeServiceDescriptor(
   };
 }
 
+function makeServicePlugin<C extends Record<string, unknown> = Record<string, unknown>>(
+  id: string,
+  setup: ServiceSetup<C>,
+  defaults: C = {} as C,
+) {
+  return {
+    default: definePlugin({
+      manifest: {
+        id,
+        version: "0.1.0",
+        pluginApi: PLUGIN_API_LEVEL,
+        title: id,
+        entries: [{ name: "service", kind: "service", title: id }],
+        defaults,
+      },
+      setup,
+    }),
+  };
+}
+
+function recordLifecycle(events: string[], setupMsg: string, cleanupMsg: string) {
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      events.push(setupMsg);
+    }),
+    () =>
+      Effect.sync(() => {
+        events.push(cleanupMsg);
+      }),
+  ).pipe(Effect.asVoid);
+}
+
+function makePowerServiceController(
+  pluginId: string,
+  setup: ServiceSetup,
+  hostClient: () => ZShellClient | undefined,
+  onError?: (service: ComposedServiceDescriptor, error: unknown) => void,
+) {
+  const service = makeServiceDescriptor(pluginId, "worker", {}, { displayPower: true });
+  const publicTransport = new FixtureTransport(() => ({ result: {} }));
+  const publicClient = new ZShellClient(publicTransport);
+  const controller = createComposedServiceController(
+    { services: [service], entryImports: { worker: { default: { setup } } } },
+    publicClient,
+    onError,
+    { hostClient, dismissShellOverlay() {}, registerOverviewHandler: () => () => {} },
+  );
+  return { service, publicTransport, publicClient, controller };
+}
+
 describe("startComposedPluginServices", () => {
   test("starts all composed services, isolates failures, and invokes cleanups synchronously on dispose", async () => {
     const events: string[] = [];
     const errors: Array<{ entryId: string; message: string }> = [];
     const deferredGate = Deferred.makeUnsafe<void>();
 
-    const syncPlugin = definePlugin({
-      manifest: {
-        id: "z-shell/sync",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "Sync",
-        entries: [{ name: "service", kind: "service", title: "Sync" }],
-        defaults: { threshold: 10 },
-      },
-      setup(ctx) {
-        return Effect.acquireRelease(
-          Effect.sync(() => {
-            events.push(`setup:sync:${ctx.config.threshold}`);
-          }),
-          () =>
-            Effect.sync(() => {
-              events.push("cleanup:sync");
-            }),
-        ).pipe(Effect.asVoid);
-      },
-    });
-
-    const failingPlugin = definePlugin({
-      manifest: {
-        id: "z-shell/failing",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "Failing",
-        entries: [{ name: "service", kind: "service", title: "Failing" }],
-        defaults: {},
-      },
-      setup() {
-        return Effect.fail(new TestServiceError({ message: "boom" }));
-      },
-    });
-
-    const deferredPlugin = definePlugin({
-      manifest: {
-        id: "z-shell/deferred",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "Deferred",
-        entries: [{ name: "service", kind: "service", title: "Deferred" }],
-        defaults: {},
-      },
-      setup() {
-        return Effect.gen(function* () {
-          events.push("setup:deferred");
-          yield* Deferred.await(deferredGate);
-          yield* Effect.addFinalizer(() =>
-            Effect.sync(() => {
-              events.push("cleanup:deferred");
-            }),
-          );
-        });
-      },
-    });
-
     const dispose = startComposedPluginServices(
       {
         entryImports: {
-          "z-shell/sync:service": { default: syncPlugin },
-          "z-shell/failing:service": { default: failingPlugin },
-          "z-shell/deferred:service": { default: deferredPlugin },
+          "z-shell/sync:service": makeServicePlugin(
+            "z-shell/sync",
+            (ctx) => recordLifecycle(events, `setup:sync:${ctx.config.threshold}`, "cleanup:sync"),
+            { threshold: 10 },
+          ),
+          "z-shell/failing:service": makeServicePlugin("z-shell/failing", () =>
+            Effect.fail(new TestServiceError({ message: "boom" })),
+          ),
+          "z-shell/deferred:service": makeServicePlugin("z-shell/deferred", () =>
+            Effect.gen(function* () {
+              events.push("setup:deferred");
+              yield* Deferred.await(deferredGate);
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  events.push("cleanup:deferred");
+                }),
+              );
+            }),
+          ),
         },
         services: [
           makeServiceDescriptor("z-shell/sync", "z-shell/sync:service", { threshold: 42 }),
-          makeServiceDescriptor("z-shell/failing", "z-shell/failing:service"),
-          makeServiceDescriptor("z-shell/deferred", "z-shell/deferred:service"),
+          makeServiceDescriptor("z-shell/failing"),
+          makeServiceDescriptor("z-shell/deferred"),
         ],
       },
       {} as ZShellClient,
@@ -135,56 +149,24 @@ describe("startComposedPluginServices", () => {
 
   test("restartPlugin tears down and restarts only the targeted plugin with updated settings overrides", () => {
     const events: string[] = [];
-
-    const alphaPlugin = definePlugin({
-      manifest: {
-        id: "z-shell/alpha",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "Alpha",
-        entries: [{ name: "service", kind: "service", title: "Alpha" }],
-        defaults: { poll: 1000 },
-      },
-      setup(ctx) {
-        return Effect.acquireRelease(
-          Effect.sync(() => {
-            events.push(`setup:alpha:${ctx.config.poll}`);
-          }),
-          () =>
-            Effect.sync(() => {
-              events.push(`cleanup:alpha:${ctx.config.poll}`);
-            }),
-        ).pipe(Effect.asVoid);
-      },
-    });
-
-    const betaPlugin = definePlugin({
-      manifest: {
-        id: "z-shell/beta",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "Beta",
-        entries: [{ name: "service", kind: "service", title: "Beta" }],
-        defaults: { enabled: true },
-      },
-      setup(ctx) {
-        return Effect.acquireRelease(
-          Effect.sync(() => {
-            events.push(`setup:beta:${ctx.config.enabled}`);
-          }),
-          () =>
-            Effect.sync(() => {
-              events.push("cleanup:beta");
-            }),
-        ).pipe(Effect.asVoid);
-      },
-    });
-
     const controller = createComposedServiceController(
       {
         entryImports: {
-          "z-shell/alpha:service": { default: alphaPlugin },
-          "z-shell/beta:service": { default: betaPlugin },
+          "z-shell/alpha:service": makeServicePlugin(
+            "z-shell/alpha",
+            (ctx) =>
+              recordLifecycle(
+                events,
+                `setup:alpha:${ctx.config.poll}`,
+                `cleanup:alpha:${ctx.config.poll}`,
+              ),
+            { poll: 1000 },
+          ),
+          "z-shell/beta:service": makeServicePlugin(
+            "z-shell/beta",
+            (ctx) => recordLifecycle(events, `setup:beta:${ctx.config.enabled}`, "cleanup:beta"),
+            { enabled: true },
+          ),
         },
         services: [
           makeServiceDescriptor("z-shell/alpha", "z-shell/alpha:service", { poll: 2000 }),
@@ -219,80 +201,41 @@ describe("startComposedPluginServices", () => {
     const events: string[] = [];
     const errors: Array<{ entryId: string; message: string }> = [];
 
-    const asyncSetupFail = definePlugin({
-      manifest: {
-        id: "z-shell/async-setup-fail",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "AsyncSetupFail",
-        entries: [{ name: "service", kind: "service", title: "AsyncSetupFail" }],
-        defaults: {},
-      },
-      setup() {
-        return Effect.yieldNow.pipe(
-          Effect.andThen(Effect.fail(new TestServiceError({ message: "async setup failed" }))),
-        );
-      },
-    });
-
-    const asyncCleanupFail = definePlugin({
-      manifest: {
-        id: "z-shell/async-cleanup-fail",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "AsyncCleanupFail",
-        entries: [{ name: "service", kind: "service", title: "AsyncCleanupFail" }],
-        defaults: { rev: 1 },
-      },
-      setup(ctx) {
-        return Effect.gen(function* () {
-          events.push(`setup:${ctx.config.rev}`);
-          yield* Effect.addFinalizer(() =>
-            Effect.yieldNow.pipe(
-              Effect.andThen(Effect.die(new Error(`async cleanup failed ${ctx.config.rev}`))),
-            ),
-          );
-        });
-      },
-    });
-
-    const healthySibling = definePlugin({
-      manifest: {
-        id: "z-shell/healthy",
-        version: "0.1.0",
-        pluginApi: PLUGIN_API_LEVEL,
-        title: "Healthy",
-        entries: [{ name: "service", kind: "service", title: "Healthy" }],
-        defaults: {},
-      },
-      setup() {
-        return Effect.acquireRelease(
-          Effect.sync(() => {
-            events.push("setup:healthy");
-          }),
-          () =>
-            Effect.sync(() => {
-              events.push("cleanup:healthy");
-            }),
-        ).pipe(Effect.asVoid);
-      },
-    });
-
     const controller = createComposedServiceController(
       {
         entryImports: {
-          "z-shell/async-setup-fail:service": { default: asyncSetupFail },
-          "z-shell/async-cleanup-fail:service": { default: asyncCleanupFail },
-          "z-shell/healthy:service": { default: healthySibling },
+          "z-shell/async-setup-fail:service": makeServicePlugin("z-shell/async-setup-fail", () =>
+            Effect.yieldNow.pipe(
+              Effect.andThen(Effect.fail(new TestServiceError({ message: "async setup failed" }))),
+            ),
+          ),
+          "z-shell/async-cleanup-fail:service": makeServicePlugin(
+            "z-shell/async-cleanup-fail",
+            (ctx) =>
+              Effect.gen(function* () {
+                events.push(`setup:${ctx.config.rev}`);
+                yield* Effect.addFinalizer(() =>
+                  Effect.yieldNow.pipe(
+                    Effect.andThen(Effect.die(new Error(`async cleanup failed ${ctx.config.rev}`))),
+                  ),
+                );
+              }),
+            { rev: 1 },
+          ),
+          "z-shell/healthy:service": makeServicePlugin("z-shell/healthy", () =>
+            recordLifecycle(events, "setup:healthy", "cleanup:healthy"),
+          ),
         },
         services: [
-          makeServiceDescriptor("z-shell/async-setup-fail", "z-shell/async-setup-fail:service"),
+          makeServiceDescriptor("z-shell/async-setup-fail"),
           makeServiceDescriptor(
             "z-shell/async-cleanup-fail",
             "z-shell/async-cleanup-fail:service",
-            { rev: 1 },
+            {
+              rev: 1,
+            },
           ),
-          makeServiceDescriptor("z-shell/healthy", "z-shell/healthy:service"),
+          makeServiceDescriptor("z-shell/healthy"),
         ],
       },
       {} as ZShellClient,
@@ -389,10 +332,12 @@ describe("startComposedPluginServices", () => {
   });
 
   test("scopes host KDL and settings calls to the verified service identity and preserves Bus errors", async () => {
-    const service = {
-      ...makeServiceDescriptor("test/plugin", "worker"),
-      approvedBusPermissions: { kdlRead: ["niri"], kdlManage: ["niri"] },
-    };
+    const service = makeServiceDescriptor(
+      "test/plugin",
+      "worker",
+      {},
+      { kdlRead: ["niri"], kdlManage: ["niri"] },
+    );
     const publicTransport = new FixtureTransport(() => ({ result: {} }));
     const hostTransport = new FixtureTransport(({ params }) => {
       const { name } = params as { name: string };
@@ -528,15 +473,8 @@ describe("startComposedPluginServices", () => {
   });
 
   test("display power uses the verified Host lease and follows Host connection and service replacements", async () => {
-    const service = {
-      ...makeServiceDescriptor("test/plugin", "worker"),
-      approvedBusPermissions: { displayPower: true },
-    };
-    const scope = { plugin_id: service.pluginId, content_digest: service.contentDigest };
     const seen: string[] = [];
     const errors: unknown[] = [];
-    const publicTransport = new FixtureTransport(() => ({ result: {} }));
-    const publicClient = new ZShellClient(publicTransport);
     function host(base: number) {
       let leaseId = base;
       const emit = (request_id: number, lease_id: number, mode: "on" | "off") =>
@@ -546,8 +484,7 @@ describe("startComposedPluginServices", () => {
           params: { request_id, lease_id, mode },
         });
       const transport = new FixtureTransport(({ params }) => {
-        const { name } = params as { name: string };
-        if (name === "host.display-power.register") {
+        if ((params as { name: string }).name === "host.display-power.register") {
           ++leaseId;
           // A public power command can reach the new lease before the register reply.
           emit(1, leaseId, "off");
@@ -561,35 +498,22 @@ describe("startComposedPluginServices", () => {
         frames: () => transport.sentFrames.map((frame) => frame.params),
       };
     }
-    const first = host(10),
-      second = host(20);
+    const first = host(10);
+    const second = host(20);
     let hostClient: ZShellClient | undefined = first.client;
-    const controller = createComposedServiceController(
-      {
-        services: [service],
-        entryImports: {
-          worker: {
-            default: {
-              setup(ctx: PluginContext) {
-                return ctx.registerDisplayPowerProvider!((mode) => {
-                  seen.push(`${ctx.config.generation ?? 0}:${mode}`);
-                  return mode === "on"
-                    ? Effect.fail(new TestServiceError({ message: "backend rejected wake" }))
-                    : Effect.void;
-                });
-              },
-            },
-          },
-        },
-      },
-      publicClient,
+    const { service, publicTransport, publicClient, controller } = makePowerServiceController(
+      "test/plugin",
+      (ctx) =>
+        ctx.registerDisplayPowerProvider!((mode) => {
+          seen.push(`${ctx.config.generation ?? 0}:${mode}`);
+          return mode === "on"
+            ? Effect.fail(new TestServiceError({ message: "backend rejected wake" }))
+            : Effect.void;
+        }),
+      () => hostClient,
       (_, error) => errors.push(error),
-      {
-        hostClient: () => hostClient,
-        dismissShellOverlay() {},
-        registerOverviewHandler: () => () => {},
-      },
     );
+    const scope = { plugin_id: service.pluginId, content_digest: service.contentDigest };
     const rpc = (name: string, payload: unknown) => ({
       name: `host.display-power.${name}`,
       args: [],
@@ -646,16 +570,12 @@ describe("startComposedPluginServices", () => {
   });
 
   test("a failed setup retires its provider and does not rebind it to a new Host", async () => {
-    const service = {
-      ...makeServiceDescriptor("test/power", "worker"),
-      approvedBusPermissions: { displayPower: true },
-    };
     const retired = Promise.withResolvers<void>();
     const errors: unknown[] = [];
     const oldHost = new ZShellClient(
       new FixtureTransport(({ params }) => {
-        const { name } = params as { name: string };
-        if (name === "host.display-power.unregister") retired.resolve();
+        if ((params as { name: string }).name === "host.display-power.unregister")
+          retired.resolve();
         return { result: { data: { lease_id: 1 } } };
       }),
     );
@@ -663,31 +583,16 @@ describe("startComposedPluginServices", () => {
       result: { data: { lease_id: 2 } },
     }));
     const replacement = new ZShellClient(replacementTransport);
-    const publicClient = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
     let hostClient = oldHost;
-    const controller = createComposedServiceController(
-      {
-        services: [service],
-        entryImports: {
-          worker: {
-            default: {
-              setup(ctx: PluginContext) {
-                return Effect.gen(function* () {
-                  yield* ctx.registerDisplayPowerProvider!(() => Effect.void);
-                  return yield* new TestServiceError({ message: "setup failed after registering" });
-                });
-              },
-            },
-          },
-        },
-      },
-      publicClient,
+    const { publicClient, controller } = makePowerServiceController(
+      "test/power",
+      (ctx) =>
+        Effect.gen(function* () {
+          yield* ctx.registerDisplayPowerProvider!(() => Effect.void);
+          return yield* new TestServiceError({ message: "setup failed after registering" });
+        }),
+      () => hostClient,
       (_, error) => errors.push(error),
-      {
-        hostClient: () => hostClient,
-        dismissShellOverlay() {},
-        registerOverviewHandler: () => () => {},
-      },
     );
     try {
       await retired.promise;
@@ -705,10 +610,6 @@ describe("startComposedPluginServices", () => {
   });
 
   test("Host handoff retries retirement and waits for the shared authority before taking over", async () => {
-    const service = {
-      ...makeServiceDescriptor("test/power", "worker"),
-      approvedBusPermissions: { displayPower: true },
-    };
     const installed = Promise.withResolvers<void>();
     const released = Promise.withResolvers<void>();
     const handled = Promise.withResolvers<void>();
@@ -757,35 +658,19 @@ describe("startComposedPluginServices", () => {
       return { result: {} };
     });
     const replacement = new ZShellClient(replacementTransport);
-    const publicClient = new ZShellClient(new FixtureTransport(() => ({ result: {} })));
     let hostClient = oldHost;
-    const controller = createComposedServiceController(
-      {
-        services: [service],
-        entryImports: {
-          worker: {
-            default: {
-              setup(ctx: PluginContext) {
-                return Effect.gen(function* () {
-                  yield* ctx.registerDisplayPowerProvider!((mode) =>
-                    Effect.sync(() => {
-                      if (mode === "on") handled.resolve();
-                    }),
-                  );
-                  installed.resolve();
-                });
-              },
-            },
-          },
-        },
-      },
-      publicClient,
-      undefined,
-      {
-        hostClient: () => hostClient,
-        dismissShellOverlay() {},
-        registerOverviewHandler: () => () => {},
-      },
+    const { publicClient, controller } = makePowerServiceController(
+      "test/power",
+      (ctx) =>
+        Effect.gen(function* () {
+          yield* ctx.registerDisplayPowerProvider!((mode) =>
+            Effect.sync(() => {
+              if (mode === "on") handled.resolve();
+            }),
+          );
+          installed.resolve();
+        }),
+      () => hostClient,
     );
     try {
       await installed.promise;

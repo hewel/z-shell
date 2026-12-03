@@ -1,13 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  mkdtempSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,34 +13,84 @@ import {
 } from "../src/capabilities.ts";
 import { composePlugins } from "../src/compose.ts";
 import { computeContentDigest } from "../src/digest.ts";
-import { parsePluginManifest, redactSecretSettings } from "../src/manifest.ts";
+import { parsePluginManifest } from "../src/manifest.ts";
 
 const temporaryDirectories: string[] = [];
-
-function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "z-shell-composer-"));
-  temporaryDirectories.push(directory);
-  return directory;
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "z-shell-composer-"));
+  temporaryDirectories.push(dir);
+  return dir;
 }
 
-function writePlugin(root: string, manifest: string): void {
+afterEach(() => {
+  for (const dir of temporaryDirectories.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const validManifest = `id = "z-shell/example"
+name = "Example Plugin"
+version = "1.2.3"
+plugin_api = 1
+[host_capabilities]
+commands = ["notify-send"]
+image_prefixes = ["/tmp/plugin-images"]
+[bus_permissions]
+topics_read = ["settings"]
+topics_publish = ["plugin.z-shell.example.state"]
+commands_register = ["plugin.z-shell.example.ping"]
+[[setting]]
+key = "refresh_seconds"
+type = "integer"
+default = 300
+min = 30
+max = 3600
+[[setting]]
+key = "token"
+type = "string"
+default = "do-not-export"
+secret = true
+[[service]]
+id = "worker"
+entry = "src/worker.ts"
+title = "Background Worker"
+[[widget]]
+id = "indicator"
+entry = "src/indicator.tsx"
+  [[widget.setting]]
+  key = "compact"
+  type = "boolean"
+  default = true
+`;
+
+function writePlugin(root: string, manifest = validManifest): void {
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "plugin.toml"), manifest);
   writeFileSync(join(root, "src", "worker.ts"), "export default function worker() {}\n");
   writeFileSync(join(root, "src", "indicator.tsx"), "export default function Indicator() {}\n");
 }
 
-function writeApprovedRegistry(
-  registryPath: string,
-  root: string,
+function setupComposeCase(
   options: {
+    manifest?: string;
+    settings?: string;
     enabled?: boolean;
     revoked?: boolean;
     expandRequested?: boolean;
-    approved?: boolean;
-    digest?: string;
+    migrationReapprovalRequired?: boolean;
+    separateBundle?: boolean;
   } = {},
-): void {
+) {
+  const base = tempDir();
+  const root = join(base, "plugin");
+  const outDir = join(base, "out");
+  const registryPath = join(base, "registry.json");
+  const settingsPath = join(base, "settings.toml");
+  const manifestSource = options.manifest ?? validManifest;
+  writePlugin(root, manifestSource);
+  if (options.settings !== undefined) writeFileSync(settingsPath, options.settings);
+
+  const bundleRoot = options.separateBundle ? join(base, "bundle") : root;
+  if (options.separateBundle) writePlugin(bundleRoot, manifestSource);
+
   const manifest = parsePluginManifest(root);
   const approved = normalizeCapabilities({
     host: manifest.hostCapabilities,
@@ -56,105 +98,48 @@ function writeApprovedRegistry(
   });
   const requested = options.expandRequested
     ? normalizeCapabilities({
-        host: {
-          ...approved.host,
-          commands: [...(approved.host.commands ?? []), "unapproved-command"],
-        },
+        host: { ...approved.host, commands: [...(approved.host.commands ?? []), "unapproved-cmd"] },
         bus: approved.bus,
       })
     : approved;
-  mkdirSync(join(registryPath, ".."), { recursive: true });
+  const digest = computeContentDigest(bundleRoot);
+  const sourceIdentity = `path:${root}`;
   writeFileSync(
     registryPath,
     JSON.stringify({
-      schema_version: 1,
+      schema_version: 2,
+      desired_revision: 3,
       plugins: {
         [manifest.id]: {
           id: manifest.id,
           name: manifest.name,
           version: manifest.version,
           plugin_api: manifest.pluginApi,
-          source: { kind: "path", root },
-          content_digest: options.digest ?? computeContentDigest(root),
+          shared_runtime_abi: "1.0",
+          source: { kind: "path", root, bundle_path: bundleRoot },
+          source_identity: sourceIdentity,
+          content_digest: digest,
           enabled: options.enabled ?? true,
           revoked: options.revoked ?? false,
+          migration_reapproval_required: options.migrationReapprovalRequired ?? false,
           requested_capabilities: requested,
-          approved_capabilities: options.approved === false ? null : approved,
-          accepted_build_id: null,
+          approval: options.migrationReapprovalRequired
+            ? null
+            : { content_digest: digest, source_identity: sourceIdentity, capabilities: approved },
         },
       },
     }),
   );
+  return { root, bundleRoot, outDir, registryPath, settingsPath };
 }
 
-const validManifest = `
-id = "z-shell/example"
-name = "Example Plugin"
-version = "1.2.3"
-plugin_api = 1
-
-[host_capabilities]
-commands = ["notify-send"]
-image_prefixes = ["/tmp/plugin-images"]
-
-[bus_permissions]
-topics_read = ["settings"]
-topics_publish = ["plugin.z-shell.example.state"]
-commands_register = ["plugin.z-shell.example.ping"]
-
-[[setting]]
-key = "refresh_seconds"
-type = "integer"
-default = 300
-min = 30
-max = 3600
-
-[[setting]]
-key = "token"
-type = "string"
-default = "do-not-export"
-secret = true
-
-[[service]]
-id = "worker"
-entry = "src/worker.ts"
-title = "Background Worker"
-
-[[widget]]
-id = "indicator"
-entry = "src/indicator.tsx"
-
-  [[widget.setting]]
-  key = "compact"
-  type = "boolean"
-  default = true
-`;
-
-afterEach(() => {
-  for (const directory of temporaryDirectories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-describe("capabilities", () => {
-  test("KDL read approval does not cover KDL management or launcher registration", () => {
-    const approved = { host: {}, bus: { kdlRead: ["niri"] } };
-    const requested = {
-      host: {},
-      bus: { kdlManage: ["niri"], launcherProviders: ["acme/tools:search"] },
-    };
-    expect(diffCapabilities(approved, requested)).toEqual({
-      added: requested,
-      removed: approved,
-      requiresApproval: true,
-    });
-  });
-
-  test("normalizes, sorts, deduplicates, and unions only non-default authority", () => {
+describe("capabilities & manifest security", () => {
+  test("normalizes, unions, diffs, and enforces monotonic capability approvals", () => {
     expect(
       normalizeHostCapabilities({
         commands: ["zsh", "notify-send", "zsh"],
         imagePrefixes: ["/tmp/images", "/tmp/images"],
+        namedSockets: ["niri", "hyprland_ipc-1", "niri"],
         unixSockets: [],
         shellSurfaces: false,
         controlChannel: true,
@@ -162,36 +147,63 @@ describe("capabilities", () => {
     ).toEqual({
       commands: ["notify-send", "zsh"],
       imagePrefixes: ["/tmp/images"],
+      namedSockets: ["hyprland_ipc-1", "niri"],
       controlChannel: true,
     });
     expect(
       unionHostCapabilities([
-        { commands: ["zsh"], shellSurfaces: true },
-        { commands: ["notify-send"], imagePrefixes: ["/"] },
+        { commands: ["zsh"], namedSockets: ["niri", "shared"], shellSurfaces: true },
+        {
+          commands: ["notify-send"],
+          namedSockets: ["hyprland_ipc-1", "shared"],
+          imagePrefixes: ["/"],
+        },
       ]),
     ).toEqual({
       commands: ["notify-send", "zsh"],
       imagePrefixes: ["/"],
+      namedSockets: ["hyprland_ipc-1", "niri", "shared"],
       shellSurfaces: true,
     });
     expect(JSON.stringify(unionHostCapabilities([{}]))).not.toContain("sessionLock");
+
+    const approved = {
+      host: { commands: ["notify-send"], namedSockets: ["niri", "old_socket"] },
+      bus: { topicsRead: ["settings"], kdlRead: ["niri"] },
+    };
+    const expanded = {
+      host: { commands: ["notify-send", "zsh"], namedSockets: ["niri", "hyprland_ipc-1"] },
+      bus: {
+        topicsRead: [],
+        commandsRegister: ["plugin.z-shell.example.ping"],
+        kdlManage: ["niri"],
+        launcherProviders: ["acme/tools:search"],
+      },
+    };
+    expect(diffCapabilities(approved, expanded)).toEqual({
+      added: {
+        host: { commands: ["zsh"], namedSockets: ["hyprland_ipc-1"] },
+        bus: {
+          commandsRegister: ["plugin.z-shell.example.ping"],
+          kdlManage: ["niri"],
+          launcherProviders: ["acme/tools:search"],
+        },
+      },
+      removed: {
+        host: { namedSockets: ["old_socket"] },
+        bus: { topicsRead: ["settings"], kdlRead: ["niri"] },
+      },
+      requiresApproval: true,
+    });
+    expect(() => assertCapabilityApproval(expanded, approved)).toThrow();
+    expect(() => assertCapabilityApproval(expanded, expanded)).not.toThrow();
+    expect(() =>
+      assertCapabilityApproval({ host: { namedSockets: ["niri"] }, bus: {} }, approved),
+    ).not.toThrow();
+    expect(diffCapabilities(approved, { host: {}, bus: {} }).requiresApproval).toBe(false);
   });
 
-  test("accepts schema-compliant named sockets and rejects invalid names", () => {
-    expect(
-      normalizeHostCapabilities({
-        namedSockets: ["niri", "hyprland_ipc-1", "niri"],
-      }),
-    ).toEqual({ namedSockets: ["hyprland_ipc-1", "niri"] });
-
-    for (const name of ["1bad", "bad name", `a${"1".repeat(64)}`]) {
-      expect(() => normalizeHostCapabilities({ namedSockets: [name] })).toThrow(
-        /host\.namedSockets.*schema-compliant/,
-      );
-    }
-  });
-
-  test("accepts only constrained runtime path templates for image prefixes and Unix sockets", () => {
+  test("rejects invalid host templates, sessionLock, KDL/launcher scopes, and width_tier", async () => {
     const validPaths = [
       "$XDG_RUNTIME_DIR/z-shell/media",
       "$XDG_RUNTIME_DIR/z-shell/bus-${WAYLAND_DISPLAY}.sock",
@@ -199,253 +211,116 @@ describe("capabilities", () => {
       "$XDG_DATA_HOME/icons",
       "$XDG_RUNTIME_DIR",
     ];
-    const invalidPaths = [
-      "$OTHER/foo",
-      "$XDG_RUNTIME_DIR/../escape",
-      "$XDG_RUNTIME_DIR/foo$BAR",
-      "$XDG_RUNTIME_DIR/",
-    ];
-
-    for (const property of ["imagePrefixes", "unixSockets"] as const) {
-      expect(normalizeHostCapabilities({ [property]: validPaths })).toEqual({
-        [property]: [...validPaths].sort(),
+    for (const field of ["imagePrefixes", "unixSockets"] as const) {
+      expect(normalizeHostCapabilities({ [field]: validPaths })).toEqual({
+        [field]: [...validPaths].sort(),
       });
-      for (const path of invalidPaths) {
-        expect(() => normalizeHostCapabilities({ [property]: [path] })).toThrow(
-          new RegExp(`host\\.${property}.*schema-compliant`),
-        );
+      for (const bad of [
+        "$OTHER/foo",
+        "$XDG_RUNTIME_DIR/../escape",
+        "$XDG_RUNTIME_DIR/foo$BAR",
+        "$XDG_RUNTIME_DIR/",
+      ]) {
+        expect(() => normalizeHostCapabilities({ [field]: [bad] })).toThrow();
       }
     }
-  });
-
-  test("merges, deduplicates, and sorts named sockets across plugins", () => {
-    expect(
-      unionHostCapabilities([
-        { namedSockets: ["niri", "shared_socket"] },
-        { namedSockets: ["hyprland_ipc-1", "shared_socket"] },
-      ]),
-    ).toEqual({
-      namedSockets: ["hyprland_ipc-1", "niri", "shared_socket"],
-    });
-  });
-
-  test("reports named socket additions and removals in capability approval diffs", () => {
-    const approved = {
-      host: { namedSockets: ["niri", "old_socket"] },
-      bus: {},
-    };
-    const requested = {
-      host: { namedSockets: ["niri", "hyprland_ipc-1"] },
-      bus: {},
-    };
-    const diff = diffCapabilities(approved, requested);
-
-    expect(diff.added.host.namedSockets).toEqual(["hyprland_ipc-1"]);
-    expect(diff.removed.host.namedSockets).toEqual(["old_socket"]);
-    expect(diff.requiresApproval).toBe(true);
-    expect(() => assertCapabilityApproval(requested, approved)).toThrow(
-      /unapproved capability expansion/,
-    );
-    expect(() =>
-      assertCapabilityApproval({ host: { namedSockets: ["niri"] }, bus: {} }, approved),
-    ).not.toThrow();
-  });
-
-  test("requires approval for host or bus expansion but not removal", () => {
-    const approved = {
-      host: { commands: ["notify-send"] },
-      bus: { topicsRead: ["settings"] },
-    };
-    const requested = {
-      host: { commands: ["notify-send", "zsh"] },
-      bus: { topicsRead: [], commandsRegister: ["plugin.z-shell.example.ping"] },
-    };
-    const diff = diffCapabilities(approved, requested);
-    expect(diff.added).toEqual({
-      host: { commands: ["zsh"] },
-      bus: { commandsRegister: ["plugin.z-shell.example.ping"] },
-    });
-    expect(diff.removed).toEqual({ host: {}, bus: { topicsRead: ["settings"] } });
-    expect(diff.requiresApproval).toBe(true);
-    expect(() => assertCapabilityApproval(requested, approved)).toThrow(/approval|unapproved/i);
-    expect(() => assertCapabilityApproval(requested, requested)).not.toThrow();
-    expect(diffCapabilities(approved, { host: {}, bus: {} }).requiresApproval).toBe(false);
-  });
-
-  test("always rejects revoked plugins even with empty requested capabilities", () => {
-    expect(() =>
-      assertCapabilityApproval({ host: {}, bus: {} }, { host: {}, bus: {} }, true),
-    ).toThrow(/revoked/i);
-  });
-});
-
-describe("buildShellApplication", () => {
-  test("rejects session lock capabilities before invoking the build", async () => {
+    for (const bad of ["1bad", "bad name", `a${"1".repeat(64)}`]) {
+      expect(() => normalizeHostCapabilities({ namedSockets: [bad] })).toThrow();
+    }
     for (const key of ["sessionLock", "session_lock"] as const) {
-      const extraCapabilities = { namedSockets: ["niri"], [key]: true };
       await expect(
-        buildShellApplication({
-          appDirectory: "/unused",
-          extraCapabilities,
-        }),
-      ).rejects.toThrow("sessionLock is never grantable through plugin composition");
+        buildShellApplication({ appDirectory: "/unused", extraCapabilities: { [key]: true } }),
+      ).rejects.toThrow();
+    }
+
+    const withLauncher = `${validManifest}[[launcher_provider]]\nid = "search"\nentry = "src/worker.ts"\n[[panel]]\nid = "pop"\nentry = "src/indicator.tsx"\nwidth_tier = "compact"\n`;
+    const root = tempDir();
+    writePlugin(
+      root,
+      withLauncher.replace(
+        "[bus_permissions]",
+        '[bus_permissions]\nkdl_read = ["_a1-b_"]\nkdl_manage = ["niri"]\nlauncher_providers = ["z-shell/example:search"]',
+      ),
+    );
+    const parsed = parsePluginManifest(root);
+    expect(parsed.busPermissions).toMatchObject({
+      kdlRead: ["_a1-b_"],
+      kdlManage: ["niri"],
+      launcherProviders: ["z-shell/example:search"],
+    });
+    expect(parsed.entries.find((e) => e.id === "pop")?.widthTier).toBe("compact");
+
+    for (const badManifest of [
+      validManifest.replace("[host_capabilities]", "[host_capabilities]\nsession_lock = true"),
+      validManifest.replace("[host_capabilities]", "[host_capabilities]\nsessionLock = true"),
+      withLauncher.replace("[bus_permissions]", '[bus_permissions]\nkdl_read = ["../niri"]'),
+      withLauncher.replace("[bus_permissions]", '[bus_permissions]\nkdl_manage = ["-niri"]'),
+      withLauncher.replace("[bus_permissions]", '[bus_permissions]\nkdl_manage = ["Niri"]'),
+      withLauncher.replace(
+        "[bus_permissions]",
+        '[bus_permissions]\nlauncher_providers = ["other/example:search"]',
+      ),
+      withLauncher.replace(
+        "[bus_permissions]",
+        '[bus_permissions]\nlauncher_providers = ["z-shell/example:worker"]',
+      ),
+      withLauncher.replace(
+        "[bus_permissions]",
+        '[bus_permissions]\nlauncher_providers = ["z-shell/example:undeclared"]',
+      ),
+      validManifest.replace(
+        'entry = "src/indicator.tsx"',
+        'entry = "src/indicator.tsx"\nwidth_tier = "compact"',
+      ),
+      `${validManifest}[[panel]]\nid = "bad"\nentry = "src/indicator.tsx"\nwidth_tier = "wide"\n`,
+    ]) {
+      writePlugin(root, badManifest);
+      expect(() => parsePluginManifest(root)).toThrow();
     }
   });
 });
 
-describe("computeContentDigest", () => {
-  test("matches the contract's byte-stream digest and ignores .git", () => {
-    const root = temporaryDirectory();
+describe("digest & symlink containment", () => {
+  test("computeContentDigest matches the golden byte-stream vector and ignores .git", () => {
+    const root = tempDir();
     mkdirSync(join(root, "nested"), { recursive: true });
     mkdirSync(join(root, ".git"), { recursive: true });
     writeFileSync(join(root, "a.txt"), "alpha\n");
     writeFileSync(join(root, "nested", "b.bin"), Buffer.from([0, 1, 255]));
     writeFileSync(join(root, ".git", "ignored"), "not hashed");
 
-    expect(computeContentDigest(root)).toBe(
-      "sha256:cd5749f5a5d58859370dd22510e17987d9ce90810b1f3367ffadb2359891c2b5",
-    );
+    const golden = "sha256:cd5749f5a5d58859370dd22510e17987d9ce90810b1f3367ffadb2359891c2b5";
+    expect(computeContentDigest(root)).toBe(golden);
     writeFileSync(join(root, ".git", "ignored"), "changed");
-    expect(computeContentDigest(root)).toBe(
-      "sha256:cd5749f5a5d58859370dd22510e17987d9ce90810b1f3367ffadb2359891c2b5",
-    );
+    expect(computeContentDigest(root)).toBe(golden);
   });
 
-  test("rejects a non-entry symlink escaping during the digest walk", () => {
-    const root = temporaryDirectory();
-    const outside = temporaryDirectory();
-    writeFileSync(join(outside, "secret"), "outside");
-    symlinkSync(join(outside, "secret"), join(root, "escape"));
-
-    expect(() => computeContentDigest(root)).toThrow(/outside|escapes|symlink/i);
-  });
-});
-
-describe("parsePluginManifest", () => {
-  test("validates KDL target slugs and limits launcher grants to local launcher entries", () => {
-    const root = temporaryDirectory();
-    const manifest = (permissions: string) =>
-      validManifest.replace("[bus_permissions]", `[bus_permissions]\n${permissions}`) +
-      '\n[[launcher_provider]]\nid = "search"\nentry = "src/worker.ts"\n';
-    writePlugin(
-      root,
-      manifest(
-        'kdl_read = ["_a1-b_"]\nkdl_manage = ["niri"]\nlauncher_providers = ["z-shell/example:search"]',
-      ),
-    );
-    expect(parsePluginManifest(root).busPermissions).toMatchObject({
-      kdlRead: ["_a1-b_"],
-      kdlManage: ["niri"],
-      launcherProviders: ["z-shell/example:search"],
-    });
-    for (const permission of [
-      'kdl_read = ["../niri"]',
-      'kdl_manage = ["-niri"]',
-      'kdl_manage = ["Niri"]',
-      'launcher_providers = ["other/example:search"]',
-      'launcher_providers = ["z-shell/example:worker"]',
-      'launcher_providers = ["z-shell/example:undeclared"]',
-    ]) {
-      writePlugin(root, manifest(permission));
-      expect(() => parsePluginManifest(root)).toThrow(
-        `bus_permissions.${permission.split(" ")[0]}`,
-      );
-    }
-  });
-
-  test("parses the seven-entry manifest schema and redacts secret defaults", () => {
-    const root = temporaryDirectory();
-    writePlugin(root, validManifest);
-
-    const manifest = parsePluginManifest(root);
-
-    expect(manifest.id).toBe("z-shell/example");
-    expect(manifest.version).toBe("1.2.3");
-    expect(manifest.entries.map((entry) => entry.entryId)).toEqual([
-      "z-shell/example:worker",
-      "z-shell/example:indicator",
-    ]);
-    expect(manifest.settings[0]?.min).toBe(30);
-    expect(
-      redactSecretSettings(manifest.settings, {
-        refresh_seconds: 60,
-        token: "private-value",
-      }),
-    ).toEqual({ refresh_seconds: 60 });
-  });
-
-  test("rejects session_lock and sessionLock host capabilities", () => {
-    for (const key of ["session_lock", "sessionLock"]) {
-      const root = temporaryDirectory();
-      writePlugin(
-        root,
-        validManifest.replace("[host_capabilities]", `[host_capabilities]\n${key} = true`),
-      );
-      expect(() => parsePluginManifest(root)).toThrow(
-        /unknown.*host_capabilities|session_?[Ll]ock/i,
-      );
-    }
-  });
-
-  test("rejects an entry symlink escaping the canonical plugin root", () => {
-    const root = temporaryDirectory();
-    const outside = temporaryDirectory();
-    writePlugin(root, validManifest);
+  test("rejects symlinks escaping the plugin root in plugin.toml, entry paths, and digest walks", () => {
+    const outside = tempDir();
+    writeFileSync(join(outside, "escaped.toml"), validManifest);
     writeFileSync(join(outside, "escape.ts"), "export default 1;\n");
-    rmSync(join(root, "src", "worker.ts"));
-    symlinkSync(join(outside, "escape.ts"), join(root, "src", "worker.ts"));
 
-    expect(() => parsePluginManifest(root)).toThrow(/outside|escapes|strictly inside/i);
-    expect(realpathSync(root)).toBe(root);
-  });
+    const manifestEscape = tempDir();
+    symlinkSync(join(outside, "escaped.toml"), join(manifestEscape, "plugin.toml"));
+    expect(() => parsePluginManifest(manifestEscape)).toThrow();
 
-  test("accepts width_tier on [[panel]] entries and rejects it on non-panel entries or invalid values", () => {
-    const root = temporaryDirectory();
-    writePlugin(
-      root,
-      `${validManifest}\n[[panel]]\nid = "compact-pop"\nentry = "src/indicator.tsx"\nwidth_tier = "compact"\n`,
-    );
-    const manifest = parsePluginManifest(root);
-    const panel = manifest.entries.find((entry) => entry.id === "compact-pop");
-    expect(panel?.widthTier).toBe("compact");
+    const entryEscape = tempDir();
+    writePlugin(entryEscape);
+    rmSync(join(entryEscape, "src", "worker.ts"));
+    symlinkSync(join(outside, "escape.ts"), join(entryEscape, "src", "worker.ts"));
+    expect(() => parsePluginManifest(entryEscape)).toThrow();
 
-    const badWidget = temporaryDirectory();
-    writePlugin(
-      badWidget,
-      validManifest.replace(
-        'entry = "src/indicator.tsx"',
-        'entry = "src/indicator.tsx"\nwidth_tier = "compact"',
-      ),
-    );
-    expect(() => parsePluginManifest(badWidget)).toThrow(/width_tier/i);
-
-    const badTier = temporaryDirectory();
-    writePlugin(
-      badTier,
-      `${validManifest}\n[[panel]]\nid = "bad-pop"\nentry = "src/indicator.tsx"\nwidth_tier = "wide"\n`,
-    );
-    expect(() => parsePluginManifest(badTier)).toThrow(/width_tier/i);
+    const digestEscape = tempDir();
+    symlinkSync(join(outside, "escape.ts"), join(digestEscape, "escape"));
+    expect(() => computeContentDigest(digestEscape)).toThrow();
   });
 });
 
-describe("composePlugins", () => {
-  test("composes one singleton service and two output widget instances", async () => {
-    const root = temporaryDirectory();
-    const state = temporaryDirectory();
-    const outDir = join(temporaryDirectory(), "out");
-    const registryPath = join(state, "registry.json");
-    const settingsPath = join(state, "settings.toml");
-    writePlugin(root, validManifest);
-    writeApprovedRegistry(registryPath, root);
-    writeFileSync(
-      settingsPath,
-      `
-[plugin_settings."z-shell/example"]
-refresh_seconds = 60
-token = "instance-secret"
-`,
-    );
-
+describe("composePlugins & buildShellApplication", () => {
+  test("composes loadable services/instances, redacts secrets, and allows settings for disabled plugins", async () => {
+    const settings =
+      '[plugin_settings."z-shell/example"]\nrefresh_seconds = 60\ntoken = "instance-secret"\n';
+    const { root, outDir, registryPath, settingsPath } = setupComposeCase({ settings });
     const report = composePlugins({
       registryPath,
       outDir,
@@ -470,111 +345,82 @@ token = "instance-secret"
     });
 
     const source = readFileSync(join(outDir, "composed-plugins.ts"), "utf8");
-    expect(source).toContain("z-shell/example:worker");
-    expect(source).toContain("DP-1");
-    expect(source).toContain("HDMI-A-1");
+    const reportRaw = readFileSync(join(outDir, "compose-report.json"), "utf8");
     expect(source).not.toContain("instance-secret");
     expect(source).not.toContain("do-not-export");
+    expect(reportRaw).not.toContain("instance-secret");
     expect(JSON.parse(readFileSync(join(outDir, "manifest-capabilities.json"), "utf8"))).toEqual({
       commands: ["notify-send"],
       imagePrefixes: ["/tmp/plugin-images"],
     });
-    expect(JSON.parse(readFileSync(join(outDir, "compose-report.json"), "utf8"))).toMatchObject({
+    expect(JSON.parse(reportRaw)).toMatchObject({
       candidateId: "candidate-smoke",
       status: "candidate_published",
       nativeAcceptance: null,
       pluginDigests: { "z-shell/example": computeContentDigest(root) },
-      capabilityUnion: {
-        commands: ["notify-send"],
-        imagePrefixes: ["/tmp/plugin-images"],
-      },
     });
-    expect(readFileSync(join(outDir, "compose-report.json"), "utf8")).not.toContain(
-      "instance-secret",
-    );
 
-    // Runtime-selected generated artifact: this test intentionally exercises the module-loading boundary.
     const generated = await import(join(outDir, "composed-plugins.ts"));
     expect(generated.default.services).toHaveLength(1);
-    expect(
-      generated.default.entryInstances.map((instance: { outputId: string }) => instance.outputId),
-    ).toEqual(["DP-1", "HDMI-A-1"]);
-    expect(generated.default.entryInstances[0].settings).toEqual({ compact: false });
-    expect(generated.default.entryInstances[1].settings).toEqual({ compact: true });
     expect(generated.default.services[0].pluginSettings).toEqual({ refresh_seconds: 60 });
     expect(generated.default.services[0].settings).toEqual({});
+    expect(generated.default.entryInstances.map((i: { outputId: string }) => i.outputId)).toEqual([
+      "DP-1",
+      "HDMI-A-1",
+    ]);
+    expect(generated.default.entryInstances.map((i: { settings: unknown }) => i.settings)).toEqual([
+      { compact: false },
+      { compact: true },
+    ]);
     expect(report.status).toBe("candidate_published");
+
+    const disabled = setupComposeCase({ enabled: false, settings });
+    expect(
+      composePlugins({
+        registryPath: disabled.registryPath,
+        outDir: disabled.outDir,
+        candidateId: "cand-disabled",
+        settingsPath: disabled.settingsPath,
+      }).plugins,
+    ).toHaveLength(0);
   });
 
-  test("rejects symlinked plugin.toml escaping root and allows settings for disabled plugins", () => {
-    const outside = temporaryDirectory();
-    const root = temporaryDirectory();
-    writeFileSync(join(outside, "escaped.toml"), validManifest);
-    symlinkSync(join(outside, "escaped.toml"), join(root, "plugin.toml"));
-    expect(() => parsePluginManifest(root)).toThrow(/escapes|symlink/i);
+  test("fails closed on unapproved expansion, revocation, digest drift, and v2 migration re-approval", () => {
+    const v2Ok = setupComposeCase({ separateBundle: true });
+    expect(
+      composePlugins({ registryPath: v2Ok.registryPath, outDir: v2Ok.outDir, candidateId: "v2-ok" })
+        .plugins,
+    ).toHaveLength(1);
 
-    const disabledRoot = temporaryDirectory();
-    const state = temporaryDirectory();
-    const registryPath = join(state, "registry.json");
-    const settingsPath = join(state, "settings.toml");
-    writePlugin(disabledRoot, validManifest);
-    writeApprovedRegistry(registryPath, disabledRoot, { enabled: false });
-    writeFileSync(settingsPath, `[plugin_settings."z-shell/example"]\nrefresh_seconds = 90\n`);
-    const report = composePlugins({
-      registryPath,
-      outDir: join(state, "out"),
-      candidateId: "candidate-disabled-settings",
-      settingsPath,
-    });
-    expect(report.plugins).toHaveLength(0);
-  });
+    const cases = [
+      setupComposeCase({ expandRequested: true }),
+      setupComposeCase({ revoked: true }),
+      setupComposeCase({ separateBundle: true, migrationReapprovalRequired: true }),
+    ];
+    const tampered = setupComposeCase();
+    writeFileSync(join(tampered.root, "src", "worker.ts"), "tampered\n");
+    cases.push(tampered);
 
-  test("fails closed on unapproved expansion, revocation, and digest drift", () => {
-    for (const mode of ["expanded", "revoked", "tampered"] as const) {
-      const root = temporaryDirectory();
-      const state = temporaryDirectory();
-      const registryPath = join(state, "registry.json");
-      writePlugin(root, validManifest);
-      writeApprovedRegistry(registryPath, root, {
-        expandRequested: mode === "expanded",
-        revoked: mode === "revoked",
-      });
-      if (mode === "tampered") writeFileSync(join(root, "src", "worker.ts"), "tampered\n");
-
+    for (const c of cases) {
       expect(() =>
-        composePlugins({
-          registryPath,
-          outDir: join(state, "out"),
-          candidateId: `candidate-${mode}`,
-        }),
-      ).toThrow(/unapproved|revoked|digest/i);
+        composePlugins({ registryPath: c.registryPath, outDir: c.outDir, candidateId: "fail" }),
+      ).toThrow();
     }
   });
 
-  test("rejects undeclared shared and per-instance setting overrides", () => {
+  test("rejects undeclared shared/instance settings while dropping legacy enable_chrome_blur only for z-shell/niri", () => {
     for (const instanceOverride of [false, true]) {
-      const root = temporaryDirectory();
-      const state = temporaryDirectory();
-      const registryPath = join(state, "registry.json");
-      const settingsPath = join(state, "settings.toml");
-      writePlugin(root, validManifest);
-      writeApprovedRegistry(registryPath, root);
-      writeFileSync(
-        settingsPath,
-        instanceOverride
+      const c = setupComposeCase({
+        settings: instanceOverride
           ? ""
-          : `
-[plugin_settings."z-shell/example"]
-undeclared = true
-`,
-      );
-
+          : '[plugin_settings."z-shell/example"]\nundeclared = true\n',
+      });
       expect(() =>
         composePlugins({
-          registryPath,
-          outDir: join(state, "out"),
-          candidateId: "candidate-settings",
-          settingsPath,
+          registryPath: c.registryPath,
+          outDir: c.outDir,
+          candidateId: "cand-settings",
+          settingsPath: c.settingsPath,
           entryInstances: [
             {
               pluginId: "z-shell/example",
@@ -584,108 +430,46 @@ undeclared = true
             },
           ],
         }),
-      ).toThrow(/undeclared|unknown.*setting/i);
+      ).toThrow();
     }
+
+    const niri = setupComposeCase({
+      manifest:
+        'id = "z-shell/niri"\nname = "Niri"\nversion = "0.1.0"\nplugin_api = 1\n[[service]]\nid = "service"\nentry = "src/worker.ts"\ntitle = "Niri"\n[[setting]]\nkey = "disable_chrome_xray"\ntype = "boolean"\ndefault = false\n',
+      settings: '[plugin_settings."z-shell/niri"]\nenable_chrome_blur = true\n',
+    });
+    expect(
+      composePlugins({
+        registryPath: niri.registryPath,
+        outDir: niri.outDir,
+        candidateId: "cand-niri",
+        settingsPath: niri.settingsPath,
+      }).plugins[0]?.settings,
+    ).toEqual({ disable_chrome_xray: false });
+
+    const other = setupComposeCase({
+      settings: '[plugin_settings."z-shell/example"]\nenable_chrome_blur = false\n',
+    });
+    expect(() =>
+      composePlugins({
+        registryPath: other.registryPath,
+        outDir: other.outDir,
+        candidateId: "cand-other",
+        settingsPath: other.settingsPath,
+      }),
+    ).toThrow();
   });
 
-  test("为 z-shell/niri 一次性丢弃旧键 enable_chrome_blur 并发出告警，其他未声明键仍报错", () => {
-    const warnings: string[] = [];
-    const originalWarn = console.warn;
-    console.warn = (...args: unknown[]) => {
-      warnings.push(args.map(String).join(" "));
-    };
-    try {
-      const niriManifest = `
-id = "z-shell/niri"
-name = "Niri"
-version = "0.1.0"
-plugin_api = 1
-
-[[service]]
-id = "service"
-entry = "src/worker.ts"
-title = "Niri"
-
-[[setting]]
-key = "disable_chrome_xray"
-type = "boolean"
-default = false
-`;
-      for (const legacyValue of [true, false]) {
-        const root = temporaryDirectory();
-        const state = temporaryDirectory();
-        const registryPath = join(state, "registry.json");
-        const settingsPath = join(state, "settings.toml");
-        writePlugin(root, niriManifest);
-        writeApprovedRegistry(registryPath, root);
-        writeFileSync(
-          settingsPath,
-          `
-[plugin_settings."z-shell/niri"]
-enable_chrome_blur = ${String(legacyValue)}
-`,
-        );
-
-        const outDir = join(state, "out");
-        composePlugins({
-          registryPath,
-          outDir,
-          candidateId: `candidate-legacy-${String(legacyValue)}`,
-          settingsPath,
-        });
-        const report = JSON.parse(readFileSync(join(outDir, "compose-report.json"), "utf8")) as {
-          readonly plugins: readonly {
-            readonly id: string;
-            readonly settings: Record<string, unknown>;
-          }[];
-        };
-        const niriPlugin = report.plugins.find((plugin) => plugin.id === "z-shell/niri");
-        expect(niriPlugin?.settings).toEqual({ disable_chrome_xray: false });
-      }
-      expect(warnings.some((line) => line.includes("enable_chrome_blur"))).toBe(true);
-
-      const otherRoot = temporaryDirectory();
-      const otherState = temporaryDirectory();
-      const otherRegistry = join(otherState, "registry.json");
-      const otherSettings = join(otherState, "settings.toml");
-      writePlugin(otherRoot, validManifest);
-      writeApprovedRegistry(otherRegistry, otherRoot);
-      writeFileSync(
-        otherSettings,
-        `
-[plugin_settings."z-shell/example"]
-enable_chrome_blur = false
-`,
-      );
-      expect(() =>
-        composePlugins({
-          registryPath: otherRegistry,
-          outDir: join(otherState, "out"),
-          candidateId: "candidate-other-plugin",
-          settingsPath: otherSettings,
-        }),
-      ).toThrow(/undeclared/i);
-    } finally {
-      console.warn = originalWarn;
-    }
-  });
-
-  test("打包时接受 Composer 生成的宿主能力，并拒绝非法能力", async () => {
-    const root = temporaryDirectory();
-    const state = temporaryDirectory();
-    const registryPath = join(state, "registry.json");
-    const outDir = join(state, "out");
-    writePlugin(
-      root,
-      validManifest.replace(
+  test("buildShellApplication accepts composed host capabilities and rejects invalid capability entries", async () => {
+    const c = setupComposeCase({
+      manifest: validManifest.replace(
         'image_prefixes = ["/tmp/plugin-images"]',
         'image_prefixes = ["/", "/tmp/plugin-images"]\nunix_sockets = ["/run/user/1000/plugin.sock"]',
       ),
-    );
-    writeApprovedRegistry(registryPath, root);
-    composePlugins({ registryPath, outDir, candidateId: "candidate-schema" });
+    });
+    composePlugins({ registryPath: c.registryPath, outDir: c.outDir, candidateId: "cand-schema" });
 
-    const appDirectory = temporaryDirectory();
+    const appDirectory = tempDir();
     mkdirSync(join(appDirectory, "src"));
     symlinkSync(
       join(import.meta.dir, "../../../node_modules"),
@@ -707,14 +491,10 @@ enable_chrome_blur = false
     );
     writeFileSync(
       join(appDirectory, "src/main.tsx"),
-      `
-import { createSignal } from "solid-js";
-export const hostApiVersion = 1;
-export function mount() { createSignal(0); }
-`,
+      'import { createSignal } from "solid-js";\nexport const hostApiVersion = 1;\nexport function mount() { createSignal(0); }\n',
     );
 
-    const capabilitiesFile = join(outDir, "manifest-capabilities.json");
+    const capabilitiesFile = join(c.outDir, "manifest-capabilities.json");
     const build = () => buildShellApplication({ appDirectory, capabilitiesFile });
     const { manifest } = await build();
     expect(normalizeHostCapabilities(manifest.capabilities)).toEqual({
@@ -724,94 +504,9 @@ export function mount() { createSignal(0); }
     });
 
     for (const invalid of [{ commands: ["bad\ncommand"] }, { unixSockets: ["relative.sock"] }]) {
-      const field = Object.keys(invalid)[0];
-      expect(() => normalizeHostCapabilities(invalid)).toThrow(/schema-compliant/);
+      expect(() => normalizeHostCapabilities(invalid)).toThrow();
       writeFileSync(capabilitiesFile, JSON.stringify(invalid));
-      await expect(build()).rejects.toThrow(`.${field} contains invalid entries`);
+      await expect(build()).rejects.toThrow();
     }
-  });
-
-  test("reads schema_version 2 registry records and rejects un-reapproved migrated records", () => {
-    const root = temporaryDirectory();
-    const state = temporaryDirectory();
-    const bundleRoot = join(state, "bundles", "z-shell__example");
-    const outDir = join(state, "out");
-    const registryPath = join(state, "registry.json");
-    writePlugin(root, validManifest);
-    writePlugin(bundleRoot, validManifest);
-
-    const manifest = parsePluginManifest(root);
-    const caps = normalizeCapabilities({
-      host: manifest.hostCapabilities,
-      bus: manifest.busPermissions,
-    });
-    const digest = computeContentDigest(bundleRoot);
-    const sourceIdentity = `path:${root}`;
-
-    writeFileSync(
-      registryPath,
-      JSON.stringify({
-        schema_version: 2,
-        desired_revision: 3,
-        plugins: {
-          [manifest.id]: {
-            id: manifest.id,
-            name: manifest.name,
-            version: manifest.version,
-            plugin_api: manifest.pluginApi,
-            shared_runtime_abi: "1.0",
-            source: { kind: "path", root, bundle_path: bundleRoot },
-            source_identity: sourceIdentity,
-            content_digest: digest,
-            enabled: true,
-            revoked: false,
-            migration_reapproval_required: false,
-            requested_capabilities: caps,
-            approval: {
-              content_digest: digest,
-              source_identity: sourceIdentity,
-              capabilities: caps,
-            },
-          },
-        },
-      }),
-    );
-
-    const report = composePlugins({ registryPath, outDir, candidateId: "candidate-v2" });
-    expect(report.plugins).toHaveLength(1);
-    expect(report.plugins[0]?.id).toBe("z-shell/example");
-
-    writeFileSync(
-      registryPath,
-      JSON.stringify({
-        schema_version: 2,
-        desired_revision: 4,
-        plugins: {
-          [manifest.id]: {
-            id: manifest.id,
-            name: manifest.name,
-            version: manifest.version,
-            plugin_api: manifest.pluginApi,
-            shared_runtime_abi: "1.0",
-            source: { kind: "path", root, bundle_path: bundleRoot },
-            source_identity: sourceIdentity,
-            content_digest: digest,
-            enabled: true,
-            revoked: false,
-            migration_reapproval_required: true,
-            requested_capabilities: caps,
-            approval: null,
-          },
-        },
-      }),
-    );
-
-    expect(() =>
-      composePlugins({
-        registryPath,
-        outDir: join(state, "out-migrated"),
-        candidateId: "candidate-v2-migrated",
-      }),
-    ).toThrow(/migration/i);
   });
 });

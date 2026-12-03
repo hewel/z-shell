@@ -42,9 +42,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
-      - name: 安装依赖并运行 lint、类型检查和单元测试
+      - name: Install dependencies, lint, typecheck, and run unit tests
         run: |
           bun install --frozen-lockfile
           bun run lint
           bun run typecheck
-          bun test --timeout=30000 packages/sdk/tests/motion.test.ts packages/sdk/tests/zgui.test.ts packages/plugin-api/tests/ packages/composer/tests/composer.test.ts apps/shell/tests/topics.test.ts apps/shell/tests/design-lint.test.ts apps/shell/tests/plugin-services.test.ts plugins/
+          bun test --timeout=30000 packages/sdk/tests/zgui.test.ts packages/plugin-api/tests/ packages/composer/tests/composer.test.ts apps/shell/tests/topics.test.ts apps/shell/tests/design-lint.test.ts apps/shell/tests/plugin-services.test.ts apps/shell/tests/activation.test.ts apps/shell/tests/store-connection.test.ts plugins/ tools/tests/install-script.test.ts

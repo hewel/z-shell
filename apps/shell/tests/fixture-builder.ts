@@ -1,43 +1,8 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
-const DEFAULT_FIXTURE_SCHEME = Object.freeze({
-  surface: "#111318",
-  surface_dim: "#111318",
-  surface_bright: "#37393E",
-  surface_container_lowest: "#0C0E13",
-  surface_container_low: "#191C20",
-  surface_container: "#1D2024",
-  surface_container_high: "#272A2F",
-  surface_container_highest: "#32353A",
-  on_surface: "#E2E2E9",
-  on_surface_variant: "#C3C6CF",
-  inverse_surface: "#E2E2E9",
-  inverse_on_surface: "#2E3036",
-  outline: "#8D9199",
-  outline_variant: "#43474E",
-  scrim: "#000000",
-  primary: "#A6C8FF",
-  on_primary: "#08305F",
-  primary_container: "#254777",
-  on_primary_container: "#D4E3FF",
-  secondary: "#BCC7DC",
-  on_secondary: "#263141",
-  secondary_container: "#3C4759",
-  on_secondary_container: "#D6E3F8",
-  tertiary: "#D8BDE4",
-  on_tertiary: "#3C2947",
-  tertiary_container: "#533F5F",
-  on_tertiary_container: "#F5D9FF",
-  error: "#FFB4AB",
-  on_error: "#690005",
-  error_container: "#93000A",
-  on_error_container: "#FFDAD6",
-});
-
-export const DEFAULT_FIXTURE_BAR_TRAY_SETTINGS = {
-  default_action: "show",
-  rules: {} as Readonly<Record<string, "show" | "collapse" | "hide">>,
-} as const;
+import { SHELL_DEFAULT_SCHEME } from "../src/theme.ts";
 
 export const DEFAULT_FIXTURE_BAR_SETTINGS = {
   position: "top",
@@ -49,6 +14,40 @@ export const DEFAULT_FIXTURE_BAR_SETTINGS = {
   clock_24h: true,
   clock_seconds: false,
 } as const;
+
+export const LIGHT_FIXTURE_SCHEME = Object.freeze({
+  surface: "#F9F9FF",
+  surface_dim: "#D9DAE0",
+  surface_bright: "#F9F9FF",
+  surface_container_lowest: "#FFFFFF",
+  surface_container_low: "#F3F3FA",
+  surface_container: "#EDEDF4",
+  surface_container_high: "#E7E8EE",
+  surface_container_highest: "#E1E2E9",
+  on_surface: "#191C20",
+  on_surface_variant: "#43474E",
+  inverse_surface: "#2E3036",
+  inverse_on_surface: "#F0F0F7",
+  outline: "#74777F",
+  outline_variant: "#C3C6CF",
+  scrim: "#000000",
+  primary: "#3C6090",
+  on_primary: "#FFFFFF",
+  primary_container: "#D4E3FF",
+  on_primary_container: "#224876",
+  secondary: "#545F71",
+  on_secondary: "#FFFFFF",
+  secondary_container: "#D8E3F8",
+  on_secondary_container: "#3D4758",
+  tertiary: "#6D5677",
+  on_tertiary: "#FFFFFF",
+  tertiary_container: "#F6D9FF",
+  on_tertiary_container: "#543F5E",
+  error: "#BA1A1A",
+  on_error: "#FFFFFF",
+  error_container: "#FFDAD6",
+  on_error_container: "#93000A",
+});
 
 export const SHELL_TOPIC_ORDER = [
   "theme",
@@ -90,7 +89,8 @@ export interface FixtureCommandExpectation {
 }
 
 export interface FixtureTopicUpdate {
-  readonly topic: ShellTopic | "plugins";
+  readonly topic: ShellTopic | "plugins" | (string & {});
+  readonly topicInstanceId?: number;
   readonly atMs: number;
   readonly revision: number;
   readonly sourceBaseline?: boolean;
@@ -106,6 +106,12 @@ export interface FixtureExtraTopicSubscription {
   readonly data: unknown;
 }
 
+export interface FixtureTopicUnsubscribe {
+  readonly topic: string;
+  readonly id: number;
+  readonly atMs: number;
+}
+
 export interface ShellPreviewFixtureOptions {
   readonly id?: string;
   readonly waylandDisplay?: string;
@@ -114,6 +120,7 @@ export interface ShellPreviewFixtureOptions {
   readonly initialTopicAtMs?: Partial<Record<ShellTopic, number>>;
   readonly topicUpdates?: readonly FixtureTopicUpdate[];
   readonly publicTopicSubscriptions?: readonly FixtureExtraTopicSubscription[];
+  readonly publicTopicUnsubscribes?: readonly FixtureTopicUnsubscribe[];
   readonly commands?: readonly FixtureCommandExpectation[];
   readonly images?: {
     readonly files?: Readonly<Record<string, string>>;
@@ -129,52 +136,519 @@ export interface ShellPreviewFixtureOptions {
 }
 
 const DAEMON_INSTANCE_ID = "preview-daemon";
+export const INITIAL_SNAPSHOT_AT_MS = 20;
 
-export function makeSampleThemeSnapshot(primaryHex = "#7CD4FF") {
+export const makeSampleThemeSnapshot = (primaryHex = "#7CD4FF") => ({
+  scheme: { ...SHELL_DEFAULT_SCHEME, primary: primaryHex },
+  dark: true,
+  variant: "tonal",
+  backend: "builtin",
+  last_error: null,
+});
+
+export const makeLightTheme = (seed = "#1976D2") => ({
+  mode: "light",
+  variant: "tonal",
+  dark: false,
+  seed,
+  scheme: LIGHT_FIXTURE_SCHEME,
+});
+
+export const makeMonitor = (
+  id = "dp-1",
+  name = "DP-1",
+  width = 1440,
+  height = 900,
+  extra: Record<string, unknown> = {},
+) => ({ id, name, x: 0, y: 0, width, height, scale: 1, refreshRateMilliHz: 60000, ...extra });
+
+export const makeOutput = (
+  outputInstanceId = 1,
+  name = "DP-1",
+  width = 1440,
+  height = 900,
+  extra: Record<string, unknown> = {},
+) => ({
+  output_instance_id: outputInstanceId,
+  name,
+  description: name,
+  make: "Test",
+  model: `${width}x${height}`,
+  x: 0,
+  y: 0,
+  width,
+  height,
+  mode_width: width,
+  mode_height: height,
+  refresh_mhz: 60000,
+  scale: 1,
+  physical_width_mm: null,
+  physical_height_mm: null,
+  ...extra,
+});
+
+export const makeOutputsTopic = (...outputs: readonly Record<string, unknown>[]) => ({
+  capability: "connected",
+  outputs,
+});
+
+export function makeWorkspacesTopic(
+  specs: readonly {
+    readonly id: number;
+    readonly name?: string;
+    readonly idStr?: string | null;
+    readonly groupId?: number | null;
+    readonly coordinates?: readonly number[];
+    readonly active?: boolean;
+    readonly urgent?: boolean;
+  }[],
+  groups: readonly {
+    readonly group_id: number;
+    readonly output_instance_ids: readonly number[];
+  }[] = [{ group_id: 1, output_instance_ids: [1] }],
+) {
   return {
-    scheme: { ...DEFAULT_FIXTURE_SCHEME, primary: primaryHex },
-    dark: true,
-    variant: "tonal",
-    backend: "builtin",
-    last_error: null,
+    capability: "connected",
+    groups,
+    workspaces: specs.map((s) => ({
+      workspace_id: s.id,
+      group_id: s.groupId !== undefined ? s.groupId : (groups[0]?.group_id ?? null),
+      name: s.name ?? String(s.id),
+      id_str: s.idStr !== undefined ? s.idStr : String(s.id),
+      coordinates: s.coordinates ?? [s.id],
+      active: s.active ?? false,
+      urgent: s.urgent ?? false,
+      hidden: false,
+      capabilities: ["activate"],
+    })),
   };
 }
 
-function expandCurveTo60(pattern: readonly (number | null)[]): (number | null)[] {
-  const out: (number | null)[] = [];
-  for (let i = 0; i < 60; i += 1) {
-    const pos = (i / 59) * (pattern.length - 1);
-    const lo = Math.floor(pos);
-    const hi = Math.min(pattern.length - 1, Math.ceil(pos));
-    const a = pattern[lo] ?? null;
-    const b = pattern[hi] ?? null;
-    if (a === null || b === null) {
-      out.push(null);
-    } else {
-      const t = pos - lo;
-      out.push(Math.round((a + (b - a) * t) * 10) / 10);
-    }
-  }
-  return out;
+export const makeWindow = (
+  windowId: number,
+  appId: string,
+  title: string,
+  extra: Record<string, unknown> = {},
+) => ({
+  window_id: windowId,
+  app_id: appId,
+  title,
+  activated: false,
+  minimized: false,
+  maximized: false,
+  fullscreen: false,
+  output_instance_ids: [1],
+  ...extra,
+});
+
+export const makeSampleSettingsSnapshot = () => ({
+  general: { offline_mode: false, log_level: "info" },
+  bar: DEFAULT_FIXTURE_BAR_SETTINGS,
+  theme: {
+    mode: "dark",
+    variant: "tonal",
+    seed_color: null,
+    backend: "builtin",
+    gtk_linking: false,
+    backdrop_blur: false,
+  },
+  ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
+  polkit: { enabled: true },
+  wallpaper: { directories: [], fit: "cover", sync_theme: true, slideshow_seconds: 300 },
+  clipboard: { persist_history: true, max_entries: 100 },
+  notifications: { persist_history: true, max_entries: 100 },
+  pre_action_fade_seconds: 0,
+  configured_plugins: [],
+});
+
+export function makeSettings(overrides: Record<string, unknown> = {}) {
+  const base = makeSampleSettingsSnapshot();
+  const merge = (k: keyof typeof base) =>
+    overrides[k] && typeof base[k] === "object"
+      ? { ...(base[k] as Record<string, unknown>), ...(overrides[k] as Record<string, unknown>) }
+      : base[k];
+  return {
+    ...base,
+    ...overrides,
+    general: merge("general"),
+    bar: merge("bar"),
+    theme: merge("theme"),
+    ime: merge("ime"),
+    wallpaper: merge("wallpaper"),
+    clipboard: merge("clipboard"),
+    notifications: merge("notifications"),
+  };
 }
 
-function expandIntCurveTo60(pattern: readonly (number | null)[]): (number | null)[] {
-  return expandCurveTo60(pattern).map((v) => (v === null ? null : Math.round(v)));
+export const makeNotification = (id: number, overrides: Record<string, unknown> = {}) => ({
+  id,
+  revision: 1,
+  app_name: "System",
+  summary: `Notification ${id}`,
+  body: `Notification body ${id}`,
+  icon: null,
+  attachment: null,
+  actions: [],
+  urgency: 1,
+  ...overrides,
+});
+
+export const makeBlobHandle = (
+  token: string,
+  byteLen: number,
+  dimensions?: { readonly width: number; readonly height: number },
+  mime = "image/png",
+) => ({
+  kind: "blob_handle",
+  token,
+  mime,
+  byte_len: byteLen,
+  ...(dimensions ? { dimensions } : {}),
+});
+
+export const makeNotificationsTopic = (
+  popups: readonly Record<string, unknown>[] = [],
+  history: readonly Record<string, unknown>[] = [],
+  extra: Record<string, unknown> = {},
+) => ({
+  available: true,
+  dnd: false,
+  locked: "unlocked",
+  persistence: { mode: "encrypted" },
+  history_count: history.length,
+  popups,
+  history,
+  ...extra,
+});
+
+export const makeClipboardEntry = (
+  id: number,
+  preview: string,
+  extra: Record<string, unknown> = {},
+) => ({
+  id,
+  kind: "text",
+  mime: "text/plain",
+  preview,
+  pinned: false,
+  byte_len: preview.length,
+  dimensions: null,
+  media: null,
+  ...extra,
+});
+
+export const makeClipboardTopic = (
+  entries: readonly Record<string, unknown>[] = [],
+  extra: Record<string, unknown> = {},
+) => ({
+  persistence: { mode: "encrypted" },
+  transport: { status: "ready" },
+  locked: "unlocked",
+  entry_count: entries.length,
+  entries,
+  ...extra,
+});
+
+export const makeTrayMenuNode = (
+  id: number,
+  label: string | null,
+  extra: Record<string, unknown> = {},
+) => ({
+  id,
+  label,
+  enabled: true,
+  visible: true,
+  separator: false,
+  toggle_type: null,
+  toggle_state: null,
+  children: [],
+  ...extra,
+});
+
+export const makeTrayItem = (id: string, overrides: Record<string, unknown> = {}) => ({
+  id,
+  app_id: id,
+  title: id,
+  category: "ApplicationStatus",
+  status: "Active",
+  icon_name: id,
+  item_is_menu: false,
+  tooltip: null,
+  icon: null,
+  menu: null,
+  ...overrides,
+});
+
+export function makeMediaPlayer(id = "spotify", overrides: Record<string, unknown> = {}) {
+  const meta = (overrides.metadata ?? {}) as Record<string, unknown>;
+  const caps = (overrides.capabilities ?? {}) as Record<string, unknown>;
+  return {
+    id,
+    identity: id.charAt(0).toUpperCase() + id.slice(1),
+    playback_status: "playing",
+    position_us: 60_000_000,
+    ...overrides,
+    metadata: {
+      track_id: `${id}-track`,
+      title: "Ambient Flow",
+      album: "Focus",
+      artists: ["z-shell"],
+      length_us: 240_000_000,
+      ...meta,
+    },
+    capabilities: {
+      can_control: true,
+      can_play: true,
+      can_pause: true,
+      can_go_next: true,
+      can_go_previous: true,
+      can_seek: true,
+      ...caps,
+    },
+  };
 }
 
-/**
- * Rich hardware telemetry fixture matching Paper `04C` & `22J` with full 60-slot
- * `60s`, `5m`, and `15m` history curves (`latest_bucket_id`, additive `network.aggregate`
- * + `aggregate_net_*` history, and an explicit `null` gap in `15m`) so L4 tests can verify
- * visual parity, nice Y-axis scaling, smooth scrolling, and time-range curve switching.
- */
-export function makeSampleTelemetrySnapshot(
-  options: {
-    readonly includeGpu?: boolean;
-    readonly legacy?: boolean;
+export const makeMediaTopic = (
+  players: readonly Record<string, unknown>[],
+  selectedPlayerId: string | null = (players[0]?.id as string | undefined) ?? null,
+) => ({
+  available: true,
+  selected_player_id: selectedPlayerId,
+  any_playing: players.some((p) => p.playback_status === "playing"),
+  cover: null,
+  players,
+});
+
+export const makeAudioSink = (
+  index: number,
+  name: string,
+  description: string,
+  volume = 0.65,
+  extra: Record<string, unknown> = {},
+) => ({
+  index,
+  name,
+  description,
+  channels: 2,
+  volume,
+  muted: false,
+  ...extra,
+});
+
+export const makeAudioTopic = (volume = 0.65, overrides: Record<string, unknown> = {}) => ({
+  availability: "available",
+  default_sink: "sink-1",
+  default_source: "source-1",
+  sinks: [makeAudioSink(7, "sink-1", "Speakers", volume)],
+  sources: [makeAudioSink(8, "source-1", "Microphone", 0.5, { channels: 1 })],
+  sink_inputs: [],
+  source_outputs: [],
+  ...overrides,
+});
+
+export const makeWifiAp = (id: string, ssid: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  ssid,
+  strength: 82,
+  secured: true,
+  active: false,
+  ...extra,
+});
+
+export function makeNetworkTopic(
+  opts: {
+    readonly activeSsid?: string | null;
+    readonly activeApId?: string | null;
+    readonly aps?: readonly Record<string, unknown>[];
+    readonly wifi?: Record<string, unknown>;
+    readonly ethernet?: readonly Record<string, unknown>[];
+    readonly vpn?: readonly Record<string, unknown>[];
+    readonly [key: string]: unknown;
   } = {},
 ) {
-  const GiB = 1024 ** 3;
+  const {
+    activeSsid = "Studio-5G",
+    activeApId = "ap-studio",
+    aps,
+    wifi,
+    ethernet,
+    vpn,
+    ...rest
+  } = opts;
+  const access_points =
+    aps ?? (activeSsid ? [makeWifiAp(activeApId ?? "ap-1", activeSsid, { active: true })] : []);
+  return {
+    available: true,
+    connectivity: "full",
+    ethernet: ethernet ?? [],
+    vpn: vpn ?? [],
+    wifi: {
+      enabled: true,
+      hardware_enabled: true,
+      scanning: false,
+      devices: [
+        {
+          id: "wlan0",
+          interface: "wlan0",
+          active_ap_id: activeApId,
+          active_connection: activeSsid,
+          access_points,
+        },
+      ],
+      profiles: [],
+      ...wifi,
+    },
+    ...rest,
+  };
+}
+
+export const makeWallpaperCatalog = (
+  names: readonly string[],
+  dir = "/home/hewel/Pictures/Wallpapers",
+) =>
+  names.map((name, i) => ({
+    id: `wp-${i + 1}`,
+    name,
+    source_path: `${dir}/${name}`,
+    width: 2560,
+    height: 1440,
+    thumbnail: null,
+  }));
+
+export function makeWallpaperTopic(
+  currentPath: string | null = null,
+  catalogCount = 0,
+  extra: Record<string, unknown> = {},
+) {
+  const current = currentPath
+    ? { source_path: currentPath, media: null, width: 2560, height: 1440, fit: "cover" }
+    : null;
+  return {
+    available: true,
+    fit: "cover",
+    sync_theme: true,
+    slideshow_seconds: 300,
+    catalog_count: catalogCount,
+    current,
+    per_output: {},
+    last_error: null,
+    ...extra,
+  };
+}
+
+export const makeImeTopic = (extra: Record<string, unknown> = {}) => ({
+  mode: "kimpanel",
+  candidate_layout: "horizontal",
+  switch_osd: false,
+  available: true,
+  enabled: true,
+  active_im: null,
+  properties: [],
+  group_ims: [],
+  exec_menu: null,
+  ...extra,
+});
+
+export const makePowerTopic = (overrides: Record<string, unknown> = {}) => ({
+  available: true,
+  on_ac: false,
+  battery: {
+    percentage: 84,
+    state: "discharging",
+    time_to_empty_seconds: 15_000,
+    time_to_full_seconds: null,
+    energy_rate_watts: 12,
+    capacity_percent: 96,
+    charge_cycles: 95,
+  },
+  profiles: {
+    available: true,
+    active_profile: "balanced",
+    profiles: ["performance", "balanced", "power-saver"],
+  },
+  ...overrides,
+});
+
+export const makeIdleRule = (
+  name: string,
+  action: string,
+  timeoutSeconds: number,
+  extra: Record<string, unknown> = {},
+) => ({
+  name,
+  enabled: true,
+  timeout_seconds: timeoutSeconds,
+  locked_timeout_seconds: null,
+  action,
+  resume_command: null,
+  pre_action_fade_seconds: 2,
+  ...extra,
+});
+
+export const makeIdleTopic = (overrides: Record<string, unknown> = {}) => ({
+  caffeine: false,
+  media_playing: false,
+  active_inhibitors: [],
+  warning: null,
+  rules: [],
+  service_status: { status: "running" },
+  ...overrides,
+});
+
+export const makeLockTopic = (
+  phase: string,
+  lockId: number | null,
+  extra: Record<string, unknown> = {},
+) => ({
+  phase,
+  lock_id: lockId,
+  sleep_hold: false,
+  host_connected: true,
+  ui_session_generation: 1,
+  last_error: null,
+  ...extra,
+});
+
+export const makePolkitPrompt = (requestId: number, extra: Record<string, unknown> = {}) => ({
+  request_id: requestId,
+  action_id: "org.zshell.preview.authorize",
+  message: "Authentication is required to change system settings.",
+  icon_name: "system-lock-screen",
+  details: { Vendor: "Shoji" },
+  identities: [{ uid: 1000, username: "hewel" }],
+  selected_uid: 1000,
+  prompt: "Password:",
+  echo_on: false,
+  info_message: null,
+  error_message: null,
+  authenticating: false,
+  ...extra,
+});
+
+export const makePolkitTopic = (active: Record<string, unknown> | null = null) => ({
+  enabled: true,
+  registered: true,
+  locked_suppressed: false,
+  last_error: null,
+  active,
+});
+
+function expandCurveTo60(pattern: readonly (number | null)[], round = false): (number | null)[] {
+  return Array.from({ length: 60 }, (_, i) => {
+    const pos = (i / 59) * (pattern.length - 1);
+    const a = pattern[Math.floor(pos)] ?? null;
+    const b = pattern[Math.min(pattern.length - 1, Math.ceil(pos))] ?? null;
+    if (a === null || b === null) return null;
+    const val = a + (b - a) * (pos - Math.floor(pos));
+    return round ? Math.round(val) : Math.round(val * 10) / 10;
+  });
+}
+
+/** Rich hardware telemetry fixture with 60-slot 60s/5m/15m history curves (and a null gap in 15m). */
+export function makeSampleTelemetrySnapshot(
+  options: { readonly includeGpu?: boolean; readonly legacy?: boolean } = {},
+) {
+  const [GiB, MiB] = [1024 ** 3, 1024 ** 2];
   const base = {
     cpu_usage_percent: 24.0,
     memory: {
@@ -194,51 +668,66 @@ export function makeSampleTelemetrySnapshot(
       { zone: 1, kind: "battery", temperature_millicelsius: 31_000 },
     ],
   };
-  if (options.legacy) {
-    return base;
-  }
-
-  // Distinct 60-slot curves across time windows:
-  // 60s: calm low wave (18..34%), 5m: steep high load plateau (68..96%), 15m: dual-phase with explicit null gap.
-  const cpu60s = expandCurveTo60([18, 21, 22, 24, 29, 31, 34, 32, 27, 25, 29, 31, 26, 24]);
-  const cpu5m = expandCurveTo60([72, 78, 84, 88, 92, 95, 91, 86, 89, 94, 96, 90, 84, 88]);
-  const cpu15m = expandCurveTo60([42, 46, 52, 48, null, null, 18, 22, 35, 60, 74, 68, 45, 24]);
-  const mem60s = expandCurveTo60([34, 34, 35, 35, 36, 36, 36, 36, 35, 36, 36, 36, 36, 36]);
-  const mem5m = expandCurveTo60([58, 60, 63, 66, 70, 74, 76, 75, 72, 71, 70, 68, 64, 62]);
-  const mem15m = expandCurveTo60([30, 32, 35, 38, null, null, 45, 48, 52, 50, 44, 40, 37, 36]);
-  const gpu60s = expandCurveTo60([12, 14, 15, 18, 22, 19, 17, 18, 20, 18, 17, 16, 18, 18]);
-  const gpu5m = expandCurveTo60([68, 72, 76, 80, 82, 78, 74, 79, 85, 81, 77, 74, 72, 70]);
-  const gpu15m = expandCurveTo60([30, 34, 38, 36, null, null, 14, 16, 22, 28, 25, 20, 18, 18]);
-  const netRx60s = expandIntCurveTo60([
-    420_000, 950_000, 1_400_000, 2_800_000, 2_100_000, 3_600_000, 4_800_000, 3_900_000, 4_400_000,
-    3_200_000, 4_200_000,
-  ]);
-  const netTx60s = expandIntCurveTo60([
-    120_000, 180_000, 220_000, 310_000, 260_000, 400_000, 350_000, 290_000, 330_000, 280_000,
-    310_000,
-  ]);
-  const netRx5m = expandIntCurveTo60([
-    8_200_000, 9_100_000, 7_600_000, 8_800_000, 9_500_000, 8_400_000, 7_900_000, 9_200_000,
-    8_600_000, 8_100_000, 8_900_000,
-  ]);
-  const netTx5m = expandIntCurveTo60([
-    1_200_000, 1_500_000, 1_800_000, 1_600_000, 1_900_000, 1_700_000, 1_400_000, 1_600_000,
-    1_500_000, 1_300_000, 1_400_000,
-  ]);
-  const netRx15m = expandIntCurveTo60([2e6, 3e6, null, null, 1e6, 4e6, 5e6, 3e6]);
-  const netTx15m = expandIntCurveTo60([200e3, 300e3, null, null, 150e3, 320e3, 360e3, 310e3]);
-  const diskRead60s = expandIntCurveTo60([22e6, 36e6, 48e6, 32e6, 28e6, 44e6, 52e6, 48e6]);
-  const diskWrite60s = expandIntCurveTo60([8e6, 12e6, 10e6, 14e6, 9e6, 11e6, 13e6, 12e6]);
-  const diskRead5m = expandIntCurveTo60([90e6, 110e6, 105e6, 98e6, 120e6, 115e6, 108e6, 102e6]);
-  const diskWrite5m = expandIntCurveTo60([40e6, 48e6, 52e6, 46e6, 55e6, 50e6, 44e6, 42e6]);
-  const diskRead15m = expandIntCurveTo60([30e6, 40e6, null, null, 20e6, 50e6, 48e6, 44e6]);
-  const diskWrite15m = expandIntCurveTo60([10e6, 14e6, null, null, 8e6, 12e6, 11e6, 12e6]);
+  if (options.legacy) return base;
 
   const includeGpu = options.includeGpu !== false;
-  const rxBps = Math.round(4.2 * 1024 ** 2);
-  const txBps = 310 * 1024;
-  const sessionRx = Math.round(1.8 * GiB);
-  const sessionTx = 240 * 1024 ** 2;
+  const [rxBps, txBps, sessionRx, sessionTx] = [
+    Math.round(4.2 * MiB),
+    310 * 1024,
+    Math.round(1.8 * GiB),
+    240 * MiB,
+  ];
+  const win = (
+    bucket_seconds: number,
+    latest_bucket_id: number,
+    curves: readonly (readonly (number | null)[])[],
+  ) => {
+    const [cpu, mem, gpu, rx, tx, dr, dw] = curves;
+    const netRx = expandCurveTo60(rx!, true);
+    const netTx = expandCurveTo60(tx!, true);
+    return {
+      bucket_seconds,
+      latest_bucket_id,
+      cpu_percent: expandCurveTo60(cpu!),
+      memory_percent: expandCurveTo60(mem!),
+      ...(includeGpu ? { gpu_percent: expandCurveTo60(gpu!) } : {}),
+      net_rx_bytes_per_sec: netRx,
+      net_tx_bytes_per_sec: netTx,
+      aggregate_net_rx_bytes_per_sec: netRx,
+      aggregate_net_tx_bytes_per_sec: netTx,
+      disk_read_bytes_per_sec: expandCurveTo60(dr!, true),
+      disk_write_bytes_per_sec: expandCurveTo60(dw!, true),
+    };
+  };
+  const iface = (name: string, up: boolean, rx: number, tx: number, sRx: number, sTx: number) => ({
+    name,
+    up,
+    rx_bytes_per_sec: rx,
+    tx_bytes_per_sec: tx,
+    session_rx_bytes: sRx,
+    session_tx_bytes: sTx,
+  });
+  const mnt = (
+    mount_point: string,
+    device: string,
+    fs_type: string,
+    tot: number,
+    avail: number,
+    used: number,
+  ) => ({
+    mount_point,
+    device,
+    fs_type,
+    total_bytes: tot * GiB,
+    available_bytes: avail * GiB,
+    used_bytes: used * GiB,
+  });
+  const sensor = (label: string, category: string, source: string, mc: number) => ({
+    label,
+    category,
+    source,
+    temperature_millicelsius: mc,
+  });
 
   return {
     ...base,
@@ -249,7 +738,7 @@ export function makeSampleTelemetrySnapshot(
       frequency_mhz: 3820,
       model_name: "AMD Ryzen 7 7840U w/ Radeon 780M Graphics",
       load_average: [1.42, 1.28, 1.05],
-      uptime_seconds: 4 * 3600 + 18 * 60,
+      uptime_seconds: 15_480,
     },
     swap: {
       total_bytes: 8 * GiB,
@@ -263,7 +752,7 @@ export function makeSampleTelemetrySnapshot(
             name: "Radeon 780M",
             driver: "amdgpu",
             pci_slot: "0000:c1:00.0",
-            utilization_percent: 18.0,
+            utilization_percent: 18,
             vram_used_bytes: Math.round(2.1 * GiB),
             vram_total_bytes: 12 * GiB,
             temperature_millicelsius: 46_000,
@@ -287,222 +776,53 @@ export function makeSampleTelemetrySnapshot(
         session_tx_bytes: sessionTx,
       },
       interfaces: [
-        {
-          name: "enp4s0",
-          up: true,
-          rx_bytes_per_sec: rxBps,
-          tx_bytes_per_sec: txBps,
-          session_rx_bytes: sessionRx,
-          session_tx_bytes: sessionTx,
-        },
-        {
-          name: "wlan0",
-          up: false,
-          rx_bytes_per_sec: 0,
-          tx_bytes_per_sec: 0,
-          session_rx_bytes: 12 * 1024 ** 2,
-          session_tx_bytes: 4 * 1024 ** 2,
-        },
+        iface("enp4s0", true, rxBps, txBps, sessionRx, sessionTx),
+        iface("wlan0", false, 0, 0, 12 * MiB, 4 * MiB),
       ],
     },
     storage: {
-      read_bytes_per_sec: 48 * 1024 ** 2,
-      write_bytes_per_sec: 12 * 1024 ** 2,
+      read_bytes_per_sec: 48 * MiB,
+      write_bytes_per_sec: 12 * MiB,
       mounts: [
-        {
-          mount_point: "/",
-          device: "nvme0n1p2",
-          fs_type: "btrfs",
-          total_bytes: 866 * GiB,
-          available_bytes: 312 * GiB,
-          used_bytes: 554 * GiB,
-        },
-        {
-          mount_point: "/home",
-          device: "nvme0n1p3",
-          fs_type: "ext4",
-          total_bytes: 983 * GiB,
-          available_bytes: 580 * GiB,
-          used_bytes: 403 * GiB,
-        },
+        mnt("/", "nvme0n1p2", "btrfs", 866, 312, 554),
+        mnt("/home", "nvme0n1p3", "ext4", 983, 580, 403),
       ],
     },
     sensors: [
-      { label: "CPU", category: "cpu", source: "k10temp", temperature_millicelsius: 52_000 },
-      ...(includeGpu
-        ? [{ label: "GPU", category: "gpu", source: "amdgpu", temperature_millicelsius: 46_000 }]
-        : []),
-      { label: "NVMe", category: "nvme", source: "nvme", temperature_millicelsius: 38_000 },
-      { label: "Battery", category: "battery", source: "BAT0", temperature_millicelsius: 31_000 },
+      sensor("CPU", "cpu", "k10temp", 52_000),
+      ...(includeGpu ? [sensor("GPU", "gpu", "amdgpu", 46_000)] : []),
+      sensor("NVMe", "nvme", "nvme", 38_000),
+      sensor("Battery", "battery", "BAT0", 31_000),
     ],
     history: {
-      window_60s: {
-        bucket_seconds: 1,
-        latest_bucket_id: 120,
-        cpu_percent: cpu60s,
-        memory_percent: mem60s,
-        ...(includeGpu ? { gpu_percent: gpu60s } : {}),
-        net_rx_bytes_per_sec: netRx60s,
-        net_tx_bytes_per_sec: netTx60s,
-        aggregate_net_rx_bytes_per_sec: netRx60s,
-        aggregate_net_tx_bytes_per_sec: netTx60s,
-        disk_read_bytes_per_sec: diskRead60s,
-        disk_write_bytes_per_sec: diskWrite60s,
-      },
-      window_5m: {
-        bucket_seconds: 5,
-        latest_bucket_id: 24,
-        cpu_percent: cpu5m,
-        memory_percent: mem5m,
-        ...(includeGpu ? { gpu_percent: gpu5m } : {}),
-        net_rx_bytes_per_sec: netRx5m,
-        net_tx_bytes_per_sec: netTx5m,
-        aggregate_net_rx_bytes_per_sec: netRx5m,
-        aggregate_net_tx_bytes_per_sec: netTx5m,
-        disk_read_bytes_per_sec: diskRead5m,
-        disk_write_bytes_per_sec: diskWrite5m,
-      },
-      window_15m: {
-        bucket_seconds: 15,
-        latest_bucket_id: 8,
-        cpu_percent: cpu15m,
-        memory_percent: mem15m,
-        ...(includeGpu ? { gpu_percent: gpu15m } : {}),
-        net_rx_bytes_per_sec: netRx15m,
-        net_tx_bytes_per_sec: netTx15m,
-        aggregate_net_rx_bytes_per_sec: netRx15m,
-        aggregate_net_tx_bytes_per_sec: netTx15m,
-        disk_read_bytes_per_sec: diskRead15m,
-        disk_write_bytes_per_sec: diskWrite15m,
-      },
+      window_60s: win(1, 120, [
+        [18, 21, 22, 24, 29, 31, 34, 32, 27, 25, 29, 31, 26, 24],
+        [34, 34, 35, 35, 36, 36, 36, 36, 35, 36, 36, 36, 36, 36],
+        [12, 14, 15, 18, 22, 19, 17, 18, 20, 18, 17, 16, 18, 18],
+        [420e3, 950e3, 1.4e6, 2.8e6, 2.1e6, 3.6e6, 4.8e6, 3.9e6, 4.4e6, 3.2e6, 4.2e6],
+        [120e3, 180e3, 220e3, 310e3, 260e3, 400e3, 350e3, 290e3, 330e3, 280e3, 310e3],
+        [22e6, 36e6, 48e6, 32e6, 28e6, 44e6, 52e6, 48e6],
+        [8e6, 12e6, 10e6, 14e6, 9e6, 11e6, 13e6, 12e6],
+      ]),
+      window_5m: win(5, 24, [
+        [72, 78, 84, 88, 92, 95, 91, 86, 89, 94, 96, 90, 84, 88],
+        [58, 60, 63, 66, 70, 74, 76, 75, 72, 71, 70, 68, 64, 62],
+        [68, 72, 76, 80, 82, 78, 74, 79, 85, 81, 77, 74, 72, 70],
+        [8.2e6, 9.1e6, 7.6e6, 8.8e6, 9.5e6, 8.4e6, 7.9e6, 9.2e6, 8.6e6, 8.1e6, 8.9e6],
+        [1.2e6, 1.5e6, 1.8e6, 1.6e6, 1.9e6, 1.7e6, 1.4e6, 1.6e6, 1.5e6, 1.3e6, 1.4e6],
+        [90e6, 110e6, 105e6, 98e6, 120e6, 115e6, 108e6, 102e6],
+        [40e6, 48e6, 52e6, 46e6, 55e6, 50e6, 44e6, 42e6],
+      ]),
+      window_15m: win(15, 8, [
+        [42, 46, 52, 48, null, null, 18, 22, 35, 60, 74, 68, 45, 24],
+        [30, 32, 35, 38, null, null, 45, 48, 52, 50, 44, 40, 37, 36],
+        [30, 34, 38, 36, null, null, 14, 16, 22, 28, 25, 20, 18, 18],
+        [2e6, 3e6, null, null, 1e6, 4e6, 5e6, 3e6],
+        [200e3, 300e3, null, null, 150e3, 320e3, 360e3, 310e3],
+        [30e6, 40e6, null, null, 20e6, 50e6, 48e6, 44e6],
+        [10e6, 14e6, null, null, 8e6, 12e6, 11e6, 12e6],
+      ]),
     },
-  };
-}
-
-/**
- * Two-active-NIC telemetry fixture for mixed-version verification:
- * - `legacyDaemon: true` simulates an older daemon with 2 active interfaces (`enp4s0` + `wlan0`)
- *   but NO `network.aggregate`, NO `aggregate_net_*`, and NO `latest_bucket_id`.
- * - `legacyDaemon: false` (default) emits both legacy single-NIC top-level fields and additive
- *   `network.aggregate` + `aggregate_net_*` summed across both active NICs.
- */
-export function makeTwoActiveNicTelemetrySnapshot(
-  options: {
-    readonly legacyDaemon?: boolean;
-    readonly singleCardLayout?: boolean;
-  } = {},
-) {
-  const base = makeSampleTelemetrySnapshot({ includeGpu: true }) as Record<string, unknown>;
-  const MiB = 1024 ** 2;
-  const GiB = 1024 ** 3;
-  const enpRx = 3 * MiB;
-  const enpTx = 500 * 1024;
-  const wlanRx = 2 * MiB;
-  const wlanTx = 300 * 1024;
-  const aggRx = enpRx + wlanRx;
-  const aggTx = enpTx + wlanTx;
-
-  const enpRxSeries = expandIntCurveTo60([1e6, 2e6, 3e6, 2.5e6, 3e6, 2.8e6, 3e6]);
-  const enpTxSeries = expandIntCurveTo60([200e3, 300e3, 500e3, 400e3, 500e3, 450e3, 500e3]);
-  const aggRxSeries = expandIntCurveTo60([2e6, 4e6, 5e6, 4.5e6, 5.2e6, 4.8e6, 5e6]);
-  const aggTxSeries = expandIntCurveTo60([350e3, 550e3, 800e3, 700e3, 820e3, 760e3, 800e3]);
-
-  const cpu = base.cpu as Record<string, unknown>;
-  const history = base.history as Record<string, Record<string, unknown>>;
-  const stripNewWindowFields = (win: Record<string, unknown>) => {
-    const {
-      latest_bucket_id: _id,
-      aggregate_net_rx_bytes_per_sec: _arx,
-      aggregate_net_tx_bytes_per_sec: _atx,
-      ...rest
-    } = win;
-    return {
-      ...rest,
-      net_rx_bytes_per_sec: enpRxSeries,
-      net_tx_bytes_per_sec: enpTxSeries,
-    };
-  };
-
-  return {
-    ...base,
-    cpu: options.singleCardLayout ? { ...cpu, per_core_usage_percent: [] } : cpu,
-    ...(options.singleCardLayout ? { storage: null } : {}),
-    network: {
-      active_interface: "enp4s0",
-      rx_bytes_per_sec: enpRx,
-      tx_bytes_per_sec: enpTx,
-      session_rx_bytes: Math.round(1.2 * GiB),
-      session_tx_bytes: 180 * MiB,
-      ...(options.legacyDaemon
-        ? {}
-        : {
-            aggregate: {
-              active_interface_count: 2,
-              active_interfaces: ["enp4s0", "wlan0"],
-              rx_bytes_per_sec: aggRx,
-              tx_bytes_per_sec: aggTx,
-              session_rx_bytes: Math.round(2.0 * GiB),
-              session_tx_bytes: 280 * MiB,
-            },
-          }),
-      interfaces: [
-        {
-          name: "enp4s0",
-          up: true,
-          rx_bytes_per_sec: enpRx,
-          tx_bytes_per_sec: enpTx,
-          session_rx_bytes: Math.round(1.2 * GiB),
-          session_tx_bytes: 180 * MiB,
-        },
-        {
-          name: "wlan0",
-          up: true,
-          rx_bytes_per_sec: wlanRx,
-          tx_bytes_per_sec: wlanTx,
-          session_rx_bytes: Math.round(0.8 * GiB),
-          session_tx_bytes: 100 * MiB,
-        },
-      ],
-    },
-    history: options.legacyDaemon
-      ? {
-          window_60s: stripNewWindowFields(history.window_60s!),
-          window_5m: stripNewWindowFields(history.window_5m!),
-          window_15m: stripNewWindowFields(history.window_15m!),
-        }
-      : {
-          window_60s: {
-            ...history.window_60s!,
-            net_rx_bytes_per_sec: enpRxSeries,
-            net_tx_bytes_per_sec: enpTxSeries,
-            aggregate_net_rx_bytes_per_sec: aggRxSeries,
-            aggregate_net_tx_bytes_per_sec: aggTxSeries,
-          },
-          window_5m: history.window_5m!,
-          window_15m: history.window_15m!,
-        },
-  };
-}
-
-export function makeSampleSettingsSnapshot() {
-  return {
-    general: { offline_mode: false, log_level: "info" },
-    bar: DEFAULT_FIXTURE_BAR_SETTINGS,
-    theme: {
-      mode: "dark",
-      variant: "tonal",
-      seed_color: null,
-      backend: "builtin",
-      gtk_linking: false,
-      backdrop_blur: false,
-    },
-    ime: { mode: "indicator_only", candidate_layout: "auto", switch_osd: true },
-    polkit: { enabled: true },
-    wallpaper: { directories: [], fit: "cover", sync_theme: true, slideshow_seconds: 300 },
-    clipboard: { persist_history: true, max_entries: 100 },
-    notifications: { persist_history: true, max_entries: 100 },
-    pre_action_fade_seconds: 0,
-    configured_plugins: [],
   };
 }
 
@@ -510,16 +830,7 @@ function defaultTopicSnapshots(): Record<ShellTopic, unknown> {
   return {
     theme: makeSampleThemeSnapshot(),
     settings: makeSampleSettingsSnapshot(),
-    wallpaper: {
-      available: false,
-      fit: "cover",
-      sync_theme: true,
-      slideshow_seconds: 300,
-      catalog_count: 0,
-      current: null,
-      per_output: {},
-      last_error: null,
-    },
+    wallpaper: makeWallpaperTopic(null, 0, { available: false }),
     "wayland.outputs": { capability: "disconnected", outputs: [] },
     "wayland.workspaces": { capability: "disconnected", groups: [], workspaces: [] },
     "wayland.windows": { capability: "disconnected", windows: [] },
@@ -532,26 +843,13 @@ function defaultTopicSnapshots(): Record<ShellTopic, unknown> {
       cover: null,
     },
     "desktop.tray": { available: false, items: [] },
-    "desktop.notifications": {
-      available: false,
-      dnd: false,
-      locked: "unlocked",
-      persistence: { mode: "encrypted" },
-      history_count: 0,
-      popups: [],
-      history: [],
-    },
-    "desktop.ime": {
+    "desktop.notifications": makeNotificationsTopic([], [], { available: false }),
+    "desktop.ime": makeImeTopic({
       mode: "disabled",
       candidate_layout: "auto",
-      switch_osd: false,
       available: false,
       enabled: false,
-      active_im: null,
-      properties: [],
-      group_ims: [],
-      exec_menu: null,
-    },
+    }),
     "desktop.ime.panel": {
       visible: false,
       aux: "",
@@ -582,19 +880,11 @@ function defaultTopicSnapshots(): Record<ShellTopic, unknown> {
       camera: { state: "unknown" },
       screencast: { state: "unknown" },
     },
-    "system.network": {
+    "system.network": makeNetworkTopic({
       available: false,
       connectivity: "unknown",
-      wifi: {
-        enabled: false,
-        hardware_enabled: false,
-        scanning: false,
-        devices: [],
-        profiles: [],
-      },
-      ethernet: [],
-      vpn: [],
-    },
+      wifi: { enabled: false, hardware_enabled: false, scanning: false, devices: [], profiles: [] },
+    }),
     "system.bluetooth": { available: false, adapters: [], devices: [] },
     "system.power": {
       available: false,
@@ -602,102 +892,45 @@ function defaultTopicSnapshots(): Record<ShellTopic, unknown> {
       battery: null,
       profiles: { available: false, active_profile: null, profiles: [] },
     },
-    clipboard: {
-      persistence: { mode: "encrypted" },
-      transport: { status: "ready" },
-      locked: "unlocked",
-      entry_count: 0,
-      entries: [],
-    },
+    clipboard: makeClipboardTopic(),
     "system.brightness": {
       available: true,
       devices: [
-        {
-          device: "intel_backlight",
-          brightness: 760,
-          max_brightness: 1000,
-          controllable: true,
-        },
+        { device: "intel_backlight", brightness: 760, max_brightness: 1000, controllable: true },
       ],
     },
     "system.telemetry": {
-      cpu_usage_percent: 18.0,
-      memory: {
-        total_bytes: 34359738368,
-        available_bytes: 22119081984,
-        used_bytes: 12240656384,
-      },
+      cpu_usage_percent: 18,
+      memory: { total_bytes: 34359738368, available_bytes: 22119081984, used_bytes: 12240656384 },
       temperatures: [{ zone: 0, kind: "x86_pkg_temp", temperature_millicelsius: 46000 }],
     },
     "system.user": { uid: 1000, username: "hewel", display_name: "hewel", avatar: null },
-    "session.idle": {
-      caffeine: false,
-      media_playing: false,
-      active_inhibitors: [],
-      warning: null,
-      rules: [],
-      service_status: { status: "running" },
-    },
-    "session.lock": {
-      phase: "unlocked",
-      lock_id: null,
-      sleep_hold: false,
-      host_connected: true,
-      ui_session_generation: 1,
-      last_error: null,
-    },
-    "session.polkit": {
-      enabled: true,
-      registered: true,
-      locked_suppressed: false,
-      last_error: null,
-      active: null,
-    },
+    "session.idle": makeIdleTopic(),
+    "session.lock": makeLockTopic("unlocked", null),
+    "session.polkit": makePolkitTopic(null),
   };
 }
 
-function message(atMs: number, value: unknown) {
-  return { kind: "message", atMs, text: JSON.stringify(value) };
-}
-
-function topicSubscribeRequest(topic: string, id: number) {
-  return JSON.stringify({
-    jsonrpc: "2.0",
-    id,
-    method: "topic.subscribe",
-    params: { topic },
+const msg = (atMs: number, value: unknown) => ({
+  kind: "message",
+  atMs,
+  text: JSON.stringify(value),
+});
+const rpcReq = (id: number, method: string, params: Record<string, unknown>) =>
+  JSON.stringify({ jsonrpc: "2.0", id, method, params });
+const cmdReq = (c: FixtureCommandExpectation, id: number) =>
+  rpcReq(id, "command.invoke", {
+    name: c.name,
+    args: c.args ?? [],
+    ...(c.payload === undefined ? {} : { payload: c.payload }),
   });
-}
-
-function commandRequest(command: FixtureCommandExpectation, id: number) {
-  return JSON.stringify({
-    jsonrpc: "2.0",
-    id,
-    method: "command.invoke",
-    params: {
-      name: command.name,
-      args: command.args ?? [],
-      ...(command.payload === undefined ? {} : { payload: command.payload }),
-    },
-  });
-}
-
-function commandReply(command: FixtureCommandExpectation, id: number) {
-  return message(command.atMs, {
-    jsonrpc: "2.0",
-    id,
-    result: command.result === undefined ? {} : command.result,
-  });
-}
-
-function sortEvents<T extends Record<string, unknown>>(events: readonly T[]): T[] {
-  return events
+const cmdReply = (c: FixtureCommandExpectation, id: number) =>
+  msg(c.atMs, { jsonrpc: "2.0", id, result: c.result ?? {} });
+const sortEvents = <T extends Record<string, unknown>>(events: readonly T[]): T[] =>
+  events
     .map((event, index) => ({ event, index }))
     .sort((a, b) => Number(a.event.atMs) - Number(b.event.atMs) || a.index - b.index)
     .map(({ event }) => event);
-}
-
-export const INITIAL_SNAPSHOT_AT_MS = 20;
 
 export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {}) {
   const waylandDisplay = options.waylandDisplay ?? "wayland-1";
@@ -705,8 +938,8 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
   const homeDir = "/zgui-preview-only/home";
   const initialTopics = defaultTopicSnapshots();
   const commands = options.commands ?? [];
-  const publicCommands = commands.filter((command) => (command.socket ?? "public") === "public");
-  const hostCommands = commands.filter((command) => command.socket === "host");
+  const publicCommands = commands.filter((c) => (c.socket ?? "public") === "public");
+  const hostCommands = commands.filter((c) => c.socket === "host");
   const expectHostRegister = options.expectHostRegister !== false;
   const hostRegisterCommand: FixtureCommandExpectation = {
     name: "host.session-register",
@@ -714,21 +947,16 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
     payload: { ui_session_generation: 1 },
     atMs: options.hostRegisterAtMs ?? 2,
   };
+  const publicCommandIds = publicCommands.map((c, i) => c.id ?? SHELL_TOPIC_ORDER.length + 2 + i);
+  const hostCommandIds = hostCommands.map((c, i) => c.id ?? (expectHostRegister ? 3 : 2) + i);
 
-  const publicCommandIds = publicCommands.map((command, index) => command.id ?? 17 + index);
-  const hostCommandIds = hostCommands.map(
-    (command, index) => command.id ?? (expectHostRegister ? 3 : 2) + index,
-  );
-
-  // Deliver initial topic snapshots at 20ms (past the first 60Hz 16.67ms refresh interval) so
-  // initial bar layout reconfigurations (e.g. docked/vertical) paired with native node blurRegion
-  // updates do not collide with zgui-host's resize-pacing decline loop on FrameObserver.
+  // Deliver initial snapshots at 20ms (past the first 60Hz frame) to avoid resize-pacing decline.
   const snapshotEvents = SHELL_TOPIC_ORDER.map((topic, index) => {
     const data =
       options.initialTopics && Object.hasOwn(options.initialTopics, topic)
         ? options.initialTopics[topic]
         : initialTopics[topic];
-    return message(options.initialTopicAtMs?.[topic] ?? INITIAL_SNAPSHOT_AT_MS, {
+    return msg(options.initialTopicAtMs?.[topic] ?? INITIAL_SNAPSHOT_AT_MS, {
       jsonrpc: "2.0",
       id: index + 2,
       result: {
@@ -742,130 +970,71 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
   });
 
   const extraSubs = options.publicTopicSubscriptions ?? [];
-  const updateEvents = (options.topicUpdates ?? []).map((update) => {
-    const knownIndex = SHELL_TOPIC_ORDER.indexOf(update.topic as ShellTopic);
-    const topicInstanceId = knownIndex >= 0 ? knownIndex + 1 : SHELL_TOPIC_ORDER.length + 1;
-    return message(update.atMs, {
+  const extraUnsubs = options.publicTopicUnsubscribes ?? [];
+  const updateEvents = (options.topicUpdates ?? []).map((u) => {
+    const knownIndex = SHELL_TOPIC_ORDER.indexOf(u.topic as ShellTopic);
+    return msg(u.atMs, {
       jsonrpc: "2.0",
       method: "topic.update",
       params: {
         daemon_instance_id: DAEMON_INSTANCE_ID,
-        topic_instance_id: topicInstanceId,
-        topic: update.topic,
-        revision: update.revision,
-        source_baseline: update.sourceBaseline ?? false,
-        data: update.data,
+        topic_instance_id:
+          u.topicInstanceId ?? (knownIndex >= 0 ? knownIndex + 1 : SHELL_TOPIC_ORDER.length + 1),
+        topic: u.topic,
+        revision: u.revision,
+        source_baseline: u.sourceBaseline ?? false,
+        data: u.data,
       },
     });
   });
 
-  const extraSubEvents = extraSubs.map((sub) =>
-    message(sub.atMs, {
-      jsonrpc: "2.0",
-      id: sub.id,
-      result: {
-        daemon_instance_id: DAEMON_INSTANCE_ID,
-        topic_instance_id: sub.topicInstanceId ?? SHELL_TOPIC_ORDER.length + 1,
-        topic: sub.topic,
-        revision: sub.revision ?? 1,
-        data: sub.data,
-      },
-    }),
-  );
-
   const orderedPublicExtraSends = [
-    ...extraSubs.map((sub, order) => ({
-      id: sub.id,
+    ...extraSubs.map((s, order) => ({
+      id: s.id,
       order,
-      line: topicSubscribeRequest(sub.topic, sub.id),
+      line: rpcReq(s.id, "topic.subscribe", { topic: s.topic }),
     })),
-    ...publicCommands.map((command, index) => ({
-      id: publicCommandIds[index]!,
-      order: extraSubs.length + index,
-      line: commandRequest(command, publicCommandIds[index]!),
+    ...extraUnsubs.map((u, order) => ({
+      id: u.id,
+      order: extraSubs.length + order,
+      line: rpcReq(u.id, "topic.unsubscribe", { topic: u.topic }),
+    })),
+    ...publicCommands.map((c, i) => ({
+      id: publicCommandIds[i]!,
+      order: extraSubs.length + extraUnsubs.length + i,
+      line: cmdReq(c, publicCommandIds[i]!),
     })),
   ]
     .sort((a, b) => a.id - b.id || a.order - b.order)
-    .map((entry) => entry.line);
+    .map((e) => e.line);
 
-  const publicCommandEvents = publicCommands.map((command, index) =>
-    commandReply(command, publicCommandIds[index]!),
-  );
-  const hostCommandEvents = hostCommands.map((command, index) =>
-    commandReply(command, hostCommandIds[index]!),
-  );
-
-  const publicSocket = {
-    path: `${xdgRuntimeDir}/z-shell/bus-${waylandDisplay}.sock`,
+  const makeSocket = (
+    name: string,
+    client_name: string,
+    client_id: number,
+    role: string,
+    send: readonly string[],
+    events: readonly Record<string, unknown>[],
+  ) => ({
+    path: `${xdgRuntimeDir}/z-shell/${name}-${waylandDisplay}.sock`,
     framing: "line",
-    send: [
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "bus.hello",
-        params: { protocol_version: 1, client_name: "z-shell-ui" },
-      }),
-      ...SHELL_TOPIC_ORDER.map((topic, index) => topicSubscribeRequest(topic, index + 2)),
-      ...orderedPublicExtraSends,
-      ...(options.extraPublicSends ?? []),
-    ],
+    send: [rpcReq(1, "bus.hello", { protocol_version: 1, client_name }), ...send],
     events: [
-      message(1, {
+      msg(1, {
         jsonrpc: "2.0",
         id: 1,
         result: {
           protocol_version: 1,
           daemon_version: "0.1.0-preview",
           daemon_instance_id: DAEMON_INSTANCE_ID,
-          client_id: 1,
-          role: "public",
+          client_id,
+          role,
           media_dir: `${xdgRuntimeDir}/z-shell/media`,
         },
       }),
-      ...sortEvents([
-        ...snapshotEvents,
-        ...extraSubEvents,
-        ...updateEvents,
-        ...publicCommandEvents,
-        ...(options.extraPublicEvents ?? []),
-      ]),
+      ...sortEvents(events),
     ],
-  };
-
-  const hostSocket = {
-    path: `${xdgRuntimeDir}/z-shell/host-${waylandDisplay}.sock`,
-    framing: "line",
-    send: [
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "bus.hello",
-        params: { protocol_version: 1, client_name: "z-shell-host" },
-      }),
-      ...(expectHostRegister ? [commandRequest(hostRegisterCommand, 2)] : []),
-      ...hostCommands.map((command, index) => commandRequest(command, hostCommandIds[index]!)),
-      ...(options.extraHostSends ?? []),
-    ],
-    events: [
-      message(1, {
-        jsonrpc: "2.0",
-        id: 1,
-        result: {
-          protocol_version: 1,
-          daemon_version: "0.1.0-preview",
-          daemon_instance_id: DAEMON_INSTANCE_ID,
-          client_id: 2,
-          role: "privileged_host",
-          media_dir: `${xdgRuntimeDir}/z-shell/media`,
-        },
-      }),
-      ...sortEvents([
-        ...(expectHostRegister ? [commandReply(hostRegisterCommand, 2)] : []),
-        ...hostCommandEvents,
-        ...(options.extraHostEvents ?? []),
-      ]),
-    ],
-  };
+  });
 
   return {
     schemaVersion: 1,
@@ -878,7 +1047,55 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
       namedSockets: { niri: "/zgui-preview-only/niri.sock" },
     },
     services: {
-      sockets: [publicSocket, hostSocket],
+      sockets: [
+        makeSocket(
+          "bus",
+          "z-shell-ui",
+          1,
+          "public",
+          [
+            ...SHELL_TOPIC_ORDER.map((topic, i) => rpcReq(i + 2, "topic.subscribe", { topic })),
+            ...orderedPublicExtraSends,
+            ...(options.extraPublicSends ?? []),
+          ],
+          [
+            ...snapshotEvents,
+            ...extraSubs.map((s) =>
+              msg(s.atMs, {
+                jsonrpc: "2.0",
+                id: s.id,
+                result: {
+                  daemon_instance_id: DAEMON_INSTANCE_ID,
+                  topic_instance_id: s.topicInstanceId ?? SHELL_TOPIC_ORDER.length + 1,
+                  topic: s.topic,
+                  revision: s.revision ?? 1,
+                  data: s.data,
+                },
+              }),
+            ),
+            ...extraUnsubs.map((u) => msg(u.atMs, { jsonrpc: "2.0", id: u.id, result: {} })),
+            ...updateEvents,
+            ...publicCommands.map((c, i) => cmdReply(c, publicCommandIds[i]!)),
+            ...(options.extraPublicEvents ?? []),
+          ],
+        ),
+        makeSocket(
+          "host",
+          "z-shell-host",
+          2,
+          "privileged_host",
+          [
+            ...(expectHostRegister ? [cmdReq(hostRegisterCommand, 2)] : []),
+            ...hostCommands.map((c, i) => cmdReq(c, hostCommandIds[i]!)),
+            ...(options.extraHostSends ?? []),
+          ],
+          [
+            ...(expectHostRegister ? [cmdReply(hostRegisterCommand, 2)] : []),
+            ...hostCommands.map((c, i) => cmdReply(c, hostCommandIds[i]!)),
+            ...(options.extraHostEvents ?? []),
+          ],
+        ),
+      ],
       control: {},
       ...(options.sessionLock === undefined ? {} : { sessionLock: options.sessionLock }),
       ...(options.images === undefined ? {} : { images: options.images }),
@@ -887,15 +1104,38 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
   };
 }
 
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
+export function writePreviewScenario(
+  workspace: string,
+  id: string,
+  fixtureOptions: ShellPreviewFixtureOptions,
+  steps: readonly Record<string, unknown>[],
+  options: {
+    readonly requiredCapabilities?: readonly string[];
+    readonly fixtureName?: string;
+    readonly scenarioName?: string;
+    readonly mutateFixture?: (fixture: ReturnType<typeof buildShellPreviewFixture>) => void;
+  } = {},
+): { readonly fixture: string; readonly scenario: string } {
+  const fixture = join(workspace, options.fixtureName ?? "fixture.json");
+  const scenario = join(workspace, options.scenarioName ?? "scenario.json");
+  const fixtureValue = buildShellPreviewFixture({ id, ...fixtureOptions });
+  options.mutateFixture?.(fixtureValue);
+  writeFileSync(fixture, JSON.stringify(fixtureValue));
+  writeFileSync(
+    scenario,
+    JSON.stringify({
+      schemaVersion: 1,
+      id,
+      requiredCapabilities: options.requiredCapabilities ?? [
+        "pixels",
+        "capture.transparent",
+        "surface.multiple",
+        "virtual-time",
+      ],
+      steps,
+    }),
+  );
+  return { fixture, scenario };
 }
 
 function pngChunk(type: string, data: Buffer): Buffer {
@@ -903,7 +1143,12 @@ function pngChunk(type: string, data: Buffer): Buffer {
   chunk.writeUInt32BE(data.length, 0);
   chunk.write(type, 4, 4, "ascii");
   data.copy(chunk, 8);
-  chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + data.length)), 8 + data.length);
+  let crc = 0xffffffff;
+  for (const byte of chunk.subarray(4, 8 + data.length)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xedb88320 : 0);
+  }
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + data.length);
   return chunk;
 }
 
@@ -922,10 +1167,8 @@ export function makeSolidPngBytes(
   const rowBytes = 1 + width * 4;
   const pixels = Buffer.alloc(rowBytes * height);
   for (let y = 0; y < height; y++) {
-    const rowStart = y * rowBytes;
-    pixels[rowStart] = 0;
     for (let x = 0; x < width; x++) {
-      const idx = rowStart + 1 + x * 4;
+      const idx = y * rowBytes + 1 + x * 4;
       pixels[idx] = r;
       pixels[idx + 1] = g;
       pixels[idx + 2] = b;
@@ -942,52 +1185,43 @@ export function makeSolidPngBytes(
   );
 }
 
-export function makeTinyPngBytes(r: number, g: number, b: number): number[] {
-  return makeSolidPngBytes(1, 1, r, g, b);
-}
+export const makeTinyPngBytes = (r: number, g: number, b: number): number[] =>
+  makeSolidPngBytes(1, 1, r, g, b);
 
-export function makeSamplePluginsTopicSnapshot(overrides: Record<string, unknown> = {}) {
-  return {
-    desired_revision: 3,
-    applied_desired_revision: null,
-    runtime_overlay_supported: false,
-    offline_mode: false,
-    plugins: [
-      {
-        id: "acme/weather",
-        name: "Weather Strip",
-        version: "1.2.0",
-        plugin_api: 1,
-        shared_runtime_abi: "z-shell-plugin-v1",
-        source_identity: "https://plugins.z-shell.dev/catalog-v1.json",
-        catalog_source_id: "official",
-        content_digest: "sha256:aaa111bbb222",
-        enabled: true,
-        revoked: false,
-        migration_reapproval_required: false,
-        approved: true,
-        runtime_state: "unknown",
-      },
-    ],
-    sources: [
-      {
-        id: "official",
-        name: "Official Registry",
-        kind: "https_json",
-        url: "https://plugins.z-shell.dev/catalog-v1.json",
-        enabled: true,
-        priority: 100,
-        has_local_seed: false,
-        cached: true,
-      },
-    ],
-    counts: {
-      total: 1,
-      enabled: 1,
-      approved: 1,
-      pending_approval: 0,
-      revoked: 0,
+export const makeSamplePluginsTopicSnapshot = (overrides: Record<string, unknown> = {}) => ({
+  desired_revision: 3,
+  applied_desired_revision: null,
+  runtime_overlay_supported: false,
+  offline_mode: false,
+  plugins: [
+    {
+      id: "acme/weather",
+      name: "Weather Strip",
+      version: "1.2.0",
+      plugin_api: 1,
+      shared_runtime_abi: "z-shell-plugin-v1",
+      source_identity: "https://plugins.z-shell.dev/catalog-v1.json",
+      catalog_source_id: "official",
+      content_digest: "sha256:aaa111bbb222",
+      enabled: true,
+      revoked: false,
+      migration_reapproval_required: false,
+      approved: true,
+      runtime_state: "unknown",
     },
-    ...overrides,
-  };
-}
+  ],
+  sources: [
+    {
+      id: "official",
+      name: "Official Registry",
+      kind: "https_json",
+      url: "https://plugins.z-shell.dev/catalog-v1.json",
+      enabled: true,
+      priority: 100,
+      has_local_seed: false,
+      cached: true,
+    },
+  ],
+  counts: { total: 1, enabled: 1, approved: 1, pending_approval: 0, revoked: 0 },
+  ...overrides,
+});
