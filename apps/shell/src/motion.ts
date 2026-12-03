@@ -166,7 +166,7 @@ export function panelMotionStyle(
 }
 
 /**
- * Two-layer shell/content micro-parallax (docs/design/motion.md §5.9):
+ * Two-layer shell and content micro-parallax (DESIGN.md):
  * inner content settles ~20-30ms behind the outer shell unfold with a subtle 4px glide.
  */
 export function popoverContentMotionStyle(

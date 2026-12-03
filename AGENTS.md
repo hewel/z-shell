@@ -1,29 +1,40 @@
-## Agent skills
+# Agent instructions
 
-### Issue tracker
+Use these documents as the source of truth when you read, edit, or review `z-shell`.
 
-Issues and specs are tracked in GitHub Issues (`hewel/z-shell`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+## Specifications and conventions
 
-### Triage labels
+- [Architecture and bus specification](docs/specs/architecture.md): daemon boundaries, dual-socket trust model, NDJSON wire protocol, 30 core topics, and TypeScript toolchain.
+- [Config and state specification](docs/specs/config-and-state.md): `settings.toml`, `state.toml`, encrypted histories, and boot-scoped Keep awake leases.
+- [Desktop and session specification](docs/specs/desktop-and-session.md): Wayland, hardware, desktop domains, theme, wallpaper, session lock, idle, PAM, and Polkit.
+- [Plugin specification](docs/specs/plugins.md): `plugin.toml`, SHA-256 content digest, `registry.json` v2, catalogs, build-time composition, KDL service, and first-party plugins.
+- [UI design specification](DESIGN.md): color tokens, layout, elevation, shapes, components, motion, and Wayland chrome.
+- [Development guide](docs/guides/development.md): `zgui-host` setup, headless previews, visual comparison, and QuickJS constraints.
+- [Coding standards](CODING_STANDARDS.md): judgement-call review rules. Mechanical checks run under `bun run lint`, `bun run typecheck`, and `cargo clippy`.
+- [Glossary](GLOSSARY.md): canonical domain terms. Use these exact names in code, tests, and issues.
 
-Default five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+## Issue tracker and triage labels
 
-### Domain docs
+Track issues in `hewel/z-shell` with the `gh` CLI. Check the target repo with `gh repo view --json nameWithOwner` before creating an issue.
 
-Single-context layout (`GLOSSARY.md` and `docs/adr/` at repo root). See `docs/agents/domain.md`.
+Use these five triage labels:
 
-### UI runtime & `zgui-js`
+- `needs-triage`: maintainer needs to evaluate the issue.
+- `needs-info`: waiting on reporter details.
+- `ready-for-agent`: specified and ready for autonomous implementation.
+- `ready-for-human`: requires human implementation.
+- `wontfix`: closed without action.
 
-When editing `apps/shell/`, `plugins/*/src/`, design lints, or running local Wayland/headless previews, see `docs/agents/ui-runtime.md` and `DESIGN.md`.
+## Effect TypeScript rules
 
-### Coding standards
+Non-UI service orchestration layers use Effect v4 (`packages/sdk`, `packages/plugin-api`, `apps/shell/src/store.ts`, `apps/shell/src/plugins/services.ts`, and `plugins/*/src/`).
 
-Judgement-call review rules live in `CODING_STANDARDS.md` (mechanical rules are enforced by `bun run lint` and `bun run typecheck`).
+1. Read `node_modules/effect/AGENTS.md` completely before writing Effect code, and follow the links inside it when required.
+2. Search `node_modules/effect/src` directly when an Effect API is not covered by the guide.
+3. Run `bun run lint` and `bun run typecheck` to invoke `@effect/tsgo` over `oxlint` and `tsrs`.
 
-## Learning more about Effect
+## Verification commands
 
-This repository uses the Effect TypeScript library in non-UI service orchestration layers (see `docs/adr/0010-effect-service-layer-and-tsgo-toolchain.md`).
-
-Before writing any Effect code, first read `node_modules/effect/AGENTS.md` **completely**, and follow the links in the file when required.
-
-If you need to learn more about particular Effect APIs and concepts that the guide doesn't cover, search through the source code in `node_modules/effect/src`.
+- Run `cargo build --bins` after editing any crate under `crates/` before running targeted `bun test` commands that spawn `z-shelld` or `z-shell`.
+- Run `bun run test:ui` while iterating on `apps/shell/` or `plugins/*/src/`.
+- Run `bun run check` before handing off changes.

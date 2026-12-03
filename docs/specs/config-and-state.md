@@ -1,0 +1,137 @@
+# Config and state specification
+
+`z-shell` separates configuration and runtime data into three tiers (`crates/z-shell-config`):
+
+1. **User settings (`$XDG_CONFIG_HOME/z-shell/settings.toml`):** Human-editable declarative configuration. Reloaded on explicit `settings.reload` or updated via host-only `settings.patch` and `settings.patch-plugin`. There is no filesystem watcher on `settings.toml`.
+2. **Durable state (`$XDG_STATE_HOME/z-shell/state.toml` and encrypted `.enc` snapshots):** Shell-owned state preserved across daemon restarts. Serialized through one writer using `0600` unique temp files, `fsync` on file and parent directory, and cross-display `flock` (`state.lock`). In-memory state and topic revisions never mutate before disk commit succeeds.
+3. **Live state:** Ephemeral process-local observations and connection-scoped leases kept in memory only. Connected clients, external or indefinite inhibitors, live notification lifetimes, sleep hold, and pending unlock approvals never serialize to disk.
+
+## User settings (`settings.toml`)
+
+All tables enforce `deny_unknown_fields`. On invalid TOML or failed validation, `settings.reload` keeps the last valid committed configuration and emits no update. `settings.patch` edits TOML losslessly with `toml_edit` to preserve user comments and rejects direct writes to `[plugin_settings]`.
+
+The public `settings` topic redacts plugin settings and exposes only `configured_plugins`. Host-only `settings.get-plugin` and `settings.patch-plugin` read and write `[plugin_settings."<author/plugin>"]`.
+
+### Default schema reference
+
+```toml
+[general]
+offline_mode = false
+log_level = "info"					# "error" | "warn" | "info" | "debug" | "trace"
+
+[bar]
+position = "top"					# "top" | "left" | "right"
+style = "docked"					# "docked" | "floating"
+gaps = 14							# 0..=64
+launcher_enabled = true
+dock_enabled = true
+clock_24h = true
+clock_seconds = false
+workspace_numbers = true
+# edge_overrides = { top = 0, right = 0, bottom = 0, left = 0 }	# each 0..=512
+
+[bar.plugins]
+left = []							# EntryId string or { entry, instance, output?, settings? }
+center = []
+right = []
+hidden = []
+
+[bar.tray]							# omitted when default for rollback safety
+default_action = "show"				# "show" | "collapse"
+rules = {}							# up to 256 per-app rules ("show" | "collapse" | "hide")
+
+[theme]
+mode = "dark"						# "dark" | "light" | "auto"
+variant = "tonal"					# "tonal" | "vibrant" | "expressive" | "fidelity" | "neutral" | "mono"
+# seed_color = "#1976d2"			# optional #rrggbb override
+backend = "builtin"					# "builtin" | "matugen"
+motion_scheme = "standard"			# "standard" | "expressive" | "reduced"
+backdrop_blur = false
+gtk_linking = false
+
+[ime]
+mode = "indicator_only"				# "indicator_only" | "kimpanel" | "disabled"
+candidate_layout = "auto"			# "auto" | "horizontal" | "vertical"
+switch_osd = true
+
+[polkit]
+enabled = true
+
+[wallpaper]
+directories = ["~/Pictures/wallpapers"]	# max 32 directories
+fit = "cover"						# "cover" | "contain" | "fill" | "center"
+sync_theme = true
+slideshow_seconds = 0				# 0 disables; 1..=86400 rotates global wallpaper
+
+[clipboard]							# omitted when default
+persist_history = true
+max_entries = 100					# 1..=500
+
+[notifications]						# omitted when default
+persist_history = true
+max_entries = 100					# 1..=500
+output = "active"					# "active" or connector name such as "DP-1"
+show_over_fullscreen = "none"		# "none" | "critical" | "all"
+position = "clock"					# "clock" | "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right"
+
+[idle]
+pre_action_fade_seconds = 2			# 0..=60
+# fallback_locker = ["swaylock"]	# optional argv when no zgui-host is connected
+# rules omitted => built-in disabled presets (lock 600s, screen_off 660s / 60s locked, suspend 900s)
+# rules = []    => explicitly empty list retained across restarts
+
+# [[plugins.sources]]				# optional static catalog sources
+# id = "community"
+# name = "Community"
+# kind = "https_json"				# "https_json" | "git_json" | "local_file"
+# url = "https://example.invalid/catalog-v1.json"
+# enabled = true
+# priority = 100
+
+# [plugin_settings."z-shell/example"]
+# refresh_seconds = 300
+```
+
+### Special serialization and settings rules
+
+- **Omitted defaults:** `[bar.tray]`, `[clipboard]`, and `[notifications]` are omitted when all of their fields equal defaults so older binaries can read the file cleanly.
+- **Idle rules single source of truth:** `[idle].rules` distinguishes omitted `None` (built-in disabled presets) from explicit `Some([])` (`rules = []`). Up to 64 rules are allowed. Valid actions are `lock`, `screen_off`, `suspend`, `lock_and_suspend`, and `custom_command` with an explicit argv list.
+- **Per-instance bar plugin settings:** `[bar.plugins]` entries accept either a shorthand `EntryId` string or an inline object `{ entry, instance, output?, settings? }`. `settings.patch` preserves private per-instance `settings` when moving or reordering widgets across zones, and the public `settings` topic redacts per-instance `settings`.
+- **Retired Niri key compatibility:** When resolving settings for `z-shell/niri`, `enable_chrome_blur` is dropped once with a warning rather than failing strict validation or enabling `disable_chrome_xray`. All other undeclared plugin keys fail validation.
+
+## Durable state (`state.toml`)
+
+`$XDG_STATE_HOME/z-shell/state.toml` stores shell-owned state under `state.lock`:
+
+- `pinned_apps`: Ordered list of pinned `.desktop` IDs for `DockSurface` and `LauncherOverlay`.
+- `last_wallpaper` and `output_wallpapers`: Global and per-output wallpaper paths and fit overrides.
+- `dnd_enabled`: Do Not Disturb flag synchronized with `desktop.notifications`.
+- `keep_awake_preset`: Remembered Keep awake duration (`{ mode = "timed", seconds }` or `{ mode = "indefinite" }`).
+- `keep_awake_lease`: Optional `{ boot_id, expires_at_ms }` record written only for timed Keep awake activations.
+- `tables`: Owner-scoped TOML tables read and written through host-only `state.get-table` and `state.set-table`. The public `state` topic exposes only `table_keys`.
+
+### Boot-scoped Keep awake leases
+
+Timed Keep awake leases bind to `/proc/sys/kernel/random/boot_id`.
+
+- Restarting `z-shelld` (for example during `./install.sh`) within the same OS boot before `expires_at_ms` resumes the remaining countdown.
+- Rebooting the machine, passing `expires_at_ms`, or using an indefinite (`Forever`) lease starts `Off` on the next boot so a forgotten toggle never blocks sleep permanently.
+- External D-Bus `org.freedesktop.ScreenSaver` cookies, MPRIS playback, and bus plugin inhibitors stay in memory as live state.
+
+## Encrypted domain histories
+
+Sensitive histories persist as atomic ChaCha20-Poly1305 encrypted snapshots backed by Secret Service (`application = "z-shell"`):
+
+| Domain | Snapshot path | Secret Service `purpose` | AEAD header |
+| :--- | :--- | :--- | :--- |
+| Clipboard | `$XDG_STATE_HOME/z-shell/clipboard/history.enc` | `clipboard-history-v1` | `ZSCLIP01` |
+| Notifications | `$XDG_STATE_HOME/z-shell/notifications/history.enc` | `notification-history-v1` | `ZSNOTIF1` |
+
+Persistence and redaction invariants:
+
+- **No plaintext fallback:** When Secret Service is locked or unavailable, both services run in memory without creating `0600` plaintext files.
+- **Evidence preservation on tamper or missing key:** Authentication failure or a missing key for an existing `.enc` file degrades to memory-only without overwriting or rotating the file on disk.
+- **Immediate opt-out deletion:** Setting `persist_history = false` unlinks the `.enc` snapshot safely (refusing to follow symlinks) and switches the live service to memory-only.
+- **Async key acquisition:** `z-shelld` acquires keyring keys asynchronously on startup and reload so a slow or absent keyring never blocks socket binding.
+- **Read-only notification archival:** Restored notifications load as archived entries (`popup = false`, `actions = []`), preserving text and icon references while dropping ephemeral inline bitmap blobs. Session D-Bus disconnects archive open notifications in place instead of clearing history.
+- **Lock redaction:** While session lock or sleep hold is active, both `clipboard` and `desktop.notifications` redact history on the public bus channel and deny mutating public commands.

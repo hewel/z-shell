@@ -469,7 +469,7 @@ export interface M3SegmentedControlProps<T extends string = string> {
 }
 
 /**
- * Tonal Track Segmented Control (`docs/design/components.md §2.7`):
+ * Tonal Track Segmented Control (`DESIGN.md`):
  * recessed `10px` track + `fast.spatial` sliding `8px` `primary-container` pill backed by
  * headless `RadioGroupPrimitive` / `RadioItemPrimitive` roving tabindex navigation.
  */
@@ -583,7 +583,7 @@ export interface M3CollapsibleProps {
 }
 
 /**
- * Clip-Height Spring Expansion primitive (`docs/design/motion.md §5.9`):
+ * Clip-Height Spring Expansion primitive (`DESIGN.md`):
  * animates outer clip height `0 <-> measuredHeight` via `fastSpatial` with `createPresence` exit
  * retention, inner `-4px -> 0` glide + delayed opacity ramp, and zero displacement in `reduced` mode.
  */

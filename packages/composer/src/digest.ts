@@ -50,7 +50,7 @@ function walk(
   }
 }
 
-/** Computes the exact deterministic content digest from plugin-manifest-v1.md section 3. */
+/** Computes the exact deterministic content digest from docs/specs/plugins.md. */
 export function computeContentDigest(pluginRoot: string): string {
   const root = realpathSync(pluginRoot);
   if (!statSync(root).isDirectory())

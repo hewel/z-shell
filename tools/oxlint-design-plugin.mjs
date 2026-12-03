@@ -2583,7 +2583,7 @@ const rules = {
           context.report({
             node,
             message:
-              "M3 Motion Rule: never animate outline-width (docs/design/motion.md §5.8); fade focus ring color/opacity instead.",
+              "M3 Motion Rule: never animate outline-width (DESIGN.md); fade focus ring color/opacity instead.",
           });
         }
       };
@@ -2600,7 +2600,7 @@ const rules = {
               if (/\boutline-width\b/i.test(decl.value)) {
                 context.report({
                   node: mod.importNode,
-                  message: `${mod.basename} (${block.selectors.join(", ")}): M3 Motion Rule: never animate outline-width (docs/design/motion.md §5.8); fade focus ring color/opacity instead.`,
+                  message: `${mod.basename} (${block.selectors.join(", ")}): M3 Motion Rule: never animate outline-width (DESIGN.md); fade focus ring color/opacity instead.`,
                 });
               }
               if (decl.prop === "transition") {
@@ -2648,7 +2648,7 @@ const rules = {
               context.report({
                 node: node.value,
                 message:
-                  "M3 Motion Rule: never animate outline-width (docs/design/motion.md §5.8); fade focus ring color/opacity instead.",
+                  "M3 Motion Rule: never animate outline-width (DESIGN.md); fade focus ring color/opacity instead.",
               });
             }
           }
@@ -3401,7 +3401,7 @@ const rules = {
             context.report({
               node: call,
               message:
-                "Asymmetric Exit Rule (docs/design/motion.md §5.9): reserve dismissInstant() strictly for compositor-forced <PopupSurface onDismiss={...}> callbacks; programmatic, Esc, and toggle dismisses must play the fast asymmetric exit.",
+                "Asymmetric Exit Rule (DESIGN.md): reserve dismissInstant() strictly for compositor-forced <PopupSurface onDismiss={...}> callbacks; programmatic, Esc, and toggle dismisses must play the fast asymmetric exit.",
             });
           }
         },
