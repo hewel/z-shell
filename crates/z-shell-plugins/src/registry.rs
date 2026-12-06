@@ -512,7 +512,7 @@ impl PluginManager {
     ///
     /// # Errors
     ///
-    /// Returns [`PluginError`] on invalid manifest, `.qjsb` rejection, duplicate/conflicting ID,
+    /// Returns [`PluginError`] on invalid manifest, bytecode (`.qjsb`/`.v8bc`/`.zv8r`) rejection, duplicate/conflicting ID,
     /// or filesystem I/O failure.
     pub fn add_path(&self, root: impl AsRef<Path>) -> Result<PluginSummary, PluginError> {
         let _lock = self.lock()?;

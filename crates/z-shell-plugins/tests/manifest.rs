@@ -388,6 +388,16 @@ fn rejects_invalid_v2_manifests_qjsb_artifacts_and_deferred_external_process() {
             Some(("dist/entries/evil.qjsb", b"ZSQB".as_slice())),
         ),
         (
+            ".v8bc artifact",
+            v2(build, ""),
+            Some(("dist/entries/evil.v8bc", b"ZGV8".as_slice())),
+        ),
+        (
+            ".zv8r runtime cache artifact",
+            v2(build, ""),
+            Some(("dist/entries/evil.zv8r", b"ZGV8".as_slice())),
+        ),
+        (
             "tampered bundle",
             v2(build, ""),
             Some(("dist/entries/poller.mjs", b"tampered".as_slice())),

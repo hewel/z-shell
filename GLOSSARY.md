@@ -49,7 +49,7 @@ A short-lived reference (`MediaRef`) emitted by the shell daemon pointing either
 Avoid: image URL, data URI, image handle.
 
 **Host image handle**
-A session-scoped opaque `zgui-blob://<id>` reference owned by `zgui-host` after fetching and validating bytes from a daemon media token outside the QuickJS heap.
+A session-scoped opaque `zgui-blob://<id>` reference owned by `zgui-host` after fetching and validating bytes from a daemon media token outside the JS heap.
 Avoid: media token, blob URL.
 
 **Shell bundle**

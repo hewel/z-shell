@@ -1,6 +1,6 @@
 /**
  * Pure Material Design 3 analytical spring solver, token definitions, and single shared frame
- * scheduler. Zero Node/Bun/DOM/zgui dependencies so both QuickJS shell/plugins and unit tests
+ * scheduler. Zero Node/Bun/DOM/zgui dependencies so both embedded shell/plugins and unit tests
  * share one deterministic physics core.
  */
 

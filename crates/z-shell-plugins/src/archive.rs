@@ -13,7 +13,7 @@ use thiserror::Error;
 
 use super::bundle::{BundleError, materialize_bundle};
 use super::digest::{DigestError, content_digest, is_valid_sha256};
-use super::manifest::{Manifest, ManifestError};
+use super::manifest::{Manifest, ManifestError, is_forbidden_bytecode_path};
 use super::net;
 use super::registry::OfflinePolicy;
 
@@ -305,14 +305,10 @@ fn extract_tar<R: Read>(
                 reason: "empty regular file path",
             });
         }
-        if rel
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("qjsb"))
-        {
+        if is_forbidden_bytecode_path(&rel) {
             return Err(ArchiveError::UnsafeEntry {
                 path: rel.to_string_lossy().into_owned(),
-                reason: "bundled .qjsb bytecode files are forbidden",
+                reason: "bundled bytecode files (.qjsb/.v8bc/.zv8r) are forbidden",
             });
         }
 

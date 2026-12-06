@@ -9,7 +9,7 @@ Use these documents as the source of truth when you read, edit, or review `z-she
 - [Desktop and session specification](docs/specs/desktop-and-session.md): Wayland, hardware, desktop domains, theme, wallpaper, session lock, idle, PAM, and Polkit.
 - [Plugin specification](docs/specs/plugins.md): `plugin.toml`, SHA-256 content digest, `registry.json` v2, catalogs, build-time composition, KDL service, and first-party plugins.
 - [UI design specification](DESIGN.md): color tokens, layout, elevation, shapes, components, motion, and Wayland chrome.
-- [Development guide](docs/guides/development.md): `zgui-host` setup, headless previews, visual comparison, and QuickJS constraints.
+- [Development guide](docs/guides/development.md): `zgui-host` setup, headless previews, visual comparison, and embedded runtime constraints.
 - [Coding standards](CODING_STANDARDS.md): judgement-call review rules. Mechanical checks run under `bun run lint`, `bun run typecheck`, and `cargo clippy`.
 - [Glossary](GLOSSARY.md): canonical domain terms. Use these exact names in code, tests, and issues.
 

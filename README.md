@@ -240,7 +240,7 @@ Every contract for `z-shell` lives in these documents:
 - [Desktop and session specification](docs/specs/desktop-and-session.md): Wayland protocols, system hardware services, desktop services, theme and wallpaper, and session lock, idle, PAM, and Polkit invariants.
 - [Plugin specification](docs/specs/plugins.md): `plugin.toml` manifest, SHA-256 content digest, `registry.json` v2, catalog sources, build-time composition, KDL bus service, and first-party plugins.
 - [UI design specification](DESIGN.md): Material 3 color tokens, typography, layout tiers, elevation, shapes, icons, component primitives, motion physics, and Wayland surface chrome.
-- [Development guide](docs/guides/development.md): local `zgui-host` resolution, headless previews, visual comparison, and QuickJS pitfalls.
+- [Development guide](docs/guides/development.md): local `zgui-host` resolution, headless previews, visual comparison, and embedded runtime pitfalls.
 - [Coding standards](CODING_STANDARDS.md): review rules that static linters do not enforce.
 - [Glossary](GLOSSARY.md): canonical domain terms.
 

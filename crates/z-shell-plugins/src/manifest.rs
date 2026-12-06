@@ -229,10 +229,10 @@ impl Manifest {
     /// # Errors
     ///
     /// Fails when the manifest cannot be read or when it, its build manifest, or any tree file
-    /// violates the contract (including presence of any `.qjsb` file).
+    /// violates the contract (including presence of any `.qjsb`, `.v8bc`, or `.zv8r` bytecode file).
     pub fn load(root: &Path) -> Result<Self, ManifestError> {
         let root = root.canonicalize().map_err(ManifestIssue::Root)?;
-        verify_no_qjsb(&root)?;
+        verify_no_bytecode(&root)?;
         let path = contained_file(&root, Path::new("plugin.toml")).map_err(ManifestIssue::File)?;
         let source = fs::read_to_string(path).map_err(|err| ManifestIssue::File(err.into()))?;
         let raw: RawManifest =
@@ -284,12 +284,26 @@ impl Manifest {
     }
 }
 
-/// Rejects any `.qjsb` bytecode file anywhere inside `root` (excluding `.git`).
+/// Returns `true` when `path` has a forbidden precompiled bytecode or host cache extension
+/// (`.qjsb`, `.v8bc`, or `.zv8r`).
+#[must_use]
+pub(crate) fn is_forbidden_bytecode_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("qjsb")
+                || ext.eq_ignore_ascii_case("v8bc")
+                || ext.eq_ignore_ascii_case("zv8r")
+        })
+}
+
+/// Rejects any precompiled bytecode or runtime cache file (`.qjsb`, `.v8bc`, or `.zv8r`) anywhere
+/// inside `root` (excluding `.git`).
 ///
 /// # Errors
 ///
-/// Returns [`ManifestError`] if directory traversal fails or any `.qjsb` file is present.
-pub fn verify_no_qjsb(root: &Path) -> Result<(), ManifestError> {
+/// Returns [`ManifestError`] if directory traversal fails or any forbidden bytecode file is present.
+pub(crate) fn verify_no_bytecode(root: &Path) -> Result<(), ManifestError> {
     fn walk(dir: &Path, is_root: bool) -> Result<(), ManifestIssue> {
         for entry in fs::read_dir(dir).map_err(|err| ManifestIssue::File(err.into()))? {
             let entry = entry.map_err(|err| ManifestIssue::File(err.into()))?;
@@ -303,14 +317,10 @@ pub fn verify_no_qjsb(root: &Path) -> Result<(), ManifestError> {
                 .map_err(|err| ManifestIssue::File(err.into()))?;
             if file_type.is_dir() {
                 walk(&path, false)?;
-            } else if path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("qjsb"))
-            {
+            } else if is_forbidden_bytecode_path(&path) {
                 return Err(ManifestIssue::Field {
                     field: "dist",
-                    problem: "remote or bundled .qjsb bytecode files are forbidden",
+                    problem: "remote or bundled bytecode files (.qjsb/.v8bc/.zv8r) are forbidden",
                 });
             }
         }
@@ -596,10 +606,10 @@ impl RawBuildMetadata {
             });
         }
         for (rel, expected_digest) in &build_manifest.files {
-            if rel.to_ascii_lowercase().ends_with(".qjsb") {
+            if is_forbidden_bytecode_path(Path::new(rel)) {
                 return Err(ManifestIssue::Field {
                     field: "build.manifest",
-                    problem: "remote or bundled .qjsb bytecode files are forbidden",
+                    problem: "remote or bundled bytecode files (.qjsb/.v8bc/.zv8r) are forbidden",
                 });
             }
             if !is_valid_sha256_digest(expected_digest) {
@@ -855,10 +865,10 @@ impl RawEntry {
                 });
             };
             let bundle_str = bundle.to_string_lossy();
-            if bundle_str.to_ascii_lowercase().ends_with(".qjsb") || !bundle_str.ends_with(".mjs") {
+            if is_forbidden_bytecode_path(bundle) || !bundle_str.ends_with(".mjs") {
                 return Err(ManifestIssue::Field {
                     field: "bundle",
-                    problem: "bundle must be a prebuilt .mjs module (never .qjsb)",
+                    problem: "bundle must be a prebuilt .mjs module (never .qjsb, .v8bc, or .zv8r)",
                 });
             }
             contained_file(root, bundle).map_err(|issue| ManifestIssue::EntryFile {

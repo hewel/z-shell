@@ -1,4 +1,4 @@
-/** QuickJS-safe, zero-global NDJSON bus client with mandatory handshake, strict ordering, and isolated listeners. */
+/** Zero-global NDJSON bus client with mandatory handshake, strict ordering, and isolated listeners. */
 
 import {
   BusRpcError,

@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@hewel/zgui-build": "0.1.8",
+    "@hewel/zgui-build": "0.2.3",
     "@z-shell/plugin-api": "workspace:*",
     "@z-shell/sdk": "workspace:*"
   },

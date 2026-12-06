@@ -206,24 +206,31 @@ fn rejects_digest_mismatch_zip_slip_symlinks_qjsb_setuid_and_offline_remote_url(
         b.append_data(&mut h, "bin.sh", &b"x"[..]).unwrap();
     });
 
-    // .qjsb entry inside valid v2 archive
-    let mut qjsb_files = files;
-    qjsb_files.push(("dist/entries/bad.qjsb".into(), b"ZSQB".to_vec()));
-    let qjsb_refs: Vec<(&str, &[u8])> = qjsb_files
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_slice()))
-        .collect();
-    let qjsb_path = dir.path().join("qjsb.tar.gz");
-    write_tar(
-        GzEncoder::new(File::create(&qjsb_path).unwrap(), Compression::default()),
-        &qjsb_refs,
-    );
-    assert!(
-        unpack(
-            qjsb_path.to_str().unwrap(),
-            &sha256_file(&qjsb_path),
-            OfflinePolicy::Online
-        )
-        .is_err()
-    );
+    // .qjsb, .v8bc, and .zv8r bytecode entries inside valid v2 archives
+    for (name, rel, magic) in [
+        ("qjsb.tar.gz", "dist/entries/bad.qjsb", b"ZSQB".as_slice()),
+        ("v8bc.tar.gz", "dist/entries/bad.v8bc", b"ZGV8".as_slice()),
+        ("zv8r.tar.gz", "dist/entries/bad.zv8r", b"ZGV8".as_slice()),
+    ] {
+        let mut bc_files = files.clone();
+        bc_files.push((rel.into(), magic.to_vec()));
+        let bc_refs: Vec<(&str, &[u8])> = bc_files
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_slice()))
+            .collect();
+        let bc_path = dir.path().join(name);
+        write_tar(
+            GzEncoder::new(File::create(&bc_path).unwrap(), Compression::default()),
+            &bc_refs,
+        );
+        assert!(
+            unpack(
+                bc_path.to_str().unwrap(),
+                &sha256_file(&bc_path),
+                OfflinePolicy::Online
+            )
+            .is_err(),
+            "expected bytecode archive {name} to fail"
+        );
+    }
 }

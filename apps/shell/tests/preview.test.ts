@@ -2936,20 +2936,36 @@ export function installTestActivationShim(): void {
   shell.openLock = (name, output, attach) => origOpenLock(name, output, (root, bridge) => {
     bridge.getCapsLock = () => capsLockActive;
     bridge.subscribeCapsLock = (cb: (next: boolean) => void) => { const id = nextSubId++; capsSubscribers.set(id, cb); return () => { capsSubscribers.delete(id); }; };
-    const origSet = (bridge.setProperty as (n: unknown, p: string, v: unknown, prev?: unknown) => void).bind(bridge);
-    const ids = new WeakMap<object, unknown>();
-    bridge.setProperty = (node: unknown, prop: string, value: unknown, prev?: unknown) => {
-      if (typeof node === "object" && node !== null && prop === "testId") ids.set(node, value);
-      if (typeof node === "object" && node !== null && prop === "onKeyDown" && typeof value === "function" && ids.get(node) === "lock-password") {
-        const orig = value as (ev: { readonly key?: string }) => void;
-        origSet(node, prop, (ev: { readonly key?: string }) => {
-          if (ev.key === "PageDown") { capsLockActive = !capsLockActive; for (const fn of [...capsSubscribers.values()]) fn(capsLockActive); return; }
-          orig(ev);
-        }, prev);
-        return;
-      }
-      origSet(node, prop, value, prev);
+    const toggleCapsLock = () => {
+      capsLockActive = !capsLockActive;
+      for (const fn of [...capsSubscribers.values()]) fn(capsLockActive);
     };
+    if (typeof bridge.setEventInvoker === "function") {
+      const origSetInvoker = (bridge.setEventInvoker as (invoker: (cb: (ev: unknown) => unknown, ev: unknown) => unknown) => void).bind(bridge);
+      bridge.setEventInvoker = (invoker: (cb: (ev: unknown) => unknown, ev: unknown) => unknown) =>
+        origSetInvoker((cb, ev) => {
+          if (typeof ev === "object" && ev !== null && (ev as { readonly key?: string }).key === "PageDown") {
+            toggleCapsLock();
+            return;
+          }
+          return invoker(cb, ev);
+        });
+    } else {
+      const origSet = (bridge.setProperty as (n: unknown, p: string, v: unknown, prev?: unknown) => void).bind(bridge);
+      const ids = new WeakMap<object, unknown>();
+      bridge.setProperty = (node: unknown, prop: string, value: unknown, prev?: unknown) => {
+        if (typeof node === "object" && node !== null && prop === "testId") ids.set(node, value);
+        if (typeof node === "object" && node !== null && prop === "onKeyDown" && typeof value === "function" && ids.get(node) === "lock-password") {
+          const orig = value as (ev: { readonly key?: string }) => void;
+          origSet(node, prop, (ev: { readonly key?: string }) => {
+            if (ev.key === "PageDown") { toggleCapsLock(); return; }
+            orig(ev);
+          }, prev);
+          return;
+        }
+        origSet(node, prop, value, prev);
+      };
+    }
     return attach(root, bridge);
   });
 }

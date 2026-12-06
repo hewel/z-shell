@@ -1,4 +1,4 @@
-/** Shared QuickJS-safe Effect runtime, Clock, Scope, and Bus resource layer for z-shell services. */
+/** Shared embedded-runtime-safe Effect runtime, Clock, Scope, and Bus resource layer for z-shell services. */
 
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -89,7 +89,7 @@ export type ScopedForker<R = never> = <A, E>(
   },
 ) => Fiber.Fiber<A, E>;
 
-/** Sync microtask scheduler avoiding host setTimeout(0) hops in QuickJS and deterministic tests. */
+/** Sync microtask scheduler avoiding host setTimeout(0) hops in zgui-host and deterministic tests. */
 export const syncScheduler = new Scheduler.MixedScheduler("sync");
 
 export function errorText(error: unknown): string {

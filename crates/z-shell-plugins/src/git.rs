@@ -82,7 +82,7 @@ pub enum GitError {
     /// Filesystem I/O failure during Git preparation or export.
     #[error("git export I/O failed: {0}")]
     Io(#[from] io::Error),
-    /// Manifest validation or `.qjsb` tree check failed.
+    /// Manifest validation or bytecode (`.qjsb`/`.v8bc`/`.zv8r`) tree check failed.
     #[error(transparent)]
     Manifest(#[from] ManifestError),
     /// Bundle content digest calculation failed.

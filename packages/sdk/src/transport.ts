@@ -1,4 +1,4 @@
-/** Pluggable NDJSON line transport abstraction (QuickJS / zgui-js / Bun / Fixture compatible). */
+/** Pluggable NDJSON line transport abstraction (zgui-js / Bun / Fixture compatible). */
 
 export type Unsubscribe = () => void;
 

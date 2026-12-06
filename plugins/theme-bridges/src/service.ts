@@ -127,7 +127,7 @@ const RECOVERY_FILE = "z-shell-theme-recovery.json";
 
 /**
  * Pure-ES2022 deterministic 64-bit FNV-1a pair digest (16 hex chars x 2) used when no host SHA-256
- * helper is supplied, guaranteeing zero Node/DOM globals in QuickJS.
+ * helper is supplied, guaranteeing zero Node/DOM globals in the embedded runtime.
  */
 export function deterministicContentHash(content: string): string {
   let h1 = 0x811c9dc5;

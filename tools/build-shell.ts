@@ -5,7 +5,9 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -184,11 +186,70 @@ function writeFilteredRegistry(
   return destPath;
 }
 
+const DEFAULT_RETAIN_GENERATIONS = 3;
+const UUID_DIR_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function pruneComposedGenerations(
+  generationsDir: string,
+  targetDist: string,
+  pinnedPaths: readonly string[],
+  retain = DEFAULT_RETAIN_GENERATIONS,
+): void {
+  try {
+    const pinned = new Set<string>();
+    for (const candidate of [targetDist, ...pinnedPaths]) {
+      try {
+        pinned.add(realpathSync(candidate));
+      } catch {
+        // Ignore missing/dangling targets.
+      }
+    }
+    const candidates: Array<{ path: string; name: string; mtimeMs: number; ctimeMs: number }> = [];
+    let pinnedPresent = 0;
+    for (const entry of readdirSync(generationsDir, { withFileTypes: true })) {
+      if (!UUID_DIR_RE.test(entry.name) || entry.isSymbolicLink() || !entry.isDirectory()) {
+        continue;
+      }
+      const fullPath = join(generationsDir, entry.name);
+      if (pinned.has(fullPath)) {
+        pinnedPresent += 1;
+        continue;
+      }
+      try {
+        const stats = lstatSync(fullPath);
+        candidates.push({
+          path: fullPath,
+          name: entry.name,
+          mtimeMs: stats.mtimeMs,
+          ctimeMs: stats.ctimeMs,
+        });
+      } catch {
+        // Entry disappeared concurrently.
+      }
+    }
+    candidates.sort(
+      (a, b) => b.mtimeMs - a.mtimeMs || b.ctimeMs - a.ctimeMs || b.name.localeCompare(a.name),
+    );
+    const keepUnpinned = Math.max(0, retain - pinnedPresent);
+    for (const stale of candidates.slice(keepUnpinned)) {
+      rmSync(stale.path, { recursive: true, force: true });
+    }
+  } catch {
+    // Best-effort cleanup after atomic activation.
+  }
+}
+
 function publishComposedDist(targetAppDir: string, sourceDist: string): string {
   const targetDist = join(targetAppDir, "dist");
   if (resolve(sourceDist) === resolve(targetDist)) return targetDist;
   const generationsDir = join(targetAppDir, ".zgui-generations");
   mkdirSync(generationsDir, { recursive: true });
+  let previousTarget: string | undefined;
+  try {
+    previousTarget = realpathSync(targetDist);
+  } catch {
+    previousTarget = undefined;
+  }
   const token = randomUUID();
   const stagingDir = join(generationsDir, `.building-${token}`);
   const generationDir = join(generationsDir, token);
@@ -207,6 +268,11 @@ function publishComposedDist(targetAppDir: string, sourceDist: string): string {
     }
     renameSync(linkPath, targetDist);
     published = true;
+    pruneComposedGenerations(
+      generationsDir,
+      targetDist,
+      previousTarget ? [generationDir, previousTarget] : [generationDir],
+    );
     return targetDist;
   } finally {
     rmSync(stagingDir, { recursive: true, force: true });

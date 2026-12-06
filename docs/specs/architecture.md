@@ -5,7 +5,7 @@
 - **`z-shelld` (`crates/z-shelld`):** A single Rust daemon that owns desktop integrations, topics, configuration, durable state, and the Unix socket bus.
 - **`z-shell` (`crates/z-shell-cli`):** A CLI that queries topics, invokes control commands, and manages plugins in `registry.json`.
 - **`z-shell-pam-helper` (`crates/z-shell-session`):** A short-lived child process that loads `libpam.so.0` and runs `pam_authenticate` outside `z-shelld`.
-- **`apps/shell` and `plugins/`:** A Solid 2.0 UI and Effect v4 service layer built with `zgui-js` and executed by `zgui-host` on QuickJS.
+- **`apps/shell` and `plugins/`:** A Solid 2.0 UI and Effect v4 service layer built with `zgui-js` and executed by `zgui-host` on V8 158.
 
 ## Scope boundaries
 
@@ -15,7 +15,7 @@ These boundaries stay fixed across the codebase:
 - `z-shelld` binds only standard Wayland protocols. Compositor-private IPC (such as Niri actions or ShojiWM theme sockets) lives in plugins.
 - `z-shell` never modifies user-authored compositor configuration files. Compositor plugins write isolated managed drop-in files instead.
 - Core Rust builds require no C development headers for audio, PAM, or GTK.
-- Same-session TypeScript plugins run in one QuickJS context with the shell UI. They are trusted composed code rather than a per-plugin sandbox.
+- Same-session TypeScript plugins run in one embedded V8 isolate with the shell UI. They are trusted composed code rather than a per-plugin sandbox.
 - Standalone applications such as file managers, display greeters, and screen recorders stay outside `z-shell`.
 
 ## Process and socket trust boundary
@@ -30,7 +30,7 @@ These boundaries stay fixed across the codebase:
 The daemon derives the trust role strictly from the connected socket. Caller-supplied `plugin_id` fields record attribution only and never grant privilege.
 
 ```text
-zgui-host (QuickJS: apps/shell + composed plugins)
+zgui-host (V8: apps/shell + composed plugins)
 	|-- host-<display>.sock (PrivilegedHost, 0600, SO_PEERCRED) --> z-shelld
 	|-- bus-<display>.sock  (Public, 0600, SO_PEERCRED)         --> z-shelld
 z-shelld
@@ -95,11 +95,11 @@ The bus never base64-encodes images into topic payloads. `z-shelld` publishes a 
 
 ## Effect service layer and TypeScript toolchain
 
-Non-UI TypeScript services use Effect v4 (`effect` `4.1.7`) with `@hewel/zgui*` `0.1.8`, `solid-js` `2.0.1`, `@effect/tsgo`, `tsrs`, `oxlint`, and `oxfmt`.
+Non-UI TypeScript services use Effect v4 (`effect` `4.1.7`) with `@hewel/zgui*` `0.2.3`, `solid-js` `2.0.1`, `@effect/tsgo`, `tsrs`, `oxlint`, and `oxfmt`.
 
 - **Effect boundaries:** `@z-shell/sdk/effect` exposes `connectClientScoped`, `invokeEffect`, `subscribeEffect`, `registerTopicScoped`, `registerCommandScoped`, `acquireInhibitorScoped`, and `runZguiEffect`. `@z-shell/plugin-api` exposes `PluginContext` and `PluginDefinition` (`setup(ctx): Effect<void, E, R | Scope.Scope>`). `apps/shell/src/plugins/services.ts` manages each plugin service under one `Scope.Closeable`.
 - **Non-Effect boundaries:** Solid 2.0 UI components, the `@hewel/zgui-services` transport edge, and `packages/composer` stay non-Effect.
-- **QuickJS runtime discipline:** `apps/shell` runs under `zgui-js`'s `standard` resource profile (`2 MiB` bundle warning, `6 MiB` bundle cap, `64 MiB` JS heap, `1 MiB` stack). Import Effect modules by subpath (`effect/Effect`, `effect/Schedule`) for tree-shaking. Service fibers run on `Scheduler.MixedScheduler("sync")` backed by `@hewel/zgui` timers.
+- **Embedded V8 runtime discipline:** `apps/shell` runs under `zgui-js`'s `standard` resource profile (`2 MiB` bundle warning, `6 MiB` bundle cap, and `zgui-host`'s V8 memory/stack caps). Import Effect modules by subpath (`effect/Effect`, `effect/Schedule`) for tree-shaking. Service fibers run on `Scheduler.MixedScheduler("sync")` backed by `@hewel/zgui` timers.
 - **Zero-mutation `@effect/tsgo`:** `bun run typecheck` runs `effect-tsgo tsrs` across `tsconfig.quickjs.json`, `packages/composer/tsconfig.json`, and `apps/shell/tsconfig.json`. `bun run lint` runs `effect-tsgo --tsrs-lint oxlint --deny-warnings` with `@effect/tsgo/oxlint-presets/recommended.json`, `@hewel/zgui/oxlint/recommended.json`, and `tools/oxlint-design-plugin.mjs`.
 
 ## Repository layout
@@ -124,7 +124,7 @@ crates/
 	z-shelld/            Single daemon binary assembling all domains and KDL service
 	z-shell-cli/         CLI (z-shell) for bus inspection, commands, and plugin management
 packages/
-	sdk/                 @z-shell/sdk (QuickJS client, Bun transport, Effect, zgui hooks, M3 primitives)
+	sdk/                 @z-shell/sdk (zero-global client, Bun transport, Effect, zgui hooks, M3 primitives)
 	plugin-api/          @z-shell/plugin-api (scoped Effect PluginContext and manifest types)
 	composer/            @z-shell/composer (build-time validator, capability union, codegen)
 plugins/

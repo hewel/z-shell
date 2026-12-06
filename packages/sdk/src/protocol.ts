@@ -1,4 +1,4 @@
-/** Wire protocol types and runtime envelope validator matching `crates/z-shell-protocol` (ES2022, QuickJS-safe). */
+/** Wire protocol types and runtime envelope validator matching `crates/z-shell-protocol` (ES2022, zero-global). */
 
 export const JSONRPC_VERSION = "2.0" as const;
 export const PROTOCOL_VERSION = 1 as const;

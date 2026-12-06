@@ -91,7 +91,7 @@ bun run check
 Keep these runtime constraints in mind when editing code or tests:
 
 - **Rebuild Rust binaries before targeted TypeScript tests:** Tests that spawn `target/debug/z-shell` or `target/debug/z-shelld` fail against stale binaries unless you run `cargo build --bins` after editing `crates/`.
-- **QuickJS globals:** `tsconfig.quickjs.json` has no `performance` global (guard on `globalThis` and fall back to `Date.now()`). `Button` accepts no `role` prop. Read host reduced-motion through `isHostReducedMotion()` in `@z-shell/sdk/zgui`. Bun unit tests have no global `requestAnimationFrame`.
+- **Embedded host globals:** `tsconfig.quickjs.json` (the zero-Node/DOM/Bun-global TypeScript config for embedded runtime code) has no `performance` global (guard on `globalThis` and fall back to `Date.now()`). `Button` accepts no `role` prop. Read host reduced-motion through `isHostReducedMotion()` in `@z-shell/sdk/zgui`. Bun unit tests have no global `requestAnimationFrame`.
 - **Solid 2 `<Show keyed>`:** Keyed `<Show>` render callbacks must accept a parameter (`_key => ...`) to remount on truthy-to-truthy key changes. Read non-key retained state inside `untrack(...)` so programmatic exit transitions do not remount child views.
 - **Plugin UI bus subscriptions:** Plugin UIs should read shared motion state through `useGlobalMotionScheme()` from `@z-shell/sdk/zgui` instead of opening extra `settings` or `theme` subscriptions.
 - **Tabler icon generation:** After changing the icon manifest in `tools/sync-tabler-icons.ts`, run `bun run icons:sync` to regenerate `apps/shell/src/tabler-icons.generated.ts`.

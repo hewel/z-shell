@@ -19,6 +19,7 @@ export interface BuildShellOptions {
   readonly extraCapabilities?: HostCapabilities;
   readonly cssModuleInclude?: readonly string[];
   readonly development?: boolean;
+  readonly retainGenerations?: number;
 }
 
 export async function buildShellApplication(
@@ -44,6 +45,9 @@ export async function buildShellApplication(
       ? {}
       : { cssModuleInclude: options.cssModuleInclude }),
     ...(options.development === undefined ? {} : { development: options.development }),
+    ...(options.retainGenerations === undefined
+      ? {}
+      : { retainGenerations: options.retainGenerations }),
   };
   return buildApplication(options.app ?? "shell", buildOptions);
 }
@@ -54,6 +58,7 @@ export interface ComposeAndBuildOptions extends ComposePluginsOptions {
   readonly root?: string;
   readonly development?: boolean;
   readonly cssModuleInclude?: readonly string[];
+  readonly retainGenerations?: number;
 }
 
 export interface ComposeAndBuildResult {
@@ -74,6 +79,9 @@ export async function composeAndBuildShell(
       ? {}
       : { cssModuleInclude: options.cssModuleInclude }),
     ...(options.development === undefined ? {} : { development: options.development }),
+    ...(options.retainGenerations === undefined
+      ? {}
+      : { retainGenerations: options.retainGenerations }),
   });
   return { compose, published };
 }
