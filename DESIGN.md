@@ -120,7 +120,7 @@ components:
 
 - All 31 semantic color roles are computed at runtime by `crates/z-shell-theme` in Material 3 HCT from the active wallpaper or `[theme].seed_color`.
 - Information architecture assigns one owner per area: notifications and Do Not Disturb live in Calendar, hardware quick controls live in Control Center, and multi-field settings and plugin `settings_page` entries live in the `820x600` `SettingsWindow`.
-- Expressive shapes and wavy progress tracks apply only to the lock screen password dots, the `z-shell` brand mark, and the Media Player scrubber.
+- Expressive shapes are reserved for the lock screen password dots, the `z-shell` brand mark, and avatar badges. The shared wavy progress track is reserved for media playback.
 
 ## Colors
 
@@ -189,7 +189,7 @@ When `[theme].backdrop_blur = true` and the compositor advertises `ext_backgroun
 - **`WindowSurface` (`xdg_toplevel`):** Render opaque edge-to-edge with no client-side outer `borderRadius`, outer `border`, or root `boxShadow`. The compositor owns window corners, borders, and drop shadows (`prefer-no-csd`).
 - **`PopupSurface`:** Use transparent rounded panels (`22px` for popovers, `16px` for menus) with `geometryInsets={POPOVER_SHADOW_INSETS}` (`{ top: 20, right: 28, bottom: 38, left: 28 }`), matching outer bleed padding, `var(--shadow-level-2)`, and `inputRegion` and `blurRegion` bound strictly to the inner card node. Never use `maxHeight: "100vh"` inside `height="auto"` popovers. Use pixel limits from `PANEL_MAX_HEIGHTS`.
 - **`LayerSurface` with shadows:** Expand transparent buffers (`StatusBar`, `DockSurface`, `OsdOverlay`, `NotificationToasts`) with explicit `shadowBleed` padding so shadows fade to `alpha <= 8` at buffer edges while keeping `exclusiveZone`, popup anchors, and `inputRegion` on the visual bounds.
-- **Role namespaces (`ShellLayerSurface`):** Mount every core layer through `ShellLayerSurface` with one of these namespaces: `z-shell-wallpaper`, `z-shell-bar`, `z-shell-dock`, `z-shell-notifications`, `z-shell-overlay`, `z-shell-backdrop`, `z-shell-osd`, `z-shell-kimpanel`.
+- **Role namespaces (`ShellLayerSurface`):** Mount every core layer through `ShellLayerSurface` with one of these namespaces: `z-shell-wallpaper`, `z-shell-widgets`, `z-shell-bar`, `z-shell-dock`, `z-shell-notifications`, `z-shell-overlay`, `z-shell-backdrop`, `z-shell-osd`, `z-shell-kimpanel`.
 
 ## Shapes and icons
 
@@ -205,7 +205,7 @@ Allowed desktop radii are `6px` (`xs`), `8px` (`sm`), `10px` (`md`), `12px` (con
 
 ### Iconography
 
-1. **System UI icons:** Generated from Tabler Icons `v3.53` (`24x24` grid, `2px` round stroke scaled by `size / 24`, plus composite `wifiLock`) into `apps/shell/src/tabler-icons.generated.ts` via `bun run icons:sync`.
+1. **System UI icons:** Generated from Tabler Icons `v3.53` (`24x24` grid, `2px` round stroke scaled by `size / 24`, plus composite `wifiLock`) into `packages/sdk/src/tabler-icons.generated.ts` via `bun run icons:sync`. Plugins can import `TABLER_ICON_PATHS` from `@z-shell/sdk`.
 2. **Expressive shapes:** Analytically symmetric SVGs in `apps/shell/src/shapes.ts`, restricted to the `D8` brand emblem, avatar fallbacks, and Lock Screen password shapes (`Cookie4`, `Clover4`, `Sunny`, `Circle`, `Cookie6`, `Flower5`).
 3. **Third-party app icons:** Resolved at runtime from the XDG Icon Theme (`.desktop` `Icon=`).
 
@@ -238,7 +238,7 @@ State-layer opacities follow `material-web` `v0.192` (`_md-sys-state.scss`):
 - **Quick control tiles:** `50px` height, `14px` radius, two-column grid. Active uses `primary-container`, and inactive uses `surface-container-high`. Split tiles separate the toggle half from the chevron with a `1px x 22px` hairline.
 - **Switch (`M3Switch`):** `44x24px` pill track (`surface-container-highest` with `1.5px outline` when off, `primary` when on), `14px` off thumb and `18px` on thumb with `11px` check icon, stretching to `20x18px` while pressed.
 - **Slider (`M3Slider`, `M3SliderRow`):** M3 vertical-handle slider in a `24px` hit lane. Active track is `10px` (`8px` compact) `primary`, separated by `4px` transparent gaps from a `4x20px` handle (narrowing to `2.5x22px` on drag). Inactive track has a `4x4px` `primary` stop dot inset `3px` from the trailing edge. Do not render a floating value bubble when the row shows a tabular readout.
-- **Progress indicators:** Linear progress uses `4px` to `6px` height, `4px` gap, and `4px` stop dot. Wavy progress (`MediaPanel` only) uses `36px` wavelength, `3px` amplitude, and `9px/s` phase travel while `playback_status == "Playing"`, flattening via `default.spatial` when paused or in `reduced` motion, and omitting the thumb when track duration is unknown.
+- **Progress indicators:** Linear progress uses `4px` to `6px` height, `4px` gap, and `4px` stop dot. `WavyProgressTrack` shares the media popover scrubber and the Now Playing read-only indicator. Its measured width preserves the `36px` wavelength, `3px` amplitude, and `9px/s` phase travel while playing; it flattens via `default.spatial` when paused or in reduced motion and omits the thumb when progress is unknown.
 - **Segmented control (`M3SegmentedControl`):** `34px` recessed `10px`-radius track (`3px` padding) with an `8px`-radius `primary-container` indicator sliding via `fast.spatial`.
 - **Filter chips (`M3FilterChip`):** `28px` height, `8px` radius. Unselected uses `1px solid outline`, and selected uses `primary-container` with no border and a `14px` check icon.
 - **Lists, menus, and nav rail:** Standard rows are `44px` to `48px`. Connected device rows are `52px` minimum (`16px` radius) and offer **Disconnect** rather than destructive **Remove**. Menus use `34px` rows (`8px` radius). Settings navigation is `216px` wide on `surface` with a sliding `primary-container` active pill.

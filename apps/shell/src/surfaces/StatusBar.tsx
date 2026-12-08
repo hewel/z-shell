@@ -11,8 +11,11 @@ import {
   getWindowRect,
   observeGeometry,
   onCleanup,
+  untrack,
   type Accessor,
-  type ButtonProps,
+  type NativeChild,
+  type NativeContextMenuEvent,
+  type NativePointerDownEvent,
   type Monitor,
   type NativeNode,
   type NativeStyle,
@@ -21,6 +24,15 @@ import {
 } from "@hewel/zgui";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { activateTrayItemWithFallback } from "../activation.ts";
+import {
+  BAR_ZONES,
+  decodeBarLayout,
+  resolveBarItems,
+  type BarBuiltin,
+  type BarItemOccurrence,
+  type BarLayoutItem,
+  type BarZone,
+} from "../bar-items.ts";
 import { MiniSparkline, SplitDualArcGauge } from "../charts/TelemetryCharts.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
 import { SPRING_EPSILON, createEnterProgress, createM3Spring, useMotionScheme } from "../motion.ts";
@@ -28,6 +40,7 @@ import { useShellStore, type PluginBarWidgetSlot } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
   DEFAULT_BAR_SETTINGS,
+  barPluginOutputMatches,
   computeMemoryBreakdown,
   filterWorkspacesForMonitor,
   findActiveWindowForMonitor,
@@ -36,11 +49,11 @@ import {
   hasTrayMenu,
   isImeTrayItem,
   isMediaPlayerAudible,
-  partitionPluginBarWidgets,
   partitionTrayItems,
   resolveBarLayout,
   resolveBarPopupAnchor,
   resolveDesktopApp,
+  resolveMonitorLogicalSize,
   resolveWorkspaceLabel,
   selectActiveMediaPlayer,
   type ResolvedBarLayout,
@@ -48,6 +61,23 @@ import {
   type WaylandWindow,
   type WaylandWorkspace,
 } from "../topics.ts";
+import {
+  BarZoneTrack,
+  contextHandlers,
+  contextRect,
+  type BarTrackGroup,
+  type OpenContext,
+  type SecondaryBarAction,
+} from "./bar-customize/BarZoneTrack.tsx";
+import {
+  barDragBridge,
+  barSurfaceOrigin,
+  offsetRect,
+  orderedMeasuredZones,
+  type MeasuredBarItem,
+} from "./bar-customize/drag.ts";
+import { barEditor, rememberBarContextAction } from "./bar-customize/editor.ts";
+import { itemIdentity } from "./bar-customize/model.ts";
 import styles from "./StatusBar.module.css";
 
 interface BarClock {
@@ -87,23 +117,6 @@ function wheelDirection(event: NativeWheelEvent): number {
   return Math.sign(
     Math.abs(event.delta.y) >= Math.abs(event.delta.x) ? event.delta.y : event.delta.x,
   );
-}
-
-function secondaryAction(
-  activate: (node: NativeNode) => void,
-): Pick<ButtonProps, "onPointerDown" | "onContextMenu"> {
-  return {
-    // zgui emits contextmenu for touch long presses; mouse input arrives as a secondary press.
-    onPointerDown(event) {
-      if (event.button !== "secondary") return;
-      event.preventDefault();
-      activate(event.currentTarget);
-    },
-    onContextMenu(event) {
-      event.preventDefault();
-      activate(event.currentTarget);
-    },
-  };
 }
 
 const WS_SLOT_WIDTH_H = 24;
@@ -378,6 +391,7 @@ function TrayButton(props: {
   monitorId: string;
   surfaceName: string;
   layout: ResolvedBarLayout;
+  openContext: OpenContext;
 }) {
   const { hostClient, invokePublic, openTrayMenu } = useShellStore();
   const { src } = useDaemonMedia(hostClient, () => props.item.icon, {
@@ -415,19 +429,24 @@ function TrayButton(props: {
           });
         }
       }}
-      {...secondaryAction((node) => {
-        const item = props.item;
-        if (hasTrayMenu(item)) {
-          openTrayMenu({
-            itemId: item.id,
-            monitorId: props.monitorId,
-            parentSurface: props.surfaceName,
-            anchorRect: anchorFor(node),
-          });
-        } else {
-          void invokePublic("tray.context-menu", { id: item.id });
-        }
-      })}
+      {...contextHandlers((event) =>
+        props.openContext(event, {
+          label: `Open ${props.item.title || "tray item"} menu`,
+          run: (anchorRect) => {
+            const item = props.item;
+            if (hasTrayMenu(item)) {
+              openTrayMenu({
+                itemId: item.id,
+                monitorId: props.monitorId,
+                parentSurface: props.surfaceName,
+                anchorRect,
+              });
+            } else {
+              void invokePublic("tray.context-menu", { id: item.id });
+            }
+          },
+        }),
+      )}
     >
       <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
         <Show
@@ -540,7 +559,7 @@ function ClockPill(props: {
           monitorId: props.monitorId,
           parentSurface: props.surfaceName,
           anchorRect: resolveBarPopupAnchor(props.layout, {
-            align: "center",
+            align: "target",
             targetRect: getWindowRect(event.currentTarget),
           }),
         });
@@ -679,18 +698,85 @@ function SystemMonitorTrigger(props: {
   );
 }
 
-function SystemPill(props: {
+interface BarModuleProps {
   vertical: boolean;
   docked: boolean;
   monitorId: string;
   surfaceName: string;
   layout: ResolvedBarLayout;
-  trackBlur: TrackBlurNode;
-}) {
+  openContext: OpenContext;
+}
+
+function ImeIndicator(props: BarModuleProps) {
+  const store = useShellStore();
+  const vertical = () => String(props.vertical);
+  const docked = () => String(props.docked);
+  return (
+    <Button
+      testId="bar-ime"
+      ariaLabel="Input method"
+      ariaHasPopup="menu"
+      data-vertical={vertical()}
+      data-docked={docked()}
+      data-active={store.activeImeMenu()?.parentSurface === props.surfaceName ? "true" : "false"}
+      class={styles.imeButton}
+      onClick={() => void store.invokePublic("ime.toggle", {})}
+      {...contextHandlers((event) =>
+        props.openContext(event, {
+          label: "Input method menu",
+          run: (anchorRect) =>
+            store.openImeMenu({
+              monitorId: props.monitorId,
+              parentSurface: props.surfaceName,
+              anchorRect,
+            }),
+        }),
+      )}
+    >
+      <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+        <text>{store.ime.data()?.active_im?.short_label || "EN"}</text>
+      </box>
+    </Button>
+  );
+}
+
+function SystemIndicator(props: BarModuleProps & { id: "keep_awake" | "privacy" }) {
+  const store = useShellStore();
+  const awake = () => props.id === "keep_awake";
+  return (
+    <Button
+      testId={awake() ? "bar-keep-awake" : "bar-privacy"}
+      ariaLabel={awake() ? "Keep awake active" : "Microphone in use"}
+      data-vertical={String(props.vertical)}
+      data-docked={String(props.docked)}
+      class={cx(styles.sysBtn, !awake() && styles.privacyButton)}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (awake()) store.openSettingsWindow("idle");
+        else
+          store.toggleQuickSettingsPage("sound", {
+            monitorId: props.monitorId,
+            parentSurface: props.surfaceName,
+            anchorRect: resolveBarPopupAnchor(props.layout, {
+              align: "target",
+              targetRect: getWindowRect(event.currentTarget),
+            }),
+          });
+      }}
+    >
+      <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+        <ShellIcon
+          name={awake() ? "coffee" : "mic"}
+          size={14}
+          color={awake() ? "var(--color-primary)" : "var(--color-on-error-container)"}
+        />
+      </box>
+    </Button>
+  );
+}
+
+function SystemPill(props: BarModuleProps) {
   const {
-    ime,
-    idle,
-    privacy,
     network,
     bluetooth,
     audio,
@@ -698,15 +784,11 @@ function SystemPill(props: {
     activePanel,
     activePanelTarget,
     quickSettingsPage,
-    activeImeMenu,
     togglePanel,
     toggleQuickSettingsPage,
     invokePublic,
-    openImeMenu,
-    openSettingsWindow,
   } = useShellStore();
   let systemNode: NativeNode | undefined;
-  const blurRef = useBlurRef((node) => props.trackBlur(node));
   const anchorFor = (targetNode: NativeNode): NativeWindowRect =>
     resolveBarPopupAnchor(props.layout, {
       align: "end",
@@ -726,7 +808,6 @@ function SystemPill(props: {
   const batteryActive = () =>
     batteryPanelHere() || (qsOpenHere() && quickSettingsPage() === "battery");
   const mainQsActive = () => qsOpenHere() && quickSettingsPage() === "main";
-  const imeActive = () => activeImeMenu()?.parentSurface === props.surfaceName;
   const networkIcon = createMemo(() => {
     const state = network.data();
     if (!state?.available) return "wifiOff";
@@ -751,90 +832,17 @@ function SystemPill(props: {
         ? "volumeLow"
         : "volumeHigh";
   });
-  const hasIme = () => Boolean(ime.data()?.available && ime.data()?.mode !== "disabled");
 
   return (
     <box
       ref={(node) => {
         systemNode = node;
-        blurRef(node);
       }}
       testId="bar-system"
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
-      data-has-ime={hasIme() ? "true" : "false"}
-      class={cx(styles.segment, styles.segmentSurface, styles.systemPill)}
+      class={styles.systemControls}
     >
-      <Show when={hasIme()}>
-        <Button
-          testId="bar-ime"
-          ariaLabel="Input method"
-          ariaHasPopup="menu"
-          data-vertical={props.vertical ? "true" : "false"}
-          data-docked={props.docked ? "true" : "false"}
-          data-active={imeActive() ? "true" : "false"}
-          data-on-active="false"
-          class={styles.imeButton}
-          onClick={() => {
-            void invokePublic("ime.toggle", {});
-          }}
-          {...secondaryAction((node) => {
-            openImeMenu({
-              monitorId: props.monitorId,
-              parentSurface: props.surfaceName,
-              anchorRect: resolveBarPopupAnchor(props.layout, {
-                align: "target",
-                targetRect: getWindowRect(node),
-              }),
-            });
-          })}
-        >
-          <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-            <text>{ime.data()?.active_im?.short_label || "EN"}</text>
-          </box>
-        </Button>
-        <Show when={!props.docked}>
-          <Divider vertical={props.vertical} />
-        </Show>
-      </Show>
-      <Show when={idle.data()?.caffeine}>
-        <Button
-          testId="bar-keep-awake"
-          ariaLabel="Keep awake active"
-          data-vertical={props.vertical ? "true" : "false"}
-          data-docked={props.docked ? "true" : "false"}
-          class={styles.sysBtn}
-          onClick={(event) => {
-            event.stopPropagation();
-            openSettingsWindow("idle");
-          }}
-        >
-          <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-            <ShellIcon name="coffee" size={14} color="var(--color-primary)" />
-          </box>
-        </Button>
-      </Show>
-      <Show when={privacy.data()?.audio_capture.state === "active"}>
-        <Button
-          testId="bar-privacy"
-          ariaLabel="Microphone in use"
-          data-vertical={props.vertical ? "true" : "false"}
-          data-docked={props.docked ? "true" : "false"}
-          class={cx(styles.sysBtn, styles.privacyButton)}
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleQuickSettingsPage("sound", {
-              monitorId: props.monitorId,
-              parentSurface: props.surfaceName,
-              anchorRect: anchorFor(event.currentTarget),
-            });
-          }}
-        >
-          <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-            <ShellIcon name="mic" size={13} color="var(--color-on-error-container)" />
-          </box>
-        </Button>
-      </Show>
       <Button
         testId="bar-network"
         ariaLabel="Network settings"
@@ -920,14 +928,20 @@ function SystemPill(props: {
           const volume = Math.max(0, Math.min(1, device.volume - direction * 0.05));
           void invokePublic("audio.set-volume", { kind: "sink", index: device.index, volume });
         }}
-        {...secondaryAction(() => {
+        {...contextHandlers((event) => {
           const device = sink();
-          if (device)
-            void invokePublic("audio.set-mute", {
-              kind: "sink",
-              index: device.index,
-              muted: !device.muted,
-            });
+          props.openContext(
+            event,
+            device && {
+              label: device.muted ? "Unmute audio" : "Mute audio",
+              run: () =>
+                void invokePublic("audio.set-mute", {
+                  kind: "sink",
+                  index: device.index,
+                  muted: !device.muted,
+                }),
+            },
+          );
         })}
       >
         <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
@@ -1059,7 +1073,6 @@ function BarContent(props: {
   const store = useShellStore();
   const { activePanel, togglePanel, dismissOverlay, invokePublic } = store;
   useShellTheme(store.theme.data, store.backdropBlurEnabled);
-  const workspacesRef = useBlurRef((node) => props.trackBlur(node));
   const vertical = createMemo(() => props.layout.isVertical);
   const docked = createMemo(() => props.layout.style === "docked");
   const surfaceName = () => formatSurfaceName("bar", props.monitor.id);
@@ -1077,13 +1090,26 @@ function BarContent(props: {
           active.identity
       : "";
   });
-  const pluginZones = createMemo(() =>
-    partitionPluginBarWidgets(
+  const editor = barEditor(store);
+  const draft = () => editor.state().draft;
+  const config = () => editor.state().settings;
+  const resolved = createMemo(() =>
+    resolveBarItems(
+      decodeBarLayout(config().layout),
+      config().plugins,
       store.pluginBarWidgets(),
-      store.settings.data()?.bar.plugins,
       props.monitor,
     ),
   );
+  const livePlugins = createMemo(() => {
+    const plugins = new Map<string, PluginBarWidgetSlot>();
+    for (const zone of BAR_ZONES) {
+      for (const item of resolved()[zone]) {
+        if (item.kind === "plugin") plugins.set(itemIdentity(item), item.registration);
+      }
+    }
+    return plugins;
+  });
   const showImeIndicator = createMemo(() =>
     Boolean(store.ime.data()?.available && store.ime.data()?.mode !== "disabled"),
   );
@@ -1096,6 +1122,197 @@ function BarContent(props: {
   const activateWorkspace = (id: number) => {
     void invokePublic("wayland.workspace.activate", { workspace_id: id });
   };
+
+  const editSession = createMemo(() => {
+    const session = store.editSession();
+    return session?.kind === "bar" && session.monitorId === props.monitor.id ? session : null;
+  });
+  const editing = () => editSession() !== null;
+  const dragBridge = barDragBridge(store);
+  const barOrigin = createMemo(() =>
+    barSurfaceOrigin(props.layout, resolveMonitorLogicalSize(props.monitor, store.outputs.data())),
+  );
+  let barRootNode: NativeNode | undefined;
+  const zoneNodes = new Map<BarZone, NativeNode>();
+  const itemNodes = new Map<BarZone, Map<string, NativeNode>>();
+  const registerZone = (zone: BarZone, node: NativeNode) => {
+    zoneNodes.set(zone, node);
+    return () => {
+      if (zoneNodes.get(zone) === node) zoneNodes.delete(zone);
+    };
+  };
+  const registerItem = (zone: BarZone, key: string, node: NativeNode) => {
+    let entries = itemNodes.get(zone);
+    if (!entries) {
+      entries = new Map();
+      itemNodes.set(zone, entries);
+    }
+    entries.set(key, node);
+    return () => {
+      if (entries.get(key) === node) entries.delete(key);
+    };
+  };
+  createEffect(editing, (isEditing) => {
+    if (!isEditing) {
+      if (dragBridge.activeDrag()?.monitorId === props.monitor.id) dragBridge.cancelDrag();
+      return;
+    }
+    return dragBridge.registerBar(props.monitor.id, () =>
+      untrack(() => {
+        if (!barRootNode) return null;
+        const rootRect = getWindowRect(barRootNode);
+        if (!rootRect) return null;
+        const origin = barOrigin();
+        const zoneRects = new Map<BarZone, NativeWindowRect>();
+        const itemsByZone = new Map<BarZone, readonly MeasuredBarItem[]>();
+        const currentDraft = draft();
+        for (const zone of BAR_ZONES) {
+          const zoneNode = zoneNodes.get(zone);
+          const rawZone = zoneNode ? getWindowRect(zoneNode) : null;
+          if (!rawZone) continue;
+          zoneRects.set(zone, offsetRect(rawZone, origin));
+          const measured: MeasuredBarItem[] = [];
+          const zoneItems = itemNodes.get(zone);
+          for (const occurrence of currentDraft.zones[zone]) {
+            const itemNode = zoneItems?.get(occurrence.key);
+            const rawItem = itemNode ? getWindowRect(itemNode) : null;
+            if (rawItem) measured.push({ key: occurrence.key, rect: offsetRect(rawItem, origin) });
+          }
+          itemsByZone.set(zone, measured);
+        }
+        return {
+          vertical: vertical(),
+          barRect: offsetRect(rootRect, origin),
+          zones: orderedMeasuredZones(zoneRects, itemsByZone),
+        };
+      }),
+    );
+  });
+  const activeDrag = () => {
+    const current = dragBridge.activeDrag();
+    return current?.monitorId === props.monitor.id ? current : null;
+  };
+  const hover = () => {
+    const target = activeDrag()?.target;
+    return target?.kind === "slot" ? target.slot : null;
+  };
+  const draggingKey = () => {
+    const current = activeDrag();
+    return current?.source === "bar" && "key" in current.selection ? current.selection.key : null;
+  };
+  let press: { at: number; pointer: string } | undefined;
+  let suppressActivation = false;
+  function openContext(
+    event: NativePointerDownEvent | NativeContextMenuEvent,
+    zone: BarZone,
+    key: string | null,
+    action?: SecondaryBarAction,
+  ) {
+    if (editing()) return;
+    suppressActivation = true;
+    if (
+      event.type === "contextmenu" &&
+      press?.pointer === event.pointerId &&
+      event.timestamp - press.at < 500
+    ) {
+      press = undefined;
+      return;
+    }
+    press =
+      event.type === "contextmenu" ? undefined : { at: event.timestamp, pointer: event.pointerId };
+    const anchorRect = resolveBarPopupAnchor(props.layout, {
+      align: "target",
+      targetRect: contextRect(event, key === null),
+    });
+    const target = {
+      parentSurface: surfaceName(),
+      monitorId: props.monitor.id,
+      zone,
+      occurrenceKey: key,
+      anchorRect,
+    };
+    if (action) rememberBarContextAction(target, action);
+    store.openBarContext(target);
+  }
+
+  const visible: Readonly<Partial<Record<BarBuiltin, () => boolean>>> = {
+    launcher: () => props.launcher,
+    active_window: () => Boolean(activeWindow()),
+    media: () => Boolean(player()),
+    tray: () => trayPartition().visible.length > 0 || trayPartition().collapsed.length > 0,
+    ime: showImeIndicator,
+    keep_awake: () => store.idle.data()?.caffeine === true,
+    privacy: () => store.privacy.data()?.audio_capture.state === "active",
+  };
+  const isLive = ({ item }: BarItemOccurrence): boolean =>
+    item.kind === "builtin"
+      ? (visible[item.id]?.() ?? true)
+      : item.kind === "plugin"
+        ? livePlugins().has(itemIdentity(item))
+        : true;
+  const isSystem = ({ item }: BarItemOccurrence) =>
+    item.kind === "builtin" &&
+    (item.id === "ime" ||
+      item.id === "keep_awake" ||
+      item.id === "privacy" ||
+      item.id === "system");
+
+  function groupsFor(zone: BarZone): BarTrackGroup[] {
+    const result: BarTrackGroup[] = [];
+    let previous: BarItemOccurrence | undefined;
+    let run: BarItemOccurrence[] | undefined;
+    let systemRuns = 0;
+    const add = (occurrence: BarItemOccurrence) => {
+      const noGap = (candidate: BarItemOccurrence | undefined) =>
+        candidate?.item.kind === "blank_spacer" || candidate?.item.kind === "flex_spacer";
+      const spaced = previous !== undefined && !noGap(previous) && !noGap(occurrence);
+      if (isSystem(occurrence) && !editing()) {
+        if (!run) {
+          run = [];
+          if (zone === "right" && config().layout === undefined && docked()) {
+            result.push({ kind: "legacy-divider", key: "legacy-divider", items: [], spaced: true });
+          }
+          result.push({
+            kind: "system",
+            key: `system:${systemRuns++}`,
+            items: run,
+            spaced: spaced || result.at(-1)?.kind === "legacy-divider",
+          });
+        }
+        run.push(occurrence);
+      } else {
+        run = undefined;
+        result.push({ kind: "item", ...occurrence, items: [occurrence], spaced });
+      }
+      previous = occurrence;
+    };
+    const authored = draft().zones[zone];
+    if (editing()) {
+      for (const occurrence of authored) {
+        if (
+          occurrence.item.kind === "plugin" &&
+          !barPluginOutputMatches(occurrence.item.output, props.monitor)
+        )
+          continue;
+        add(occurrence);
+      }
+    } else {
+      // Use the per-output resolution (including aliased selectors and the canonical plugin order).
+      let spacerCursor = 0;
+      for (const item of resolved()[zone]) {
+        const identity = itemIdentity(item);
+        const repeatable = item.kind !== "plugin" && item.kind !== "builtin";
+        const index = authored.findIndex(
+          ({ item }, index) =>
+            (!repeatable || index >= spacerCursor) && itemIdentity(item) === identity,
+        );
+        if (repeatable && index !== -1) spacerCursor = index + 1;
+        const occurrence = { key: authored[index]?.key ?? `live:${identity}`, item };
+        if (isLive(occurrence)) add(occurrence);
+      }
+    }
+    return result;
+  }
 
   const rootStyle = createMemo((): StyleObj => {
     const isDocked = docked();
@@ -1111,201 +1328,284 @@ function BarContent(props: {
     };
   });
 
-  return (
-    <box
-      testId={`bar-root-${props.monitor.id}`}
-      data-theme-rev={String(store.theme.revision())}
-      data-position={props.layout.position}
-      data-bar-style={props.layout.style}
-      data-vertical={vertical() ? "true" : "false"}
-      data-active-panel={activePanel() ?? "none"}
-      onPointerDown={() => store.recordBarPointerDown()}
-      onClick={() => dismissOverlay()}
-      class={styles.barRoot}
-      style={rootStyle()}
-    >
-      <box data-vertical={vertical() ? "true" : "false"} class={styles.group}>
-        <Show when={props.launcher}>
-          {() => {
-            const launcherRef = useBlurRef(props.trackBlur);
-            return (
-              <Button
-                ref={launcherRef}
-                testId="bar-launcher"
-                ariaLabel="Launcher"
-                data-bar-segment={docked() ? "docked" : "floating"}
-                data-active={activePanel() === "launcher" ? "true" : null}
-                data-vertical={vertical() ? "true" : "false"}
-                data-docked={docked() ? "true" : "false"}
-                class={cx(styles.segment, styles.launcherButton)}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  togglePanel("launcher", { monitorId: props.monitor.id });
-                }}
-              >
-                <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-                  <ShellIcon name="apps" size={18} color="var(--color-primary)" />
-                </box>
-              </Button>
-            );
-          }}
+  function renderItem(
+    item: BarLayoutItem,
+    open: OpenContext,
+    joinedAfter: () => boolean,
+  ): NativeChild {
+    if (item.kind === "plugin") {
+      return (
+        <Show when={livePlugins().get(itemIdentity(item))}>
+          {(slot) => (
+            <PluginSlotIsland
+              slot={slot()}
+              vertical={vertical()}
+              docked={docked()}
+              monitorId={props.monitor.id}
+              trackBlur={props.trackBlur}
+            />
+          )}
         </Show>
-        <box
-          ref={workspacesRef}
-          testId="bar-workspaces"
-          data-vertical={vertical() ? "true" : "false"}
-          data-docked={docked() ? "true" : "false"}
-          class={cx(styles.segment, styles.segmentSurface, styles.workspacesIsland)}
-          onWheel={(event) => {
-            const direction = wheelDirection(event);
-            const items = workspaces();
-            if (!direction || items.length === 0) return;
-            event.preventDefault();
-            const active = items.findIndex((workspace) => workspace.active);
-            const next =
-              active < 0
-                ? direction > 0
-                  ? 0
-                  : items.length - 1
-                : (active + direction + items.length) % items.length;
-            const target = items[next];
-            if (next !== active && target) activateWorkspace(target.workspace_id);
-          }}
-        >
-          <WorkspaceTrack
-            workspaces={workspaces}
-            vertical={vertical()}
-            docked={docked()}
-            workspaceNumbers={props.workspaceNumbers}
-            activate={activateWorkspace}
-          />
-          <Show when={workspaces().length > 0}>
-            <Divider vertical={vertical()} short />
-          </Show>
+      );
+    }
+    if (item.kind !== "builtin") return null;
+    const moduleProps = {
+      get vertical() {
+        return vertical();
+      },
+      get docked() {
+        return docked();
+      },
+      get monitorId() {
+        return props.monitor.id;
+      },
+      get surfaceName() {
+        return surfaceName();
+      },
+      get layout() {
+        return props.layout;
+      },
+      openContext: open,
+    };
+    switch (item.id) {
+      case "launcher":
+      case "clipboard": {
+        const panel = item.id;
+        const launcher = panel === "launcher";
+        const launcherRef = useBlurRef(props.trackBlur);
+        return (
           <Button
-            testId="bar-overview"
-            ariaLabel="Overview"
-            selected={activePanel() === "overview"}
+            ref={launcherRef}
+            testId={`bar-${panel}`}
+            ariaLabel={launcher ? "Launcher" : "Clipboard"}
+            data-bar-segment={docked() ? "docked" : "floating"}
+            data-active={activePanel() === panel ? "true" : null}
             data-vertical={vertical() ? "true" : "false"}
             data-docked={docked() ? "true" : "false"}
-            class={styles.overviewButton}
+            class={cx(styles.segment, styles.launcherButton)}
             onClick={(event) => {
               event.stopPropagation();
-              togglePanel("overview", { monitorId: props.monitor.id });
+              togglePanel(panel, { monitorId: props.monitor.id });
             }}
           >
             <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-              <ShellIcon
-                name="overview"
-                size={docked() ? 14 : 15}
-                color={
-                  activePanel() === "overview"
-                    ? "var(--color-primary)"
-                    : "var(--color-on-surface-variant)"
-                }
-              />
+              <ShellIcon name={launcher ? "apps" : "copy"} size={18} color="var(--color-primary)" />
             </box>
           </Button>
-        </box>
-        <Show when={activeWindow()}>
-          {(window) => (
-            <ActiveWindowPill
-              window={window}
+        );
+      }
+      case "workspaces": {
+        const workspacesRef = useBlurRef(props.trackBlur);
+        return (
+          <box
+            ref={workspacesRef}
+            testId="bar-workspaces"
+            data-vertical={vertical() ? "true" : "false"}
+            data-docked={docked() ? "true" : "false"}
+            class={cx(styles.segment, styles.segmentSurface, styles.workspacesIsland)}
+            onWheel={(event) => {
+              const direction = wheelDirection(event);
+              const items = workspaces();
+              if (!direction || items.length === 0) return;
+              event.preventDefault();
+              const active = items.findIndex((workspace) => workspace.active);
+              const next =
+                active < 0
+                  ? direction > 0
+                    ? 0
+                    : items.length - 1
+                  : (active + direction + items.length) % items.length;
+              const target = items[next];
+              if (next !== active && target) activateWorkspace(target.workspace_id);
+            }}
+          >
+            <WorkspaceTrack
+              workspaces={workspaces}
               vertical={vertical()}
               docked={docked()}
-              trackBlur={props.trackBlur}
+              workspaceNumbers={props.workspaceNumbers}
+              activate={activateWorkspace}
             />
-          )}
-        </Show>
-        <For each={pluginZones().left} keyed={(slot) => slot.id}>
-          {(slot) => (
-            <PluginSlotIsland
-              slot={slot()}
-              vertical={vertical()}
-              docked={docked()}
-              monitorId={props.monitor.id}
-              trackBlur={props.trackBlur}
-            />
-          )}
-        </For>
-      </box>
-      <Show
-        when={pluginZones().center.length > 0}
-        fallback={
-          <ClockPill
-            vertical={vertical()}
-            docked={docked()}
-            active={activePanel() === "calendar"}
-            clock={props.clock}
-            seconds={props.seconds}
-            monitorId={props.monitor.id}
-            surfaceName={surfaceName()}
-            layout={props.layout}
-            trackBlur={props.trackBlur}
-          />
-        }
-      >
-        <box data-vertical={vertical() ? "true" : "false"} class={styles.centerZone}>
-          <ClockPill
-            vertical={vertical()}
-            docked={docked()}
-            active={activePanel() === "calendar"}
-            clock={props.clock}
-            seconds={props.seconds}
-            monitorId={props.monitor.id}
-            surfaceName={surfaceName()}
-            layout={props.layout}
-            trackBlur={props.trackBlur}
-          />
-          <For each={pluginZones().center} keyed={(slot) => slot.id}>
-            {(slot) => (
-              <PluginSlotIsland
-                slot={slot()}
+            <Show when={workspaces().length > 0}>
+              <Divider vertical={vertical()} short />
+            </Show>
+            <Button
+              testId="bar-overview"
+              ariaLabel="Overview"
+              selected={activePanel() === "overview"}
+              data-vertical={vertical() ? "true" : "false"}
+              data-docked={docked() ? "true" : "false"}
+              class={styles.overviewButton}
+              onClick={(event) => {
+                event.stopPropagation();
+                togglePanel("overview", { monitorId: props.monitor.id });
+              }}
+            >
+              <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+                <ShellIcon
+                  name="overview"
+                  size={docked() ? 14 : 15}
+                  color={
+                    activePanel() === "overview"
+                      ? "var(--color-primary)"
+                      : "var(--color-on-surface-variant)"
+                  }
+                />
+              </box>
+            </Button>
+          </box>
+        );
+      }
+      case "active_window":
+        return (
+          <Show when={activeWindow()}>
+            {(window) => (
+              <ActiveWindowPill
+                window={window}
                 vertical={vertical()}
                 docked={docked()}
-                monitorId={props.monitor.id}
                 trackBlur={props.trackBlur}
               />
             )}
-          </For>
-        </box>
-      </Show>
-      <box data-vertical={vertical() ? "true" : "false"} data-align="end" class={styles.group}>
-        <For each={pluginZones().right} keyed={(slot) => slot.id}>
-          {(slot) => (
-            <PluginSlotIsland
-              slot={slot()}
-              vertical={vertical()}
-              docked={docked()}
-              monitorId={props.monitor.id}
-              trackBlur={props.trackBlur}
-            />
-          )}
-        </For>
-        <Show when={player()}>
-          {(active) => {
-            const mediaRef = useBlurRef(props.trackBlur);
-            const mediaAudible = () => isMediaPlayerAudible(active(), store.audio.data());
-            const dockedMediaActive = () => docked() && activePanel() === "media";
-            const mediaActiveColor = () =>
-              dockedMediaActive() ? "var(--color-on-primary-container)" : "var(--color-primary)";
-            const mediaInactiveColor = () =>
-              dockedMediaActive()
-                ? "var(--color-on-primary-container)"
-                : "var(--color-on-surface-variant)";
-            return (
+          </Show>
+        );
+      case "clock":
+        return (
+          <ClockPill
+            vertical={vertical()}
+            docked={docked()}
+            active={activePanel() === "calendar"}
+            clock={props.clock}
+            seconds={props.seconds}
+            monitorId={props.monitor.id}
+            surfaceName={surfaceName()}
+            layout={props.layout}
+            trackBlur={props.trackBlur}
+          />
+        );
+      case "media":
+        return (
+          <Show when={player()}>
+            {(active) => {
+              const mediaRef = useBlurRef(props.trackBlur);
+              const mediaAudible = () => isMediaPlayerAudible(active(), store.audio.data());
+              const dockedMediaActive = () => docked() && activePanel() === "media";
+              const mediaActiveColor = () =>
+                dockedMediaActive() ? "var(--color-on-primary-container)" : "var(--color-primary)";
+              const mediaInactiveColor = () =>
+                dockedMediaActive()
+                  ? "var(--color-on-primary-container)"
+                  : "var(--color-on-surface-variant)";
+              return (
+                <Button
+                  ref={mediaRef}
+                  testId="bar-media"
+                  ariaLabel={mediaLabel()}
+                  data-bar-segment={docked() ? "docked" : "floating"}
+                  data-active={activePanel() === "media" ? "true" : null}
+                  data-vertical={vertical() ? "true" : "false"}
+                  data-docked={docked() ? "true" : "false"}
+                  class={cx(styles.segment, styles.mediaButton)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    togglePanel("media", {
+                      monitorId: props.monitor.id,
+                      parentSurface: surfaceName(),
+                      anchorRect: resolveBarPopupAnchor(props.layout, {
+                        align: "target",
+                        targetRect: getWindowRect(event.currentTarget),
+                      }),
+                    });
+                  }}
+                  {...contextHandlers((event) => {
+                    const player = active();
+                    open(event, {
+                      label: player.playback_status === "playing" ? "Pause media" : "Play media",
+                      run: () => void invokePublic("media.play-pause", { player_id: player.id }),
+                    });
+                  })}
+                  onWheel={(event) => {
+                    const direction = wheelDirection(event);
+                    if (!direction) return;
+                    event.preventDefault();
+                    void invokePublic(direction > 0 ? "media.next" : "media.previous", {
+                      player_id: active().id,
+                    });
+                  }}
+                >
+                  <row
+                    data-press-visual="compact"
+                    data-docked={docked() ? "true" : "false"}
+                    class={styles.mediaInner}
+                  >
+                    <MediaEqIcon
+                      active={mediaAudible()}
+                      stepMs={42}
+                      size={16}
+                      color={mediaActiveColor()}
+                      inactiveColor={mediaInactiveColor()}
+                      testId="bar-media-eq"
+                    />
+                    <Show when={!vertical()}>
+                      <text testId="bar-media-text" class={styles.mediaText}>
+                        {mediaLabel()}
+                      </text>
+                    </Show>
+                  </row>
+                </Button>
+              );
+            }}
+          </Show>
+        );
+      case "sysmon":
+        return (
+          <SystemMonitorTrigger
+            vertical={vertical()}
+            docked={docked()}
+            active={activePanel() === "system-monitor"}
+            monitorId={props.monitor.id}
+            surfaceName={surfaceName()}
+            layout={props.layout}
+            trackBlur={props.trackBlur}
+          />
+        );
+      case "tray": {
+        const trayRef = useBlurRef(props.trackBlur);
+        const overflowActive = () => store.activeTrayOverflow()?.parentSurface === surfaceName();
+        const overflowIcon = () => {
+          const pos = props.layout.position;
+          const open = overflowActive();
+          if (pos === "left") return open ? "chevronLeft" : "chevronRight";
+          if (pos === "right") return open ? "chevronRight" : "chevronLeft";
+          return open ? "expandLess" : "expandMore";
+        };
+        return (
+          <box
+            ref={trayRef}
+            testId="bar-tray"
+            data-vertical={vertical() ? "true" : "false"}
+            data-docked={docked() ? "true" : "false"}
+            class={cx(styles.segment, styles.segmentSurface, styles.trayIsland)}
+            {...contextHandlers((event) =>
+              open(event, {
+                label: "Tray rules…",
+                run: () => store.openSettingsWindow("bar", "tray-rules"),
+              }),
+            )}
+          >
+            <Show when={trayPartition().collapsed.length > 0}>
               <Button
-                ref={mediaRef}
-                testId="bar-media"
-                ariaLabel={mediaLabel()}
-                data-bar-segment={docked() ? "docked" : "floating"}
-                data-active={activePanel() === "media" ? "true" : null}
+                testId="bar-tray-overflow-toggle"
+                ariaLabel={`Hidden tray icons (${trayPartition().collapsed.length})`}
+                ariaHasPopup="menu"
+                expanded={overflowActive()}
                 data-vertical={vertical() ? "true" : "false"}
                 data-docked={docked() ? "true" : "false"}
-                class={cx(styles.segment, styles.mediaButton)}
+                data-active={overflowActive() ? "true" : "false"}
+                class={styles.trayOverflowToggle}
                 onClick={(event) => {
                   event.stopPropagation();
-                  togglePanel("media", {
+                  store.openTrayOverflow({
                     monitorId: props.monitor.id,
                     parentSurface: surfaceName(),
                     anchorRect: resolveBarPopupAnchor(props.layout, {
@@ -1314,141 +1614,173 @@ function BarContent(props: {
                     }),
                   });
                 }}
-                {...secondaryAction(() => {
-                  void invokePublic("media.play-pause", { player_id: active().id });
-                })}
-                onWheel={(event) => {
-                  const direction = wheelDirection(event);
-                  if (!direction) return;
-                  event.preventDefault();
-                  void invokePublic(direction > 0 ? "media.next" : "media.previous", {
-                    player_id: active().id,
-                  });
-                }}
+                {...contextHandlers((event) =>
+                  open(event, {
+                    label: "Tray rules…",
+                    run: () => store.openSettingsWindow("bar", "tray-rules"),
+                  }),
+                )}
               >
-                <row
-                  data-press-visual="compact"
-                  data-docked={docked() ? "true" : "false"}
-                  class={styles.mediaInner}
-                >
-                  <MediaEqIcon
-                    active={mediaAudible()}
-                    stepMs={42}
-                    size={16}
-                    color={mediaActiveColor()}
-                    inactiveColor={mediaInactiveColor()}
-                    testId="bar-media-eq"
+                <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+                  <ShellIcon
+                    name={overflowIcon()}
+                    size={14}
+                    color={
+                      overflowActive()
+                        ? "var(--color-on-primary-container)"
+                        : "var(--color-on-surface-variant)"
+                    }
                   />
-                  <Show when={!vertical()}>
-                    <text testId="bar-media-text" class={styles.mediaText}>
-                      {mediaLabel()}
-                    </text>
-                  </Show>
-                </row>
+                </box>
               </Button>
-            );
-          }}
-        </Show>
-        <SystemMonitorTrigger
-          vertical={vertical()}
-          docked={docked()}
-          active={activePanel() === "system-monitor"}
-          monitorId={props.monitor.id}
-          surfaceName={surfaceName()}
-          layout={props.layout}
-          trackBlur={props.trackBlur}
-        />
-        <Show when={trayPartition().visible.length > 0 || trayPartition().collapsed.length > 0}>
-          {() => {
-            const trayRef = useBlurRef(props.trackBlur);
-            const overflowActive = () =>
-              store.activeTrayOverflow()?.parentSurface === surfaceName();
-            const overflowIcon = () => {
-              const pos = props.layout.position;
-              const open = overflowActive();
-              if (pos === "left") return open ? "chevronLeft" : "chevronRight";
-              if (pos === "right") return open ? "chevronRight" : "chevronLeft";
-              return open ? "expandLess" : "expandMore";
-            };
-            return (
-              <box
-                ref={trayRef}
-                testId="bar-tray"
-                data-vertical={vertical() ? "true" : "false"}
-                data-docked={docked() ? "true" : "false"}
-                class={cx(styles.segment, styles.segmentSurface, styles.trayIsland)}
-              >
-                <Show when={trayPartition().collapsed.length > 0}>
-                  <Button
-                    testId="bar-tray-overflow-toggle"
-                    ariaLabel={`Hidden tray icons (${trayPartition().collapsed.length})`}
-                    ariaHasPopup="menu"
-                    expanded={overflowActive()}
-                    data-vertical={vertical() ? "true" : "false"}
-                    data-docked={docked() ? "true" : "false"}
-                    data-active={overflowActive() ? "true" : "false"}
-                    class={styles.trayOverflowToggle}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      store.openTrayOverflow({
-                        monitorId: props.monitor.id,
-                        parentSurface: surfaceName(),
-                        anchorRect: resolveBarPopupAnchor(props.layout, {
-                          align: "target",
-                          targetRect: getWindowRect(event.currentTarget),
-                        }),
-                      });
-                    }}
-                    {...secondaryAction(() => store.openSettingsWindow("bar", "tray-rules"))}
-                  >
-                    <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-                      <ShellIcon
-                        name={overflowIcon()}
-                        size={14}
-                        color={
-                          overflowActive()
-                            ? "var(--color-on-primary-container)"
-                            : "var(--color-on-surface-variant)"
-                        }
-                      />
-                    </box>
-                  </Button>
-                </Show>
-                <For each={trayPartition().visible} keyed={(item) => item.id}>
-                  {(item) => (
-                    <TrayButton
-                      item={item()}
-                      vertical={vertical()}
-                      docked={docked()}
-                      monitorId={props.monitor.id}
-                      surfaceName={surfaceName()}
-                      layout={props.layout}
-                    />
-                  )}
-                </For>
-              </box>
-            );
-          }}
-        </Show>
-        <Show when={docked()}>
-          <Divider vertical={vertical()} />
-        </Show>
-        <SystemPill
-          vertical={vertical()}
-          docked={docked()}
-          monitorId={props.monitor.id}
-          surfaceName={surfaceName()}
-          layout={props.layout}
-          trackBlur={props.trackBlur}
-        />
-      </box>
+            </Show>
+            <For each={trayPartition().visible} keyed={(item) => item.id}>
+              {(item) => (
+                <TrayButton
+                  item={item()}
+                  vertical={vertical()}
+                  docked={docked()}
+                  monitorId={props.monitor.id}
+                  surfaceName={surfaceName()}
+                  layout={props.layout}
+                  openContext={open}
+                />
+              )}
+            </For>
+          </box>
+        );
+      }
+      case "system":
+        return <SystemPill {...moduleProps} />;
+      case "ime":
+        return (
+          <>
+            <ImeIndicator {...moduleProps} />
+            <Show when={!docked() && joinedAfter()}>
+              <Divider vertical={vertical()} />
+            </Show>
+          </>
+        );
+      case "keep_awake":
+      case "privacy":
+        return <SystemIndicator {...moduleProps} id={item.id} />;
+    }
+  }
+
+  return (
+    <box
+      ref={(node) => {
+        barRootNode = node;
+      }}
+      testId={`bar-root-${props.monitor.id}`}
+      data-theme-rev={String(store.theme.revision())}
+      data-position={props.layout.position}
+      data-bar-style={props.layout.style}
+      data-vertical={vertical() ? "true" : "false"}
+      data-active-panel={activePanel() ?? "none"}
+      onPointerDownCapture={(event) => {
+        store.recordBarPointerDown();
+        if (event.button !== "secondary") {
+          press = undefined;
+          suppressActivation = false;
+        }
+      }}
+      {...contextHandlers((event) => openContext(event, "center", null))}
+      onClickCapture={(event) => {
+        if (!suppressActivation) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onClick={() => {
+        if (!editing()) dismissOverlay();
+      }}
+      class={styles.barRoot}
+      style={rootStyle()}
+    >
+      <For each={BAR_ZONES} keyed={(zone) => zone}>
+        {(zone) => {
+          const groups = createMemo(() => groupsFor(zone()));
+          return (
+            <BarZoneTrack
+              monitorId={props.monitor.id}
+              zone={zone()}
+              vertical={vertical()}
+              editing={editing()}
+              barOrigin={barOrigin}
+              groups={groups()}
+              centerFills={groups().some(({ items }) =>
+                items.some(({ item }) => item.kind === "flex_spacer"),
+              )}
+              isLive={isLive}
+              open={openContext}
+              render={renderItem}
+              renderSystem={(items, hasIme) => (
+                <SystemCapsule
+                  vertical={vertical()}
+                  docked={docked()}
+                  hasIme={hasIme()}
+                  trackBlur={props.trackBlur}
+                >
+                  {items}
+                </SystemCapsule>
+              )}
+              renderLegacyDivider={() => <Divider vertical={vertical()} />}
+              hover={hover()}
+              draggingKey={draggingKey()}
+              registerZone={registerZone}
+              registerItem={registerItem}
+            />
+          );
+        }}
+      </For>
     </box>
   );
 }
 
+function SystemCapsule(props: {
+  vertical: boolean;
+  docked: boolean;
+  hasIme: boolean;
+  trackBlur: TrackBlurNode;
+  children: NativeChild;
+}) {
+  const ref = useBlurRef((node) => props.trackBlur(node));
+  return (
+    <box
+      ref={ref}
+      testId="bar-system-capsule"
+      data-vertical={String(props.vertical)}
+      data-docked={String(props.docked)}
+      data-has-ime={String(props.hasIme)}
+      class={cx(styles.segment, styles.segmentSurface, styles.systemPill)}
+    >
+      {props.children}
+    </box>
+  );
+}
 export function StatusBar() {
-  const { monitors, outputs, settings, backdropBlurEnabled } = useShellStore();
-  const barSettings = () => settings.data()?.bar ?? DEFAULT_BAR_SETTINGS;
+  const store = useShellStore();
+  const { monitors, outputs, settings, backdropBlurEnabled } = store;
+  const editor = barEditor(store);
+  let previousRegistrations = store.pluginBarWidgets();
+  let previousMonitors = monitors();
+  createEffect(
+    () => ({
+      settings: settings.data()?.bar ?? DEFAULT_BAR_SETTINGS,
+      registrations: store.pluginBarWidgets(),
+      monitors: monitors(),
+    }),
+    ({ settings, registrations, monitors }) => {
+      editor.observe(
+        settings,
+        registrations !== previousRegistrations || monitors !== previousMonitors,
+      );
+      previousRegistrations = registrations;
+      previousMonitors = monitors;
+    },
+  );
+  createEffect(store.editSession, () => editor.clearSelection());
+  const barSettings = () => editor.state().settings;
   const [now, setNow] = createSignal(Date.now());
   const clockSeconds = () => barSettings().clock_seconds;
   const clockDelay = createDelay();

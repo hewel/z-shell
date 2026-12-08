@@ -1,7 +1,5 @@
 .root {
-  position: relative;
   width: 100%;
-  min-height: 500px;
 }
 
 .pane {

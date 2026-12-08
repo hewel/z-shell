@@ -736,11 +736,11 @@ describe("apps/shell preview", () => {
         ts.click("notification-toasts", "toast-group-toggle-100");
         ts.capture("notification-toasts", "expanded", 450);
         ts.wheel("notification-toasts", "toast-card-100", -360);
-        ts.capture("notification-toasts", "scrolled-away", 150);
+        ts.capture("notification-toasts", "scrolled-away", 450);
         const deliverAt = ts.after(20);
         ts.capture("notification-toasts", "scrolled-after-update", 450);
         ts.wheel("notification-toasts", "toast-expanded-scroll", 720);
-        ts.capture("notification-toasts", "returned-to-bottom", 150);
+        ts.capture("notification-toasts", "returned-to-bottom", 450);
         const [clearAt, resumeAt] = [ts.after(10), ts.after(20)];
         ts.advance("clear", 300);
 
@@ -1841,11 +1841,15 @@ describe("apps/shell preview", () => {
         t.advance("cal-open", 250);
         t.monitors(monitors, "after-open-cal");
         t.click("bar-dp-1", "bar-ime", "secondary");
+        t.advance("ctx-15", 15);
+        t.monitors(monitors, "after-ctx-15ms");
+        t.advance("ctx-250", 250);
+        t.click("bar-context", "bar-context-secondary");
         t.advance("ime-15", 15);
         t.monitors(monitors, "after-ime-15ms");
         t.advance("ime-250", 250);
         t.monitors(monitors, "after-ime-250ms");
-        t.click("bar-backdrop-dp-1", "bar-popover-backdrop-dp-1");
+        t.key("ime-menu", "Escape");
         t.advance("dismiss-ime", 250);
         t.monitors(monitors, "after-dismiss-ime");
 
@@ -1907,7 +1911,9 @@ describe("apps/shell preview", () => {
 
         const surfs = (step: string) => previewSurfaces(out, step);
         expect(surfs("after-open-cal")).toContain("panel-calendar");
-        expect(surfs("after-ime-15ms")).not.toContain("panel-calendar");
+        expect(surfs("after-ctx-15ms")).not.toContain("panel-calendar");
+        expect(surfs("after-ctx-15ms")).toContain("bar-context");
+        expect(surfs("after-ime-15ms")).not.toContain("bar-context");
         expect(surfs("after-ime-15ms")).toContain("ime-menu");
         expect(surfs("after-ime-250ms")).toContain("ime-menu");
         expect(surfs("after-dismiss-ime")).not.toContain("ime-menu");
@@ -2410,8 +2416,6 @@ describe("apps/shell preview", () => {
         patchNotif({ output: "HDMI-A-1" });
         t.click(surface, `${fullscreen}-critical`);
         patchNotif({ show_over_fullscreen: "critical" });
-        t.click(surface, position);
-        t.capture(surface, "position-choices", 300);
         t.click(surface, `${position}-bottom-right`);
         patchNotif({ position: "bottom-right" });
         t.capture(surface, "external-critical");
@@ -2428,10 +2432,7 @@ describe("apps/shell preview", () => {
         t.capture(surface, "active-all");
         t.click(surface, `${fullscreen}-none`);
         patchNotif({ show_over_fullscreen: "none" });
-        t.click(surface, position);
-        t.advance("reopen-pos", 300);
-        t.key(surface, "Tab");
-        t.key(surface, "Enter");
+        t.click(surface, `${position}-clock`);
         patchNotif({ position: "clock" });
         t.capture(surface, "clock-restored");
 
@@ -2511,40 +2512,57 @@ describe("apps/shell preview", () => {
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(fixture, scenario, out), 14, 0);
+        expectCleanPreview(runPreview(fixture, scenario, out), 13, 0);
 
-        const tree = (id: string) => readCapture(out, surface, id).tree;
+        const cap = (id: string) => readCapture(out, surface, id);
+        const tree = (id: string) => cap(id).tree;
         const clip = tree("clipboard");
         expect(hasText(clip, "Encrypted · Keyring")).toBe(true);
         expect(treeNode(clip, "settings-privacy-clipboard-count").text).toBe("3 / 100 kept");
-        expect(hasNode(clip, position) || hasNode(clip, "settings-privacy-dnd")).toBe(false);
+        expect(hasNode(clip, `${position}-clock`) || hasNode(clip, "settings-privacy-dnd")).toBe(
+          false,
+        );
 
-        const defaults = tree("notif-defaults");
+        const defaultsCap = cap("notif-defaults");
+        const defaults = defaultsCap.tree;
         expect(hasText(defaults, "Memory only · Keyring locked")).toBe(true);
         expect(treeNode(defaults, "settings-privacy-notifications-count").text).toBe(
           "2 / 100 kept",
         );
-        expect([treeNode(defaults, display).text, treeNode(defaults, position).text]).toEqual([
-          "Active display",
-          "Follow the clock",
-        ]);
+        expect(treeNode(defaults, display).text).toBe("Active display");
         expect(hasNode(defaults, "settings-privacy-clipboard-persist")).toBe(false);
         expect(treeNode(tree("display-choices"), `${display}-HDMI-A-1`).text).toBe("HDMI-A-1");
-        expect(treeNode(tree("position-choices"), `${position}-bottom-center`).text).toBe(
-          "Bottom center",
-        );
-        expect([
-          treeNode(tree("external-critical"), display).text,
-          treeNode(tree("external-critical"), position).text,
-        ]).toEqual(["HDMI-A-1", "Bottom right"]);
+        expect(treeNode(defaults, `${position}-bottom-center`).text).toBe("Bottom-center");
+        const extCritCap = cap("external-critical");
+        const extCrit = extCritCap.tree;
+        expect(treeNode(extCrit, display).text).toBe("HDMI-A-1");
+        expect(
+          diffRegionPixels(
+            defaultsCap.image,
+            extCritCap.image,
+            treeNode(defaults, `${position}-clock`).boundsDevice!,
+          ),
+        ).toBeGreaterThan(20);
+        expect(
+          diffRegionPixels(
+            defaultsCap.image,
+            extCritCap.image,
+            treeNode(extCrit, `${position}-bottom-right`).boundsDevice!,
+          ),
+        ).toBeGreaterThan(20);
 
         const disc = tree("disconnected");
         expect(treeNode(disc, display).text).toBe("HDMI-A-1 (disconnected)");
         expect(hasText(disc, "Using the active display until it reconnects")).toBe(true);
-        expect([
-          treeNode(tree("active-all"), display).text,
-          treeNode(tree("clock-restored"), position).text,
-        ]).toEqual(["Active display", "Follow the clock"]);
+        expect(treeNode(tree("active-all"), display).text).toBe("Active display");
+        const clockRestoredCap = cap("clock-restored");
+        expect(
+          diffRegionPixels(
+            extCritCap.image,
+            clockRestoredCap.image,
+            treeNode(clockRestoredCap.tree, `${position}-clock`).boundsDevice!,
+          ),
+        ).toBeGreaterThan(20);
 
         const warnId = "settings-idle-screen-off-unavailable";
         expect(treeNode(tree("dpms-unavailable"), "settings-keep-awake-status").text).not.toBe(
@@ -2664,12 +2682,41 @@ export default composedPlugins;
         const staged = await buildShellApplication({ app: "shell", appDirectory });
         const emptyLayout: BarPluginsSettings = { left: [], center: [], right: [], hidden: [] };
         let position: BarPosition = "top";
-        let plugins: BarPluginsSettings | undefined = {
+        let plugins: BarPluginsSettings = {
           ...emptyLayout,
           left: [missing],
           right: [alpha, beta, brokenWidget, healthyWidget],
           hidden: [offline],
         };
+        const baseLeft = ["launcher", "workspaces", "active_window"] as const;
+        const baseCenter = ["clock"] as const;
+        const baseRight = [
+          "media",
+          "sysmon",
+          "tray",
+          "ime",
+          "keep_awake",
+          "privacy",
+          "system",
+        ] as const;
+        const pluginWire = (rule: BarPluginsSettings["right"][number]) =>
+          typeof rule === "string"
+            ? { plugin: rule, instance: "default" }
+            : {
+                plugin: rule.entry,
+                instance: rule.instance ?? "default",
+                ...(rule.output ? { output: rule.output } : {}),
+              };
+        const extraRight = [
+          { plugin: brokenWidget, instance: "broken-widget" },
+          { plugin: healthyWidget, instance: "healthy-widget" },
+        ] as const;
+        const layoutForPlugins = (current: BarPluginsSettings) => ({
+          left: [...baseLeft, ...current.left.map(pluginWire)],
+          center: [...baseCenter, ...current.center.map(pluginWire)],
+          right: [...current.right.map(pluginWire), ...extraRight, ...baseRight],
+        });
+        let barLayout: ReturnType<typeof layoutForPlugins> | undefined;
         const initialSettings = makeSettings({ bar: { ...DEFAULT_FIXTURE_BAR_SETTINGS, plugins } });
         const t = createVirtualTimeline();
         const commands: FixtureCommandExpectation[] = [];
@@ -2680,7 +2727,8 @@ export default composedPlugins;
             bar: {
               ...DEFAULT_FIXTURE_BAR_SETTINGS,
               position,
-              ...(plugins !== undefined ? { plugins } : {}),
+              ...(barLayout !== undefined ? { layout: barLayout } : {}),
+              plugins,
             },
           });
           updates.push({
@@ -2693,14 +2741,15 @@ export default composedPlugins;
         };
         const patchPlugins = (
           testId: string,
-          patch: Partial<BarPluginsSettings> | null,
+          patch: Partial<BarPluginsSettings>,
           inFlight?: string,
         ) => {
           t.click("settings-window", testId);
-          plugins = patch === null ? undefined : { ...emptyLayout, ...plugins, ...patch };
+          plugins = { ...emptyLayout, ...plugins, ...patch };
+          barLayout = layoutForPlugins(plugins);
           const data = publishSettings();
           commands.push(
-            hostCmd("settings.patch", { bar: { plugins: patch } }, t.after(15), {
+            hostCmd("settings.patch", { bar: { layout: barLayout, plugins: patch } }, t.after(15), {
               result: { data },
             }),
           );
@@ -2769,7 +2818,7 @@ export default composedPlugins;
         t.advance("left-bar", 350);
         t.click("settings-window", "settings-bar-plugins-configure");
         t.capture("settings-window", "vertical-options", 400);
-        patchPlugins("bar-plugins-reset-all", null);
+        patchPlugins("bar-plugins-reset-all", { center: [], right: [], hidden: [] });
         t.capture("settings-window", "settings-defaults");
         t.capture("bar-dp-1", "restored-defaults");
 
@@ -2824,11 +2873,11 @@ export default composedPlugins;
         ).toBe(false);
 
         const horiz = win("horizontal-options").tree;
-        expect(treeNode(horiz, `bar-plugins-reset-${missing}/default/`).text).toBe(
+        expect(treeNode(horiz, `bar-plugins-reset-${missing}/default/`).name).toContain(
           "Remove saved rule",
         );
-        expect(horiz.nodes.some((n) => n.testId?.startsWith(`bar-plugins-set-${missing}/`))).toBe(
-          false,
+        expect(treeNode(horiz, `bar-plugins-row-${missing}/default/`).text).toContain(
+          "Not mounted",
         );
 
         const [before, during, after] = [
@@ -2840,7 +2889,7 @@ export default composedPlugins;
           treeNode(before!.tree, `bar-plugins-row-${alphaKey}`).token,
         );
         expect(treeNode(after!.tree, `bar-plugins-set-${alphaKey}-left`).state?.focused).toBe(true);
-        expect(hasNode(after!.tree, `bar-plugins-down-${alphaKey}`)).toBe(false);
+        expect(treeNode(after!.tree, `bar-plugins-down-${alphaKey}`).state?.enabled).toBe(false);
         const [center, right] = [
           treeNode(after!.tree, `bar-plugins-set-${alphaKey}-center`).boundsDevice!,
           treeNode(after!.tree, `bar-plugins-set-${alphaKey}-right`).boundsDevice!,
@@ -2858,9 +2907,9 @@ export default composedPlugins;
         const vert = win("vertical-options").tree;
         for (const [zone, hLab, vLab] of [
           ["left", "Left", "Top"],
-          ["center", "Center", "Center"],
-          ["right", "Right", "Bottom"],
-          ["hidden", "Hide", "Hide"],
+          ["center", "Center", "Center · #1"],
+          ["right", "Right · #1", "Bottom"],
+          ["hidden", "Hidden", "Hidden"],
         ]) {
           expect([
             treeNode(horiz, `bar-plugins-set-${alphaKey}-${zone}`).text,

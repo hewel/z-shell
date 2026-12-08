@@ -23,8 +23,12 @@
   justify-content: center;
   background-color: var(--color-surface-container-high);
 
-  &[data-kind="image"] {
+  &[data-tone="image"] {
     background-color: var(--color-primary-container);
+  }
+
+  &[data-tone="critical"] {
+    background-color: var(--color-error-container);
   }
 }
 
@@ -80,6 +84,12 @@
   gap: 2px;
 }
 
+.appMetaRow {
+  align-items: center;
+  gap: 4px;
+  min-width: 0px;
+}
+
 .appName {
   min-width: 0px;
   white-space: nowrap;
@@ -87,6 +97,21 @@
   text-overflow: ellipsis;
   color: var(--color-on-surface-variant);
   font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+
+  &[data-critical="true"] {
+    color: var(--color-error);
+    font-weight: 600;
+  }
+}
+
+.criticalTag {
+  flex-shrink: 0;
+  color: var(--color-error);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
 }
 
 .summary {
@@ -105,20 +130,99 @@
   overflow: hidden;
 }
 
-.toastCard {
+.deckStage {
+  position: relative;
+  width: 100%;
+}
+
+.deckCardBack {
+  position: absolute;
+  top: 0px;
+  bottom: 0px;
+  left: 22px;
+  right: 22px;
+  transform: translateY(12px);
   border-radius: 22px;
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-lowest);
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 42%, transparent);
+  pointer-events: none;
+}
+
+.deckCardMiddle {
+  position: absolute;
+  top: 0px;
+  bottom: 0px;
+  left: 11px;
+  right: 11px;
+  transform: translateY(6px);
+  border-radius: 22px;
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+  box-shadow: var(--shadow-level-1);
+  pointer-events: none;
+}
+
+.deckPeekHit {
+  position: relative;
+  z-index: 2;
+  align-self: stretch;
+  margin: 0 11px;
+  height: 6px;
+  flex-shrink: 0;
+  cursor: pointer;
+
+  &[data-depth="2"] {
+    height: 12px;
+  }
+}
+
+.toastCard {
+  position: relative;
+  z-index: 1;
+  border-radius: 22px;
+  --zgui-corner-shape: superellipse(2.83);
   background-color: var(--surface-popover);
   border: 1px solid var(--border-popover);
   box-shadow: var(--shadow-level-2);
   padding: 14px;
   gap: 10px;
   color: var(--color-on-surface);
-  transform-origin: top right;
+}
+
+.toastCardCritical {
+  border-color: var(--color-error);
+}
+
+.toastCardExpandedStart {
+  border-radius: 22px 22px 0 0;
+  border-bottom: none;
+  box-shadow: none;
+}
+
+.toastCardExpandedMiddle {
+  border-radius: 0;
+  border-top: 1px solid var(--border-hairline);
+  border-bottom: none;
+  box-shadow: none;
+}
+
+.toastCardExpandedEnd {
+  border-radius: 0 0 22px 22px;
+  border-top: 1px solid var(--border-hairline);
+  box-shadow: none;
 }
 
 .topRow {
-  gap: 10px;
+  gap: 8px;
   align-items: flex-start;
+}
+
+.topControls {
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .cardActionShrink {
@@ -130,16 +234,18 @@
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
+  gap: 3px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 7px 0 8px;
+  border-radius: 12px;
+  --zgui-corner-shape: none;
   background-color: var(--color-primary-container);
   color: var(--color-on-primary-container);
 }
 
 .groupToggleText {
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 14px;
   font-weight: 600;
@@ -154,10 +260,9 @@
   border-radius: 999px;
   --zgui-corner-shape: none;
   padding: 0;
-  width: 28px;
-  min-height: 28px;
-  font-size: 12px;
-  font-weight: 500;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
   background-color: var(--color-surface-container-high);
   color: var(--color-on-surface-variant);
 }
@@ -217,6 +322,17 @@
   width: 100%;
   background-color: var(--color-secondary-container);
   color: var(--color-on-secondary-container);
+
+  &[data-tone="critical-primary"] {
+    background-color: var(--color-error-container);
+    color: var(--color-on-error-container);
+    font-weight: 600;
+  }
+
+  &[data-tone="critical-secondary"] {
+    background-color: var(--color-surface-container-high);
+    color: var(--color-on-surface);
+  }
 }
 
 .clipped {
@@ -224,12 +340,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.deckPeek {
-  width: 100%;
-  align-items: center;
-  gap: 0px;
 }
 
 .toastSurfaceRoot {
@@ -252,12 +362,18 @@
 .toastGroup {
   width: 100%;
   gap: 0px;
+  transform-origin: top right;
+
+  &[data-expanded="true"] {
+    border-radius: 22px;
+    --zgui-corner-shape: superellipse(2.83);
+    box-shadow: var(--shadow-level-2);
+  }
 }
 
 .expandedRest {
   width: 100%;
-  gap: 8px;
-  padding-top: 8px;
+  gap: 0px;
 }
 
 .presetList {
@@ -271,28 +387,40 @@
 
 .bottom .toastList,
 .bottom .toastGroup,
-.bottom .expandedRest,
-.bottom .deckPeek {
+.bottom .expandedRest {
   flex-direction: column-reverse;
 }
 
-.bottom .toastCard {
+.bottom .toastGroup {
   transform-origin: bottom right;
 }
 
-.bottom .expandedRest {
-  padding-top: 0;
-  padding-bottom: 8px;
+.bottom .deckCardMiddle {
+  transform: translateY(-6px);
 }
 
-.bottom .deckPeek :global(.toast-deck-layer-1) {
-  border-radius: 16px 16px 0 0;
-  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-  border-bottom: none;
+.bottom .deckCardBack {
+  transform: translateY(-12px);
 }
 
-.bottom .deckPeek :global(.toast-deck-layer-2) {
-  border-radius: 14px 14px 0 0;
-  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 40%, transparent);
-  border-bottom: none;
+.bottom .toastCardExpandedStart {
+  border-radius: 0 0 22px 22px;
+  border-top: none;
+  border-bottom: 1px solid var(--border-popover);
+}
+
+.bottom .toastCardExpandedMiddle {
+  border-radius: 0;
+  border-top: none;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.bottom .toastCardExpandedEnd {
+  border-radius: 22px 22px 0 0;
+  border-top: 1px solid var(--border-popover);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.bottom .toastCardCritical {
+  border-color: var(--color-error);
 }

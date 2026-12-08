@@ -82,6 +82,9 @@
   --border-bar-floating: color-mix(in srgb, var(--color-outline-variant) 48%, transparent);
   --surface-popover: var(--color-surface-container);
   --border-popover: color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+  --border-hairline: color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
+  --surface-widget-glass: var(--color-surface-container);
+  --border-widget-glass: var(--border-hairline);
   --state-hover: 8%;
   --state-focus: 12%;
   --state-pressed: 12%;
@@ -261,24 +264,4 @@ control:not(:disabled):active > [data-press-visual="card"] {
   align-items: center;
   color: var(--color-on-surface-variant);
   pointer-events: none;
-}
-
-.toast-deck-layer-1 {
-  width: 92%;
-  height: 8px;
-  border-radius: 0 0 16px 16px;
-  background-color: var(--color-surface-container);
-  border-left: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-  border-right: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-}
-
-.toast-deck-layer-2 {
-  width: 84%;
-  height: 6px;
-  border-radius: 0 0 14px 14px;
-  background-color: var(--color-surface-container-low);
-  border-left: 1px solid color-mix(in srgb, var(--color-outline-variant) 40%, transparent);
-  border-right: 1px solid color-mix(in srgb, var(--color-outline-variant) 40%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 40%, transparent);
 }

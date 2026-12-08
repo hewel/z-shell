@@ -20,6 +20,7 @@ import {
   type TrayItem,
   type TrayItemRule,
 } from "../../topics.ts";
+import { SettingsCloseButton } from "./SettingsCloseButton.tsx";
 import styles from "./TrayRulesView.module.css";
 import { muted, onSurface } from "./shared.tsx";
 
@@ -82,8 +83,11 @@ function TrayRuleIcon(props: { readonly entry: TrayRuleEntry }): NativeChild {
   );
 }
 
-export function TrayRulesView(props: { readonly onBack: () => void }): NativeChild {
-  const { settings, tray, ime, invokeHostResult } = useShellStore();
+export function TrayRulesView(props: {
+  readonly onBack: () => void;
+  readonly onClose?: () => void;
+}): NativeChild {
+  const { settings, tray, ime, invokeHostResult, closeSettingsWindow } = useShellStore();
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null);
   const traySettings = () => settings.data()?.bar.tray ?? DEFAULT_BAR_TRAY_SETTINGS;
   const showImeIndicator = () => Boolean(ime.data()?.available && ime.data()?.mode !== "disabled");
@@ -203,6 +207,7 @@ export function TrayRulesView(props: { readonly onBack: () => void }): NativeChi
             </text>
           </column>
         </row>
+        <SettingsCloseButton onClose={() => (props.onClose ?? closeSettingsWindow)()} />
       </row>
 
       <Show when={errorMessage()}>

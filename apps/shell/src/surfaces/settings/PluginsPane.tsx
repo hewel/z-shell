@@ -9,6 +9,7 @@ import {
   createSignal,
   type Accessor,
   type NativeChild,
+  type NativeNode,
 } from "@hewel/zgui";
 import { M3CardAction, M3InteractiveCard, M3SegmentedControl } from "@z-shell/sdk/primitives";
 import { useDaemonMedia, useTopic } from "@z-shell/sdk/zgui";
@@ -23,12 +24,7 @@ import type {
   StoreCategory,
 } from "../../topics.ts";
 import { PluginDetailView } from "./PluginDetailView.tsx";
-import {
-  ApprovalReviewDialog,
-  InstallCustomDialog,
-  SourcesDialog,
-  type ApprovalReviewRequest,
-} from "./PluginDialogs.tsx";
+import type { ApprovalReviewRequest } from "./PluginDialogs.tsx";
 import styles from "./PluginsPane.module.css";
 
 const VIEW_MODES = [
@@ -76,6 +72,10 @@ function PluginCardIcon(props: { readonly media: Accessor<MediaRef | null> }): N
 export function PluginsPane(props: {
   readonly selectedPluginId: Accessor<string | null>;
   readonly onSelectPlugin: (id: string | null) => void;
+  readonly catalogRefreshRevision: Accessor<number>;
+  readonly onOpenSources: (opener?: NativeNode | null) => void;
+  readonly onOpenInstallCustom: (opener?: NativeNode | null) => void;
+  readonly onRequestApproval: (req: ApprovalReviewRequest, opener?: NativeNode | null) => void;
 }): NativeChild {
   const {
     publicClient,
@@ -94,9 +94,6 @@ export function PluginsPane(props: {
   const [catalog, setCatalog] = createSignal<CatalogListResponse | null>(null);
   const [refreshing, setRefreshing] = createSignal(false);
   const [statusError, setStatusError] = createSignal<string | null>(null);
-  const [sourcesOpen, setSourcesOpen] = createSignal(false);
-  const [installCustomOpen, setInstallCustomOpen] = createSignal(false);
-  const [approvalReq, setApprovalReq] = createSignal<ApprovalReviewRequest | null>(null);
 
   const loadCatalog = async () => {
     const res = await invokePublic("plugins.catalog.list", {
@@ -118,6 +115,7 @@ export function PluginsPane(props: {
         publicClient(),
         query(),
         category(),
+        props.catalogRefreshRevision(),
         pluginsTopic.data()?.desired_revision,
         pluginsTopic.data()?.sources.length,
       ] as const,
@@ -252,7 +250,7 @@ export function PluginsPane(props: {
                 <Button
                   testId="plugins-sources-btn"
                   ariaLabel="Configure catalog sources"
-                  onClick={() => setSourcesOpen(true)}
+                  onClick={(ev) => props.onOpenSources(ev.currentTarget)}
                   class={styles.toolbarButton}
                 >
                   <ShellIcon name="tune" size={14} color="var(--color-on-surface-variant)" />
@@ -261,7 +259,7 @@ export function PluginsPane(props: {
                 <Button
                   testId="plugins-install-custom-btn"
                   ariaLabel="Install from local path or Git"
-                  onClick={() => setInstallCustomOpen(true)}
+                  onClick={(ev) => props.onOpenInstallCustom(ev.currentTarget)}
                   class={styles.toolbarButtonPrimary}
                 >
                   <ShellIcon name="add" size={14} color="var(--color-on-primary-container)" />
@@ -408,30 +406,8 @@ export function PluginsPane(props: {
             appliedDesiredRevision={pluginsTopic.data()?.applied_desired_revision ?? null}
             desiredRevision={pluginsTopic.data()?.desired_revision ?? 0}
             onBack={() => props.onSelectPlugin(null)}
-            onRequestApproval={(req) => setApprovalReq(req)}
+            onRequestApproval={(req) => props.onRequestApproval(req)}
             onRefreshList={() => void loadCatalog()}
-          />
-        )}
-      </Show>
-
-      <Show when={sourcesOpen()}>
-        <SourcesDialog onClose={() => setSourcesOpen(false)} onUpdated={() => void loadCatalog()} />
-      </Show>
-      <Show when={installCustomOpen()}>
-        <InstallCustomDialog
-          onClose={() => setInstallCustomOpen(false)}
-          onStaged={(req) => {
-            setInstallCustomOpen(false);
-            setApprovalReq(req);
-          }}
-        />
-      </Show>
-      <Show when={approvalReq()}>
-        {(req) => (
-          <ApprovalReviewDialog
-            request={req()}
-            onClose={() => setApprovalReq(null)}
-            onCompleted={() => void loadCatalog()}
           />
         )}
       </Show>

@@ -7,7 +7,13 @@ import {
   cx,
   type NativeChild,
 } from "@hewel/zgui";
-import { M3InteractiveCard, M3SegmentedControl, M3Slider } from "@z-shell/sdk/primitives";
+import {
+  M3Button,
+  M3InteractiveCard,
+  M3SegmentedControl,
+  M3Slider,
+  M3Switch,
+} from "@z-shell/sdk/primitives";
 import { ShellIcon, type ShellIconName } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import {
@@ -20,6 +26,7 @@ import {
   type BarPosition,
   type BarStyle,
 } from "../../topics.ts";
+import { openEditorFromSettings } from "../bar-customize/editor.ts";
 import styles from "./BarLayoutPane.module.css";
 import { SettingsSwitch, muted, primary } from "./shared.tsx";
 
@@ -75,7 +82,8 @@ export function BarLayoutPane(props: {
   readonly onOpenTrayRules: () => void;
   readonly onOpenPluginWidgets: () => void;
 }): NativeChild {
-  const { settings, outputs, monitors, tray, ime, pluginBarWidgets, invokeHost } = useShellStore();
+  const store = useShellStore();
+  const { settings, outputs, monitors, tray, ime, pluginBarWidgets, invokeHost } = store;
   const bar = () => settings.data()?.bar;
   const imeSettings = () => settings.data()?.ime;
   const [lastEnabledImeMode, setLastEnabledImeMode] = createSignal<"indicator_only" | "kimpanel">(
@@ -140,9 +148,48 @@ export function BarLayoutPane(props: {
     formatBarClock(Date.now(), { clock24h: bar()?.clock_24h !== false, clockSeconds: false })
       .horizontal;
   const imeEnabled = () => imeSettings()?.mode !== "disabled";
+  const widgetsEnabled = () => store.desktopWidgetSettings().enabled;
 
   return (
     <column testId="settings-bar-pane" class={cx(styles.pane)}>
+      <row class={styles.topActionRow}>
+        <row class={styles.topActionButtons}>
+          <M3Button
+            size="sm"
+            variant="filled"
+            testId="settings-customize-bar"
+            disabled={!store.activeMonitor() || store.hostStatus() !== "ready"}
+            onClick={() => openEditorFromSettings(store, "bar")}
+          >
+            <ShellIcon name="gridView" size={15} color="currentColor" />
+            <text>Customize bar</text>
+          </M3Button>
+          <M3Button
+            size="sm"
+            variant="neutral-tonal"
+            testId="settings-customize-desktop-widgets"
+            disabled={!store.activeMonitor() || store.hostStatus() !== "ready"}
+            onClick={() => openEditorFromSettings(store, "widgets")}
+          >
+            <ShellIcon name="desktop" size={15} />
+            <text>Customize desktop widgets</text>
+          </M3Button>
+        </row>
+        <row class={styles.widgetsInlineToggle}>
+          <text class={styles.widgetsInlineLabel}>Widgets</text>
+          <M3Switch
+            ariaLabel="Show desktop widgets"
+            testId="settings-bar-desktop-widgets-toggle"
+            checked={widgetsEnabled()}
+            disabled={store.hostStatus() !== "ready"}
+            onToggle={() =>
+              void invokeHost("settings.patch", {
+                desktop_widgets: { enabled: !widgetsEnabled() },
+              })
+            }
+          />
+        </row>
+      </row>
       <column class={cx(styles.topCard)}>
         <row class={cx(styles.splitRow)}>
           <column class={cx(styles.fieldCol)}>

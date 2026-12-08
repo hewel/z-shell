@@ -18,6 +18,7 @@ import {
 } from "@hewel/zgui";
 import { mountOwned } from "@hewel/zgui/renderer";
 import { getResolvedCapabilities, onControlMessage, type JsonValue } from "@hewel/zgui-services";
+import { Predicate } from "effect";
 import type { PluginEntryKind } from "@z-shell/plugin-api";
 import { ZShellClient, type BusHelloResult, type CommandInvokeResult } from "@z-shell/sdk";
 import { connectClientScoped, invokeCommandEffect, type BusError } from "@z-shell/sdk/effect";
@@ -31,6 +32,15 @@ import {
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { decodeBarLayout, type BarLayout, type BarZone } from "./bar-items.ts";
+import {
+  DEFAULT_DESKTOP_WIDGETS,
+  EMPTY_QUICK_TASKS,
+  decodeDesktopWidgets,
+  decodeQuickTasks,
+  type DesktopWidgetsSettings,
+  type QuickTasksList,
+} from "./desktop-widget-layout.ts";
 import { shellServiceRuntime } from "./plugins/services.ts";
 import type { ThemeTopicSnapshot } from "./theme.ts";
 import {
@@ -57,6 +67,7 @@ import type {
   PolkitSnapshot,
   PowerConfirmAction,
   PublicSettingsSummary,
+  QuickTasksOperation,
   SystemAudioSnapshot,
   SystemBluetoothSnapshot,
   SystemBrightnessSnapshot,
@@ -178,11 +189,26 @@ export interface PluginRuntimeError {
   readonly message: string;
 }
 
-type BarOverlay =
+export type LayoutEditSession = {
+  readonly kind: "bar" | "widgets";
+  readonly monitorId: string;
+};
+
+export type BarContextTarget = {
+  readonly parentSurface: string;
+  readonly monitorId: string;
+  readonly zone: BarZone;
+  /** Null when the menu is anchored to empty space in the zone. */
+  readonly occurrenceKey: string | null;
+  readonly anchorRect: NativeWindowRect;
+};
+
+export type BarOverlay =
   | { readonly kind: "panel"; readonly target: PanelTarget }
   | { readonly kind: "tray"; readonly target: TrayMenuTarget }
   | { readonly kind: "tray-overflow"; readonly target: TrayOverflowTarget }
   | { readonly kind: "ime"; readonly target: ImeMenuTarget }
+  | { readonly kind: "bar-context"; readonly target: BarContextTarget }
   | {
       readonly kind: "plugin";
       readonly instanceId: string;
@@ -238,6 +264,10 @@ interface ShellTopics {
 
 export type QuickSettingsPageId = "main" | "wifi" | "bluetooth" | "sound" | "battery";
 
+export type ShellCommandResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: string };
+
 export interface ShellStore extends ShellTopics {
   readonly backdropBlurEnabled: Accessor<boolean>;
   readonly monitors: Accessor<readonly Monitor[]>;
@@ -262,6 +292,21 @@ export interface ShellStore extends ShellTopics {
     | { readonly ok: true; readonly result: CommandInvokeResult }
     | { readonly ok: false; readonly error: string }
   >;
+  getStateTable(
+    key: string,
+    options?: { readonly fresh?: boolean },
+  ): Promise<ShellCommandResult<unknown>>;
+  readQuickTasks(): Promise<ShellCommandResult<QuickTasksList>>;
+  applyQuickTasks(operation: QuickTasksOperation): Promise<ShellCommandResult<QuickTasksList>>;
+  extendKeepAwake(seconds?: number): Promise<CommandInvokeResult | undefined>;
+  readonly barLayout: Accessor<BarLayout | undefined>;
+  readonly desktopWidgetSettings: Accessor<DesktopWidgetsSettings>;
+  readonly editSession: Accessor<LayoutEditSession | null>;
+  openLayoutEditor(session: LayoutEditSession): boolean;
+  finishLayoutEdit(): void;
+  readonly activeBarContext: Accessor<BarContextTarget | null>;
+  openBarContext(target: BarContextTarget): void;
+  closeBarContext(): void;
   readonly activePanel: Accessor<PanelId | null>;
   readonly activePanelTarget: Accessor<PanelTarget | null>;
   readonly overlayKind: Accessor<BarOverlayKind | null>;
@@ -349,6 +394,8 @@ export function createShellStore(): ShellStore {
   const [powerDialogMonitorId, setPowerDialogMonitorId] = createSignal<string | null>(null);
   let disposed = false;
   const [overlay, setOverlay] = createSignal<BarOverlay | null>(null);
+  const [editSession, setEditSession] = createSignal<LayoutEditSession | null>(null);
+  let barContextBasis: string | undefined;
   const [barPopupGrab, setBarPopupGrab] = createSignal(true);
   let lastBarPointerDownAtMs: number | null = null;
   let lastCompositorDismiss: {
@@ -394,6 +441,10 @@ export function createShellStore(): ShellStore {
   const activeImeMenu = () => {
     const active = overlay();
     return active?.kind === "ime" ? active.target : null;
+  };
+  const activeBarContext = () => {
+    const active = overlay();
+    return active?.kind === "bar-context" ? active.target : null;
   };
   const activePluginPanelTarget = () => {
     const active = overlay();
@@ -798,6 +849,50 @@ export function createShellStore(): ShellStore {
     );
   }
 
+  function invokeHostResult(name: string, payload?: unknown) {
+    const client = hostClient();
+    if (!client) return Promise.resolve({ ok: false as const, error: "Host bus is not connected" });
+    return shellServiceRuntime.runPromise(
+      invokeCommandEffect(client, name, [], payload).pipe(
+        Effect.match({
+          onSuccess: (result) => ({ ok: true as const, result }),
+          onFailure: (error) => ({ ok: false as const, error: reportError(error) }),
+        }),
+      ),
+    );
+  }
+
+  async function getStateTable(
+    key: string,
+    options?: { readonly fresh?: boolean },
+  ): Promise<ShellCommandResult<unknown>> {
+    const result = await invokeHostResult("state.get-table", {
+      key,
+      ...(options?.fresh ? { fresh: true } : {}),
+    });
+    if (!result.ok) return result;
+    const data = result.result.data;
+    return Predicate.isObject(data) && "key" in data && data.key === key && "value" in data
+      ? { ok: true, value: data.value }
+      : { ok: false, error: "Invalid state table response" };
+  }
+
+  async function readQuickTasks(): Promise<ShellCommandResult<QuickTasksList>> {
+    const result = await getStateTable("quick_tasks", { fresh: true });
+    if (!result.ok) return result;
+    const value = result.value === null ? EMPTY_QUICK_TASKS : decodeQuickTasks(result.value);
+    return value ? { ok: true, value } : { ok: false, error: "Invalid Quick Tasks table" };
+  }
+
+  async function applyQuickTasks(
+    operation: QuickTasksOperation,
+  ): Promise<ShellCommandResult<QuickTasksList>> {
+    const result = await invokeHostResult("quick-tasks.apply", operation);
+    if (!result.ok) return result;
+    const value = decodeQuickTasks(result.result.data);
+    return value ? { ok: true, value } : { ok: false, error: "Invalid Quick Tasks response" };
+  }
+
   function open(
     path: string | null,
     name: string,
@@ -881,6 +976,27 @@ export function createShellStore(): ShellStore {
       ui_session_generation: getSessionGeneration(),
     }).pipe(Effect.asVoid),
   );
+
+  const canEditOn = (monitorId: string) =>
+    !disposed &&
+    !isLocked() &&
+    publicStatus() === "ready" &&
+    hostStatus() === "ready" &&
+    monitors().some(({ id }) => id === monitorId);
+
+  const barContextStamp = () => {
+    const bar = topics.settings.data()?.bar;
+    return JSON.stringify([
+      bar?.layout,
+      bar?.plugins,
+      bar?.position,
+      bar?.style,
+      bar?.gaps,
+      bar?.edge_overrides,
+      bar?.launcher_enabled,
+      pluginBarWidgets().map(({ id, outputId }) => [id, outputId]),
+    ]);
+  };
   let disposeTopics: (() => void) | undefined;
   onCleanup(() => {
     disposed = true;
@@ -1001,7 +1117,27 @@ export function createShellStore(): ShellStore {
           if (locked) clearOverlayWithGrab();
         },
       );
+      createEffect(
+        () => {
+          const edit = editSession();
+          const context = activeBarContext();
+          return {
+            staleEdit: edit !== null && !canEditOn(edit.monitorId),
+            staleContext:
+              context !== null &&
+              (!canEditOn(context.monitorId) || barContextBasis !== barContextStamp()),
+          };
+        },
+        ({ staleEdit, staleContext }) => {
+          if (staleEdit) setEditSession(null);
+          if (staleContext) closeOverlay("bar-context");
+        },
+      );
     }),
+  );
+  const barLayout = createMemo(() => decodeBarLayout(topics.settings.data()?.bar.layout));
+  const desktopWidgetSettings = createMemo(
+    () => decodeDesktopWidgets(topics.settings.data()?.desktop_widgets) ?? DEFAULT_DESKTOP_WIDGETS,
   );
 
   onControlMessage((args): JsonValue | undefined => {
@@ -1106,18 +1242,35 @@ export function createShellStore(): ShellStore {
     ...topics,
     invokePublic: (name, payload) => invoke(publicClient(), name, payload),
     invokeHost: (name, payload) => invoke(hostClient(), name, payload),
-    invokeHostResult(name, payload) {
-      const client = hostClient();
-      if (!client) return Promise.resolve({ ok: false, error: "Host bus is not connected" });
-      return shellServiceRuntime.runPromise(
-        invokeCommandEffect(client, name, [], payload).pipe(
-          Effect.match({
-            onSuccess: (result) => ({ ok: true as const, result }),
-            onFailure: (error) => ({ ok: false as const, error: reportError(error) }),
-          }),
-        ),
-      );
+    invokeHostResult,
+    getStateTable,
+    readQuickTasks,
+    applyQuickTasks,
+    extendKeepAwake: (seconds = 900) =>
+      invoke(publicClient(), "idle.caffeine", { extend_seconds: seconds }),
+    barLayout,
+    desktopWidgetSettings,
+    editSession,
+    openLayoutEditor(session) {
+      if (!canEditOn(session.monitorId)) return false;
+      recordActiveMonitor(session.monitorId);
+      clearOverlayWithGrab();
+      closeSettingsWindow();
+      setEditSession(session);
+      return true;
     },
+    finishLayoutEdit: () => setEditSession(null),
+    activeBarContext,
+    openBarContext(target) {
+      if (!canEditOn(target.monitorId)) return;
+      recordActiveMonitor(target.monitorId);
+      const { current, recent } = readOverlayTransition();
+      const inPlace =
+        current?.kind === "bar-context" && current.target.parentSurface === target.parentSurface;
+      barContextBasis = barContextStamp();
+      commitBarOverlay({ kind: "bar-context", target }, inPlace, recent, current);
+    },
+    closeBarContext: () => closeOverlay("bar-context"),
     activePanel,
     activePanelTarget,
     overlayKind,

@@ -9,12 +9,11 @@ import { buildTablerIconsModule } from "../../../tools/sync-tabler-icons.ts";
 import {
   LOCK_MORPH_SHAPES,
   MEDIA_EQ_REST_PATH,
-  MEDIA_WAVE_FULL_END_PX,
   SHELL_ROSETTE_PATH,
   buildMediaEqWavePath,
   buildMediaWavePath,
 } from "../src/shapes.ts";
-import { TABLER_ICON_PATHS } from "../src/tabler-icons.generated.ts";
+import { TABLER_ICON_PATHS } from "@z-shell/sdk";
 import { SHELL_DEFAULT_SCHEME, buildThemeStylesheet } from "../src/theme.ts";
 
 const shellDir = resolve(import.meta.dir, "..");
@@ -99,6 +98,7 @@ describe("zshell oxlint design plugin", () => {
       "QuickSettingsPanel.tsx": `
         import styles from "./QuickSettingsPanel.module.css";
         export const a = <WavyProgress />;
+        export const waveGrid = <vector d={wavePath} viewBox="0 0 328 28" />;
         export const b = { cmd: "notifications.set-dnd" };
         export const c = <row data-qs-tile="true"><Button testId="qs-open-wifi" /></row>;
         export const d = <box data-qs-tile-icon="true" class={styles.well} />;
@@ -121,7 +121,7 @@ describe("zshell oxlint design plugin", () => {
         .vis { width: 38px; }
       `,
       "SystemMonitorWindow.tsx": `export const s = { boxShadow: "var(--shadow-level-2)", backdropFilter: "blur(20px)" };`,
-      "MediaPanel.tsx": `export const tick = () => requestAnimationFrame(tick);`,
+      "MediaPanel.tsx": `export const tick = () => requestAnimationFrame(tick); export const thumb = <box data-slider-thumb="true" />;`,
       "ShellPanels.tsx": `export const View = (k: () => string | null) => <Show when={k()} keyed>{() => <box />}</Show>;`,
       "Settings.tsx": `export const Sw = () => <Button style={{ width: "38px", height: "22px", borderRadius: "10px" }} />;`,
       "PowerDialog.tsx": `export const Btn = () => <Button style={{ height: "34px", padding: "0 16px", borderRadius: "999px" }}>Cancel</Button>;`,
@@ -194,6 +194,8 @@ describe("zshell oxlint design plugin", () => {
     for (const [rule, file] of Object.entries(expectedTargets)) {
       expect(byRule.get(rule)?.has(file), `zshell/${rule} should report on ${file}`).toBe(true);
     }
+    expect(byRule.get("no-duplicate-primitives")?.has("MediaPanel.tsx")).toBe(true);
+    expect(byRule.get("material-icon-grid")?.has("QuickSettingsPanel.tsx")).toBe(true);
   });
 
   test("valid TSX and CSS Module fixtures pass all zshell/* rules with zero diagnostics", () => {
@@ -253,7 +255,10 @@ describe("zshell oxlint design plugin", () => {
         .vis { pointer-events: none; }
       `,
       "SystemMonitorWindow.tsx": `export const s = { backgroundColor: "var(--color-surface-container)" };`,
-      "MediaPanel.tsx": `export const x = <><WavyProgress /><box data-slider-thumb="true" /><control role={canScrub ? "slider" : "progressIndicator"} style={{ height: "28px" }} /></>;`,
+      "MediaPanel.tsx": `export const x = <WavyProgressTrack />;`,
+      "WavyProgressTrack.tsx":
+        'export function WavyProgressTrack() { return <><vector d={wavePath} viewBox={`0 0 ${width} 28`} /><box data-slider-thumb="true" /><control role={canScrub ? "slider" : "progressIndicator"} style={{ height: "28px" }} /></>; }',
+      "apps/shell/src/surfaces/desktop-widgets/NowPlaying.tsx": `export const x = <WavyProgressTrack />;`,
       "ShellPanels.tsx": `export const View = (k: () => string | null) => <Show when={k()} keyed>{(_key) => <box />}</Show>;`,
       "BarPopups.tsx": `
         export const x = (p: { dismissInstant: () => void }) => (
@@ -336,7 +341,10 @@ describe("Exact-geometry shapes, generated icons, fonts, and theme stylesheet", 
       expect(def.d.trim().length, name).toBeGreaterThan(0);
       expect("filledD" in def, name).toBe(false);
     }
-    const generated = readFileSync(join(shellDir, "src/tabler-icons.generated.ts"), "utf8");
+    const generated = readFileSync(
+      join(repoRoot, "packages/sdk/src/tabler-icons.generated.ts"),
+      "utf8",
+    );
     expect(generated).toBe(buildTablerIconsModule(repoRoot));
   });
 
@@ -398,9 +406,11 @@ describe("Exact-geometry shapes, generated icons, fonts, and theme stylesheet", 
     // Short span tapers amplitude linearly; full-width spans symmetrically.
     const shortKnots = parseKnots(buildMediaWavePath(13, 1, 0));
     expect(shortKnots.find(([x]) => Math.abs(x - 9) < 0.05)?.[1]).toBeCloseTo(12.5, 2);
-    const fullWidth = parseKnots(buildMediaWavePath(MEDIA_WAVE_FULL_END_PX, 1, 0));
-    expect(fullWidth[0]![0]).toBeCloseTo(4, 2);
-    expect(fullWidth.at(-1)![0]).toBeCloseTo(MEDIA_WAVE_FULL_END_PX, 2);
+    for (const end of [146, 324]) {
+      const wave = parseKnots(buildMediaWavePath(end, 1, 0));
+      expect(wave[0]![0]).toBe(4);
+      expect(wave.at(-1)![0]).toBeCloseTo(end, 2);
+    }
   });
 
   test("bundled font files declared in package.json exist on disk", () => {
@@ -418,7 +428,12 @@ describe("Exact-geometry shapes, generated icons, fonts, and theme stylesheet", 
     for (const dark of [true, false]) {
       const solid = buildThemeStylesheet(SHELL_DEFAULT_SCHEME, dark, false);
       const glass = buildThemeStylesheet(SHELL_DEFAULT_SCHEME, dark, true);
-      for (const token of ["--surface-dock:", "--surface-bar-floating:", "--surface-popover:"]) {
+      for (const token of [
+        "--surface-dock:",
+        "--surface-bar-floating:",
+        "--surface-popover:",
+        "--surface-widget-glass:",
+      ]) {
         expect(solid).toContain(`${token} var(--color-surface-container);`);
         expect(glass).toMatch(new RegExp(`${token}\\s*color-mix\\(`));
       }

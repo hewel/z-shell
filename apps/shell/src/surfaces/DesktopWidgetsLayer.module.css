@@ -1,0 +1,120 @@
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tile {
+  --widget-ink: var(--color-on-surface);
+  --widget-muted: var(--color-on-surface-variant);
+  --widget-accent: var(--color-primary);
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 15px;
+  overflow: hidden;
+  pointer-events: auto;
+  color: var(--widget-ink);
+  background-color: var(--color-surface-container);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  --zgui-corner-shape: superellipse(2.83);
+}
+
+.tile[data-material="frosted"] {
+  background-color: var(--surface-widget-glass);
+  border-color: var(--border-widget-glass);
+}
+
+.tile[data-material="tonal"][data-active="true"] {
+  --widget-ink: var(--color-on-primary-container);
+  --widget-muted: var(--color-on-primary-container);
+  --widget-accent: var(--color-on-primary-container);
+  background-color: var(--color-primary-container);
+  border-color: var(--color-primary);
+}
+
+.tile[data-material="minimal"] {
+  --widget-ink: var(--color-inverse-surface);
+  --widget-muted: var(--color-inverse-surface);
+  --widget-accent: var(--color-inverse-surface);
+  background-color: transparent;
+  border-color: transparent;
+  text-shadow:
+    0 0 3px var(--color-inverse-on-surface),
+    0 0 5px var(--color-inverse-on-surface);
+}
+
+.tile[data-editing="true"] {
+  cursor: grab;
+  border-color: var(--color-primary);
+  border-style: dashed;
+}
+
+.tile[data-dragging="true"] {
+  z-index: 20;
+  cursor: grabbing;
+  border-style: solid;
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-level-3);
+}
+
+.gridGuide {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px dashed var(--color-outline-variant);
+  background-color: transparent;
+  border-radius: 16px;
+  --zgui-corner-shape: superellipse(2.83);
+}
+
+.dropPreview {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px dashed var(--color-primary);
+  background-color: transparent;
+  color: var(--color-on-primary-container);
+  border-radius: 16px;
+  --zgui-corner-shape: superellipse(2.83);
+}
+
+.dropPreview[data-mode="noop"] {
+  border-color: var(--color-outline);
+}
+
+.dropPreview[data-mode="blocked"] {
+  border-color: var(--color-error);
+  color: var(--color-on-error-container);
+}
+
+.dropLabel {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  box-shadow: var(--shadow-level-1);
+
+  .dropPreview[data-mode="blocked"] & {
+    background-color: var(--color-error-container);
+    color: var(--color-on-error-container);
+  }
+}
+
+.footer {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}

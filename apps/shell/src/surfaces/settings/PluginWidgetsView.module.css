@@ -11,6 +11,7 @@
 }
 
 .headingRow {
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -32,9 +33,7 @@
 .entryId {
   font-family: var(--font-mono);
   min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .scrollArea {
@@ -47,8 +46,7 @@
 
 .rulesCard {
   width: 100%;
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
+  gap: 8px;
 }
 
 .empty {
@@ -56,14 +54,45 @@
 }
 
 .widgetRow {
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+}
 
-  & + .widgetRow {
-    border-top: 1px solid var(--color-outline-variant);
-  }
+.rowTop,
+.banner {
+  align-items: center;
+  gap: 8px;
+}
+
+.widgetIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  color: var(--color-on-secondary-container);
+  background-color: var(--color-secondary-container);
+}
+
+.banner {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  --zgui-corner-shape: superellipse(2.83);
+  color: var(--color-on-primary-container);
+  background-color: var(--color-primary-container);
+}
+
+.bannerCopy {
+  flex: 1 1 0px;
+  min-width: 0;
+  font-size: 12px;
 }
 
 .identity {
@@ -77,53 +106,33 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.badges {
-  align-items: center;
-  gap: 4px;
+  overflow-wrap: anywhere;
 }
 
 .badge {
   display: flex;
   align-items: center;
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 0 6px;
-  border-radius: var(--radius-xs);
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
   background-color: var(--color-surface-container-highest);
+  color: var(--color-on-surface-variant);
+  font-size: 11px;
+  white-space: nowrap;
+
+  &[data-mounted="true"] {
+    color: var(--color-primary);
+  }
 }
 
-.actions,
-.orderActions {
+.actions {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
 }
 
 .zones {
-  width: 208px;
-  flex-shrink: 0;
-}
-
-.orderActions {
-  width: 60px;
-
-  & control:disabled vector {
-    opacity: var(--disabled-ink);
-  }
-}
-
-.removeSlot {
-  width: 124px;
-  flex-shrink: 0;
-
-  & text {
-    white-space: nowrap;
-  }
+  width: 100%;
 }
 
 .footer {
@@ -133,6 +142,8 @@
 }
 
 .error {
+  align-items: center;
+  gap: 8px;
   padding: 8px 10px;
   border-radius: var(--radius-md);
   background-color: var(--color-error-container);

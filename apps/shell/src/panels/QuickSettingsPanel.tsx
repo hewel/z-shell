@@ -27,6 +27,7 @@ import { useShellStore } from "../store.ts";
 import {
   formatDurationSeconds,
   formatKeepAwakeRemaining,
+  formatUptimeCompact,
   supportsTimedKeepAwake,
   type BatteryState,
   type PowerConfirmAction,
@@ -156,6 +157,7 @@ function QuickTile(props: {
       testId={props.outgoing ? null : `qs-tile-card-${props.id}`}
       data-qs-tile="true"
       data-active={props.active ? "true" : "false"}
+      data-expanded={props.expanded ? "true" : "false"}
       class={styles.qsTileCard}
     >
       <Button
@@ -424,14 +426,32 @@ function PowerMenuRow(props: {
   );
 }
 
+function profileOptionIcon(profile: string, fallback: ShellIconName): ShellIconName {
+  switch (profile) {
+    case "performance":
+      return "bolt";
+    case "balanced":
+      return "gauge";
+    case "power-saver":
+      return "battery";
+    default:
+      return fallback;
+  }
+}
+
 function PowerProfileDrawer(props: {
   readonly profiles: readonly string[];
   readonly activeProfile: string | null;
   readonly onSelect: (profile: string) => void;
   readonly outgoing?: boolean | undefined;
 }): NativeChild {
+  const stacked = () => props.profiles.length > 3;
   return (
-    <column testId={props.outgoing ? null : "qs-profile-menu"} class={styles.profileMenu}>
+    <box
+      testId={props.outgoing ? null : "qs-profile-menu"}
+      data-layout={stacked() ? "column" : "row"}
+      class={styles.profileMenu}
+    >
       <For each={props.profiles} keyed={(name) => name}>
         {(name) => {
           const active = () => name() === props.activeProfile;
@@ -448,39 +468,32 @@ function PowerProfileDrawer(props: {
               ariaLabel={meta().label}
               selected={active()}
               data-active={active() ? "true" : "false"}
+              data-layout={stacked() ? "column" : "row"}
               onClick={() => props.onSelect(name())}
               class={styles.profileOptionBtn}
             >
-              <row data-press-visual="card" class={cx(styles.profileOptionRow, styles.grow)}>
-                <box
-                  ariaHidden
-                  class={styles.profileOptionIcon}
+              <row
+                data-press-visual="compact"
+                data-layout={stacked() ? "column" : "row"}
+                class={styles.profileOptionRow}
+              >
+                <ShellIcon
+                  name={active() ? "check" : profileOptionIcon(name(), meta().icon)}
+                  size={14}
+                  color={active() ? onPrimaryContainer : muted}
+                />
+                <text
+                  class={cx(styles.clipped, styles.profileOptionTitle)}
                   data-active={active() ? "true" : "false"}
                 >
-                  <ShellIcon
-                    name={meta().icon}
-                    size={16}
-                    color={active() ? onPrimaryContainer : muted}
-                  />
-                </box>
-                <column class={cx(styles.grow, styles.profileOptionText)}>
-                  <text class={cx(styles.clipped, styles.profileOptionTitle)}>{meta().label}</text>
-                  <text
-                    class={cx(styles.clipped, styles.profileOptionDetail)}
-                    data-active={active() ? "true" : "false"}
-                  >
-                    {meta().shortDetail}
-                  </text>
-                </column>
-                <Show when={active()} fallback={<box class={styles.hiddenSection} />}>
-                  <ShellIcon name="check" size={16} color={active() ? onPrimaryContainer : muted} />
-                </Show>
+                  {meta().label}
+                </text>
               </row>
             </Button>
           );
         }}
       </For>
-    </column>
+    </box>
   );
 }
 
@@ -503,6 +516,7 @@ function MainPage(props: {
     bluetooth,
     idle,
     power,
+    telemetry,
     wallpaper,
     clipboard,
     invokePublic,
@@ -515,6 +529,10 @@ function MainPage(props: {
     fetchCommand: "user.fetch-blob",
   });
   const name = () => user.data()?.display_name ?? user.data()?.username ?? "User";
+  const sessionSub = () => {
+    const up = formatUptimeCompact(telemetry.data()?.cpu?.uptime_seconds);
+    return up ? `Up ${up} · z-shell` : "z-shell";
+  };
   const wifi = () => network.data()?.wifi;
   const ethernetConnected = () =>
     network.data()?.ethernet.some((device) => device.carrier) ?? false;
@@ -626,7 +644,7 @@ function MainPage(props: {
         </box>
         <column class={cx(styles.grow, styles.userCol)}>
           <text class={cx(styles.clipped, styles.userName)}>{name()}</text>
-          <text class={cx(styles.clipped, styles.userSub)}>z-shell</text>
+          <text class={cx(styles.clipped, styles.userSub)}>{sessionSub()}</text>
         </column>
         <row class={styles.headerBtnGroup}>
           <Button
@@ -721,7 +739,7 @@ function MainPage(props: {
             id="profile"
             label="Power Profile"
             detail={profileDetail()}
-            icon="battery"
+            icon="gauge"
             active={profiles()?.active_profile === "performance"}
             disabled={!hasProfiles()}
             outgoing={props.outgoing}
@@ -732,7 +750,7 @@ function MainPage(props: {
             openDisabled={!hasProfiles()}
           />
         </row>
-        <M3Collapsible open={props.profileMenuOpen && hasProfiles()} estimatedHeight={156}>
+        <M3Collapsible open={props.profileMenuOpen && hasProfiles()} estimatedHeight={44}>
           <PowerProfileDrawer
             profiles={profiles()?.profiles ?? []}
             activeProfile={profiles()?.active_profile ?? null}

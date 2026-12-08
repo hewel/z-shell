@@ -83,6 +83,8 @@ export const SHELL_ELEVATION_SHADOWS = Object.freeze({
   }),
 });
 
+const subtleHairline = "color-mix(in srgb, var(--color-outline-variant) 45%, transparent)";
+
 export const SHELL_SURFACE_MATERIALS = Object.freeze({
   solid: Object.freeze({
     dock: "var(--color-surface-container)",
@@ -92,6 +94,8 @@ export const SHELL_SURFACE_MATERIALS = Object.freeze({
     barFloatingBorder: "color-mix(in srgb, var(--color-outline-variant) 48%, transparent)",
     popover: "var(--color-surface-container)",
     popoverBorder: "color-mix(in srgb, var(--color-outline-variant) 55%, transparent)",
+    widgetGlass: "var(--color-surface-container)",
+    widgetGlassBorder: subtleHairline,
   }),
   glassDark: Object.freeze({
     dock: "color-mix(in srgb, var(--color-surface-container) 42%, transparent)",
@@ -101,6 +105,8 @@ export const SHELL_SURFACE_MATERIALS = Object.freeze({
     barFloatingBorder: "rgba(255, 255, 255, 0.18)",
     popover: "color-mix(in srgb, var(--color-surface-container) 78%, transparent)",
     popoverBorder: "rgba(226, 226, 233, 0.14)",
+    widgetGlass: "color-mix(in srgb, var(--color-surface-container) 78%, transparent)",
+    widgetGlassBorder: "color-mix(in srgb, var(--color-on-surface) 14%, transparent)",
   }),
   glassLight: Object.freeze({
     dock: "color-mix(in srgb, var(--color-surface) 40%, transparent)",
@@ -110,6 +116,8 @@ export const SHELL_SURFACE_MATERIALS = Object.freeze({
     barFloatingBorder: "rgba(255, 255, 255, 0.84)",
     popover: "color-mix(in srgb, var(--color-surface-container-low) 78%, transparent)",
     popoverBorder: "rgba(255, 255, 255, 0.82)",
+    widgetGlass: "color-mix(in srgb, var(--color-surface-container-low) 78%, transparent)",
+    widgetGlassBorder: "color-mix(in srgb, var(--color-surface-bright) 82%, transparent)",
   }),
 });
 
@@ -137,6 +145,7 @@ export function buildThemeStylesheet(
   css += ` --surface-dock: ${material.dock}; --border-dock: ${material.dockBorder};`;
   css += ` --surface-bar-floating: ${material.barFloating}; --surface-bar-floating-active: ${material.barFloatingActive}; --border-bar-floating: ${material.barFloatingBorder};`;
   css += ` --surface-popover: ${material.popover}; --border-popover: ${material.popoverBorder};`;
+  css += ` --border-hairline: ${subtleHairline}; --surface-widget-glass: ${material.widgetGlass}; --border-widget-glass: ${material.widgetGlassBorder};`;
   css +=
     " --state-hover: 8%; --state-focus: 12%; --state-pressed: 12%; --state-dragged: 16%; --disabled-ink: 38%; --disabled-container: 12%;";
   for (const { role, property, fallback } of roles) {

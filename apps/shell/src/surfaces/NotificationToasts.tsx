@@ -46,6 +46,7 @@ import styles from "./NotificationToasts.module.css";
 const notificationMedia = { fetchCommand: "notifications.fetch-blob" } as const;
 
 type TrackNode = (node: NativeNode) => () => void;
+type ExpandedCardPos = "standalone" | "start" | "middle" | "end";
 
 function useTrackedRef(track: TrackNode): (node: NativeNode) => void {
   let detach: (() => void) | undefined;
@@ -63,11 +64,8 @@ function ToastCard(props: {
   toast: Accessor<NotificationItem>;
   track: TrackNode;
   trackBlur: TrackNode;
-  stackSpatial: M3Spring;
-  stackOpacity: M3Spring;
   bottom: boolean;
-  promoted: boolean;
-  staggerIndex?: number;
+  expandedPos?: ExpandedCardPos;
   groupCount?: Accessor<number> | number;
   groupExpanded?: Accessor<boolean> | boolean;
   onToggleGroup?: () => void;
@@ -81,19 +79,15 @@ function ToastCard(props: {
     typeof props.groupExpanded === "function"
       ? props.groupExpanded()
       : (props.groupExpanded ?? false);
+  const critical = () => props.toast().urgency === 2;
   const mediaLayout = createMemo(() => resolveNotificationMediaLayout(props.toast()));
   const leading = useDaemonMedia(hostClient, () => mediaLayout().leadingMedia, notificationMedia);
   const badge = useDaemonMedia(hostClient, () => mediaLayout().appBadge, notificationMedia);
   const preview = useDaemonMedia(hostClient, () => mediaLayout().previewBanner, notificationMedia);
-  const scheme = useMotionScheme();
-  const cardReflow = createEnterProgress("defaultSpatial", { scheme });
-  const cardFade = createOpacityEnter("fastEffects", scheme);
-  const combinedOpacity = () => Math.max(0, Math.min(1, cardFade() * props.stackOpacity()));
-  const flipDeltaY = () =>
-    (props.bottom ? -1 : 1) *
-    (props.promoted ? 44 : 14 + Math.min(props.staggerIndex ?? 0, 4) * 10);
   const actions = createMemo(() => splitNotificationActions(props.toast().actions));
   const formattedBody = createMemo(() => formatNotificationBody(props.toast().body));
+  const fallbackTone = () =>
+    mediaLayout().fallbackKind === "image" ? "image" : critical() ? "critical" : "default";
 
   const bodyContent = () => (
     <row class={styles.bodyRow}>
@@ -104,15 +98,20 @@ function ToastCard(props: {
             <box
               testId={`toast-fallback-${props.toast().id}`}
               data-kind={mediaLayout().fallbackKind}
+              data-tone={fallbackTone()}
               class={styles.iconFallback}
             >
               <ShellIcon
-                name={mediaLayout().fallbackKind === "image" ? "image" : "bell"}
+                name={
+                  mediaLayout().fallbackKind === "image" ? "image" : critical() ? "warning" : "bell"
+                }
                 size={18}
                 color={
-                  mediaLayout().fallbackKind === "image"
+                  fallbackTone() === "image"
                     ? "var(--color-on-primary-container)"
-                    : "var(--color-primary)"
+                    : fallbackTone() === "critical"
+                      ? "var(--color-on-error-container)"
+                      : "var(--color-primary)"
                 }
               />
             </box>
@@ -129,7 +128,16 @@ function ToastCard(props: {
         </Show>
       </box>
       <column class={styles.textColumn}>
-        <text class={styles.appName}>{props.toast().app_name}</text>
+        <row class={styles.appMetaRow}>
+          <text class={styles.appName} data-critical={critical() ? "true" : "false"}>
+            {props.toast().app_name}
+          </text>
+          <Show when={critical()}>
+            <text testId={`toast-critical-tag-${props.toast().id}`} class={styles.criticalTag}>
+              · Critical
+            </text>
+          </Show>
+        </row>
         <text class={styles.summary}>{props.toast().summary}</text>
         <Show when={formattedBody()}>
           {(body) => (
@@ -174,61 +182,62 @@ function ToastCard(props: {
             }
           : undefined
       }
-      class={styles.toastCard}
-      style={{
-        opacity: combinedOpacity(),
-        transform:
-          scheme() === "reduced"
-            ? "none"
-            : `translateX(${((1 - props.stackSpatial()) * 24).toFixed(2)}px) translateY(${((1 - cardReflow()) * flipDeltaY()).toFixed(2)}px) scale(${(0.96 + props.stackSpatial() * 0.04).toFixed(4)})`,
-      }}
+      class={cx(
+        styles.toastCard,
+        critical() && styles.toastCardCritical,
+        props.expandedPos === "start" && styles.toastCardExpandedStart,
+        props.expandedPos === "middle" && styles.toastCardExpandedMiddle,
+        props.expandedPos === "end" && styles.toastCardExpandedEnd,
+      )}
     >
       <row class={styles.topRow}>
         {bodyContent()}
-        <Show when={countValue() > 1 && props.onToggleGroup !== undefined}>
+        <row class={styles.topControls}>
+          <Show when={countValue() > 1 && props.onToggleGroup !== undefined}>
+            <M3CardAction class={styles.cardActionShrink}>
+              <Button
+                testId={`toast-group-toggle-${props.toast().id}`}
+                ariaLabel={
+                  expandedValue()
+                    ? `Collapse notifications from ${props.toast().app_name || "app"}`
+                    : `Expand ${countValue() - 1} more notifications from ${props.toast().app_name || "app"}`
+                }
+                expanded={expandedValue()}
+                class={styles.groupToggle}
+                onClick={() => props.onToggleGroup?.()}
+              >
+                <text data-tabular="true" class={styles.groupToggleText}>
+                  {expandedValue() ? `${countValue()}` : `+${countValue() - 1}`}
+                </text>
+                <ShellIcon
+                  name={expandedValue() !== props.bottom ? "expandLess" : "expandMore"}
+                  size={13}
+                  color="var(--color-on-primary-container)"
+                />
+              </Button>
+            </M3CardAction>
+          </Show>
           <M3CardAction class={styles.cardActionShrink}>
             <Button
-              testId={`toast-group-toggle-${props.toast().id}`}
               ariaLabel={
-                expandedValue()
-                  ? `Collapse notifications from ${props.toast().app_name || "app"}`
-                  : `Expand ${countValue() - 1} more notifications from ${props.toast().app_name || "app"}`
+                !expandedValue() && countValue() > 1
+                  ? `Dismiss all notifications from ${props.toast().app_name || "app"}`
+                  : "Dismiss notification"
               }
-              expanded={expandedValue()}
-              class={styles.groupToggle}
-              onClick={() => props.onToggleGroup?.()}
+              testId={`toast-dismiss-${props.toast().id}`}
+              class={styles.dismissButton}
+              onClick={() => {
+                if (!expandedValue() && countValue() > 1 && props.onDismissGroup) {
+                  props.onDismissGroup();
+                } else {
+                  void invokePublic("notifications.dismiss", { id: props.toast().id });
+                }
+              }}
             >
-              <text data-tabular="true" class={styles.groupToggleText}>
-                {expandedValue() ? `${countValue()}` : `+${countValue() - 1}`}
-              </text>
-              <ShellIcon
-                name={expandedValue() !== props.bottom ? "expandLess" : "expandMore"}
-                size={14}
-                color="var(--color-on-primary-container)"
-              />
+              <ShellIcon name="close" size={13} color="var(--color-on-surface-variant)" />
             </Button>
           </M3CardAction>
-        </Show>
-        <M3CardAction class={styles.cardActionShrink}>
-          <Button
-            ariaLabel={
-              !expandedValue() && countValue() > 1
-                ? `Dismiss all notifications from ${props.toast().app_name || "app"}`
-                : "Dismiss notification"
-            }
-            testId={`toast-dismiss-${props.toast().id}`}
-            class={styles.dismissButton}
-            onClick={() => {
-              if (!expandedValue() && countValue() > 1 && props.onDismissGroup) {
-                props.onDismissGroup();
-              } else {
-                void invokePublic("notifications.dismiss", { id: props.toast().id });
-              }
-            }}
-          >
-            <ShellIcon name="close" size={14} color="var(--color-on-surface-variant)" />
-          </Button>
-        </M3CardAction>
+        </row>
       </row>
       <Show when={preview.src()}>
         <box
@@ -246,10 +255,17 @@ function ToastCard(props: {
       <Show when={actions().buttonActions.length > 0}>
         <row class={styles.actionsRow}>
           <For each={actions().buttonActions} keyed={(action) => action.key}>
-            {(action) => (
+            {(action, actionIndex) => (
               <M3CardAction class={styles.actionSlot}>
                 <Button
                   testId={`toast-action-${props.toast().id}-${action().key}`}
+                  data-tone={
+                    critical()
+                      ? actionIndex() === 0
+                        ? "critical-primary"
+                        : "critical-secondary"
+                      : "default"
+                  }
                   class={styles.actionButton}
                   onClick={() => {
                     props.onActionDispatch?.(
@@ -268,7 +284,7 @@ function ToastCard(props: {
   );
 }
 
-function ToastDeckPeek(props: {
+function ToastDeckPeekHit(props: {
   headId: number;
   count: number;
   track: TrackNode;
@@ -276,16 +292,103 @@ function ToastDeckPeek(props: {
 }): NativeChild {
   const inputRef = useTrackedRef((node) => props.track(node));
   return (
-    <column
+    <box
       ref={inputRef}
       testId={`toast-deck-peek-${props.headId}`}
+      data-depth={props.count >= 3 ? "2" : "1"}
       onClick={() => props.onExpand()}
-      class={styles.deckPeek}
+      class={styles.deckPeekHit}
+    />
+  );
+}
+
+function ToastGroupAssembly(props: {
+  group: Accessor<NotificationPopupGroup>;
+  groupIndex: Accessor<number>;
+  expanded: Accessor<boolean>;
+  bottom: Accessor<boolean>;
+  promoted: Accessor<boolean>;
+  stackSpatial: M3Spring;
+  stackOpacity: M3Spring;
+  track: TrackNode;
+  trackBlur: TrackNode;
+  onToggleGroup: () => void;
+  onDismissGroup: () => void;
+  onActionDispatch: (pending: Promise<void>) => void;
+}): NativeChild {
+  const scheme = useMotionScheme();
+  const groupReflow = createEnterProgress("defaultSpatial", { scheme });
+  const groupFade = createOpacityEnter("fastEffects", scheme);
+  const head = () => props.group().items[0]!;
+  const rest = () => props.group().items.slice(1);
+  const count = () => props.group().items.length;
+  const isMulti = () => count() > 1;
+  const showDeck = () => isMulti() && !props.expanded();
+  const combinedOpacity = () => Math.max(0, Math.min(1, groupFade() * props.stackOpacity()));
+  const flipDeltaY = () =>
+    (props.bottom() ? -1 : 1) * (props.promoted() ? 44 : 14 + Math.min(props.groupIndex(), 4) * 10);
+
+  return (
+    <column
+      testId={`toast-group-${head().id}`}
+      data-expanded={props.expanded() ? "true" : "false"}
+      class={styles.toastGroup}
+      style={{
+        opacity: combinedOpacity(),
+        transform:
+          scheme() === "reduced"
+            ? "none"
+            : `translateX(${((1 - props.stackSpatial()) * 24).toFixed(2)}px) translateY(${((1 - groupReflow()) * flipDeltaY()).toFixed(2)}px) scale(${(0.96 + props.stackSpatial() * 0.04).toFixed(4)})`,
+      }}
     >
-      <box ariaHidden testId={`toast-deck-layer-1-${props.headId}`} class="toast-deck-layer-1" />
-      <Show when={props.count >= 3}>
-        <box ariaHidden testId={`toast-deck-layer-2-${props.headId}`} class="toast-deck-layer-2" />
+      <column class={styles.deckStage}>
+        <Show when={showDeck() && count() >= 3}>
+          <box ariaHidden testId={`toast-deck-layer-2-${head().id}`} class={styles.deckCardBack} />
+        </Show>
+        <Show when={showDeck()}>
+          <box
+            ariaHidden
+            testId={`toast-deck-layer-1-${head().id}`}
+            class={styles.deckCardMiddle}
+          />
+        </Show>
+        <ToastCard
+          toast={head}
+          track={props.track}
+          trackBlur={props.trackBlur}
+          bottom={props.bottom()}
+          expandedPos={props.expanded() ? "start" : "standalone"}
+          groupCount={count}
+          groupExpanded={props.expanded}
+          onToggleGroup={props.onToggleGroup}
+          onDismissGroup={props.onDismissGroup}
+          onActionDispatch={props.onActionDispatch}
+        />
+      </column>
+      <Show when={showDeck()}>
+        <ToastDeckPeekHit
+          headId={head().id}
+          count={count()}
+          track={props.track}
+          onExpand={props.onToggleGroup}
+        />
       </Show>
+      <M3Collapsible open={props.expanded()} estimatedHeight={Math.max(84, rest().length * 96)}>
+        <column class={styles.expandedRest}>
+          <For each={rest()} keyed={(item) => item.id}>
+            {(item, itemIndex) => (
+              <ToastCard
+                toast={item}
+                track={props.track}
+                trackBlur={props.trackBlur}
+                bottom={props.bottom()}
+                expandedPos={itemIndex() === rest().length - 1 ? "end" : "middle"}
+                onActionDispatch={props.onActionDispatch}
+              />
+            )}
+          </For>
+        </column>
+      </M3Collapsible>
     </column>
   );
 }
@@ -479,59 +582,25 @@ function ToastSurface(props: {
           <column class={cx(styles.toastList, props.placement.preset && styles.presetList)}>
             <For each={props.groups} keyed={(group) => group.appKey}>
               {(group, groupIndex) => {
-                const head = () => group().items[0]!;
-                const rest = () => group().items.slice(1);
-                const isMulti = () => group().items.length > 1;
-                const isExpanded = () => isMulti() && expandedKeys().includes(group().appKey);
+                const isExpanded = () =>
+                  group().items.length > 1 && expandedKeys().includes(group().appKey);
                 return (
-                  <column testId={`toast-group-${head().id}`} class={styles.toastGroup}>
-                    <ToastCard
-                      toast={head}
-                      track={track}
-                      trackBlur={trackBlur}
-                      stackSpatial={props.spatial}
-                      stackOpacity={props.opacity}
-                      bottom={bottom()}
-                      promoted={groupIndex() === 0 && promoted()}
-                      groupCount={() => group().items.length}
-                      groupExpanded={isExpanded}
-                      onToggleGroup={() => toggleGroup(group().appKey)}
-                      onDismissGroup={() => {
-                        void dismissGroup(group().items);
-                      }}
-                      onActionDispatch={props.trackActionDispatch}
-                    />
-                    <Show when={isMulti() && !isExpanded()}>
-                      <ToastDeckPeek
-                        headId={head().id}
-                        count={group().items.length}
-                        track={track}
-                        onExpand={() => toggleGroup(group().appKey)}
-                      />
-                    </Show>
-                    <M3Collapsible
-                      open={isExpanded()}
-                      estimatedHeight={Math.max(84, rest().length * 96)}
-                    >
-                      <column class={styles.expandedRest}>
-                        <For each={rest()} keyed={(item) => item.id}>
-                          {(item, itemIndex) => (
-                            <ToastCard
-                              toast={item}
-                              track={track}
-                              trackBlur={trackBlur}
-                              stackSpatial={props.spatial}
-                              stackOpacity={props.opacity}
-                              bottom={bottom()}
-                              promoted={false}
-                              staggerIndex={itemIndex() + 1}
-                              onActionDispatch={props.trackActionDispatch}
-                            />
-                          )}
-                        </For>
-                      </column>
-                    </M3Collapsible>
-                  </column>
+                  <ToastGroupAssembly
+                    group={group}
+                    groupIndex={groupIndex}
+                    expanded={isExpanded}
+                    bottom={bottom}
+                    promoted={() => groupIndex() === 0 && promoted()}
+                    stackSpatial={props.spatial}
+                    stackOpacity={props.opacity}
+                    track={track}
+                    trackBlur={trackBlur}
+                    onToggleGroup={() => toggleGroup(group().appKey)}
+                    onDismissGroup={() => {
+                      void dismissGroup(group().items);
+                    }}
+                    onActionDispatch={props.trackActionDispatch}
+                  />
                 );
               }}
             </For>

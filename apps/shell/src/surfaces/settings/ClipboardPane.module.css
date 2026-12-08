@@ -1,0 +1,49 @@
+.protectionRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+
+.shieldWell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary-container);
+  flex-shrink: 0;
+}
+
+.protectionTextCol {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 3px;
+}
+
+.protectionBody {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.maintenanceMeta {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 2px;
+}
+
+.maintenanceCounts {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}

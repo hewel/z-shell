@@ -34,6 +34,14 @@ export const TABLER_ICON_MAP = {
   expandMore: "chevron-down",
   expandLess: "chevron-up",
   arrowLeft: "arrow-left",
+  arrowRight: "arrow-right",
+  arrowsHorizontal: "arrows-horizontal",
+  arrowsVertical: "arrows-vertical",
+  swap: "arrows-left-right",
+  gripVertical: "grip-vertical",
+  gripHorizontal: "grip-horizontal",
+  separator: "separator",
+  separatorVertical: "separator-vertical",
   keyboardCapslock: "arrow-big-up-line",
   add: "plus",
 
@@ -66,6 +74,10 @@ export const TABLER_ICON_MAP = {
   brightness: "sun",
   coffee: "coffee",
   timer: "stopwatch",
+  clock: "clock",
+  bolt: "bolt",
+  calendar: "calendar",
+  checklist: "checklist",
   power: "power",
   lock: "lock",
   logout: "logout",
@@ -73,9 +85,12 @@ export const TABLER_ICON_MAP = {
   reboot: "reload",
   person: "user",
   shield: "shield",
+  shieldLock: "shield-lock",
   verified: "shield-check",
 
   pulse: "activity",
+  gauge: "gauge",
+  desktop: "device-desktop",
   cpu: "cpu",
   gpu: "gpu",
   memory: "memory",
@@ -88,6 +103,8 @@ export const TABLER_ICON_MAP = {
   pin: "pin",
   trash: "trash",
   refresh: "refresh",
+  restore: "restore",
+  edit: "pencil",
   download: "download",
   copy: "copy",
   fileText: "file-text",
@@ -174,7 +191,7 @@ function getRepoRoot(): string {
   return resolve(dirname(fileURLToPath(import.meta.url)), "..");
 }
 
-/** Generate the TypeScript source for `apps/shell/src/tabler-icons.generated.ts`. */
+/** Generate the shared TypeScript icon paths consumed by the shell and first-party plugins. */
 export function buildTablerIconsModule(repoRoot = getRepoRoot()): string {
   const tablerDir = join(repoRoot, "node_modules/@tabler/icons");
   const pkg = JSON.parse(readFileSync(join(tablerDir, "package.json"), "utf8")) as {
@@ -208,13 +225,14 @@ export function buildTablerIconsModule(repoRoot = getRepoRoot()): string {
   }
 
   lines.push("} as const;");
+  lines.push("", "export type TablerIconName = keyof typeof TABLER_ICON_PATHS;");
   lines.push("");
   return lines.join("\n");
 }
 
 if (import.meta.main) {
   const repoRoot = getRepoRoot();
-  const outPath = join(repoRoot, "apps/shell/src/tabler-icons.generated.ts");
+  const outPath = join(repoRoot, "packages/sdk/src/tabler-icons.generated.ts");
   writeFileSync(outPath, buildTablerIconsModule(repoRoot), "utf8");
   console.log(`Synced Tabler icons to ${outPath}`);
 }

@@ -24,6 +24,7 @@ import {
   type WallpaperFit,
   type WallpaperListResponse,
 } from "../../topics.ts";
+import { SettingsCloseButton } from "./SettingsCloseButton.tsx";
 import styles from "./WallpaperLibraryView.module.css";
 import { muted, onPrimary, onPrimaryContainer, onSurface, primary } from "./shared.tsx";
 
@@ -299,14 +300,7 @@ export function WallpaperLibraryView(props: {
           >
             <text>Rescan</text>
           </Button>
-          <Button
-            testId="settings-window-close"
-            ariaLabel="Close settings"
-            onClick={props.onCloseSettings}
-            class={cx(styles.iconButton)}
-          >
-            <ShellIcon name="close" size={15} color={muted} />
-          </Button>
+          <SettingsCloseButton onClose={props.onCloseSettings} />
         </row>
       </row>
 

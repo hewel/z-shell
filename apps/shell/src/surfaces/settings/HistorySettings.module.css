@@ -1,7 +1,7 @@
 .pane {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 
@@ -10,54 +10,15 @@
   flex-direction: column;
   border-radius: var(--radius-card);
   background-color: var(--color-surface-container-high);
-  padding: 12px 14px;
-  gap: 8px;
+  padding: 14px 16px;
+  gap: 12px;
 }
 
-.popupSettingsRow {
+.headerBlock {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.pickerTrigger {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 32px;
-  padding: 0px 10px;
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-  border-radius: var(--radius-md);
-  background-color: var(--color-surface-container);
-  color: var(--color-on-surface);
-
-  &:active .pickerTriggerInner {
-    transform: scale(0.975);
-  }
-}
-
-.pickerTriggerInner {
-  width: 100%;
-  min-width: 0px;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 6px;
-  transition: transform var(--motion-duration-short2) var(--motion-easing-standard);
-}
-
-.pickerTriggerLabel {
-  font-size: 12px;
-  min-width: 0px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pickerChoices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 6px 2px 2px;
+  width: 100%;
 }
 
 .headerRow {
@@ -65,26 +26,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-.titleCol {
-  display: flex;
-  flex-direction: column;
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 3px;
+  width: 100%;
 }
 
 .titleRow {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0px;
+  flex-grow: 1;
+  flex-basis: 0px;
 }
 
 .sectionTitle {
   font-size: 13px;
   font-weight: 600;
+  line-height: 18px;
   color: var(--color-on-surface);
 }
 
@@ -92,20 +49,26 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: var(--radius-pill);
   --zgui-corner-shape: none;
+  flex-shrink: 0;
+}
+
+.statusBadgeMuted {
   background-color: var(--color-surface-container-highest);
   color: var(--color-on-surface-variant);
+}
+
+.statusBadgeEncrypted {
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+.statusBadgeText {
   font-size: 11px;
   line-height: 14px;
   font-weight: 600;
-  flex-shrink: 0;
-
-  &[data-encrypted="true"] {
-    background-color: var(--color-primary-container);
-    color: var(--color-on-primary-container);
-  }
 }
 
 .statusDot {
@@ -115,29 +78,61 @@
   --zgui-corner-shape: none;
   background-color: var(--color-on-surface-variant);
   flex-shrink: 0;
-
-  &[data-encrypted="true"] {
-    background-color: var(--color-primary);
-  }
 }
 
 .cardSubtitle {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: 11px;
-  line-height: 15px;
+  line-height: 16px;
   color: var(--color-on-surface-variant);
+}
+
+.countGroup {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .countBadge {
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 15px;
   font-weight: 600;
-  color: var(--color-primary);
+  color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+
+.countSuffix {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.switchRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.switchTextCol {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 3px;
+}
+
+.switchDetail {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
 }
 
 .divider {
@@ -146,45 +141,63 @@
   background-color: color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
 }
 
-.retentionRow {
+.retentionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.retentionHeaderRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  width: 100%;
 }
 
-.retentionTextCol {
+.retentionRange {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.retentionControlsRow {
   display: flex;
-  flex-direction: column;
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 1px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
 }
 
 .fieldLabel {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 16px;
   color: var(--color-on-surface);
 }
 
 .fieldHint {
   font-size: 11px;
+  line-height: 15px;
   color: var(--color-on-surface-variant);
 }
 
 .presetsGroup {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .presetButton {
   display: flex;
-  min-width: 34px;
-  min-height: 26px;
-  padding: 0 8px;
+  min-width: 40px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
   align-items: center;
   justify-content: center;
@@ -195,6 +208,10 @@
   font-size: 11px;
   font-weight: 500;
 
+  &:active .presetButtonInner {
+    transform: scale(0.95);
+  }
+
   &[data-active="true"] {
     background-color: var(--color-primary-container);
     border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
@@ -203,20 +220,30 @@
   }
 }
 
+.presetButtonInner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: transform var(--motion-duration-short2) var(--motion-easing-standard);
+}
+
 .tabularText {
+  line-height: 15px;
   font-variant-numeric: tabular-nums;
 }
 
 .maxInput {
-  width: 58px;
-  height: 26px;
+  width: 74px;
+  height: 28px;
   border-radius: var(--radius-sm);
-  padding: 4px 7px;
+  padding: 4px 10px;
   background-color: var(--color-surface-container);
   border: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
   color: var(--color-on-surface);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
@@ -224,15 +251,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  width: 100%;
 }
 
 .actionsNote {
+  flex-grow: 1;
+  flex-basis: 0px;
   min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: 11px;
+  line-height: 16px;
   color: var(--color-on-surface-variant);
 }
 

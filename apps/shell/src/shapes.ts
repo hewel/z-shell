@@ -221,8 +221,6 @@ export function buildMediaEqWavePath(amplitudeScale: number, phaseSec: number): 
 }
 
 const MEDIA_WAVE_START_PX = 4;
-/** Right-end coordinate on `viewBox="0 0 328 28"` for full-width unknown-duration tracks. */
-export const MEDIA_WAVE_FULL_END_PX = 324;
 const MEDIA_WAVE_MID_Y = 14;
 const MEDIA_WAVE_HALF_PERIOD_PX = 18;
 const MEDIA_WAVE_AMPLITUDE_PX = 3;
@@ -231,7 +229,7 @@ const MEDIA_WAVE_KNOT_CLEARANCE_PX = 1.5;
 export const MEDIA_WAVE_SPEED_PX_PER_SEC = 9;
 
 /**
- * Generates an analytically regular sinusoidal playback progress SVG path on `0 0 328 28`.
+ * Generates an analytically regular playback progress path in logical pixels on a 28px-high track.
  * Uses a 36px wavelength and 3px amplitude (10px outer stroke height inside the 20px thumb).
  * Returns `""` when `waveEnd <= 4` so low progress never overlaps the scrubber thumb, tapers
  * amplitude linearly when the active span is shorter than half a wavelength (18px), and flattens

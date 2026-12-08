@@ -82,6 +82,10 @@
     font-weight: 600;
   }
 
+  &[data-destructive="true"] {
+    color: var(--color-error);
+  }
+
   &[data-disabled="true"] {
     opacity: 0.38;
   }

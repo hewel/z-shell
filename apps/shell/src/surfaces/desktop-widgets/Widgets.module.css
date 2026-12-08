@@ -1,0 +1,340 @@
+.stack,
+.split,
+.empty,
+.tasks {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.stack {
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.inline,
+.between {
+  align-items: center;
+  gap: 5px;
+}
+
+.between {
+  justify-content: space-between;
+}
+
+.title,
+.secondary,
+.accent,
+.ellipsis,
+.rate,
+.taskText {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--widget-ink);
+}
+
+.secondary,
+.ellipsis,
+.rate,
+.centered,
+.leaseReason {
+  font-size: 12px;
+  color: var(--widget-muted);
+}
+
+.accent {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--widget-accent);
+}
+
+.empty {
+  gap: 7px;
+  justify-content: center;
+  align-items: center;
+}
+
+.split {
+  gap: 16px;
+}
+
+.clockFace {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.clockTime {
+  color: var(--widget-ink);
+  font-size: 39px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.clockTime[data-seconds="true"] {
+  font-size: 30px;
+}
+
+.provider {
+  color: var(--widget-muted);
+  font-size: 12px;
+}
+
+.weather,
+.agenda {
+  flex: 0 0 131px;
+  min-width: 0;
+  gap: 7px;
+  justify-content: center;
+  padding-left: 14px;
+  border-left: 1px solid var(--border-hairline);
+}
+
+.mediaHeader {
+  align-items: center;
+  gap: 10px;
+}
+
+.mediaText {
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+
+.artwork {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background-color: var(--color-surface-container-highest);
+  border-radius: 10px;
+  --zgui-corner-shape: superellipse(2.83);
+}
+
+.cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.badge {
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  color: var(--color-on-primary-container);
+  background-color: var(--color-primary-container);
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  font-size: 11px;
+}
+
+.metric {
+  color: var(--widget-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.chart {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  border-radius: 10px;
+  --zgui-corner-shape: superellipse(2.83);
+}
+
+/* DualLineChart's default axis labels are byte rates, not utilization percentages. */
+.chart text[data-tabular="true"] {
+  display: none;
+}
+
+.rate {
+  font-size: 11px;
+}
+
+.ring {
+  position: relative;
+  align-self: center;
+  width: 79px;
+  height: 79px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ringTrack,
+.ringArc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  --zgui-fill: transparent;
+  --zgui-stroke-width: 5px;
+  --zgui-stroke-linecap: round;
+}
+
+.ringTrack {
+  --zgui-stroke: color-mix(in srgb, var(--widget-muted) 35%, transparent);
+}
+
+.ringArc {
+  --zgui-stroke: var(--widget-accent);
+}
+
+.ringValue {
+  color: var(--widget-ink);
+  font-size: 21px;
+  font-weight: 650;
+}
+
+.centered {
+  text-align: center;
+}
+
+.lease {
+  gap: 2px;
+}
+
+.leaseValue {
+  color: var(--widget-ink);
+  font-size: 20px;
+  font-weight: 680;
+  white-space: nowrap;
+}
+
+.leaseReason {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+}
+
+.calendar {
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.agenda {
+  justify-content: flex-start;
+}
+
+.monthGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 16px;
+}
+
+.day {
+  justify-self: center;
+  width: 18px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--widget-ink);
+}
+
+.day[data-outside="true"] {
+  color: var(--widget-muted);
+}
+
+.day[data-today="true"] {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+}
+
+.tasks {
+  gap: 5px;
+}
+
+.tasksScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.task {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 24px;
+  gap: 7px;
+  padding: 0 4px;
+  border-radius: 6px;
+  --zgui-corner-shape: superellipse(2.83);
+}
+
+.task:hover {
+  background-color: color-mix(in srgb, var(--color-on-surface) var(--state-hover), transparent);
+}
+
+.task:focus-visible,
+.entry[data-focused="true"] {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.checkbox {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--widget-muted);
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+}
+
+.checkbox[data-done="true"] {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+}
+
+.taskText {
+  flex: 1;
+  font-size: 12px;
+  color: var(--widget-ink);
+}
+
+.taskText[data-done="true"] {
+  color: var(--widget-muted);
+  text-decoration: line-through;
+}
+
+.entry {
+  padding-left: 8px;
+  border-radius: 8px;
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+  text-shadow: none;
+}
+
+.taskInput {
+  flex: 1;
+  height: 32px;
+  min-width: 0;
+  padding: 0;
+  background-color: transparent;
+  color: var(--color-on-surface);
+  font-size: 12px;
+  text-shadow: none;
+}
+
+.taskError {
+  font-size: 11px;
+  color: var(--color-error);
+}

@@ -76,7 +76,7 @@ const MOBILE_COPY_RE = /\b(?:tap\s+to|long[- ]press)\b/i;
 const SUPPRESSION_RE = /\b(?:oxlint|eslint)-disable(?:-next-line|-line)?\b/;
 const FONT_TOKEN_RE = /^(?:var\(--font-(?:sans|mono)\)|inherit)$/;
 const OUTLINE_NONE_RE = /^(?:none|0(?:px)?)$/i;
-const WAVY_ALLOWED_FILES = new Set(["MediaPanel.tsx"]);
+const WAVY_TRACK_FILE = "WavyProgressTrack.tsx";
 const SCALLOP_ALLOWED_FILES = new Set([
   "SessionLockOverlay.tsx",
   "QuickSettingsPanel.tsx",
@@ -1721,13 +1721,16 @@ const rules = {
       type: "problem",
       docs: {
         description:
-          "Enforce The Expressive-Budget Rule: restrict wavy progress to MediaPanel and scalloped rosettes to brand mark and user avatar badges",
+          "Enforce the Expressive-Budget Rule: share the media wave and reserve scalloped rosettes for brand and avatar badges",
       },
       schema: [],
     },
     create(context) {
-      const basename = path.basename(context.filename ?? "");
-      const allowWavy = WAVY_ALLOWED_FILES.has(basename);
+      const filename = (context.filename ?? "").replace(/\\/g, "/");
+      const basename = path.basename(filename);
+      const allowSharedWavy =
+        basename === "MediaPanel.tsx" ||
+        /(?:^|\/)apps\/shell\/src\/surfaces\/desktop-widgets\//u.test(filename);
       const allowScallop = SCALLOP_ALLOWED_FILES.has(basename);
 
       const reportScallop = (node) => {
@@ -1739,11 +1742,15 @@ const rules = {
       };
 
       const checkName = (node, name) => {
-        if (!allowWavy && /wavy(?:progress|slider|bar)/i.test(name)) {
+        if (
+          basename !== WAVY_TRACK_FILE &&
+          !(allowSharedWavy && name === "WavyProgressTrack") &&
+          /wavy(?:progress|slider|bar)/i.test(name)
+        ) {
           context.report({
             node,
             message:
-              "Expressive-Budget Rule: wavy progress bars are reserved strictly for MediaPanel.tsx.",
+              "Expressive-Budget Rule: use the shared WavyProgressTrack only for media playback.",
           });
         }
         if (!allowScallop && /(?:scallop|rosette|shellEmblem)/i.test(name)) {
@@ -1873,10 +1880,27 @@ const rules = {
                   ? staticString(attr.value.expression)
                   : null;
             if (
+              basename === WAVY_TRACK_FILE &&
+              attr.name.name === "viewBox" &&
+              attrValue === null
+            ) {
+              const template = attr.value?.expression;
+              if (
+                template?.type !== "TemplateLiteral" ||
+                template.quasis.length !== 2 ||
+                template.quasis[0].value.cooked !== "0 0 " ||
+                template.quasis[1].value.cooked !== " 28"
+              ) {
+                context.report({
+                  node: attr.value,
+                  message: "The media wave viewBox must use its measured width and 28px height.",
+                });
+              }
+            }
+            if (
               attr.name.name === "viewBox" &&
               attrValue !== null &&
               !ALLOWED_VECTOR_VIEWBOXES.has(attrValue.trim()) &&
-              !(WAVY_ALLOWED_FILES.has(basename) && attrValue.trim() === "0 0 328 28") &&
               !(
                 TELEMETRY_CHART_FILES.has(basename) &&
                 TELEMETRY_CHART_VIEWBOXES.has(attrValue.trim())
@@ -3431,7 +3455,7 @@ const rules = {
               message:
                 "Shared Primitive Rule: do not hand-roll toggle switches; import M3Switch from @z-shell/sdk/primitives.",
             });
-          } else if (node.name.name === "data-slider-thumb" && basename !== "MediaPanel.tsx") {
+          } else if (node.name.name === "data-slider-thumb" && basename !== WAVY_TRACK_FILE) {
             context.report({
               node,
               message:

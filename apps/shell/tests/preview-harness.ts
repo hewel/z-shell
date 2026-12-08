@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -143,6 +146,19 @@ export interface PreviewTreeNode {
 
 export type PreviewTree = { readonly nodes: readonly PreviewTreeNode[] };
 
+function removeWorkspaceTree(target: string): void {
+  const stack = [target];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) continue;
+    if ((stat.mode & 0o700) !== 0o700) chmodSync(current, 0o700);
+    for (const name of readdirSync(current)) stack.push(join(current, name));
+  }
+  rmSync(target, { recursive: true, force: true });
+}
+
 /**
  * Allocates a workspace directory for preview runs.
  * Set `PREVIEW_OUT_DIR=/path/to/dir` to retain captured PNGs and trees for visual inspection.
@@ -157,13 +173,13 @@ export function createPreviewWorkspace(prefix: string): {
     const slug = prefix.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "preview";
     const workspace = join(resolve(keepRoot), slug);
     const out = join(workspace, "out");
-    rmSync(workspace, { recursive: true, force: true });
+    removeWorkspaceTree(workspace);
     mkdirSync(workspace, { recursive: true });
     return { workspace, out, cleanup: () => {} };
   }
   const workspace = mkdtempSync(join(tmpdir(), prefix));
   const out = join(workspace, "out");
-  return { workspace, out, cleanup: () => rmSync(workspace, { recursive: true, force: true }) };
+  return { workspace, out, cleanup: () => removeWorkspaceTree(workspace) };
 }
 
 /** Tracks cumulative virtual time across preview scenario steps so reply timestamps stay aligned. */

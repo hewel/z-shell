@@ -1,8 +1,8 @@
 import { createDelay, createEffect, createMemo, createSignal, cx, onCleanup } from "@hewel/zgui";
+import { TABLER_ICON_PATHS } from "@z-shell/sdk";
 import styles from "./icons.module.css";
 import { createM3Spring, createPhaseLoop, useMotionScheme } from "./motion.ts";
 import { SHELL_ROSETTE_PATH, buildMediaEqWavePath, resolveIconStrokeWidthPx } from "./shapes.ts";
-import { TABLER_ICON_PATHS } from "./tabler-icons.generated.ts";
 
 export interface ShellIconDefinition {
   readonly viewBox: string;

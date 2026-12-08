@@ -66,6 +66,38 @@ export const TABLER_ICON_PATHS = {
     viewBox: "0 0 24 24",
     d: "M5 12l14 0\nM5 12l6 6\nM5 12l6 -6",
   },
+  arrowRight: {
+    viewBox: "0 0 24 24",
+    d: "M5 12l14 0\nM13 18l6 -6\nM13 6l6 6",
+  },
+  arrowsHorizontal: {
+    viewBox: "0 0 24 24",
+    d: "M7 8l-4 4l4 4\nM17 8l4 4l-4 4\nM3 12l18 0",
+  },
+  arrowsVertical: {
+    viewBox: "0 0 24 24",
+    d: "M8 7l4 -4l4 4\nM8 17l4 4l4 -4\nM12 3l0 18",
+  },
+  swap: {
+    viewBox: "0 0 24 24",
+    d: "M21 17l-18 0\nM6 10l-3 -3l3 -3\nM3 7l18 0\nM18 20l3 -3l-3 -3",
+  },
+  gripVertical: {
+    viewBox: "0 0 24 24",
+    d: "M8 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM8 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM8 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM14 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM14 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM14 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+  },
+  gripHorizontal: {
+    viewBox: "0 0 24 24",
+    d: "M4 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM4 15a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM11 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM11 15a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM18 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM18 15a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+  },
+  separator: {
+    viewBox: "0 0 24 24",
+    d: "M3 12l0 .01\nM7 12l10 0\nM21 12l0 .01",
+  },
+  separatorVertical: {
+    viewBox: "0 0 24 24",
+    d: "M12 4l0 16\nM8 8l-4 4l4 4\nM16 16l4 -4l-4 -4",
+  },
   keyboardCapslock: {
     viewBox: "0 0 24 24",
     d: "M9 12h-3.586a1 1 0 0 1 -.707 -1.707l6.586 -6.586a1 1 0 0 1 1.414 0l6.586 6.586a1 1 0 0 1 -.707 1.707h-3.586v6h-6v-6\nM9 21h6",
@@ -186,6 +218,22 @@ export const TABLER_ICON_PATHS = {
     viewBox: "0 0 24 24",
     d: "M5 13a7 7 0 1 0 14 0a7 7 0 0 0 -14 0\nM14.5 10.5l-2.5 2.5\nM17 8l1 -1\nM14 3h-4",
   },
+  clock: {
+    viewBox: "0 0 24 24",
+    d: "M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0\nM12 7v5l3 3",
+  },
+  bolt: {
+    viewBox: "0 0 24 24",
+    d: "M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11",
+  },
+  calendar: {
+    viewBox: "0 0 24 24",
+    d: "M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12\nM16 3v4\nM8 3v4\nM4 11h16",
+  },
+  checklist: {
+    viewBox: "0 0 24 24",
+    d: "M9.615 20h-2.615a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8\nM14 19l2 2l4 -4\nM9 8h4\nM9 12h2",
+  },
   power: {
     viewBox: "0 0 24 24",
     d: "M7 6a7.75 7.75 0 1 0 10 0\nM12 4l0 8",
@@ -214,6 +262,10 @@ export const TABLER_ICON_PATHS = {
     viewBox: "0 0 24 24",
     d: "M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3",
   },
+  shieldLock: {
+    viewBox: "0 0 24 24",
+    d: "M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3\nM11 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM12 12l0 2.5",
+  },
   verified: {
     viewBox: "0 0 24 24",
     d: "M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06\nM15 19l2 2l4 -4",
@@ -221,6 +273,14 @@ export const TABLER_ICON_PATHS = {
   pulse: {
     viewBox: "0 0 24 24",
     d: "M3 12h4l3 8l4 -16l3 8h4",
+  },
+  gauge: {
+    viewBox: "0 0 24 24",
+    d: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\nM11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\nM13.41 10.59l2.59 -2.59\nM7 12a5 5 0 0 1 5 -5",
+  },
+  desktop: {
+    viewBox: "0 0 24 24",
+    d: "M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10\nM7 20h10\nM9 16v4\nM15 16v4",
   },
   cpu: {
     viewBox: "0 0 24 24",
@@ -265,6 +325,14 @@ export const TABLER_ICON_PATHS = {
   refresh: {
     viewBox: "0 0 24 24",
     d: "M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4\nM4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4",
+  },
+  restore: {
+    viewBox: "0 0 24 24",
+    d: "M3.06 13a9 9 0 1 0 .49 -4.087\nM3 4.001v5h5\nM11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+  },
+  edit: {
+    viewBox: "0 0 24 24",
+    d: "M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4\nM13.5 6.5l4 4",
   },
   download: {
     viewBox: "0 0 24 24",
@@ -323,3 +391,5 @@ export const TABLER_ICON_PATHS = {
     d: "M12 9v4\nM10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0\nM12 16h.01",
   },
 } as const;
+
+export type TablerIconName = keyof typeof TABLER_ICON_PATHS;

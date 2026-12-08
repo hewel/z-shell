@@ -1,14 +1,15 @@
 import { cx, type NativeChild } from "@hewel/zgui";
-import { M3Button } from "@z-shell/sdk/primitives";
+import { M3Button, M3Switch } from "@z-shell/sdk/primitives";
+import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import {
   DEFAULT_HISTORY_PERSISTENCE_SETTINGS,
   formatPersistenceBadge,
   type HistoryPersistenceSettings,
 } from "../../topics.ts";
+import styles from "./ClipboardPane.module.css";
 import { HistoryHeader, RetentionRow } from "./HistoryControls.tsx";
-import styles from "./HistorySettings.module.css";
-import { SettingsSwitch } from "./shared.tsx";
+import historyStyles from "./HistorySettings.module.css";
 
 export function ClipboardPane(): NativeChild {
   const { settings, clipboard, invokePublic, invokeHost } = useShellStore();
@@ -19,44 +20,93 @@ export function ClipboardPane(): NativeChild {
       "ChaCha20-Poly1305 AEAD · $XDG_STATE_HOME/z-shell/clipboard/history.enc",
     );
 
+  const locked = () => clipboard.data()?.locked === "locked";
+  const entryCount = () => clipboard.data()?.entry_count ?? 0;
+  const pinnedCount = () =>
+    locked() ? 0 : (clipboard.data()?.entries ?? []).filter((entry) => entry.pinned).length;
+  const unpinnedCount = () => Math.max(0, entryCount() - pinnedCount());
+  const pinnedSuffix = () =>
+    !locked() && pinnedCount() > 0 ? `${pinnedCount()} pinned` : undefined;
+  const maintenanceSummary = () => {
+    if (locked()) {
+      return `${entryCount()} ${entryCount() === 1 ? "item" : "items"} stored · Hidden while locked`;
+    }
+    return `${unpinnedCount()} unpinned · ${pinnedCount()} pinned`;
+  };
+
   function patchClipboard(patch: Partial<HistoryPersistenceSettings>): void {
     void invokeHost("settings.patch", { clipboard: patch });
   }
 
   return (
-    <column testId="settings-clipboard-pane" class={cx(styles.pane)}>
-      <column testId="settings-privacy-clipboard-card" class={cx(styles.card)}>
+    <column testId="settings-clipboard-pane" class={cx(historyStyles.pane)}>
+      <column testId="settings-privacy-clipboard-card" class={cx(historyStyles.card)}>
         <HistoryHeader
           domain="clipboard"
+          title="Encrypted storage"
           badge={badge()}
-          count={clipboard.data()?.entry_count ?? 0}
+          count={entryCount()}
           max={historySettings().max_entries}
+          countSuffix={pinnedSuffix()}
         />
 
-        <SettingsSwitch
-          compact
-          testId="settings-privacy-clipboard-persist"
-          label="Encrypted disk history"
-          detail="Persist across restarts via Secret Service · Turning off deletes history.enc"
-          checked={historySettings().persist_history}
-          onToggle={() => patchClipboard({ persist_history: !historySettings().persist_history })}
-        />
+        <row class={cx(historyStyles.switchRow)}>
+          <column class={cx(historyStyles.switchTextCol)}>
+            <text class={cx(historyStyles.fieldLabel)}>Encrypted disk history</text>
+            <text class={cx(historyStyles.switchDetail)}>
+              Persist clipboard text and image blobs across restarts using your login keyring.
+              Turning this off immediately deletes history.enc from disk.
+            </text>
+          </column>
+          <M3Switch
+            testId="settings-privacy-clipboard-persist"
+            ariaLabel="Encrypted disk history"
+            checked={historySettings().persist_history}
+            onToggle={() => patchClipboard({ persist_history: !historySettings().persist_history })}
+          />
+        </row>
+
+        <box ariaHidden class={cx(historyStyles.divider)} />
 
         <RetentionRow
           domain="clipboard"
           inputLabel="Clipboard max entries"
-          hint="1–500 entries · Pinned items survive unpinned eviction"
+          hint="Pinned items are never evicted · 1–500"
           currentMax={historySettings().max_entries}
           onCommit={(max_entries) => patchClipboard({ max_entries })}
         />
+      </column>
 
-        <box ariaHidden class={cx(styles.divider)} />
+      <column testId="settings-privacy-clipboard-protection-card" class={cx(historyStyles.card)}>
+        <row class={cx(styles.protectionRow)}>
+          <box ariaHidden class={cx(styles.shieldWell)}>
+            <ShellIcon name="shieldLock" size={18} color="var(--color-on-primary-container)" />
+          </box>
+          <column class={cx(styles.protectionTextCol)}>
+            <text role="heading" class={cx(historyStyles.sectionTitle)}>
+              Lock-screen protection
+            </text>
+            <text class={cx(styles.protectionBody)}>
+              Clipboard history is sealed and hidden on the public bus while the session is locked.
+              Passwords copied from secret-tagged MIME types are skipped.
+            </text>
+          </column>
+        </row>
 
-        <row class={cx(styles.actionsRow)}>
-          <text class={cx(styles.actionsNote)}>
-            Hidden on public bus while session lock is active
-          </text>
-          <row class={cx(styles.actionButtons)}>
+        <box ariaHidden class={cx(historyStyles.divider)} />
+
+        <row class={cx(historyStyles.actionsRow)}>
+          <column class={cx(styles.maintenanceMeta)}>
+            <text class={cx(historyStyles.fieldLabel)}>Maintenance</text>
+            <text
+              testId="settings-privacy-clipboard-maintenance-summary"
+              data-tabular="true"
+              class={cx(styles.maintenanceCounts)}
+            >
+              {maintenanceSummary()}
+            </text>
+          </column>
+          <row class={cx(historyStyles.actionButtons)}>
             <M3Button
               testId="settings-privacy-clipboard-clear-unpinned"
               variant="neutral-tonal"

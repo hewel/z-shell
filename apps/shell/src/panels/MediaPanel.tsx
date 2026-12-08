@@ -8,19 +8,15 @@ import {
   createMemo,
   createSignal,
   cx,
-  getWindowRect,
   onCleanup,
   type Accessor,
+  type NativeWheelEvent,
 } from "@hewel/zgui";
 import { M3Collapsible } from "@z-shell/sdk/primitives";
 import { registerFrameTicker, useDaemonMedia } from "@z-shell/sdk/zgui";
+import { WavyProgressTrack } from "../components/WavyProgressTrack.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
-import { SPRING_EPSILON, createM3Spring, createPhaseLoop, useMotionScheme } from "../motion.ts";
-import {
-  MEDIA_WAVE_FULL_END_PX,
-  MEDIA_WAVE_SPEED_PX_PER_SEC,
-  buildMediaWavePath,
-} from "../shapes.ts";
+import { SPRING_EPSILON, createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import {
   estimateMediaPositionUs,
@@ -29,6 +25,7 @@ import {
   resolveMediaProgressFraction,
   selectActiveMediaPlayer,
   type MediaPlayer,
+  type PlaybackStatus,
 } from "../topics.ts";
 import styles from "./MediaPanel.module.css";
 
@@ -39,97 +36,31 @@ const onSurface = "var(--color-on-surface)";
 const muted = "var(--color-on-surface-variant)";
 const tenSecondsUs = 10_000_000;
 const positionTickMs = 250;
+const SOURCE_WHEEL_STEP_PX = 36;
+const SOURCE_WHEEL_COALESCE_MS = 140;
+const SOURCE_WHEEL_RESET_MS = 280;
 
-/**
- * Expressive-Budget Rule: wavy progress tracks are reserved strictly for MediaPanel.tsx.
- */
-function WavyProgressTrack(props: {
-  fraction: number | null;
-  playing: boolean;
-  canScrub: boolean;
-  lengthUs: number | null;
-  positionUs: number | null;
-  onSetPosition: (positionUs: number) => void;
-  onSeekOffset: (offsetUs: number) => void;
-}) {
-  const scheme = useMotionScheme();
-  const waveAmplitude = createM3Spring(
-    () => (props.playing && scheme() !== "reduced" ? 1 : 0),
-    "defaultSpatial",
-    { scheme },
-  );
-  const phase = createPhaseLoop(() => props.playing, MEDIA_WAVE_SPEED_PX_PER_SEC, scheme);
-  const hasDuration = () => props.fraction !== null;
-  const clamped = () => Math.max(0.03, Math.min(0.97, props.fraction ?? 0));
-  const isFlat = () => !props.playing || scheme() === "reduced";
-  // Track inner width is 340px (396 - 56 padding); viewBox 0..328 is centered at x=[6, 334].
-  // Keep playheadX subpixel-accurate so the trailing wave end moves in lockstep with the thumb.
-  const playheadX = () => clamped() * 340 - 6;
-  const waveEnd = () => (hasDuration() ? playheadX() - 7 : MEDIA_WAVE_FULL_END_PX);
-  const wavePath = createMemo(() => buildMediaWavePath(waveEnd(), waveAmplitude(), phase()));
-  const restPct = () => `${Math.max(0, 100 - clamped() * 100 - 3.0).toFixed(3)}%`;
+type MediaDrawer = "sources" | "sinks";
 
-  return (
-    <control
-      testId="media-progress"
-      role={props.canScrub ? "slider" : "progressIndicator"}
-      ariaLabel="Track position"
-      data-slider={props.canScrub ? "true" : null}
-      data-progress={props.canScrub ? null : "true"}
-      tabIndex={props.canScrub ? 0 : -1}
-      ariaValueMin={0}
-      ariaValueMax={props.lengthUs}
-      ariaValueNow={props.positionUs}
-      class={styles.progressControl}
-      onPointerDown={(event) => {
-        if (
-          !event.primary ||
-          !(event.button === "primary" || (event.button === null && event.pointerKind !== "mouse"))
-        )
-          return;
-        const duration = props.lengthUs;
-        if (!props.canScrub || duration == null || duration <= 0) return;
-        const rect = getWindowRect(event.currentTarget);
-        if (!rect || rect.width <= 0) return;
-        const target = Math.max(0, Math.min(1, (event.position.x - rect.x) / rect.width));
-        props.onSetPosition(Math.round(target * duration));
-      }}
-      onKeyDown={(event) => {
-        if (!props.canScrub || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-        event.preventDefault();
-        props.onSeekOffset(event.key === "ArrowLeft" ? -tenSecondsUs : tenSecondsUs);
-      }}
-    >
-      <Show when={wavePath().length > 0}>
-        <vector
-          ariaHidden
-          d={wavePath()}
-          viewBox="0 0 328 28"
-          class={styles.wavyVector}
-          data-flat={isFlat() ? "true" : "false"}
-        />
-      </Show>
-      <Show when={hasDuration()}>
-        <box
-          ariaHidden
-          class={styles.wavyRestTrack}
-          data-flat={isFlat() ? "true" : "false"}
-          style={{ width: restPct() }}
-        >
-          <Show when={clamped() < 0.94}>
-            <box ariaHidden data-slider-stop-dot="true" class={styles.wavyStopDot} />
-          </Show>
-        </box>
-        <box
-          ariaHidden
-          testId="media-progress-thumb"
-          data-slider-thumb="true"
-          class={styles.wavyThumb}
-          style={{ left: `${(clamped() * 100).toFixed(3)}%` }}
-        />
-      </Show>
-    </control>
-  );
+function formatPlaybackStatus(status: PlaybackStatus): string {
+  switch (status) {
+    case "playing":
+      return "Playing";
+    case "paused":
+      return "Paused";
+    case "stopped":
+      return "Stopped";
+    default:
+      return "Idle";
+  }
+}
+
+function formatSourcePreview(player: MediaPlayer): string {
+  const parts: string[] = [];
+  if (player.metadata.title) parts.push(player.metadata.title);
+  if (player.metadata.artists.length > 0) parts.push(player.metadata.artists.join(" · "));
+  if (parts.length > 0) return parts.join(" · ");
+  return player.metadata.album ?? "No track info";
 }
 
 function TrackControls(props: { player: Accessor<MediaPlayer> }) {
@@ -234,13 +165,12 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
 
       <column class={styles.progressCol}>
         <WavyProgressTrack
+          testId="media-progress"
           fraction={fraction()}
           playing={playing()}
-          canScrub={canScrub()}
           lengthUs={length()}
           positionUs={position()}
-          onSetPosition={setPosition}
-          onSeekOffset={seek}
+          seek={canScrub() ? { setPosition, seekBy: seek } : undefined}
         />
         <row class={styles.timeRow}>
           <text testId="media-time-position" data-tabular="true" class={styles.timeLabel}>
@@ -311,7 +241,7 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
   );
 }
 
-function SinkChevron(props: { readonly open: boolean; readonly color: string }) {
+function DrawerChevron(props: { readonly open: boolean; readonly color: string }) {
   const scheme = useMotionScheme();
   const deg = createM3Spring(() => (props.open ? 180 : 0), "fastSpatial", {
     scheme,
@@ -320,21 +250,56 @@ function SinkChevron(props: { readonly open: boolean; readonly color: string }) 
   return (
     <box
       ariaHidden
-      class={styles.sinkChevron}
+      class={styles.drawerChevron}
       style={{
         transform: scheme() === "reduced" ? "none" : `rotate(${deg().toFixed(1)}deg)`,
       }}
     >
-      <ShellIcon name="expandMore" size={14} color={props.color} />
+      <ShellIcon
+        name={scheme() === "reduced" && props.open ? "expandLess" : "expandMore"}
+        size={14}
+        color={props.color}
+      />
     </box>
   );
 }
 
 export function MediaPanel() {
   const { media, audio, invokePublic, openQuickSettingsSubpage } = useShellStore();
-  const [sinkPickerOpen, setSinkPickerOpen] = createSignal(false);
-  const activePlayer = createMemo(() => selectActiveMediaPlayer(media.data()));
+  const [drawer, setDrawer] = createSignal<MediaDrawer | null>(null);
+  const [renderedDrawer, setRenderedDrawer] = createSignal<MediaDrawer>("sinks");
+  const [pendingPlayerId, setPendingPlayerId] = createSignal<string | null>(null);
+
+  const players = () => media.data()?.players ?? [];
+
+  // Reconcile optimistic selection against the next daemon snapshot (including disappeared players).
+  createEffect(
+    () => media.data(),
+    () => {
+      setPendingPlayerId(null);
+    },
+  );
+
+  const activePlayer = createMemo(() => {
+    const list = players();
+    const pending = pendingPlayerId();
+    if (pending) {
+      const match = list.find((candidate) => candidate.id === pending);
+      if (match) return match;
+    }
+    return selectActiveMediaPlayer(media.data());
+  });
   const activePlayerId = createMemo(() => activePlayer()?.id ?? null);
+
+  createEffect(
+    () => players().length < 2,
+    (singleOrIdle) => {
+      if (singleOrIdle && drawer() === "sources") {
+        setDrawer(null);
+      }
+    },
+  );
+
   let lastRefreshedPlayerId: string | null = null;
   createEffect(activePlayerId, (playerId) => {
     if (playerId && playerId !== lastRefreshedPlayerId) {
@@ -344,7 +309,7 @@ export function MediaPanel() {
       lastRefreshedPlayerId = null;
     }
   });
-  const players = () => media.data()?.players ?? [];
+
   const sinks = () => audio.data()?.sinks ?? [];
   const defaultSinkName = () => audio.data()?.default_sink ?? null;
   const sink = createMemo(() => {
@@ -355,124 +320,308 @@ export function MediaPanel() {
     );
   });
 
+  const toggleDrawer = (target: MediaDrawer) => {
+    setDrawer((current) => {
+      if (current === target) return null;
+      setRenderedDrawer(target);
+      return target;
+    });
+  };
+
+  const selectPlayer = (playerId: string) => {
+    setPendingPlayerId(playerId);
+    void invokePublic("media.select-player", { player_id: playerId });
+  };
+
+  let wheelAccum = 0;
+  let lastWheelAtMs = 0;
+  let lastCycleAtMs = Number.NEGATIVE_INFINITY;
+
+  const handleSourceWheel = (event: NativeWheelEvent) => {
+    const list = players();
+    if (list.length < 2) return;
+    if (event.scrollPhase === "momentum" || event.scrollPhase === "ended") {
+      wheelAccum = 0;
+      return;
+    }
+    const raw = Math.abs(event.delta.y) >= Math.abs(event.delta.x) ? event.delta.y : event.delta.x;
+    if (raw === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const now = Date.now();
+    let step = 0;
+    if (event.delta.unit === "lines") {
+      wheelAccum = 0;
+      step = Math.sign(raw);
+    } else {
+      if (now - lastCycleAtMs < SOURCE_WHEEL_COALESCE_MS) {
+        wheelAccum = 0;
+        lastWheelAtMs = now;
+        return;
+      }
+      if (now - lastWheelAtMs > SOURCE_WHEEL_RESET_MS || Math.sign(raw) !== Math.sign(wheelAccum)) {
+        wheelAccum = 0;
+      }
+      lastWheelAtMs = now;
+      wheelAccum += raw;
+      if (Math.abs(wheelAccum) >= SOURCE_WHEEL_STEP_PX) {
+        step = Math.sign(wheelAccum);
+        wheelAccum = 0;
+        lastCycleAtMs = now;
+      }
+    }
+    if (step === 0) return;
+
+    const currentId = activePlayer()?.id ?? null;
+    const currentIndex = Math.max(
+      0,
+      list.findIndex((candidate) => candidate.id === currentId),
+    );
+    const nextIndex = (currentIndex + step + list.length) % list.length;
+    const nextPlayer = list[nextIndex];
+    if (nextPlayer && nextPlayer.id !== currentId) {
+      selectPlayer(nextPlayer.id);
+    }
+  };
+
+  const activeDrawer = () => drawer() ?? renderedDrawer();
+  const sourcePillAccent = () => drawer() !== "sinks";
+
   return (
     <column testId="panel-media" class={styles.panel}>
       <column class={styles.card}>
         <row class={styles.topBar}>
           <Show
-            when={players().length > 0}
-            fallback={<text class={styles.mediaFallbackTitle}>Media</text>}
+            when={activePlayer()}
+            fallback={
+              <text testId="media-idle-title" class={styles.mediaFallbackTitle}>
+                Media
+              </text>
+            }
           >
-            <row class={styles.playersRow}>
-              <For each={players()} keyed={(player) => player.id}>
-                {(player) => {
-                  const active = () => player().id === activePlayer()?.id;
-                  return (
-                    <Button
-                      testId={`media-player-${player().id}`}
-                      selected={active()}
-                      data-active={active() ? "true" : "false"}
-                      onClick={() => {
-                        void invokePublic("media.select-player", { player_id: player().id });
-                      }}
-                      class={cx(styles.pill, styles.playerPill)}
+            {(active) => (
+              <Show
+                when={players().length >= 2}
+                fallback={
+                  <row
+                    testId={`media-player-${active().id}`}
+                    ariaLabel={`Active media source: ${active().identity}`}
+                    class={cx(styles.pill, styles.singleSourcePill)}
+                  >
+                    <MediaEqIcon
+                      active={isMediaPlayerAudible(active(), audio.data())}
+                      size={12}
+                      color={onPrimaryContainer}
+                      testId={`media-player-eq-${active().id}`}
+                    />
+                    <text class={cx(styles.truncate, styles.sourceLabel)}>{active().identity}</text>
+                  </row>
+                }
+              >
+                <Button
+                  testId="media-source-toggle"
+                  ariaLabel={`Playback source: ${active().identity}, ${players().length} sources`}
+                  expanded={drawer() === "sources"}
+                  selected={drawer() === "sources"}
+                  data-accent={sourcePillAccent() ? "true" : "false"}
+                  data-open={drawer() === "sources" ? "true" : "false"}
+                  onClick={() => toggleDrawer("sources")}
+                  onWheel={handleSourceWheel}
+                  class={cx(styles.pill, styles.sourceToggle)}
+                >
+                  <MediaEqIcon
+                    active={isMediaPlayerAudible(active(), audio.data())}
+                    size={12}
+                    color={sourcePillAccent() ? onPrimaryContainer : muted}
+                    testId={`media-player-eq-${active().id}`}
+                  />
+                  <text class={cx(styles.truncate, styles.sourceLabel)}>{active().identity}</text>
+                  <row
+                    testId="media-source-count"
+                    class={styles.sourceCountBadge}
+                    data-accent={sourcePillAccent() ? "true" : "false"}
+                  >
+                    <text
+                      data-tabular="true"
+                      class={styles.sourceCountText}
+                      data-accent={sourcePillAccent() ? "true" : "false"}
                     >
-                      <MediaEqIcon
-                        active={isMediaPlayerAudible(player(), audio.data())}
-                        size={12}
-                        color={active() ? onPrimaryContainer : muted}
-                        testId={`media-player-eq-${player().id}`}
-                      />
-                      <text class={styles.truncate}>{player().identity}</text>
-                    </Button>
-                  );
-                }}
-              </For>
-            </row>
+                      {players().length}
+                    </text>
+                  </row>
+                  <DrawerChevron
+                    open={drawer() === "sources"}
+                    color={sourcePillAccent() ? onPrimaryContainer : muted}
+                  />
+                </Button>
+              </Show>
+            )}
           </Show>
+
           <Button
             testId="media-sink-toggle"
             ariaLabel={`Audio output: ${sink()}`}
-            expanded={sinkPickerOpen()}
-            selected={sinkPickerOpen()}
-            data-open={sinkPickerOpen() ? "true" : "false"}
-            onClick={() => setSinkPickerOpen((open) => !open)}
+            expanded={drawer() === "sinks"}
+            selected={drawer() === "sinks"}
+            data-open={drawer() === "sinks" ? "true" : "false"}
+            onClick={() => toggleDrawer("sinks")}
             class={cx(styles.pill, styles.sinkToggle)}
           >
             <ShellIcon
               name="headphones"
               size={14}
-              color={sinkPickerOpen() ? onPrimaryContainer : primary}
+              color={drawer() === "sinks" ? onPrimaryContainer : primary}
             />
             <text class={cx(styles.truncate, styles.sinkLabel)}>{sink()}</text>
-            <SinkChevron
-              open={sinkPickerOpen()}
-              color={sinkPickerOpen() ? onPrimaryContainer : muted}
+            <DrawerChevron
+              open={drawer() === "sinks"}
+              color={drawer() === "sinks" ? onPrimaryContainer : muted}
             />
           </Button>
         </row>
 
-        <M3Collapsible open={sinkPickerOpen()} estimatedHeight={156}>
-          <column testId="media-sink-drawer" class={styles.sinkDrawer}>
-            <row class={styles.sinkDrawerHeader}>
-              <text class={styles.sinkDrawerHeading}>AUDIO OUTPUT</text>
-              <Button
-                testId="media-sound-settings"
-                onClick={() => openQuickSettingsSubpage("sound")}
-                class={styles.soundSettingsBtn}
-              >
-                <text>Sound settings →</text>
-              </Button>
-            </row>
-            <scroll class={styles.sinkScroll}>
-              <column class={styles.sinkList}>
-                <For
-                  each={sinks()}
-                  keyed={(device) => device.index}
-                  fallback={<text class={styles.sinkEmpty}>No audio output devices</text>}
-                >
-                  {(device) => {
-                    const isDefault = () => device().name === defaultSinkName();
-                    const label = () => device().description || device().name;
-                    return (
-                      <Button
-                        testId={`media-sink-${device().index}`}
-                        selected={isDefault()}
-                        data-selected={isDefault() ? "true" : "false"}
-                        ariaLabel={`Use audio output ${label()}`}
-                        onClick={() => {
-                          void invokePublic("audio.set-default", {
-                            kind: "sink",
-                            index: device().index,
-                          });
-                        }}
-                        class={styles.sinkItem}
-                      >
-                        <ShellIcon
-                          name={isDefault() ? "check" : "volumeHigh"}
-                          size={14}
-                          color={isDefault() ? onPrimaryContainer : muted}
-                        />
-                        <text
-                          class={cx(styles.truncate, styles.sinkItemName)}
-                          data-selected={isDefault() ? "true" : "false"}
-                        >
-                          {label()}
-                        </text>
-                        <text
-                          data-tabular="true"
-                          class={styles.sinkItemVol}
-                          data-selected={isDefault() ? "true" : "false"}
-                        >
-                          {`${Math.round(device().volume * 100)}%`}
-                        </text>
-                      </Button>
-                    );
-                  }}
-                </For>
+        <M3Collapsible open={drawer() !== null} estimatedHeight={176}>
+          <Show
+            when={activeDrawer() === "sources"}
+            fallback={
+              <column testId="media-sink-drawer" class={styles.drawer}>
+                <row class={styles.drawerHeader}>
+                  <text class={styles.drawerHeading}>Audio output</text>
+                  <Button
+                    testId="media-sound-settings"
+                    onClick={() => openQuickSettingsSubpage("sound")}
+                    class={styles.soundSettingsBtn}
+                  >
+                    <text>Sound settings →</text>
+                  </Button>
+                </row>
+                <scroll class={styles.drawerScroll}>
+                  <column class={styles.drawerList}>
+                    <For
+                      each={sinks()}
+                      keyed={(device) => device.index}
+                      fallback={<text class={styles.drawerEmpty}>No audio output devices</text>}
+                    >
+                      {(device) => {
+                        const isDefault = () => device().name === defaultSinkName();
+                        const label = () => device().description || device().name;
+                        return (
+                          <Button
+                            testId={`media-sink-${device().index}`}
+                            selected={isDefault()}
+                            data-selected={isDefault() ? "true" : "false"}
+                            ariaLabel={`Use audio output ${label()}`}
+                            onClick={() => {
+                              void invokePublic("audio.set-default", {
+                                kind: "sink",
+                                index: device().index,
+                              });
+                            }}
+                            class={styles.sinkItem}
+                          >
+                            <ShellIcon
+                              name={isDefault() ? "check" : "volumeHigh"}
+                              size={14}
+                              color={isDefault() ? onPrimaryContainer : muted}
+                            />
+                            <text
+                              class={cx(styles.truncate, styles.sinkItemName)}
+                              data-selected={isDefault() ? "true" : "false"}
+                            >
+                              {label()}
+                            </text>
+                            <text
+                              data-tabular="true"
+                              class={styles.sinkItemVol}
+                              data-selected={isDefault() ? "true" : "false"}
+                            >
+                              {`${Math.round(device().volume * 100)}%`}
+                            </text>
+                          </Button>
+                        );
+                      }}
+                    </For>
+                  </column>
+                </scroll>
               </column>
-            </scroll>
-          </column>
+            }
+          >
+            <column testId="media-sources-drawer" class={styles.drawer}>
+              <row class={styles.drawerHeader}>
+                <text class={styles.drawerHeading}>Playback sources</text>
+                <text class={styles.drawerHint}>Scroll pill to cycle</text>
+              </row>
+              <scroll class={styles.drawerScroll}>
+                <column class={styles.drawerList}>
+                  <For each={players()} keyed={(player) => player.id}>
+                    {(player) => {
+                      const isActive = () => player().id === activePlayer()?.id;
+                      const status = () => formatPlaybackStatus(player().playback_status);
+                      const preview = () => formatSourcePreview(player());
+                      const audible = () => isMediaPlayerAudible(player(), audio.data());
+                      return (
+                        <Button
+                          testId={`media-source-${player().id}`}
+                          selected={isActive()}
+                          data-active={isActive() ? "true" : "false"}
+                          ariaLabel={`Switch playback source to ${player().identity}, ${status()}`}
+                          onClick={() => selectPlayer(player().id)}
+                          class={styles.sourceItem}
+                        >
+                          <Show
+                            when={isActive() || player().playback_status === "playing"}
+                            fallback={
+                              <ShellIcon
+                                name="musicNote"
+                                size={14}
+                                color={isActive() ? onPrimaryContainer : muted}
+                              />
+                            }
+                          >
+                            <MediaEqIcon
+                              active={audible()}
+                              size={14}
+                              color={isActive() ? onPrimaryContainer : primary}
+                            />
+                          </Show>
+                          <column class={styles.sourceItemMeta}>
+                            <text
+                              class={cx(styles.truncate, styles.sourceItemName)}
+                              data-active={isActive() ? "true" : "false"}
+                            >
+                              {player().identity}
+                            </text>
+                            <text
+                              class={cx(styles.truncate, styles.sourceItemTrack)}
+                              data-active={isActive() ? "true" : "false"}
+                            >
+                              {preview()}
+                            </text>
+                          </column>
+                          <row class={styles.sourceItemTrailing}>
+                            <text
+                              class={styles.sourceItemStatus}
+                              data-active={isActive() ? "true" : "false"}
+                            >
+                              {status()}
+                            </text>
+                            <Show when={isActive()}>
+                              <ShellIcon
+                                name="check"
+                                size={14}
+                                color={isActive() ? onPrimaryContainer : muted}
+                              />
+                            </Show>
+                          </row>
+                        </Button>
+                      );
+                    }}
+                  </For>
+                </column>
+              </scroll>
+            </column>
+          </Show>
         </M3Collapsible>
 
         <Show

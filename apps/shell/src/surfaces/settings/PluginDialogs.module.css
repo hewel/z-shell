@@ -1,30 +1,155 @@
 .backdrop {
   position: absolute;
   inset: 0px;
-  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background-color: color-mix(in srgb, var(--color-scrim) 52%, transparent);
+}
+
+.dialogInner {
+  gap: 12px;
+  width: 100%;
+}
+
+.headerRow {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.headerLead {
+  align-items: center;
+  gap: 10px;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+}
+
+.shieldBadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary-container);
+  flex-shrink: 0;
+}
+
+.dialogHeader {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 2px;
+}
+
+.dialogTitle {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.dialogSubtitle {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.trustBanner {
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-error-container);
+}
+
+.trustBannerText {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-error-container);
 }
 
 .capabilityBox {
-  gap: 8px;
+  gap: 7px;
   border-radius: 12px;
   background-color: var(--color-surface-container-high);
   padding: 10px 12px;
 }
 
+.capabilityHeaderRow {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .capabilityTitle {
   font-size: 12px;
   font-weight: 600;
+  line-height: 16px;
 }
 
-.monoMuted {
+.netNewBadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  flex-shrink: 0;
+}
+
+.netNewBadgeText {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.detailRow {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.detailKey {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.detailValue {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  text-align: right;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--color-on-surface-variant);
+  line-height: 15px;
+  color: var(--color-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.detailValueWrap {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface);
 }
 
 .monoMutedClipped {
@@ -34,66 +159,53 @@
   text-overflow: ellipsis;
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 15px;
   color: var(--color-on-surface-variant);
 }
 
 .monoError {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--color-error);
-}
-
-.dialogHeader {
-  gap: 4px;
-}
-
-.dialogTitle {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.trustBanner {
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  background-color: var(--color-primary-container);
-}
-
-.trustBannerText {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  font-size: 11px;
   line-height: 15px;
-  color: var(--color-on-primary-container);
-}
-
-.provenanceBox {
-  gap: 4px;
-  border-radius: var(--radius-md);
-  background-color: var(--color-surface-container-high);
-  padding: 8px 10px;
+  color: var(--color-error);
 }
 
 .switchRow {
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+}
+
+.switchTextCol {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 2px;
 }
 
 .switchLabel {
   font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
   color: var(--color-on-surface);
 }
 
 .switchLabelError {
   font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
   color: var(--color-error);
+}
+
+.switchDetail {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
 }
 
 .errorText {
   font-size: 12px;
+  line-height: 16px;
   color: var(--color-error);
 }
 
@@ -123,6 +235,7 @@
 
 .fieldLabel {
   font-size: 11px;
+  line-height: 15px;
   color: var(--color-on-surface-variant);
 }
 
@@ -130,7 +243,7 @@
   height: 34px;
   border-radius: var(--radius-md);
   padding: 6px 10px;
-  background-color: var(--color-surface-container);
+  background-color: var(--color-surface-container-high);
   border: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
   color: var(--color-on-surface);
   font-family: var(--font-mono);
@@ -138,22 +251,9 @@
 }
 
 .sourcesHeader {
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-}
-
-.addSourceButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-surface-container-highest);
-  color: var(--color-on-surface);
-  font-size: 11px;
-  font-weight: 600;
+  gap: 10px;
 }
 
 .addSourceForm {
@@ -182,6 +282,7 @@
 
 .emptySourcesText {
   font-size: 12px;
+  line-height: 16px;
   color: var(--color-on-surface-variant);
 }
 
@@ -212,15 +313,43 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
 }
 
 .sourceBadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-surface-container-highest);
+  color: var(--color-on-surface-variant);
+  flex-shrink: 0;
+
+  &[data-cached="true"] {
+    background-color: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+  }
+}
+
+.sourceBadgeText {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--color-on-surface-variant);
+  line-height: 14px;
+  font-weight: 600;
 }
 
 .sourcesFooter {
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sourcesSummary {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
 }

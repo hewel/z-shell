@@ -553,6 +553,8 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.click("bar-dp-1", "bar-clock");
         t.capture("bar-dp-1", "bar-left-docked-active", 450);
         t.click("bar-dp-1", "tray-item-razer", "secondary");
+        t.advance("tray-ctx", 180);
+        t.click("bar-context", "bar-context-secondary");
         t.capture("tray-menu", "tray-menu-long", 450);
 
         const rates = [
@@ -672,7 +674,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           ).toBeGreaterThanOrEqual(2.5);
           expect(
             treeNode(cap.tree, "bar-ime").boundsLogical!.x -
-              treeNode(cap.tree, "bar-system").boundsLogical!.x,
+              treeNode(cap.tree, "bar-system-capsule").boundsLogical!.x,
             `${label} ime`,
           ).toBeGreaterThanOrEqual(2.5);
           const ws1 = treeNode(cap.tree, "ws-1").boundsLogical!;
@@ -793,7 +795,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         expect(
           treeNode(barL.tree, "bar-clock-text").boundsLogical!.x - clkB.x,
         ).toBeGreaterThanOrEqual(10);
-        const sysB = treeNode(barL.tree, "bar-system").boundsLogical!;
+        const sysB = treeNode(barL.tree, "bar-system-capsule").boundsLogical!;
         const imeB = treeNode(barL.tree, "bar-ime").boundsLogical!;
         expect(Math.abs(imeB.x - sysB.x - (imeB.y - sysB.y))).toBeLessThanOrEqual(1.5);
         for (const [k, c] of Object.entries(caps)) assertMinHitTargets(c.tree, k);
@@ -1256,6 +1258,8 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.advance("clear-12b", 120);
 
         t.click("bar-dp-1", "bar-ime", "secondary");
+        t.advance("ime-ctx", 180);
+        t.click("bar-context", "bar-context-secondary");
         t.capture("ime-menu", "ime-menu-09e", 400);
         t.key("ime-menu", "Escape");
         const kimShowAt = t.after(20);
@@ -1912,12 +1916,27 @@ describe("apps/shell design geometry & pixel lint", () => {
             height: 100,
           }),
         ).toBe(false);
+        expect(Math.abs(c3!.y - (c2!.y + c2!.height))).toBeLessThanOrEqual(1);
+        expect(
+          blurRegionCoversPoint(
+            expScr.frame.blurRegion,
+            c2!.x + c2!.width / 2,
+            c2!.y + c2!.height / 2,
+          ),
+        ).toBe(true);
+        expect(
+          blurRegionCoversPoint(
+            expScr.frame.blurRegion,
+            c3!.x + c3!.width / 2,
+            c3!.y + c3!.height / 2,
+          ),
+        ).toBe(true);
         expect(
           blurRegionIntersectsRect(expScr.frame.blurRegion, {
-            x: c2!.x,
-            y: c2!.y + c2!.height + 1,
-            width: c2!.width,
-            height: Math.max(1, c3!.y - (c2!.y + c2!.height) - 2),
+            x: 0,
+            y: c2!.y,
+            width: Math.max(1, c2!.x - 2),
+            height: c2!.height + c3!.height,
           }),
         ).toBe(false);
         expect(capN("notification-toasts", "toast-expanded-exiting").frame.blurRegion).toBe("none");
@@ -2517,6 +2536,8 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.advance("ov-dis", 250);
 
         t.click("bar-dp-1", "bar-tray-overflow-toggle", "secondary");
+        t.advance("tray-rules-ctx", 180);
+        t.click("bar-context", "bar-context-secondary");
         t.capture("settings-window", "tray-rules-22b2", 400);
         t.click("settings-window", "tray-rule-reset-dropbox");
         const resetOneAt = t.after(15);

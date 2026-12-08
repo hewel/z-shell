@@ -1,0 +1,232 @@
+.canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.bleed {
+  position: absolute;
+  display: flex;
+  pointer-events: none;
+}
+
+.panel {
+  width: 100%;
+  height: 100%;
+  padding: 14px 18px;
+  gap: 10px;
+  pointer-events: auto;
+  border: 1px solid transparent;
+  border-radius: var(--radius-panel);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container);
+  color: var(--color-on-surface);
+  box-shadow: var(--shadow-level-2);
+
+  &[data-drop-remove="true"] {
+    border-color: var(--color-error);
+    border-style: dashed;
+  }
+}
+
+.header,
+.footer,
+.footerActions,
+.placementRow,
+.error {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  flex-shrink: 0;
+}
+
+.headingBlock {
+  flex: 1 1 260px;
+  gap: 2px;
+}
+
+.heading {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.detail {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll {
+  min-height: 0;
+  flex: 1 1 0px;
+  overflow: hidden auto;
+  border-top: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.body {
+  gap: 10px;
+  padding: 12px 0;
+}
+
+.section {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+.paletteTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 60px;
+  gap: 3px;
+  padding: 5px 8px;
+  cursor: grab;
+  border-radius: var(--radius-tile);
+  --zgui-corner-shape: superellipse(2.83);
+  text-align: center;
+
+  &:hover {
+    background-color: var(--color-surface-container-high);
+  }
+
+  &[data-selected="true"] {
+    color: var(--color-on-primary-container);
+    background-color: var(--color-primary-container);
+  }
+}
+
+.sample {
+  min-height: 24px;
+  min-width: 36px;
+  gap: 4px;
+  padding: 0 8px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  background-color: var(--color-surface-container-highest);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+
+  &[data-spacer="true"] {
+    background-color: transparent;
+    border: 1px dashed var(--color-outline-variant);
+  }
+}
+
+.separatorSample {
+  width: 1px;
+  height: 14px;
+  background-color: var(--color-outline);
+}
+
+.tileLabel {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pluginSection {
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.placement {
+  gap: 4px;
+  padding: 8px 10px;
+  flex-shrink: 0;
+  border-radius: var(--radius-card);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+}
+
+.placementRow {
+  justify-content: space-between;
+}
+
+.actions,
+.placedList {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.occurrence {
+  padding: 3px 7px;
+  font-size: 11px;
+  color: var(--color-on-surface-variant);
+  border-radius: var(--radius-sm);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-highest);
+
+  &[data-selected="true"] {
+    color: var(--color-on-primary-container);
+    background-color: var(--color-primary-container);
+  }
+}
+
+.error {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  --zgui-corner-shape: superellipse(2.83);
+  color: var(--color-on-error-container);
+  background-color: var(--color-error-container);
+  font-size: 12px;
+}
+
+.footerActions {
+  justify-content: flex-end;
+}
+
+.dragGhost {
+  position: absolute;
+  z-index: 50;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  background-color: var(--color-surface-container-highest);
+  border: 1px solid var(--color-outline);
+  color: var(--color-on-surface);
+  box-shadow: var(--shadow-level-3);
+
+  &[data-mode="place"] {
+    background-color: var(--color-primary-container);
+    border-color: var(--color-primary);
+    color: var(--color-on-primary-container);
+  }
+
+  &[data-mode="remove"] {
+    background-color: var(--color-error-container);
+    border-color: var(--color-error);
+    color: var(--color-on-error-container);
+  }
+}
+
+.dragGhostLabel {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dragGhostHint {
+  font-size: 11px;
+  line-height: 15px;
+  opacity: 0.85;
+  white-space: nowrap;
+}

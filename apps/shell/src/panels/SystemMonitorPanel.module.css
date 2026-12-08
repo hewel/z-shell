@@ -15,42 +15,68 @@
 }
 
 .panelBody {
-  padding: 14px;
-  gap: 10px;
+  padding: 12px 14px;
+  gap: 0px;
   width: 100%;
 }
 
-.headerRow {
+.headerStrip {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-hairline);
 }
 
-.headerTitleCol {
+.headerMetrics {
+  align-items: center;
+  gap: 10px;
   flex-grow: 1;
   flex-basis: 0px;
   min-width: 0px;
-  gap: 2px;
 }
 
-.headerTitle {
-  font-size: 20px;
+.emblemWell {
+  display: flex;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: var(--color-primary-container);
+}
+
+.metricChip {
+  align-items: center;
+  gap: 4px;
+  min-width: 0px;
+  flex-shrink: 1;
+}
+
+.headerLoadText {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
-  line-height: 26px;
+  color: var(--color-on-surface);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
-.subtitle {
+.headerMetaText {
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 15px;
+  font-weight: 500;
   color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
 
 .headerActions {
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -59,7 +85,7 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 999px;
   --zgui-corner-shape: none;
   background-color: var(--color-surface-container-high);
@@ -78,69 +104,73 @@
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 14px;
+  font-weight: 600;
   color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
 
-.card {
-  border-radius: 16px;
-  background-color: var(--color-surface-container-high);
-  padding: 12px;
-  gap: 8px;
+.band {
   width: 100%;
+  padding: 12px 0;
+  gap: 8px;
+  border-bottom: 1px solid var(--border-hairline);
 }
 
-.cardHeaderRow {
+.bandHeaderRow {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
 }
 
-.cpuLabelRow {
+.specGroup {
   align-items: center;
-  gap: 6px;
+  gap: 12px;
   flex-grow: 1;
   flex-basis: 0px;
   min-width: 0px;
 }
 
-.cardTitle {
-  font-size: 13px;
+.specPrimaryText {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
-  flex-shrink: 0;
+  color: var(--color-on-surface);
+  font-variant-numeric: tabular-nums;
 }
 
-.monoMeta {
+.specMetaText {
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 15px;
+  font-weight: 500;
   color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
 
 .cpuPercent {
   font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 24px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 22px;
   color: var(--color-primary);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.memoryTitleRow {
-  align-items: baseline;
-  gap: 8px;
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
+.chartWell {
+  width: 100%;
+  border-radius: 10px;
+  background-color: var(--color-surface-container-low);
+  padding: 4px 6px;
+  overflow: hidden;
 }
 
 .memoryPercent {
   font-family: var(--font-mono);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 18px;
   color: var(--color-on-surface);
   flex-shrink: 0;
@@ -154,7 +184,7 @@
   --zgui-corner-shape: none;
   background-color: var(--color-surface-container-highest);
   overflow: hidden;
-  gap: 2px;
+  gap: 3px;
 }
 
 .memoryBarActive {
@@ -166,63 +196,162 @@
 
 .memoryBarCache {
   height: 100%;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
+  border-radius: 2px;
   background-color: var(--color-primary-container);
 }
 
-.swapText {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--color-on-surface-variant);
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.hardwareGrid {
-  gap: 8px;
-  width: 100%;
-}
-
-.hardwareRow {
-  gap: 8px;
-  width: 100%;
-}
-
-.hardwareTile {
+.legendGroup {
+  align-items: center;
+  gap: 12px;
   flex-grow: 1;
   flex-basis: 0px;
   min-width: 0px;
-  border-radius: 14px;
-  background-color: var(--color-surface-container-high);
-  padding: 10px 12px;
-  gap: 4px;
 }
 
-.tileHeaderRow {
+.legendItem {
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.activeDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  background-color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.cacheDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  background-color: var(--color-primary-container);
+  flex-shrink: 0;
+}
+
+.matrix {
+  width: 100%;
+  padding-top: 12px;
+  gap: 0px;
+}
+
+.matrixRow {
+  width: 100%;
+  gap: 0px;
+}
+
+.matrixRowTop {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.matrixRowBottom {
+  padding-top: 10px;
+}
+
+.matrixCell {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 7px;
+}
+
+.matrixCellLeft {
+  padding-right: 12px;
+  border-right: 1px solid var(--border-hairline);
+}
+
+.matrixCellRight {
+  padding-left: 12px;
+}
+
+.matrixValue {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--color-on-surface);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+
+  &[data-accent="true"] {
+    color: var(--color-primary);
+  }
+}
+
+.matrixRate {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  color: var(--color-on-surface);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+
+  &[data-accent="true"] {
+    color: var(--color-primary);
+  }
+}
+
+.miniBarTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  background-color: var(--color-surface-container-highest);
+  overflow: hidden;
+}
+
+.miniBarPrimary {
+  height: 100%;
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  background-color: var(--color-primary);
+}
+
+.miniBarTertiary {
+  height: 100%;
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  background-color: var(--color-tertiary);
+}
+
+.matrixDetailRow {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   width: 100%;
 }
 
-.tileTitle {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-on-surface);
+.detailChip {
+  align-items: center;
+  gap: 4px;
+  min-width: 0px;
+  flex-shrink: 1;
+}
+
+.detailChipEnd {
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.tileValue {
+.detailText {
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--color-on-surface);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
+}
 
-  &[data-accent="true"] {
-    color: var(--color-primary);
-  }
+.detailIface {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
+  text-align: right;
 }

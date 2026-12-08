@@ -48,6 +48,10 @@
   background-color: var(--color-surface-container-high);
   border: 1px solid transparent;
 
+  &[data-expanded="true"] {
+    border-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
+  }
+
   &[data-active="true"] {
     background-color: var(--color-primary-container);
     border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
@@ -269,24 +273,42 @@
 }
 
 .profileMenu {
-  border-radius: 16px;
-  background-color: var(--color-surface-container-high);
-  padding: 6px;
+  display: flex;
+  flex-direction: row;
+  border-radius: 12px;
+  background-color: var(--color-surface-container-low);
+  border: 1px solid var(--border-hairline);
+  padding: 4px;
   gap: 4px;
   width: 100%;
+
+  &[data-layout="column"] {
+    flex-direction: column;
+  }
 }
 
 .profileOptionBtn {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 10px;
-  min-height: 42px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background-color: var(--color-surface-container-highest);
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background-color: transparent;
   border: 1px solid transparent;
-  color: var(--color-on-surface);
+  color: var(--color-on-surface-variant);
+
+  &[data-layout="column"] {
+    flex-grow: 0;
+    flex-basis: auto;
+    width: 100%;
+    justify-content: flex-start;
+    padding: 6px 10px;
+  }
 
   &[data-active="true"] {
     background-color: var(--color-primary-container);
@@ -297,43 +319,23 @@
 
 .profileOptionRow {
   align-items: center;
-  gap: 10px;
-}
-
-.profileOptionIcon {
-  display: flex;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  flex-shrink: 0;
-  align-items: center;
   justify-content: center;
-  background-color: var(--color-surface-container-high);
+  gap: 5px;
+  min-width: 0px;
 
-  &[data-active="true"] {
-    background-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  &[data-layout="column"] {
+    justify-content: flex-start;
+    gap: 8px;
   }
 }
 
-.profileOptionText {
-  gap: 1px;
-  align-items: flex-start;
-}
-
 .profileOptionTitle {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 17px;
-}
-
-.profileOptionDetail {
   font-size: 11px;
+  font-weight: 500;
   line-height: 14px;
-  color: var(--color-on-surface-variant);
 
   &[data-active="true"] {
-    color: var(--color-on-primary-container);
-    opacity: 0.8;
+    font-weight: 600;
   }
 }
 

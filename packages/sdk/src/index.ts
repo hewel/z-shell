@@ -51,3 +51,4 @@ export {
   type TopicUpdate,
 } from "./protocol.ts";
 export type { BusTransport, Unsubscribe } from "./transport.ts";
+export { TABLER_ICON_PATHS, type TablerIconName } from "./tabler-icons.generated.ts";

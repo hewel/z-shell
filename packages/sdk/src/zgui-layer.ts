@@ -42,6 +42,7 @@ export function formatBackgroundBlurMode(mode: BackgroundBlurMode): string {
 
 export type ShellLayerNamespace =
   | "z-shell-wallpaper"
+  | "z-shell-widgets"
   | "z-shell-bar"
   | "z-shell-dock"
   | "z-shell-notifications"

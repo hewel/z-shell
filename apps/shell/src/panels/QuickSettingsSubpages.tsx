@@ -147,6 +147,7 @@ function Section(props: { title: string; children: NativeChild }): NativeChild {
 
 function Page(props: {
   page: Exclude<Subpage, "battery">;
+  subtitle?: string;
   onBack: () => void;
   controls?: NativeChild;
   scanning?: boolean;
@@ -171,9 +172,14 @@ function Page(props: {
             icon="arrowLeft"
             onClick={props.onBack}
           />
-          <text role="heading" class={cx(styles.grow, styles.clipped, styles.pageTitle)}>
-            {titles[props.page]}
-          </text>
+          <column class={cx(styles.grow, styles.pageTitleCol)}>
+            <text role="heading" class={cx(styles.clipped, styles.pageTitle)}>
+              {titles[props.page]}
+            </text>
+            <Show when={props.subtitle}>
+              {(sub) => <text class={cx(styles.clipped, styles.pageSubtitle)}>{sub()}</text>}
+            </Show>
+          </column>
           {props.controls}
         </row>
         <Show when={props.scanning}>
@@ -278,6 +284,7 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
   return (
     <Page
       page="wifi"
+      subtitle="Wi-Fi · Wired · VPN"
       onBack={props.onBack}
       outgoing={props.outgoing}
       scanning={wifi()?.scanning ?? false}
@@ -310,15 +317,20 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
               const summaryParts = () => {
                 const items: string[] = [];
                 if (active()) {
-                  items.push(device().interface);
-                  if (device().ipv4) items.push(device().ipv4!);
                   if (device().speed_mbps) items.push(`${device().speed_mbps} Mb/s`);
+                  if (device().ipv4) items.push(device().ipv4!);
+                  if (items.length === 0) items.push(device().interface);
                 } else if (device().carrier) {
                   items.push("Cable plugged", "Disconnected");
                 } else {
                   items.push("Cable unplugged");
                 }
                 return items.join(" · ");
+              };
+              const wiredTitle = () => {
+                const connName = active()?.name;
+                if (connName && connName !== device().interface) return connName;
+                return `Wired · ${device().interface}`;
               };
               const preferredProfile = () => device().available_profiles?.[0];
               return (
@@ -329,14 +341,16 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                       testId={props.outgoing ? null : `net-eth-${device().interface}`}
                       class={cx(styles.itemCard, styles.row)}
                     >
-                      <ShellIcon
-                        name="ethernet"
-                        size={18}
-                        color={device().carrier ? primary : muted}
-                      />
+                      <box ariaHidden class={cx(styles.netIconBadge, styles.netIconBadgeNeutral)}>
+                        <ShellIcon
+                          name="ethernet"
+                          size={16}
+                          color={device().carrier ? primary : muted}
+                        />
+                      </box>
                       <column class={cx(styles.grow, styles.itemTextCol)}>
                         <text class={cx(styles.clipped, styles.itemTitle)}>
-                          {device().interface}
+                          {`Wired · ${device().interface}`}
                         </text>
                         <text class={cx(styles.clipped, styles.detail)}>{summaryParts()}</text>
                       </column>
@@ -361,13 +375,18 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                     testId={props.outgoing ? null : `net-eth-${device().interface}`}
                     class={cx(styles.row, styles.connectedRow)}
                   >
-                    <ShellIcon name="ethernet" size={18} color={selectedInk} />
+                    <box ariaHidden class={cx(styles.netIconBadge, styles.netIconBadgeActive)}>
+                      <ShellIcon name="ethernet" size={16} color={selectedInk} />
+                    </box>
                     <column class={cx(styles.grow, styles.itemTextCol)}>
-                      <text class={cx(styles.clipped, styles.connectedTitle)}>
-                        {active()?.name || device().interface}
+                      <text class={cx(styles.clipped, styles.connectedTitle)}>{wiredTitle()}</text>
+                      <text data-tabular="true" class={cx(styles.clipped, styles.connectedMonoSub)}>
+                        {summaryParts()}
                       </text>
-                      <text class={cx(styles.clipped, styles.connectedSub)}>{summaryParts()}</text>
                     </column>
+                    <row class={styles.statusPill}>
+                      <text class={styles.statusPillText}>Connected</text>
+                    </row>
                     <QuickSettingsIconButton
                       testId={
                         props.outgoing ? undefined : `net-eth-disconnect-${device().interface}`
@@ -396,7 +415,9 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                 testId={props.outgoing ? null : `net-vpn-active-${conn().profile_id}`}
                 class={cx(styles.row, styles.vpnActiveRow)}
               >
-                <ShellIcon name="shield" size={18} color={selectedInk} />
+                <box ariaHidden class={cx(styles.netIconBadge, styles.netIconBadgeActive)}>
+                  <ShellIcon name="shieldLock" size={16} color={selectedInk} />
+                </box>
                 <column class={cx(styles.grow, styles.itemTextCol)}>
                   <text class={cx(styles.clipped, styles.connectedTitle)}>{conn().name}</text>
                   <text class={cx(styles.clipped, styles.connectedSub)}>Connected</text>
@@ -418,11 +439,13 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                 testId={props.outgoing ? null : `net-vpn-profile-${prof().id}`}
                 class={cx(styles.itemCard, styles.row)}
               >
-                <ShellIcon name="shield" size={18} color={primary} />
+                <box ariaHidden class={cx(styles.netIconBadge, styles.netIconBadgeNeutral)}>
+                  <ShellIcon name="shieldLock" size={16} color={primary} />
+                </box>
                 <column class={cx(styles.grow, styles.itemTextCol)}>
-                  <text class={styles.clipped}>{prof().name}</text>
+                  <text class={cx(styles.clipped, styles.itemTitle)}>{prof().name}</text>
                   <text class={cx(styles.clipped, styles.detail)}>
-                    {prof().kind === "wireguard" ? "WireGuard" : "VPN"}
+                    {`${prof().kind === "wireguard" ? "WireGuard" : "VPN"} · Saved profile`}
                   </text>
                 </column>
                 <Action
@@ -458,7 +481,9 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                 <Show when={active() || device().active_connection}>
                   <Section title="Connected network">
                     <row class={cx(styles.row, styles.connectedRow)}>
-                      <ShellIcon name="wifi" size={18} color={selectedInk} />
+                      <box ariaHidden class={cx(styles.netIconBadge, styles.netIconBadgeActive)}>
+                        <ShellIcon name="wifi" size={16} color={selectedInk} />
+                      </box>
                       <column class={cx(styles.grow, styles.itemTextCol)}>
                         <text class={cx(styles.clipped, styles.connectedTitle)}>
                           {active()?.ssid || device().active_connection?.name || "Hidden network"}

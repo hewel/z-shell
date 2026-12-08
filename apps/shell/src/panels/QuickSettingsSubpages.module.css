@@ -105,9 +105,20 @@
   gap: 10px;
 }
 
+.pageTitleCol {
+  gap: 1px;
+}
+
 .pageTitle {
   font-size: 20px;
   font-weight: 600;
+  line-height: 24px;
+}
+
+.pageSubtitle {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
 }
 
 .scanTrack {
@@ -163,7 +174,45 @@
 }
 
 .itemTitle {
-  font-weight: 500;
+  font-weight: 600;
+}
+
+.netIconBadge {
+  display: flex;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.netIconBadgeNeutral {
+  background-color: var(--color-surface-container-high);
+}
+
+.netIconBadgeActive {
+  background-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+.statusPill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  --zgui-corner-shape: none;
+  flex-shrink: 0;
+  background-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+.statusPillText {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--color-on-primary-container);
 }
 
 .connectedRow {
@@ -192,6 +241,15 @@
   font-size: 11px;
   color: var(--color-on-primary-container);
   opacity: 0.78;
+}
+
+.connectedMonoSub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-on-primary-container);
+  opacity: 0.82;
 }
 
 .monoPercent {

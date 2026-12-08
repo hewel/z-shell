@@ -1,7 +1,7 @@
 .pane {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
 }
 
@@ -10,14 +10,45 @@
   flex-direction: column;
   border-radius: var(--radius-card);
   background-color: var(--color-surface-container-high);
-  padding: 12px 14px;
-  gap: 10px;
+  padding: 10px 14px;
+  gap: 8px;
 }
 
 .splitRow {
   display: flex;
   gap: 12px;
   width: 100%;
+}
+
+.topActionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.topActionButtons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.widgetsInlineToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 2px 10px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  background-color: var(--color-surface-container-high);
+  flex-shrink: 0;
+}
+
+.widgetsInlineLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-on-surface);
 }
 
 .fieldCol {
@@ -115,8 +146,8 @@
   flex-direction: column;
   border-radius: var(--radius-card);
   background-color: var(--color-surface-container-high);
-  padding: 12px 14px;
-  gap: 8px;
+  padding: 10px 14px;
+  gap: 6px;
 }
 
 .switchRow {

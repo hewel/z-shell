@@ -2,6 +2,7 @@ import {
   Button,
   For,
   Show,
+  createEffect,
   createMemo,
   createSignal,
   cx,
@@ -14,6 +15,7 @@ import {
   M3Button,
   M3Collapsible,
   M3SegmentedControl,
+  M3Switch,
   type M3SegmentedOption,
 } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
@@ -27,8 +29,9 @@ import {
   type NotificationSettings,
 } from "../../topics.ts";
 import { HistoryHeader, RetentionRow } from "./HistoryControls.tsx";
-import styles from "./HistorySettings.module.css";
-import { SettingsSwitch, muted } from "./shared.tsx";
+import historyStyles from "./HistorySettings.module.css";
+import styles from "./NotificationsPane.module.css";
+import { muted } from "./shared.tsx";
 
 const NOTIFICATION_FULLSCREEN_OPTIONS: readonly M3SegmentedOption<NotificationFullscreenPolicy>[] =
   [
@@ -40,49 +43,60 @@ const NOTIFICATION_FULLSCREEN_OPTIONS: readonly M3SegmentedOption<NotificationFu
     },
     { id: "all", label: "All", testId: "settings-notification-popup-fullscreen-all" },
   ];
-const ACTIVE_DISPLAY = { id: "active", label: "Active display" };
-const POSITION_CHOICES = [
-  { id: "clock", label: "Follow the clock" },
-  { id: "top-left", label: "Top left" },
-  { id: "top-center", label: "Top center" },
-  { id: "top-right", label: "Top right" },
-  { id: "bottom-left", label: "Bottom left" },
-  { id: "bottom-center", label: "Bottom center" },
-  { id: "bottom-right", label: "Bottom right" },
-] as const satisfies readonly { id: NotificationPosition; label: string }[];
 
-function PopupPicker<Value extends string>(props: {
-  readonly testId: string;
+const ACTIVE_DISPLAY = { id: "active", label: "Active display" };
+
+type ScreenAnchorPosition = Exclude<NotificationPosition, "clock">;
+
+const ANCHOR_ROWS: readonly (readonly {
+  readonly id: ScreenAnchorPosition;
   readonly label: string;
-  readonly hint: string | undefined;
-  readonly value: Value;
-  readonly choices: readonly { readonly id: Value; readonly label: string }[];
-  readonly estimatedHeight: number;
-  readonly onSelect: (value: Value) => void;
+}[])[] = [
+  [
+    { id: "top-left", label: "Top-left" },
+    { id: "top-center", label: "Top-center" },
+    { id: "top-right", label: "Top-right" },
+  ],
+  [
+    { id: "bottom-left", label: "Bottom-left" },
+    { id: "bottom-center", label: "Bottom-center" },
+    { id: "bottom-right", label: "Bottom-right" },
+  ],
+];
+
+function PopupDisplayPicker(props: {
+  readonly value: string;
+  readonly disconnected: boolean;
+  readonly choices: readonly { readonly id: string; readonly label: string }[];
+  readonly onSelect: (output: string) => void;
 }): NativeChild {
   const [open, setOpen] = createSignal(false);
   const scheme = useMotionScheme();
   const chevronProgress = createM3Spring(() => (open() ? 1 : 0), "fastSpatial", { scheme });
   let trigger: NativeNode | undefined;
+
   const selectedLabel = createMemo(
-    () => props.choices.find((choice) => choice.id === props.value)?.label,
+    () => props.choices.find((choice) => choice.id === props.value)?.label ?? props.value,
   );
 
   return (
-    <column class={cx(styles.titleCol)}>
-      <text class={cx(styles.fieldLabel)}>{props.label}</text>
+    <column class={cx(styles.fieldCol)}>
+      <text class={cx(historyStyles.fieldLabel)}>Popup display</text>
       <Button
-        testId={props.testId}
+        testId="settings-notification-popup-display"
         ref={(node) => {
           trigger = node;
         }}
-        ariaLabel={`${props.label}: ${selectedLabel()}`}
+        ariaLabel={`Popup display: ${selectedLabel()}`}
         expanded={open()}
-        class={cx(styles.pickerTrigger)}
+        class={cx(styles.displayTrigger)}
         onClick={() => setOpen((isOpen) => !isOpen)}
       >
-        <row class={cx(styles.pickerTriggerInner)}>
-          <text class={cx(styles.pickerTriggerLabel)}>{selectedLabel()}</text>
+        <row class={cx(styles.displayTriggerInner)}>
+          <row class={cx(styles.displayTriggerLead)}>
+            <ShellIcon name="desktop" size={14} color={muted} />
+            <text class={cx(styles.displayTriggerLabel)}>{selectedLabel()}</text>
+          </row>
           <box
             style={{
               transform: `rotate(${Math.max(0, Math.min(180, chevronProgress() * 180)).toFixed(2)}deg)`,
@@ -92,13 +106,17 @@ function PopupPicker<Value extends string>(props: {
           </box>
         </row>
       </Button>
-      <Show when={props.hint}>{(hint) => <text class={cx(styles.fieldHint)}>{hint()}</text>}</Show>
-      <M3Collapsible open={open()} estimatedHeight={props.estimatedHeight}>
-        <row class={cx(styles.pickerChoices)}>
+      <Show when={props.disconnected}>
+        <text testId="settings-notification-popup-display-warning" class={cx(styles.warningHint)}>
+          Using the active display until it reconnects
+        </text>
+      </Show>
+      <M3Collapsible open={open()} estimatedHeight={42}>
+        <row class={cx(styles.displayChoices)}>
           <For each={props.choices} keyed={(choice) => choice.id}>
             {(choice) => (
               <M3Button
-                testId={`${props.testId}-${choice().id}`}
+                testId={`settings-notification-popup-display-${choice().id}`}
                 size="sm"
                 selected={choice().id === props.value}
                 variant={choice().id === props.value ? "accent-tonal" : "neutral-tonal"}
@@ -122,11 +140,21 @@ function NotificationPopupSettings(props: {
   readonly output: string;
   readonly position: NotificationPosition;
   readonly fullscreenPolicy: NotificationFullscreenPolicy;
+  readonly dnd: boolean;
   readonly onPatch: (patch: Partial<NotificationSettings>) => Promise<unknown>;
+  readonly onToggleDnd: () => void;
 }): NativeChild {
   const { monitors } = useShellStore();
   const [pendingFullscreen, setPendingFullscreen] = createSignal<NotificationFullscreenPolicy>();
+  const [lastCorner, setLastCorner] = createSignal<ScreenAnchorPosition>("top-right");
   let fullscreenRequest = 0;
+
+  createEffect(
+    () => props.position,
+    (pos) => {
+      if (pos !== "clock") setLastCorner(pos);
+    },
+  );
 
   const connectedOutputs = createMemo(() => {
     const names: string[] = [];
@@ -155,20 +183,31 @@ function NotificationPopupSettings(props: {
     if (request === fullscreenRequest) setPendingFullscreen(undefined);
   }
 
+  const followingClock = () => props.position === "clock";
+
+  function toggleFollowClock(): void {
+    const next: NotificationPosition = followingClock() ? lastCorner() : "clock";
+    void props.onPatch({ position: next });
+  }
+
+  function selectAnchor(anchor: ScreenAnchorPosition): void {
+    setLastCorner(anchor);
+    if (props.position !== anchor) {
+      void props.onPatch({ position: anchor });
+    }
+  }
+
   return (
-    <>
-      <row class={cx(styles.popupSettingsRow)}>
-        <PopupPicker
-          testId="settings-notification-popup-display"
-          label="Popup display"
-          hint={disconnected() ? "Using the active display until it reconnects" : undefined}
+    <column class={cx(styles.popupCardBody)}>
+      <row class={cx(styles.topRow)}>
+        <PopupDisplayPicker
           value={props.output}
+          disconnected={disconnected()}
           choices={outputChoices()}
-          estimatedHeight={38}
           onSelect={(output) => void props.onPatch({ output })}
         />
-        <column class={cx(styles.titleCol)}>
-          <text class={cx(styles.fieldLabel)}>Popups over fullscreen</text>
+        <column class={cx(styles.fullscreenCol)}>
+          <text class={cx(historyStyles.fieldLabel)}>Popups over fullscreen</text>
           <M3SegmentedControl
             compact
             ariaLabel="Popups over fullscreen"
@@ -178,18 +217,81 @@ function NotificationPopupSettings(props: {
           />
         </column>
       </row>
-      <row class={cx(styles.popupSettingsRow)}>
-        <PopupPicker
-          testId="settings-notification-popup-position"
-          label="Popup position"
-          hint="Applies to all displays"
-          value={props.position}
-          choices={POSITION_CHOICES}
-          estimatedHeight={66}
-          onSelect={(position) => void props.onPatch({ position })}
-        />
+
+      <box ariaHidden class={cx(historyStyles.divider)} />
+
+      <row class={cx(styles.placementRow)}>
+        <column class={cx(styles.positionSection)}>
+          <row class={cx(styles.positionHeader)}>
+            <text class={cx(historyStyles.fieldLabel)}>Popup position</text>
+            <Button
+              testId="settings-notification-popup-position-clock"
+              ariaLabel="Follow clock"
+              checked={followingClock()}
+              selected={followingClock()}
+              data-active={followingClock() ? "true" : null}
+              class={cx(styles.followClockButton)}
+              onClick={toggleFollowClock}
+            >
+              <row class={cx(styles.anchorButtonInner)}>
+                <text class={cx(styles.followClockLabel)}>Follow clock</text>
+              </row>
+            </Button>
+          </row>
+
+          <column
+            testId="settings-notification-position-grid"
+            role="group"
+            ariaLabel="Popup screen position"
+            class={cx(styles.anchorGrid)}
+          >
+            <For each={ANCHOR_ROWS} keyed={(row) => row[0]!.id}>
+              {(row) => (
+                <row class={cx(styles.anchorGridRow)}>
+                  <For each={row()} keyed={(cell) => cell.id}>
+                    {(cell) => {
+                      const active = () => props.position === cell().id;
+                      return (
+                        <Button
+                          testId={`settings-notification-popup-position-${cell().id}`}
+                          ariaLabel={`Position popups ${cell().label.toLowerCase()}`}
+                          checked={active()}
+                          selected={active()}
+                          data-active={active() ? "true" : null}
+                          class={cx(styles.anchorCell)}
+                          onClick={() => selectAnchor(cell().id)}
+                        >
+                          <row class={cx(styles.anchorButtonInner)}>
+                            <text class={cx(styles.anchorCellLabel)}>{cell().label}</text>
+                          </row>
+                        </Button>
+                      );
+                    }}
+                  </For>
+                </row>
+              )}
+            </For>
+          </column>
+        </column>
+
+        <box ariaHidden class={cx(styles.verticalDivider)} />
+
+        <column class={cx(styles.dndSection)}>
+          <row class={cx(styles.dndHeaderRow)}>
+            <text class={cx(historyStyles.fieldLabel)}>Do Not Disturb</text>
+            <M3Switch
+              testId="settings-privacy-dnd"
+              ariaLabel="Do Not Disturb"
+              checked={props.dnd}
+              onToggle={props.onToggleDnd}
+            />
+          </row>
+          <text class={cx(styles.dndDescription)}>
+            Silences toast popups while keeping unread alerts in Calendar Center.
+          </text>
+        </column>
       </row>
-    </>
+    </column>
   );
 }
 
@@ -213,60 +315,61 @@ export function NotificationsPane(): NativeChild {
   }
 
   return (
-    <column testId="settings-notifications-pane" class={cx(styles.pane)}>
-      <column class={cx(styles.card)}>
-        <text role="heading" class={cx(styles.sectionTitle)}>
-          Popups
-        </text>
+    <column testId="settings-notifications-pane" class={cx(historyStyles.pane)}>
+      <column class={cx(historyStyles.card)}>
         <NotificationPopupSettings
           output={notificationSettings()?.output ?? ACTIVE_DISPLAY.id}
           position={notificationSettings()?.position ?? "clock"}
           fullscreenPolicy={notificationSettings()?.show_over_fullscreen ?? "none"}
+          dnd={dnd()}
           onPatch={patchNotifications}
-        />
-        <SettingsSwitch
-          compact
-          testId="settings-privacy-dnd"
-          label="Do Not Disturb"
-          detail="Silence popups · state.toml"
-          checked={dnd()}
-          onToggle={() => void invokePublic("notifications.set-dnd", { dnd: !dnd() })}
+          onToggleDnd={() => void invokePublic("notifications.set-dnd", { dnd: !dnd() })}
         />
       </column>
 
-      <column testId="settings-privacy-notifications-card" class={cx(styles.card)}>
+      <column testId="settings-privacy-notifications-card" class={cx(historyStyles.card)}>
         <HistoryHeader
           domain="notifications"
+          title="Notification history"
           badge={badge()}
           count={notifCount()}
           max={historySettings().max_entries}
         />
-        <SettingsSwitch
-          compact
-          testId="settings-privacy-notifications-persist"
-          label="Encrypted disk history"
-          detail="Persist non-transient history"
-          checked={historySettings().persist_history}
-          onToggle={() =>
-            void patchNotifications({ persist_history: !historySettings().persist_history })
-          }
-        />
+
+        <row class={cx(historyStyles.switchRow)}>
+          <column class={cx(historyStyles.switchTextCol)}>
+            <text class={cx(historyStyles.fieldLabel)}>Encrypted disk history</text>
+            <text class={cx(historyStyles.switchDetail)}>
+              Persist across restarts via Secret Service · Turning off deletes history.enc
+            </text>
+          </column>
+          <M3Switch
+            testId="settings-privacy-notifications-persist"
+            ariaLabel="Encrypted disk history"
+            checked={historySettings().persist_history}
+            onToggle={() =>
+              void patchNotifications({ persist_history: !historySettings().persist_history })
+            }
+          />
+        </row>
+
+        <box ariaHidden class={cx(historyStyles.divider)} />
 
         <RetentionRow
           domain="notifications"
           inputLabel="Notification max entries"
-          hint="1–500 entries · Oldest closed notifications evict first"
+          hint="Range 1–500"
           currentMax={historySettings().max_entries}
           onCommit={(max_entries) => void patchNotifications({ max_entries })}
         />
 
-        <box ariaHidden class={cx(styles.divider)} />
+        <box ariaHidden class={cx(historyStyles.divider)} />
 
-        <row class={cx(styles.actionsRow)}>
-          <text class={cx(styles.actionsNote)}>
-            Redacted on public bus while session lock is active
+        <row class={cx(historyStyles.actionsRow)}>
+          <text class={cx(historyStyles.actionsNote)}>
+            Alert contents are redacted automatically while the session is locked.
           </text>
-          <row class={cx(styles.actionButtons)}>
+          <row class={cx(historyStyles.actionButtons)}>
             <M3Button
               testId="settings-privacy-notifications-clear"
               variant="destructive"

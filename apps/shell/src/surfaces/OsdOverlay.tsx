@@ -1,6 +1,8 @@
 import {
   For,
+  Match,
   Show,
+  Switch,
   createDelay,
   createEffect,
   createMemo,
@@ -38,15 +40,22 @@ function OsdPill(props: {
 }): NativeChild {
   const scheme = useMotionScheme();
   const value = () => Math.max(0, Math.min(100, props.osd().value ?? 0));
+  const isIme = () => props.osd().kind === "ime";
+  const isMuted = () =>
+    (props.osd().kind === "mute" && props.osd().muted !== false) ||
+    (props.osd().kind === "volume" && props.osd().muted === true);
+  const mode = () =>
+    isIme()
+      ? "ime"
+      : isMuted()
+        ? "mute"
+        : props.osd().kind === "brightness"
+          ? "brightness"
+          : "volume";
   const icon = () => {
-    const { kind, muted } = props.osd();
-    return kind === "brightness"
-      ? "brightness"
-      : kind === "ime"
-        ? "terminal"
-        : muted
-          ? "volumeMute"
-          : "volumeHigh";
+    if (props.osd().kind === "brightness") return "brightness";
+    if (isIme()) return "terminal";
+    return isMuted() ? "volumeMute" : "volumeHigh";
   };
   onCleanup(() => props.pillRef?.(null));
 
@@ -55,7 +64,8 @@ function OsdPill(props: {
       ref={(node) => props.pillRef?.(node)}
       testId="osd-pill"
       role="status"
-      ariaLabel={props.osd().label}
+      data-mode={mode()}
+      ariaLabel={isMuted() ? "Audio muted" : props.osd().label}
       class={styles.osdPill}
       style={{
         opacity: Math.max(0, Math.min(1, props.opacity())),
@@ -65,11 +75,16 @@ function OsdPill(props: {
             : `translateY(${((1 - props.spatial()) * 12).toFixed(2)}px) scale(${(0.94 + props.spatial() * 0.06).toFixed(4)})`,
       }}
     >
-      <box class={styles.iconWell}>
-        <ShellIcon name={icon()} size={18} color="var(--color-on-primary-container)" />
+      <box data-muted={isMuted() ? "true" : "false"} class={styles.iconWell}>
+        <ShellIcon
+          name={icon()}
+          size={18}
+          color={
+            isMuted() ? "var(--color-on-error-container)" : "var(--color-on-primary-container)"
+          }
+        />
       </box>
-      <Show
-        when={props.osd().kind === "ime"}
+      <Switch
         fallback={
           <>
             <M3Slider label={props.osd().label} value={value()} readOnly compact />
@@ -81,11 +96,24 @@ function OsdPill(props: {
           </>
         }
       >
-        <text testId="osd-label" class={styles.imeLabel}>
-          {props.osd().label}
-        </text>
-        <text class={styles.imeSubtitle}>Input Method</text>
-      </Show>
+        <Match when={isIme()}>
+          <column class={styles.imeTextCol}>
+            <text testId="osd-label" class={styles.imeLabel}>
+              {props.osd().label}
+            </text>
+            <text class={styles.imeSubtitle}>Input method</text>
+          </column>
+        </Match>
+        <Match when={isMuted()}>
+          <row ariaHidden class={styles.mutedTrackRow}>
+            <box class={styles.mutedStopBar} />
+            <box class={styles.mutedTrack} />
+          </row>
+          <text testId="osd-muted-label" class={styles.mutedText}>
+            Muted
+          </text>
+        </Match>
+      </Switch>
     </row>
   );
 }
@@ -97,15 +125,55 @@ function IdleScrim(props: {
 }): NativeChild {
   const scheme = useMotionScheme();
   const ramp = createLinearProgress(() => props.warning().fade_seconds * 1000, scheme);
-  const opacity = () => Math.max(0.25, Math.min(1, ramp()));
+  const scrimOpacity = () => Math.max(0.25, Math.min(0.78, 0.25 + ramp() * 0.53));
+  const ruleSummary = () =>
+    props.warning().rules.length > 0 ? props.warning().rules.join(" + ") : "Idle action";
+  const remainingPercent = () => {
+    const total = props.warning().fade_seconds;
+    if (total <= 0) return 0;
+    if (scheme() === "reduced") {
+      return Math.max(0, Math.min(100, (props.seconds() / total) * 100));
+    }
+    return Math.max(0, Math.min(100, (1 - ramp()) * 100));
+  };
   return (
-    <box class={styles.idleScrim} style={{ opacity: opacity() }}>
-      <row testId={`idle-warning-${props.monitorId}`} class={styles.idleWarning}>
-        <text class={styles.idleRules}>{props.warning().rules.join(", ")}</text>
-        <text data-tabular="true" class={styles.idleSeconds}>
+    <box class={styles.idleRoot}>
+      <box
+        ariaHidden
+        testId={`idle-scrim-${props.monitorId}`}
+        class={styles.idleScrimBackdrop}
+        style={{ opacity: scrimOpacity() }}
+      />
+      <column
+        testId={`idle-warning-${props.monitorId}`}
+        role="status"
+        ariaLabel={`${ruleSummary()} in ${props.seconds()} seconds. Move pointer or press any key to cancel.`}
+        class={styles.idleWarningCard}
+      >
+        <row class={styles.idleRuleBadge}>
+          <ShellIcon name="sleep" size={14} color="var(--color-primary)" />
+          <text testId={`idle-warning-rules-${props.monitorId}`} class={styles.idleRules}>
+            {ruleSummary()}
+          </text>
+        </row>
+        <text
+          testId={`idle-warning-seconds-${props.monitorId}`}
+          data-tabular="true"
+          class={styles.idleSeconds}
+        >
           {props.seconds()}s
         </text>
-      </row>
+        <text testId={`idle-warning-hint-${props.monitorId}`} class={styles.idleHint}>
+          Move pointer or press any key to cancel
+        </text>
+        <box ariaHidden class={styles.idleProgressTrack}>
+          <box
+            data-percent-fill="true"
+            class={styles.idleProgressFill}
+            style={{ width: `${remainingPercent().toFixed(1)}%` }}
+          />
+        </box>
+      </column>
     </box>
   );
 }

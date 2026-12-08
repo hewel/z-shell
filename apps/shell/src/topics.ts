@@ -1,6 +1,11 @@
 import type { LayerAnchor, Monitor } from "@hewel/zgui";
 import type { BusPermissions, HostCapabilities } from "@z-shell/plugin-api";
 import type { MediaRef } from "@z-shell/sdk";
+import type { BarLayoutWire } from "./bar-items.ts";
+import type { DesktopWidgetsSettings } from "./desktop-widget-layout.ts";
+
+export type { BarLayoutWire, BarLayoutWireItem } from "./bar-items.ts";
+export type { DesktopWidgetsSettings, WidgetPlacement } from "./desktop-widget-layout.ts";
 
 export type WallpaperFit = "cover" | "contain" | "fill" | "center";
 
@@ -80,6 +85,7 @@ export interface BarSettings {
   readonly clock_seconds: boolean;
   readonly workspace_numbers?: boolean;
   readonly plugins?: BarPluginsSettings;
+  readonly layout?: BarLayoutWire;
   readonly tray?: BarTraySettings;
 }
 
@@ -115,6 +121,7 @@ export interface PublicSettingsSummary {
     readonly log_level: string;
   };
   readonly bar: BarSettings;
+  readonly desktop_widgets?: DesktopWidgetsSettings;
   readonly theme: {
     readonly mode: "dark" | "light" | "auto";
     readonly variant: string;
@@ -1297,6 +1304,7 @@ export interface IdleSnapshot {
   readonly caffeine_scope?: "idle" | "sleep" | "lock";
   readonly caffeine_duration_seconds?: number | null;
   readonly caffeine_expires_at_ms?: number | null;
+  readonly caffeine_extend_supported?: boolean;
   readonly sleep_block_status?: SleepBlockStatus;
   readonly screen_off_backend?: "wayland" | "plugin" | "unavailable";
   readonly media_playing: boolean;
@@ -1313,6 +1321,18 @@ export function supportsTimedKeepAwake(idle: IdleSnapshot | undefined): boolean 
       idle.caffeine_duration_seconds !== undefined ||
       idle.caffeine_expires_at_ms !== undefined)
   );
+}
+
+export const MAX_KEEP_AWAKE_SECONDS = 86_400;
+
+export function supportsKeepAwakeExtension(idle: IdleSnapshot | undefined): boolean {
+  return idle?.caffeine_extend_supported === true;
+}
+
+export function canExtendKeepAwake(idle: IdleSnapshot | undefined, nowMs: number): boolean {
+  if (!supportsKeepAwakeExtension(idle) || !idle?.caffeine) return false;
+  const remainingMs = (idle.caffeine_expires_at_ms ?? nowMs) - nowMs;
+  return remainingMs > 0 && remainingMs < MAX_KEEP_AWAKE_SECONDS * 1000;
 }
 
 export function supportsOsSleepBlock(idle: IdleSnapshot | undefined): boolean {
@@ -2766,7 +2786,7 @@ export function resolveWorkspaceLabel(
   return trimmedName && !/^\d+$/.test(trimmedName) ? trimmedName : "";
 }
 
-type BarPluginMonitor = { readonly id: string; readonly name?: string };
+export type BarPluginMonitor = { readonly id: string; readonly name?: string };
 
 const PLUGIN_PLACEMENT_PRIORITY = ["hidden", "left", "center", "right"] as const;
 
@@ -2778,7 +2798,11 @@ export function barPluginOutputMatches(
   return selector === monitor.id || (monitor.name !== undefined && selector === monitor.name);
 }
 
-function pluginBarWidgetKey(entry: string, instance: string, output?: string | null): string {
+export function pluginBarWidgetKey(
+  entry: string,
+  instance: string,
+  output?: string | null,
+): string {
   return `${entry}/${instance}/${output ?? ""}`;
 }
 
@@ -2875,7 +2899,7 @@ export function buildPluginBarWidgetRows(
   return rows;
 }
 
-function serializeBarPluginRow(row: PluginBarWidgetRow): BarPluginSlotConfig {
+export function serializeBarPluginRow(row: PluginBarWidgetRow): BarPluginSlotConfig {
   const { entry, instance, output, explicitInstance } = row;
   return !explicitInstance && instance === "default" && output === undefined
     ? entry
@@ -2951,6 +2975,16 @@ export function partitionPluginBarWidgets<T extends PluginBarWidgetRegistration>
   pluginsConfig: BarPluginsSettings | undefined,
   monitor: BarPluginMonitor,
 ): { readonly left: readonly T[]; readonly center: readonly T[]; readonly right: readonly T[] } {
+  return projectPluginBarWidgets(slots, pluginsConfig, monitor, (slot) => slot);
+}
+
+/** Resolves plugin membership and order once, optionally projecting the matched saved selector. */
+export function projectPluginBarWidgets<T extends PluginBarWidgetRegistration, U>(
+  slots: readonly T[],
+  pluginsConfig: BarPluginsSettings | undefined,
+  monitor: BarPluginMonitor,
+  project: (slot: T, rule?: BarPluginInstanceConfig) => U,
+): { readonly left: readonly U[]; readonly center: readonly U[]; readonly right: readonly U[] } {
   const remaining = new Map<string, T>();
   for (const slot of slots) {
     if (barPluginOutputMatches(slot.outputId, monitor)) {
@@ -2960,14 +2994,19 @@ export function partitionPluginBarWidgets<T extends PluginBarWidgetRegistration>
   }
 
   const monitors = [monitor];
-  const zones: Record<BarPluginZone, T[]> = { left: [], center: [], right: [], hidden: [] };
+  const zones: Record<BarPluginZone, U[]> = { left: [], center: [], right: [], hidden: [] };
   for (const zone of PLUGIN_PLACEMENT_PRIORITY) {
     for (const rule of pluginsConfig?.[zone] ?? []) {
-      const slot = takePluginBarWidget(remaining, normalizeBarPluginRule(rule), monitors);
-      if (slot && zone !== "hidden") zones[zone].push(slot);
+      const normalized = normalizeBarPluginRule(rule);
+      const slot = takePluginBarWidget(remaining, normalized, monitors);
+      if (slot && zone !== "hidden") zones[zone].push(project(slot, normalized));
     }
   }
   const { left, center, right } = zones;
-  for (const slot of remaining.values()) right.push(slot);
+  for (const slot of remaining.values()) right.push(project(slot));
   return { left, center, right };
 }
+
+export type QuickTasksOperation =
+  | { readonly op: "add"; readonly text: string }
+  | { readonly op: "set_done"; readonly id: number; readonly done: boolean };
