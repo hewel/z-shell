@@ -423,6 +423,212 @@ async fn enforces_host_trust_atomic_state_settings_patch_and_deduped_reload() {
     assert!(!paths.socket_path().exists() && !paths.host_socket_path().exists());
 }
 
+#[tokio::test]
+async fn quick_tasks_transactions_share_disk_without_leaking_to_public_clients() {
+    let dir = TempDir::new().unwrap();
+    let paths = isolated_paths(dir.path());
+    let second = ShellPaths::from_roots(
+        dir.path().join("config"),
+        dir.path().join("state"),
+        dir.path().join("second"),
+        dir.path().join("second/bus.sock"),
+    );
+    let opts = || {
+        DaemonOptions::new()
+            .without_wayland_outputs()
+            .with_logind_bus(DaemonBus::Disabled)
+            .with_polkit_bus(DaemonBus::Disabled)
+            .with_session_bus(DaemonBus::Disabled)
+    };
+    let daemon = TestDaemon::boot_with(paths.clone(), opts());
+    let other = TestDaemon::boot_with(second, opts());
+    let host = daemon.host().await;
+    let other_host = other.host().await;
+    let mut public = daemon.public().await;
+    let fresh = json!({"key": "quick_tasks", "fresh": true});
+    let add = |text: &str| json!({"op": "add", "text": text});
+    let private = "private-checklist-entry";
+    for (command, payload) in [
+        ("quick-tasks.apply", add(private)),
+        ("state.get-table", fresh.clone()),
+    ] {
+        assert_eq!(
+            err(&public, command, payload).await,
+            ErrorCode::PermissionDenied
+        );
+    }
+    assert_eq!(
+        ok(&host, "state.get-table", fresh.clone()).await["value"],
+        Value::Null
+    );
+    public.subscribe(topic("state")).await.unwrap();
+
+    let (left, right) = tokio::join!(
+        ok(&host, "quick-tasks.apply", add(&format!("  {private}  "))),
+        ok(&other_host, "quick-tasks.apply", add("other display")),
+    );
+    let mut acknowledged = [
+        left["next_id"].as_u64().unwrap(),
+        right["next_id"].as_u64().unwrap(),
+    ];
+    acknowledged.sort_unstable();
+    assert_eq!(acknowledged, [2, 3]);
+    let stale_host = if left["next_id"] == 2 {
+        &host
+    } else {
+        &other_host
+    };
+    assert_eq!(
+        ok_args(stale_host, "state.get-table", &["quick_tasks"]).await["value"]["next_id"],
+        2
+    );
+    let committed = ok(stale_host, "state.get-table", fresh.clone()).await["value"].clone();
+    let tasks = committed["items"].as_array().unwrap();
+    assert_eq!(committed["version"], 1);
+    assert_eq!(committed["next_id"], 3);
+    assert_eq!(
+        tasks
+            .iter()
+            .map(|task| task["id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+    let item = tasks.iter().find(|task| task["text"] == private).unwrap();
+    assert!(tasks.iter().any(|task| task["text"] == "other display"));
+    assert_eq!(item["done"], false);
+    let set_done = json!({"op": "set_done", "id": item["id"], "done": true});
+    let first = ok(&host, "quick-tasks.apply", set_done.clone()).await;
+    assert_eq!(ok(&host, "quick-tasks.apply", set_done).await, first);
+    assert!(
+        first["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|task| task["id"] == item["id"] && task["done"] == true)
+    );
+
+    let update = wait_topic(&mut public, "state", |data| {
+        data["table_keys"] == json!(["quick_tasks"])
+    })
+    .await;
+    assert!(!update.data.to_string().contains(private));
+    let snapshot = public.subscribe(topic("state")).await.unwrap();
+    assert!(!snapshot.data.to_string().contains(private));
+    assert!(
+        !ok(&public, "state.get", Value::Null)
+            .await
+            .to_string()
+            .contains(private)
+    );
+    let old_revision = snapshot.revision;
+
+    for bad in [
+        add(" \t "),
+        add(&"é".repeat(257)),
+        json!({"op": "set_done", "id": 999, "done": true}),
+        json!({"op": "add", "text": private, "done": false}),
+    ] {
+        let denied = rpc_err(invoke(&host, "quick-tasks.apply", bad).await);
+        assert_eq!(denied.code, ErrorCode::InvalidParams);
+        assert!(!denied.message.contains(private));
+    }
+    assert_eq!(
+        err(
+            &host,
+            "state.set-table",
+            json!({"key": "quick_tasks", "value": {}})
+        )
+        .await,
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        err(
+            &host,
+            "state.get-table",
+            json!({"key": "quick_tasks", "fresh": "true"})
+        )
+        .await,
+        ErrorCode::InvalidParams
+    );
+
+    // Block the lock file itself to force a write failure without relying on UID permissions.
+    let lock = paths.state_lock_file();
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    assert_eq!(
+        err(&host, "quick-tasks.apply", add("not committed")).await,
+        ErrorCode::Internal
+    );
+    fs::remove_dir(&lock).unwrap();
+    assert_eq!(
+        ok(&host, "state.get-table", fresh.clone()).await["value"],
+        first
+    );
+    assert_eq!(
+        public.subscribe(topic("state")).await.unwrap().revision,
+        old_revision
+    );
+
+    let store = ConfigStore::new(paths.clone());
+    let boundary = "é".repeat(256);
+    let seed = json!({
+        "version": 1, "next_id": 200,
+        "items": (1..200).map(|id| json!({"id": id, "text": "task", "done": false})).collect::<Vec<_>>()
+    });
+    store
+        .update_state(|state| {
+            state
+                .tables
+                .insert("quick_tasks".into(), serde_json::from_value(seed).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    let full = ok(&host, "quick-tasks.apply", add(&boundary)).await;
+    assert_eq!(
+        full["items"][199],
+        json!({"id": 200, "text": boundary, "done": false})
+    );
+    assert_eq!(
+        err(&host, "quick-tasks.apply", add("one too many")).await,
+        ErrorCode::InvalidParams
+    );
+
+    store
+        .update_state(|state| {
+            state
+                .tables
+                .get_mut("quick_tasks")
+                .unwrap()
+                .as_table_mut()
+                .unwrap()
+                .insert("version".into(), 2.into());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        err(&host, "quick-tasks.apply", add("future table")).await,
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        ok(&host, "state.get-table", fresh.clone()).await["value"]["version"],
+        2
+    );
+
+    fs::write(
+        paths.state_file(),
+        format!("[tables.quick_tasks]\ntext = \"{private}"),
+    )
+    .unwrap();
+    let denied = rpc_err(invoke(&host, "quick-tasks.apply", add(private)).await);
+    assert_eq!(denied.code, ErrorCode::Internal);
+    assert!(!denied.message.contains(private));
+    let failed_read = rpc_err(invoke(&host, "state.get-table", fresh).await);
+    assert_eq!(failed_read.code, ErrorCode::Internal);
+    assert!(!failed_read.message.contains(private));
+    daemon.quit(&host).await;
+    other.quit(&other_host).await;
+}
+
 // 2. Cross-domain lock protection across apps, notifications, clipboard, IME, polkit, PAM helper trust, and fail-closed host disconnect.
 #[tokio::test]
 async fn protects_cross_domain_state_on_session_lock_and_authenticates_with_trusted_pam_helper() {
@@ -1869,7 +2075,11 @@ async fn persists_histories_theme_dnd_empty_idle_and_boot_scoped_keep_awake() {
     )
     .await;
     assert!(caff["caffeine"] == true && caff["caffeine_duration_seconds"] == 7200);
-    let exp_ms = caff["caffeine_expires_at_ms"].as_u64().unwrap();
+    assert_eq!(caff["caffeine_extend_supported"], true);
+    let extended = ok(&p1, "idle.caffeine", json!({"extend_seconds": 900})).await;
+    let exp_ms = caff["caffeine_expires_at_ms"].as_u64().unwrap() + 900_000;
+    assert_eq!(extended["caffeine_expires_at_ms"], exp_ms);
+    assert_eq!(extended["caffeine_duration_seconds"], 7200);
     ok(&p1, "notifications.set-dnd", json!({"dnd": true})).await;
     sub_until(&mut p1, "clipboard", |d| {
         d["persistence"]["mode"] == "encrypted"

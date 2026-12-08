@@ -128,6 +128,7 @@ pub struct SessionService {
     account_resolver: AccountResolver,
     idle: Mutex<IdlePolicy>,
     caffeine_timer: Mutex<CaffeineTimer>,
+    caffeine_transition: AsyncMutex<()>,
     keep_awake_persistence: Option<KeepAwakePersistence>,
     sleep_block_sync: tokio::sync::Mutex<()>,
     shutting_down: AtomicBool,
@@ -188,6 +189,7 @@ impl SessionService {
             account_resolver: Box::new(resolve_effective_username),
             idle: Mutex::new(idle),
             caffeine_timer: Mutex::new(CaffeineTimer::default()),
+            caffeine_transition: AsyncMutex::new(()),
             keep_awake_persistence: None,
             sleep_block_sync: tokio::sync::Mutex::new(()),
             shutting_down: AtomicBool::new(false),
@@ -288,7 +290,11 @@ impl SessionService {
             }
             _ => None,
         };
-        let stale_lease = state.keep_awake_lease.is_some() && active_expires_at_ms.is_none();
+        let stale_lease = state
+            .keep_awake_lease
+            .as_ref()
+            .filter(|_| active_expires_at_ms.is_none())
+            .cloned();
         let effects = self
             .idle
             .lock()
@@ -297,11 +303,22 @@ impl SessionService {
         self.publish_idle();
 
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            if !effects.is_empty() || active_expires_at_ms.is_some() || stale_lease {
+            if !effects.is_empty() || active_expires_at_ms.is_some() || stale_lease.is_some() {
                 let svc = Arc::clone(self);
                 runtime.spawn(async move {
-                    if stale_lease {
-                        let _ = svc.persist_keep_awake_state(duration_seconds, None).await;
+                    if let Some(stale_lease) = stale_lease {
+                        let _transition = svc.caffeine_transition.lock().await;
+                        if svc
+                            .caffeine_timer
+                            .lock()
+                            .expect("caffeine timer lock poisoned")
+                            .generation
+                            == generation
+                        {
+                            let _ = svc
+                                .persist_keep_awake_state(None, None, Some(stale_lease))
+                                .await;
+                        }
                     }
                     if !effects.is_empty() {
                         svc.apply_idle_effects(effects).await;
@@ -565,6 +582,7 @@ impl SessionService {
         enabled: Option<bool>,
         duration_seconds: Option<Option<u32>>,
     ) -> Result<(), RpcError> {
+        let transition = self.caffeine_transition.lock().await;
         let now_ms = current_epoch_ms();
         let (target_enabled, target_duration) = {
             let policy = self.idle.lock().expect("idle policy lock poisoned");
@@ -580,38 +598,77 @@ impl SessionService {
             None
         };
 
-        self.persist_keep_awake_state(target_duration, target_expires_at_ms)
+        self.persist_keep_awake_state(Some(target_duration), target_expires_at_ms, None)
             .await?;
 
         let generation = self.cancel_caffeine_timer();
-        let (effects, is_enabled, active_duration) = {
-            let mut policy = self.idle.lock().expect("idle policy lock poisoned");
-            let caffeine = if target_enabled {
-                Caffeine::Enabled
-            } else {
-                Caffeine::Disabled
-            };
-            let effects =
-                policy.set_caffeine_with_schedule(caffeine, Some(target_duration), now_ms);
-            let active_duration = policy.snapshot().caffeine_duration_seconds;
-            (effects, target_enabled, active_duration)
-        };
+        let effects = self
+            .idle
+            .lock()
+            .expect("idle policy lock poisoned")
+            .set_caffeine_with_schedule(
+                if target_enabled {
+                    Caffeine::Enabled
+                } else {
+                    Caffeine::Disabled
+                },
+                Some(target_duration),
+                now_ms,
+            );
         self.publish_idle();
+        if let Some(deadline) = target_expires_at_ms {
+            self.schedule_caffeine_expiry(generation, deadline);
+        }
+        drop(transition);
         self.apply_idle_effects(effects).await;
         self.sync_sleep_block_inhibitor().await;
 
-        if is_enabled
-            && !self.shutting_down.load(Ordering::SeqCst)
-            && let Some(secs) = active_duration
+        Ok(())
+    }
+
+    async fn extend_caffeine(self: &Arc<Self>, seconds: u32) -> Result<(), RpcError> {
+        let _transition = self.caffeine_transition.lock().await;
+        let now_ms = current_epoch_ms();
+        let ceiling = now_ms.saturating_add(u64::from(MAX_CAFFEINE_DURATION_SECONDS) * 1_000);
+        let previous = self
+            .idle
+            .lock()
+            .expect("idle policy lock poisoned")
+            .caffeine_deadline()
+            .filter(|&deadline| deadline > now_ms && deadline < ceiling)
+            .ok_or_else(|| {
+                RpcError::new(
+                    ErrorCode::InvalidParams,
+                    "Keep awake needs a live timed lease below the extension limit",
+                )
+            })?;
+        let deadline = previous
+            .saturating_add(u64::from(seconds) * 1_000)
+            .min(ceiling);
+        if let Some(expected) = self.scoped_keep_awake_lease(previous) {
+            self.persist_keep_awake_state(None, Some(deadline), Some(expected))
+                .await?;
+        }
+        let generation = self.cancel_caffeine_timer();
+        self.idle
+            .lock()
+            .expect("idle policy lock poisoned")
+            .set_caffeine_deadline(deadline);
+        self.publish_idle();
+        self.schedule_caffeine_expiry(generation, deadline);
+        Ok(())
+    }
+
+    fn schedule_caffeine_expiry(self: &Arc<Self>, generation: u64, deadline: u64) {
+        if !self.shutting_down.load(Ordering::SeqCst)
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
             self.spawn_caffeine_expiry(
                 &runtime,
                 generation,
-                std::time::Duration::from_secs(u64::from(secs)),
+                std::time::Duration::from_millis(deadline.saturating_sub(current_epoch_ms())),
             );
         }
-        Ok(())
     }
 
     fn spawn_caffeine_expiry(
@@ -626,7 +683,8 @@ impl SessionService {
             let Some(service) = weak.upgrade() else {
                 return;
             };
-            let (effects, duration) = {
+            let transition = service.caffeine_transition.lock().await;
+            let (effects, deadline) = {
                 let mut timer = service
                     .caffeine_timer
                     .lock()
@@ -637,13 +695,20 @@ impl SessionService {
                 timer.task = None;
                 drop(timer);
                 let mut policy = service.idle.lock().expect("idle policy lock poisoned");
+                let deadline = policy.caffeine_deadline();
                 let effects =
                     policy.set_caffeine_with_schedule(Caffeine::Disabled, None, current_epoch_ms());
-                let duration = policy.snapshot().caffeine_duration_seconds;
-                (effects, duration)
+                (effects, deadline)
             };
-            let _ = service.persist_keep_awake_state(duration, None).await;
+            if let Some(expected) =
+                deadline.and_then(|deadline| service.scoped_keep_awake_lease(deadline))
+            {
+                let _ = service
+                    .persist_keep_awake_state(None, None, Some(expected))
+                    .await;
+            }
             service.publish_idle();
+            drop(transition);
             service.apply_idle_effects(effects).await;
             service.sync_sleep_block_inhibitor().await;
         });
@@ -658,22 +723,24 @@ impl SessionService {
         }
     }
 
+    fn scoped_keep_awake_lease(&self, expires_at_ms: u64) -> Option<KeepAwakeLease> {
+        let boot_id = self.keep_awake_persistence.as_ref()?.boot_id.as_ref()?;
+        (!boot_id.is_empty()).then(|| KeepAwakeLease {
+            boot_id: boot_id.clone(),
+            expires_at_ms,
+        })
+    }
+
     async fn persist_keep_awake_state(
         &self,
-        duration_seconds: Option<u32>,
+        preset: Option<Option<u32>>,
         expires_at_ms: Option<u64>,
+        expected_lease: Option<KeepAwakeLease>,
     ) -> Result<(), RpcError> {
         let Some(persistence) = &self.keep_awake_persistence else {
             return Ok(());
         };
-        let next_preset = Some(KeepAwakePreset::from_duration_seconds(duration_seconds));
-        let next_lease = match (expires_at_ms, persistence.boot_id.as_deref()) {
-            (Some(expires_at_ms), Some(boot_id)) if !boot_id.is_empty() => Some(KeepAwakeLease {
-                boot_id: boot_id.to_owned(),
-                expires_at_ms,
-            }),
-            _ => None,
-        };
+        let next_lease = expires_at_ms.and_then(|deadline| self.scoped_keep_awake_lease(deadline));
         let shared_guard = match &persistence.shared_state {
             Some(cell) => Some(cell.lock().await),
             None => None,
@@ -681,14 +748,34 @@ impl SessionService {
         let store = persistence.store.clone();
         let committed = tokio::task::spawn_blocking(move || {
             store.update_state(|disk_state| {
-                disk_state.keep_awake_preset = next_preset;
+                if let Some(expected) = expected_lease {
+                    if disk_state.keep_awake_lease.as_ref() != Some(&expected) {
+                        return Err(z_shell_config::ConfigError::Validation(
+                            "Keep awake lease changed on disk".into(),
+                        ));
+                    }
+                    if next_lease.is_some() && expected.expires_at_ms <= current_epoch_ms() {
+                        return Err(z_shell_config::ConfigError::Validation(
+                            "Keep awake lease expired before it could be extended".into(),
+                        ));
+                    }
+                }
+                if let Some(duration) = preset {
+                    disk_state.keep_awake_preset =
+                        Some(KeepAwakePreset::from_duration_seconds(duration));
+                }
                 disk_state.keep_awake_lease = next_lease;
                 Ok(())
             })
         })
         .await
         .map_err(|_| internal("keep-awake state write task failed"))?
-        .map_err(|err| internal(format!("failed to persist Keep awake state: {err}")))?;
+        .map_err(|err| match err {
+            z_shell_config::ConfigError::Validation(message) => {
+                RpcError::new(ErrorCode::InvalidParams, message)
+            }
+            _ => internal("failed to persist Keep awake state"),
+        })?;
         if let Some(mut guard) = shared_guard {
             let summary_changed = guard.public_summary() != committed.public_summary();
             *guard = committed;
@@ -1259,16 +1346,29 @@ async fn dispatch(
         }
         "idle.caffeine" => {
             let params: CaffeineParams = parse_params(call.params.payload)?;
-            if matches!(params.duration_seconds, Some(Some(secs)) if secs == 0 || secs > MAX_CAFFEINE_DURATION_SECONDS)
-            {
-                return Err(RpcError::new(
-                    ErrorCode::InvalidParams,
-                    "duration_seconds must be within 1..=86400 seconds",
-                ));
+            match params {
+                CaffeineParams::Schedule(params) => {
+                    if matches!(params.duration_seconds, Some(Some(secs)) if !(1..=MAX_CAFFEINE_DURATION_SECONDS).contains(&secs))
+                    {
+                        return Err(RpcError::new(
+                            ErrorCode::InvalidParams,
+                            "duration_seconds must be within 1..=86400 seconds",
+                        ));
+                    }
+                    service
+                        .set_caffeine_schedule(params.enabled, params.duration_seconds)
+                        .await?;
+                }
+                CaffeineParams::Extend(params) => {
+                    if !(1..=MAX_CAFFEINE_DURATION_SECONDS).contains(&params.extend_seconds) {
+                        return Err(RpcError::new(
+                            ErrorCode::InvalidParams,
+                            "extend_seconds must be within 1..=86400 seconds",
+                        ));
+                    }
+                    service.extend_caffeine(params.extend_seconds).await?;
+                }
             }
-            service
-                .set_caffeine_schedule(params.enabled, params.duration_seconds)
-                .await?;
             Ok(serde_json::to_value(service.idle_snapshot()).expect("idle snapshot serializes"))
         }
         "idle.status" => {
@@ -1517,9 +1617,22 @@ where
     Option::<u32>::deserialize(deserializer).map(Some)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum CaffeineParams {
+    Schedule(CaffeineScheduleParams),
+    Extend(CaffeineExtendParams),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CaffeineExtendParams {
+    extend_seconds: u32,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct CaffeineParams {
+struct CaffeineScheduleParams {
     enabled: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     duration_seconds: Option<Option<u32>>,

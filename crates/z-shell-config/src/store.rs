@@ -18,9 +18,10 @@ use toml_edit::{
 };
 use z_shell_protocol::PluginId;
 
-const ALLOWED_PATCH_SECTIONS: [&str; 10] = [
+const ALLOWED_PATCH_SECTIONS: [&str; 11] = [
     "general",
     "bar",
+    "desktop_widgets",
     "theme",
     "ime",
     "polkit",
@@ -58,6 +59,12 @@ pub enum ConfigError {
         /// Underlying TOML parse error.
         #[source]
         source: toml::de::Error,
+    },
+    /// Durable state could not be parsed. Do not expose source lines from private tables.
+    #[error("failed to parse TOML state at {path}")]
+    StateRead {
+        /// Affected state file.
+        path: PathBuf,
     },
     /// Serializing TOML failed.
     #[error("failed to serialize TOML: {0}")]
@@ -156,9 +163,26 @@ impl ConfigStore {
                     "settings patch section {section:?} must be an object"
                 )));
             };
+            if section == "desktop_widgets" {
+                validate_item_array_patch(section_map.get("items"))?;
+                if let Some(outputs) = section_map.get("outputs").and_then(JsonValue::as_object) {
+                    for layout in outputs.values() {
+                        validate_item_array_patch(layout.get("items"))?;
+                    }
+                }
+                merge_json_field(doc.as_table_mut(), section, value)?;
+                continue;
+            }
             let table = ensure_table(doc.as_table_mut(), section, false)?;
             if section == "bar" {
                 for (key, value) in section_map {
+                    if key == "layout"
+                        && let Some(layout) = value.as_object()
+                    {
+                        for zone in ["left", "center", "right"] {
+                            validate_item_array_patch(layout.get(zone))?;
+                        }
+                    }
                     if key == "plugins"
                         && let Some(zones) = value.as_object()
                     {
@@ -250,10 +274,7 @@ impl ConfigStore {
     pub fn load_state(&self) -> Result<RuntimeState, ConfigError> {
         let path = self.paths.state_file();
         match fs::read_to_string(&path) {
-            Ok(raw) => toml::from_str(&raw).map_err(|source| ConfigError::TomlRead {
-                path: path.clone(),
-                source,
-            }),
+            Ok(raw) => toml::from_str(&raw).map_err(|_| ConfigError::StateRead { path }),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(RuntimeState::default()),
             Err(source) => Err(ConfigError::Io { path, source }),
         }
@@ -457,6 +478,20 @@ fn patch_bar_plugin_zones(
     }
     Ok(())
 }
+fn validate_item_array_patch(value: Option<&JsonValue>) -> Result<(), ConfigError> {
+    // Generic TOML conversion omits null object fields. Layout items have strict wire shapes.
+    if let Some(items) = value.and_then(JsonValue::as_array)
+        && items.iter().any(|item| {
+            item.as_object()
+                .is_some_and(|item| item.values().any(JsonValue::is_null))
+        })
+    {
+        return Err(ConfigError::Validation(
+            "null is not allowed in layout items".into(),
+        ));
+    }
+    Ok(())
+}
 
 fn merge_json_into_table(
     table: &mut TomlTable,
@@ -478,8 +513,12 @@ fn merge_json_field(
             table.remove(key);
         }
         JsonValue::Object(nested) => {
-            let subtable = ensure_table(table, key, false)?;
-            merge_json_into_table(subtable, nested)?;
+            if let Some(inline) = table.get_mut(key).and_then(TomlItem::as_inline_table_mut) {
+                merge_json_into_inline(inline, nested)?;
+            } else {
+                let subtable = ensure_table(table, key, false)?;
+                merge_json_into_table(subtable, nested)?;
+            }
         }
         JsonValue::Array(items) if !items.is_empty() && items.iter().all(JsonValue::is_object) => {
             let mut aot = ArrayOfTables::new();
@@ -498,6 +537,24 @@ fn merge_json_field(
         _ => {
             let toml_value = json_to_toml_value(value, key)?;
             set_preserving_decor(table, key, toml_value);
+        }
+    }
+    Ok(())
+}
+
+fn merge_json_into_inline(
+    table: &mut InlineTable,
+    patch: &JsonMap<String, JsonValue>,
+) -> Result<(), ConfigError> {
+    for (key, value) in patch {
+        if value.is_null() {
+            table.remove(key);
+        } else if let Some(nested) = value.as_object()
+            && let Some(inline) = table.get_mut(key).and_then(TomlValue::as_inline_table_mut)
+        {
+            merge_json_into_inline(inline, nested)?;
+        } else {
+            set_preserving_decor(table, key, json_to_toml_value(value, key)?);
         }
     }
     Ok(())

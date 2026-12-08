@@ -244,6 +244,283 @@ impl BarPluginsSettings {
     }
 }
 
+/// A uniquely placeable built-in bar item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BarBuiltin {
+    Launcher,
+    Workspaces,
+    ActiveWindow,
+    Clock,
+    Media,
+    Sysmon,
+    Tray,
+    System,
+    KeepAwake,
+    Ime,
+    Privacy,
+    Clipboard,
+}
+
+/// Fixed blank space along the bar's main axis, in logical pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub enum SpacerWidth {
+    Px12,
+    #[default]
+    Px24,
+    Px48,
+}
+
+impl TryFrom<u8> for SpacerWidth {
+    type Error = &'static str;
+
+    fn try_from(width: u8) -> Result<Self, Self::Error> {
+        match width {
+            12 => Ok(Self::Px12),
+            24 => Ok(Self::Px24),
+            48 => Ok(Self::Px48),
+            _ => Err("spacer width must be 12, 24, or 48"),
+        }
+    }
+}
+
+impl From<SpacerWidth> for u8 {
+    fn from(width: SpacerWidth) -> Self {
+        match width {
+            SpacerWidth::Px12 => 12,
+            SpacerWidth::Px24 => 24,
+            SpacerWidth::Px48 => 48,
+        }
+    }
+}
+
+/// Reference to an entry instance; its settings and membership belong to `[bar.plugins]`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BarLayoutPlugin {
+    #[serde(rename = "plugin")]
+    pub entry: PluginEntryId,
+    pub instance: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum BarSpacerWire {
+    BlankSpacer {
+        #[serde(default)]
+        width: SpacerWidth,
+    },
+}
+
+/// One item in a visual bar zone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BarLayoutItem {
+    Builtin(BarBuiltin),
+    BlankSpacer(SpacerWidth),
+    FlexSpacer,
+    Separator,
+    Plugin(BarLayoutPlugin),
+}
+
+impl Serialize for BarLayoutItem {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Builtin(builtin) => builtin.serialize(serializer),
+            Self::BlankSpacer(width) => {
+                BarSpacerWire::BlankSpacer { width: *width }.serialize(serializer)
+            }
+            Self::FlexSpacer => serializer.serialize_str("flex_spacer"),
+            Self::Separator => serializer.serialize_str("separator"),
+            Self::Plugin(plugin) => plugin.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BarLayoutItem {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Builtin(BarBuiltin),
+            Text(String),
+            Spacer(BarSpacerWire),
+            Plugin(BarLayoutPlugin),
+        }
+        match Wire::deserialize(deserializer)? {
+            Wire::Builtin(builtin) => Ok(Self::Builtin(builtin)),
+            Wire::Spacer(BarSpacerWire::BlankSpacer { width }) => Ok(Self::BlankSpacer(width)),
+            Wire::Plugin(plugin) => Ok(Self::Plugin(plugin)),
+            Wire::Text(text) => match text.as_str() {
+                "blank_spacer" => Ok(Self::BlankSpacer(SpacerWidth::default())),
+                "flex_spacer" => Ok(Self::FlexSpacer),
+                "separator" => Ok(Self::Separator),
+                _ => {
+                    let entry = text
+                        .strip_prefix("plugin:")
+                        .ok_or_else(|| serde::de::Error::custom("unknown bar layout item"))?
+                        .parse()
+                        .map_err(serde::de::Error::custom)?;
+                    Ok(Self::Plugin(BarLayoutPlugin {
+                        entry,
+                        instance: "default".into(),
+                        output: None,
+                    }))
+                }
+            },
+        }
+    }
+}
+
+/// Explicit bar zones. Empty zones are meaningful, and all three must be specified.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BarLayoutSettings {
+    pub left: Vec<BarLayoutItem>,
+    pub center: Vec<BarLayoutItem>,
+    pub right: Vec<BarLayoutItem>,
+}
+
+/// Material applied to the desktop widget cards.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopWidgetMaterial {
+    #[default]
+    Tonal,
+    Frosted,
+    Minimal,
+}
+
+/// Built-in desktop widget identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DesktopWidgetId {
+    ClockWeather,
+    NowPlaying,
+    SystemTelemetry,
+    AiQuota,
+    KeepAwake,
+    CalendarAgenda,
+    QuickTasks,
+}
+
+impl DesktopWidgetId {
+    /// Number of occupied columns in the two-column cluster.
+    #[must_use]
+    pub const fn column_span(self) -> u8 {
+        match self {
+            Self::AiQuota | Self::KeepAwake => 1,
+            _ => 2,
+        }
+    }
+}
+
+/// Desktop widget cluster measured from the output's left or right edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetSide {
+    Left,
+    Right,
+}
+
+/// One widget's top-left cell within its two-column cluster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetPlacement {
+    pub id: DesktopWidgetId,
+    pub side: WidgetSide,
+    pub row: u8,
+    pub col: u8,
+}
+
+/// Connector override; an empty list intentionally suppresses the inherited template.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetOutputLayout {
+    pub items: Vec<WidgetPlacement>,
+}
+
+/// Desktop widget template and per-connector overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DesktopWidgetsSettings {
+    pub enabled: bool,
+    pub material: DesktopWidgetMaterial,
+    pub items: Vec<WidgetPlacement>,
+    pub outputs: BTreeMap<String, WidgetOutputLayout>,
+}
+
+const DEFAULT_WIDGET_PLACEMENTS: [WidgetPlacement; 7] = {
+    use DesktopWidgetId::*;
+    use WidgetSide::*;
+    [
+        WidgetPlacement {
+            id: ClockWeather,
+            side: Left,
+            row: 0,
+            col: 0,
+        },
+        WidgetPlacement {
+            id: NowPlaying,
+            side: Left,
+            row: 1,
+            col: 0,
+        },
+        WidgetPlacement {
+            id: AiQuota,
+            side: Left,
+            row: 2,
+            col: 0,
+        },
+        WidgetPlacement {
+            id: KeepAwake,
+            side: Left,
+            row: 2,
+            col: 1,
+        },
+        WidgetPlacement {
+            id: SystemTelemetry,
+            side: Right,
+            row: 0,
+            col: 0,
+        },
+        WidgetPlacement {
+            id: CalendarAgenda,
+            side: Right,
+            row: 1,
+            col: 0,
+        },
+        WidgetPlacement {
+            id: QuickTasks,
+            side: Right,
+            row: 2,
+            col: 0,
+        },
+    ]
+};
+
+impl Default for DesktopWidgetsSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            material: DesktopWidgetMaterial::Tonal,
+            items: DEFAULT_WIDGET_PLACEMENTS.to_vec(),
+            outputs: BTreeMap::new(),
+        }
+    }
+}
+
+impl DesktopWidgetsSettings {
+    fn is_default(&self) -> bool {
+        !self.enabled
+            && self.material == DesktopWidgetMaterial::Tonal
+            && self.items == DEFAULT_WIDGET_PLACEMENTS
+            && self.outputs.is_empty()
+    }
+}
+
 /// Default visibility applied to newly appearing system tray items without an explicit rule.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -315,6 +592,9 @@ pub struct BarSettings {
     pub workspace_numbers: bool,
     /// Declarative left/center/right/hidden plugin widget placement (`[bar.plugins]`).
     pub plugins: BarPluginsSettings,
+    /// Explicit positions among built-ins and spacers, or the legacy layout when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<BarLayoutSettings>,
     /// Declarative system tray visibility and overflow rules (`[bar.tray]`).
     #[serde(default, skip_serializing_if = "BarTraySettings::is_default")]
     pub tray: BarTraySettings,
@@ -333,6 +613,7 @@ impl BarSettings {
             clock_seconds: self.clock_seconds,
             workspace_numbers: self.workspace_numbers,
             plugins: self.plugins.redacted_for_public(),
+            layout: self.layout.clone(),
             tray: self.tray.clone(),
         }
     }
@@ -351,6 +632,7 @@ impl Default for BarSettings {
             clock_seconds: false,
             workspace_numbers: true,
             plugins: BarPluginsSettings::default(),
+            layout: None,
             tray: BarTraySettings::default(),
         }
     }
@@ -749,6 +1031,9 @@ pub struct PublicSettingsSummary {
     pub general: GeneralSettings,
     /// Bar and layout preferences (with per-instance plugin settings redacted).
     pub bar: BarSettings,
+    /// Desktop widget settings, omitted when unchanged from the disabled default.
+    #[serde(default, skip_serializing_if = "DesktopWidgetsSettings::is_default")]
+    pub desktop_widgets: DesktopWidgetsSettings,
     /// Dynamic theme preferences.
     pub theme: ThemeSettings,
     /// Input method display preferences.
@@ -775,6 +1060,9 @@ pub struct UserSettings {
     pub general: GeneralSettings,
     /// Bar, dock, launcher, and clock preferences.
     pub bar: BarSettings,
+    /// Desktop widget layout and material.
+    #[serde(default, skip_serializing_if = "DesktopWidgetsSettings::is_default")]
+    pub desktop_widgets: DesktopWidgetsSettings,
     /// Dynamic theme preferences.
     pub theme: ThemeSettings,
     /// Input method integration preferences.
@@ -807,6 +1095,7 @@ impl UserSettings {
         PublicSettingsSummary {
             general: self.general.clone(),
             bar: self.bar.redacted_for_public(),
+            desktop_widgets: self.desktop_widgets.clone(),
             theme: self.theme.clone(),
             ime: self.ime.clone(),
             polkit: self.polkit.clone(),
@@ -973,6 +1262,21 @@ impl UserSettings {
             }
         }
         validate_bar_plugins(&self.bar.plugins)?;
+        if let Some(layout) = &self.bar.layout {
+            validate_bar_layout(layout)?;
+        }
+        validate_widget_placements("desktop_widgets.items", &self.desktop_widgets.items)?;
+        for (output, layout) in &self.desktop_widgets.outputs {
+            if !is_valid_output_selector(output) || output.trim() != output {
+                return Err(format!(
+                    "desktop_widgets.outputs has invalid connector {output:?}"
+                ));
+            }
+            validate_widget_placements(
+                &format!("desktop_widgets.outputs.{output}.items"),
+                &layout.items,
+            )?;
+        }
         validate_bar_tray(&self.bar.tray)?;
         validate_plugin_sources(&self.plugins.sources)?;
         Ok(())
@@ -987,6 +1291,64 @@ fn is_valid_slug(slug: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
         && !slug.starts_with('-')
         && !slug.ends_with('-')
+}
+
+fn is_valid_output_selector(output: &str) -> bool {
+    !output.trim().is_empty() && !output.contains('/') && !output.chars().any(char::is_control)
+}
+
+fn validate_bar_layout(layout: &BarLayoutSettings) -> Result<(), String> {
+    let mut builtins = BTreeSet::new();
+    let mut plugins = BTreeSet::new();
+    for item in layout
+        .left
+        .iter()
+        .chain(&layout.center)
+        .chain(&layout.right)
+    {
+        match item {
+            BarLayoutItem::Builtin(builtin) if !builtins.insert(*builtin) => {
+                return Err(format!("duplicate bar.layout built-in {builtin:?}"));
+            }
+            BarLayoutItem::Plugin(plugin) => {
+                if !is_valid_slug(&plugin.instance)
+                    || plugin
+                        .output
+                        .as_deref()
+                        .is_some_and(|output| !is_valid_output_selector(output))
+                {
+                    return Err(format!("bar.layout has invalid plugin selector {plugin:?}"));
+                }
+                if !plugins.insert(plugin) {
+                    return Err(format!("duplicate bar.layout plugin reference {plugin:?}"));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn validate_widget_placements(section: &str, items: &[WidgetPlacement]) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    let mut cells = BTreeSet::new();
+    for &WidgetPlacement { id, side, row, col } in items {
+        let span = id.column_span();
+        if row > 31 || col > 2 - span {
+            return Err(format!("{section} has an out-of-bounds cell for {id:?}"));
+        }
+        if !ids.insert(id) {
+            return Err(format!("{section} has duplicate widget {id:?}"));
+        }
+        for occupied in col..col + span {
+            if !cells.insert((side, row, occupied)) {
+                return Err(format!(
+                    "{section} has overlapping widgets at {side:?}/{row}/{occupied}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_bar_plugins(plugins: &BarPluginsSettings) -> Result<(), String> {
@@ -1008,9 +1370,7 @@ fn validate_bar_plugins(plugins: &BarPluginsSettings) -> Result<(), String> {
                         ));
                     }
                     if let Some(output) = &inst.output
-                        && (output.trim().is_empty()
-                            || output.contains('/')
-                            || output.chars().any(char::is_control))
+                        && !is_valid_output_selector(output)
                     {
                         return Err(format!(
                             "bar.plugins.{zone} has invalid output selector {output:?}"
@@ -1019,12 +1379,7 @@ fn validate_bar_plugins(plugins: &BarPluginsSettings) -> Result<(), String> {
                     (&inst.entry, inst.instance.as_str(), inst.output.as_deref())
                 }
             };
-            let key = (
-                entry.to_string(),
-                instance.to_owned(),
-                output.map(ToOwned::to_owned),
-            );
-            if !seen.insert(key) {
+            if !seen.insert((entry, instance, output)) {
                 return Err(format!(
                     "duplicate bar plugin instance ({entry}, {instance:?}, {output:?})"
                 ));

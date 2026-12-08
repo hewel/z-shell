@@ -68,7 +68,7 @@ The bus never base64-encodes images into topic payloads. `z-shelld` publishes a 
 
 | Domain | Topics | Public commands | Host-only commands |
 | :--- | :--- | :--- | :--- |
-| Core and config | `daemon.status`, `settings`, `state`, `inhibitors` | `status`, `settings.get`, `settings.reload`, `state.get` | `settings.get-plugin`, `settings.patch`, `settings.patch-plugin`, `state.get-table`, `state.set-table`, `quit` |
+| Core and config | `daemon.status`, `settings`, `state`, `inhibitors` | `status`, `settings.get`, `settings.reload`, `state.get` | `settings.get-plugin`, `settings.patch`, `settings.patch-plugin`, `state.get-table`, `state.set-table`, `quick-tasks.apply`, `quit` |
 | Plugins | `plugins` | `plugins.list`, `plugins.audit`, `plugins.doctor`, `plugins.catalog.list`, `plugins.catalog.detail` | `plugins.sources.list`, `plugins.catalog.refresh`, `plugins.catalog.fetch-blob`, `plugins.stage-install`, `plugins.commit-install`, `plugins.stage-upgrade`, `plugins.commit-upgrade`, `plugins.approve`, `plugins.enable`, `plugins.disable`, `plugins.revoke`, `plugins.sync`, `plugins.remove` |
 | KDL drop-ins | `kdl.niri.changed` | None | `kdl.read`, `kdl.dropin.stage`, `kdl.dropin.commit`, `kdl.dropin.rollback` |
 | Theme and wallpaper | `theme`, `wallpaper` | `theme.get`, `theme.set`, `theme.retry`, `wallpaper.list`, `wallpaper.set`, `wallpaper.clear`, `wallpaper.next`, `wallpaper.previous`, `wallpaper.random`, `wallpaper.rescan` | None |
@@ -77,6 +77,8 @@ The bus never base64-encodes images into topic payloads. `z-shelld` publishes a 
 | Clipboard | `clipboard` | `clipboard.list`, `clipboard.copy`, `clipboard.pin`, `clipboard.unpin`, `clipboard.forget`, `clipboard.clear` | `clipboard.fetch-blob` |
 | Desktop | `desktop.notifications`, `desktop.tray`, `desktop.media`, `desktop.apps`, `desktop.ime`, `desktop.ime.panel` | `notifications.{dismiss,dismiss-popups,clear,invoke-action,set-dnd,set-paused}`, `tray.{activate,context-menu,menu-item,prepare-menu,close-menu}`, `media.*`, `apps.*`, `launcher.*`, `ime.*` | `notifications.fetch-blob`, `tray.fetch-blob` |
 | Session | `session.lock`, `session.idle`, `session.polkit` | `lock.request`, `idle.status`, `idle.caffeine`, `power.suspend` | `host.session-register`, `host.lock-ack`, `host.lock-failed`, `host.lock-authenticate`, `host.lock-consume-unlock`, `host.lock-unlock-complete`, `host.lock-unlock-failed`, `host.suspend`, `host.polkit-select-identity`, `host.polkit-respond`, `host.polkit-cancel` |
+
+Bar and desktop widget layouts travel on `settings`; there is no widget-specific topic. `quick-tasks.apply` responds only on the host control channel and publishes only the usual public `state` summary. `state.get-table` optionally accepts `fresh: true` to read the current committed disk file across daemon instances.
 
 ## CLI and session launcher
 

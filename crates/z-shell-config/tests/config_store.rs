@@ -411,3 +411,180 @@ right = [
             .contains("# Keep widget placements")
     );
 }
+
+#[test]
+fn bar_layout_round_trips_empty_mixed_and_object_arrays_without_exposing_private_rules() {
+    let (_dir, store) = test_store();
+    store.paths().ensure_dirs().unwrap();
+    let path = store.paths().settings_file();
+    let legacy = r#"# Keep my setup
+[bar]
+gaps = 10 # Keep this comment
+[bar.plugins]
+right = [{entry = "acme/weather:widget", instance = "default", settings = { api_token = "private-token", reset_at = 12:34:56 }}]
+"#;
+    fs::write(&path, legacy).unwrap();
+    let initial = store.load_settings().unwrap();
+    assert!(initial.bar.layout.is_none());
+    assert!(!initial.desktop_widgets.enabled);
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+    let initial_summary = serde_json::to_value(initial.public_summary()).unwrap();
+    assert!(initial_summary["bar"].get("layout").is_none());
+    assert!(initial_summary.get("desktop_widgets").is_none());
+
+    let layout = patch(&store, json!({"bar": {
+        "plugins": { "left": ["acme/weather:widget"], "right": [] },
+        "layout": {
+            "left": ["launcher", "plugin:acme/weather:widget", "blank_spacer", {"kind": "blank_spacer", "width": 12}],
+            "center": [],
+            "right": [{"kind": "blank_spacer", "width": 48}, {"kind": "blank_spacer"}]
+        }
+    }})).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    assert!(raw.contains("# Keep my setup") && raw.contains("# Keep this comment"));
+    assert!(raw.contains("[[bar.layout.right]]") && raw.contains("center = []"));
+    assert_eq!(store.load_settings().unwrap(), layout);
+    assert_eq!(initial.bar.plugins.right, layout.bar.plugins.left);
+    let public = serde_json::to_value(layout.public_summary()).unwrap();
+    assert_eq!(public["bar"]["layout"]["left"][2]["width"], 24);
+    assert!(!public.to_string().contains("private-token"));
+    assert!(!public.to_string().contains("reset_at"));
+
+    store.save_settings(&layout).unwrap();
+    assert_eq!(store.load_settings().unwrap(), layout);
+    let reset = patch(&store, json!({"bar": {"layout": null}})).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    assert!(!raw.contains("bar.layout") && !raw.contains("desktop_widgets"));
+    assert_eq!(reset.bar.plugins, layout.bar.plugins);
+}
+
+#[test]
+fn invalid_bar_layout_does_not_overwrite_the_committed_file() {
+    let (_dir, store) = test_store();
+    patch(
+        &store,
+        json!({"bar": {"layout": {"left": [], "center": [], "right": []}}}),
+    )
+    .unwrap();
+    assert!(
+        store
+            .load_settings()
+            .unwrap()
+            .bar
+            .layout
+            .unwrap()
+            .left
+            .is_empty()
+    );
+    let path = store.paths().settings_file();
+    let before = fs::read_to_string(&path).unwrap();
+    for invalid in [
+        json!({"left": ["clock"], "center": ["clock"]}),
+        json!({"left": ["plugin:acme/weather:widget"], "center": [{"plugin": "acme/weather:widget", "instance": "default"}]}),
+        json!({"left": [{"plugin": "acme/weather:widget", "instance": "-work"}]}),
+        json!({"left": [{"plugin": "acme/weather:widget", "instance": "work", "output": "DP/1"}]}),
+        json!({"left": [{"plugin": "acme/weather:widget", "instance": "work", "settings": null}]}),
+        json!({"left": [{"plugin": "acme/weather:widget", "instance": "work", "settings": {"token": "private"}}]}),
+        json!({"left": ["plugin:malformed"]}),
+        json!({"left": ["unknown"]}),
+        json!({"left": [{"kind": "separator", "width": 24}]}),
+        json!({"left": [{"kind": "blank_spacer", "width": "24"}]}),
+        json!({"left": [{"kind": "blank_spacer", "width": 24.0}]}),
+        json!({"left": [{"kind": "blank_spacer", "width": 18}]}),
+        json!({"left": null}),
+        json!({"hidden": []}),
+    ] {
+        assert!(
+            patch(&store, json!({"bar": {"layout": invalid}})).is_err(),
+            "{invalid}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn desktop_widget_overrides_replace_inherited_cells_and_invalid_patches_are_atomic() {
+    let (_dir, store) = test_store();
+    let left = |id: &str, row, col| json!({"id": id, "side": "left", "row": row, "col": col});
+    let settings = patch(
+        &store,
+        json!({"desktop_widgets": {
+            "enabled": true, "material": "frosted",
+            "items": [left("quick-tasks", 31, 0), left("ai-quota", 0, 0), left("keep-awake", 0, 1)],
+            "outputs": {"DP-2": {"items": []}, "DP-3": {"items": [left("quick-tasks", 0, 0)]}}
+        }}),
+    )
+    .unwrap();
+    assert_eq!(settings, store.load_settings().unwrap());
+    assert!(settings.desktop_widgets.outputs["DP-2"].items.is_empty());
+    assert_eq!(settings.desktop_widgets.outputs["DP-3"].items[0].row, 0);
+    let path = store.paths().settings_file();
+    let before = fs::read_to_string(&path).unwrap();
+    for invalid in [
+        json!({"items": [left("quick-tasks", 0, 0), left("keep-awake", 0, 1)]}),
+        json!({"items": [left("ai-quota", 0, 0), left("ai-quota", 1, 1)]}),
+        json!({"items": [left("quick-tasks", 1, 1)]}),
+        json!({"items": [left("keep-awake", 32, 0)]}),
+        json!({"items": [left("keep-awake", -1, 0)]}),
+        json!({"items": [left("keep-awake", 2, 2)]}),
+        json!({"material": "opaque"}),
+        json!({"outputs": {"": {"items": []}}}),
+        json!({"outputs": {"DP/3": {"items": []}}}),
+        json!({"outputs": {"DP-4": {}}}),
+        json!({"outputs": {"DP-3": {"items": [left("unknown", 0, 0)]}}}),
+    ] {
+        assert!(
+            patch(&store, json!({"desktop_widgets": invalid})).is_err(),
+            "{invalid}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+    let inherited = patch(
+        &store,
+        json!({"desktop_widgets": {"outputs": {"DP-2": null}}}),
+    )
+    .unwrap();
+    assert!(!inherited.desktop_widgets.outputs.contains_key("DP-2"));
+    assert_eq!(
+        inherited.desktop_widgets.items,
+        settings.desktop_widgets.items
+    );
+    assert_eq!(
+        inherited.desktop_widgets.outputs["DP-3"],
+        settings.desktop_widgets.outputs["DP-3"]
+    );
+}
+
+#[test]
+fn edits_inline_layout_tables_without_discarding_sibling_zones_or_comments() {
+    let (_dir, store) = test_store();
+    store.paths().ensure_dirs().unwrap();
+    let path = store.paths().settings_file();
+    fs::write(&path, "desktop_widgets = { enabled = true, outputs = { DP-2 = { items = [] } } } # widgets\n[bar]\nlayout = { left = [\"launcher\"], center = [\"clock\"], right = [] } # layout\n").unwrap();
+    let edited = patch(
+        &store,
+        json!({
+            "bar": {"layout": {"right": [{"kind": "blank_spacer", "width": 48}]}},
+            "desktop_widgets": {"outputs": {"DP-2": null, "DP-3": {"items": []}}}
+        }),
+    )
+    .unwrap();
+    assert_eq!(edited, store.load_settings().unwrap());
+    let layout = edited.bar.layout.unwrap();
+    assert_eq!(
+        layout.center,
+        [z_shell_config::BarLayoutItem::Builtin(
+            z_shell_config::BarBuiltin::Clock
+        )]
+    );
+    assert_eq!(
+        layout.right,
+        [z_shell_config::BarLayoutItem::BlankSpacer(
+            z_shell_config::SpacerWidth::Px48
+        )]
+    );
+    assert!(edited.desktop_widgets.outputs["DP-3"].items.is_empty());
+    assert!(!edited.desktop_widgets.outputs.contains_key("DP-2"));
+    let raw = fs::read_to_string(&path).unwrap();
+    assert!(raw.contains("# widgets") && raw.contains("# layout"));
+}

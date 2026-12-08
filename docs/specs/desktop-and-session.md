@@ -69,6 +69,7 @@ Binds `ext-data-control-v1` or `wlr-data-control`, preserves MIME types and Lati
 
 - `z-shelld` holds a `logind` sleep delay inhibitor before `PrepareForSleep(true)` arrives and re-acquires it on wake. External suspend may proceed if `logind`'s `InhibitDelayMaxSec` expires, in which case `z-shelld` reports an unacknowledged suspend explicitly. Shell-initiated suspend aborts if locking fails.
 - `[[idle.rules]]` evaluates timeouts using `ext-idle-notify-v1`, honoring `pre_action_fade_seconds`, `locked_timeout_seconds`, and per-scope inhibitors. Keep awake (`idle.caffeine`) blocks sleep only and lets `screen_off` and `lock` proceed.
+- `session.idle.caffeine_extend_supported: true` advertises lease extension. `idle.caffeine { "extend_seconds": 900 }` cannot be combined with `enabled` or `duration_seconds`. It extends only an unexpired timed lease, from its current deadline, clamped to 86,400 seconds remaining. Disabled, expired, and indefinite leases cannot be extended. The next activation preset is unchanged.
 - When native `zwlr_output_power_manager_v1` is unavailable, `z-shelld` dispatches all-output `screen_off` and wake transitions through an approved plugin display power fallback lease (such as `z-shell/niri`). Uncertain timed-out off transitions still wake on activity without running an external `resume_command`, and failed wakes retry when a power backend returns.
 
 ### Polkit session agent

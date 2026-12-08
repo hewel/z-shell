@@ -97,6 +97,9 @@ pre_action_fade_seconds = 2			# 0..=60
 - **Omitted defaults:** `[bar.tray]`, `[clipboard]`, and `[notifications]` are omitted when all of their fields equal defaults so older binaries can read the file cleanly.
 - **Idle rules single source of truth:** `[idle].rules` distinguishes omitted `None` (built-in disabled presets) from explicit `Some([])` (`rules = []`). Up to 64 rules are allowed. Valid actions are `lock`, `screen_off`, `suspend`, `lock_and_suspend`, and `custom_command` with an explicit argv list.
 - **Per-instance bar plugin settings:** `[bar.plugins]` entries accept either a shorthand `EntryId` string or an inline object `{ entry, instance, output?, settings? }`. `settings.patch` preserves private per-instance `settings` when moving or reordering widgets across zones, and the public `settings` topic redacts per-instance `settings`.
+- **Explicit bar layout:** `[bar.layout]` requires `left`, `center`, and `right`. Missing means legacy layout; `[]` leaves that zone without built-ins or spacers. Built-ins are `launcher`, `workspaces`, `active_window`, `clock`, `media`, `sysmon`, `tray`, `system`, `keep_awake`, `ime`, `privacy`, and `clipboard`. Repeatable items: `"blank_spacer"` or `{ kind = "blank_spacer", width = 12 | 24 | 48 }` (default 24), `"flex_spacer"`, and `"separator"`. Reference plugin instances with `"plugin:author/plugin:entry"` for the unscoped `default` instance, or `{ plugin = "author/plugin:entry", instance, output? }`. Built-ins and plugin identities cannot repeat across zones. `[bar.plugins]` still owns membership, hidden state, order, and private settings; layout only positions eligible slots among other items. Reset with `settings.patch` payload `{ "bar": { "layout": null } }` without removing plugin or tray rules.
+- **Desktop widgets:** `[desktop_widgets]` defaults to disabled, `tonal` (`frosted` and `minimal` are also valid), and the built-in template: left rows 0–2 contain `clock-weather`, `now-playing`, and `ai-quota` beside `keep-awake`; right rows 0–2 contain `system-telemetry`, `calendar-agenda`, and `quick-tasks`. Items use `{ id, side = "left" | "right", row = 0..31, col = 0 | 1 }`. AI quota and Keep awake occupy one column; others occupy both from column 0. Duplicate IDs and overlapping cells are invalid within each layout. `[desktop_widgets.outputs."<connector>"]` replaces the template for that output, even when `items = []`; removing the override restores inheritance.
+- **Downgrade:** Missing `[bar.layout]` and default `[desktop_widgets]` are omitted on serialization. Before using an older binary that rejects unknown fields, remove `[bar.layout]`, `[desktop_widgets]`, and their nested tables.
 - **Retired Niri key compatibility:** When resolving settings for `z-shell/niri`, `enable_chrome_blur` is dropped once with a warning rather than failing strict validation or enabling `disable_chrome_xray`. All other undeclared plugin keys fail validation.
 
 ## Durable state (`state.toml`)
@@ -109,6 +112,7 @@ pre_action_fade_seconds = 2			# 0..=60
 - `keep_awake_preset`: Remembered Keep awake duration (`{ mode = "timed", seconds }` or `{ mode = "indefinite" }`).
 - `keep_awake_lease`: Optional `{ boot_id, expires_at_ms }` record written only for timed Keep awake activations.
 - `tables`: Owner-scoped TOML tables read and written through host-only `state.get-table` and `state.set-table`. The public `state` topic exposes only `table_keys`.
+- `[tables.quick_tasks]`: Private, unencrypted checklist shared across outputs, stored as `{ version = 1, next_id, items = [{ id, text, done }, ...] }`. `quick-tasks.apply` accepts `{ op = "add", text }` or `{ op = "set_done", id, done }`, applies the change to the latest disk table under `state.lock`, and returns the committed list on the host control channel. At most 200 tasks; trimmed text must contain 1–256 characters; IDs increase monotonically. Whole-table replacement is not allowed for Quick Tasks. Read via `state.get-table` with `{ "key": "quick_tasks", "fresh": true }`; `fresh` reads the atomic disk snapshot instead of the current daemon's cached table. After a lost acknowledgement, refresh rather than replaying an add.
 
 ### Boot-scoped Keep awake leases
 
@@ -116,6 +120,7 @@ Timed Keep awake leases bind to `/proc/sys/kernel/random/boot_id`.
 
 - Restarting `z-shelld` (for example during `./install.sh`) within the same OS boot before `expires_at_ms` resumes the remaining countdown.
 - Rebooting the machine, passing `expires_at_ms`, or using an indefinite (`Forever`) lease starts `Off` on the next boot so a forgotten toggle never blocks sleep permanently.
+- `idle.caffeine` with `extend_seconds` updates only the live timed lease's deadline; the persisted next-activation preset does not change.
 - External D-Bus `org.freedesktop.ScreenSaver` cookies, MPRIS playback, and bus plugin inhibitors stay in memory as live state.
 
 ## Encrypted domain histories

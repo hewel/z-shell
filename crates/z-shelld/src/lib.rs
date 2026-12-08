@@ -5,6 +5,7 @@ mod kdl;
 mod plugins;
 
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
@@ -59,6 +60,105 @@ pub mod topics {
     pub const STATE: &str = "state";
     /// Public non-secret summary of installed plugins at startup.
     pub const PLUGINS: &str = "plugins";
+}
+
+const QUICK_TASKS_KEY: &str = "quick_tasks";
+const MAX_QUICK_TASKS: usize = 200;
+const MAX_QUICK_TASK_CHARS: usize = 256;
+const MAX_JSON_SAFE_ID: i64 = (1 << 53) - 1;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum QuickTasksOperation {
+    Add { text: String },
+    SetDone { id: i64, done: bool },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct QuickTask {
+    id: i64,
+    text: String,
+    done: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct QuickTasks {
+    version: u32,
+    next_id: i64,
+    items: Vec<QuickTask>,
+}
+
+fn apply_quick_tasks(
+    state: &mut RuntimeState,
+    operation: QuickTasksOperation,
+) -> Result<(), z_shell_config::ConfigError> {
+    let invalid = |message: &str| z_shell_config::ConfigError::Validation(message.into());
+    let mut tasks = match state.tables.remove(QUICK_TASKS_KEY) {
+        Some(table) => table
+            .try_into::<QuickTasks>()
+            .map_err(|_| invalid("invalid Quick Tasks table"))?,
+        None => QuickTasks {
+            version: 1,
+            next_id: 1,
+            items: Vec::new(),
+        },
+    };
+    if tasks.version != 1 {
+        return Err(invalid("unsupported Quick Tasks version"));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    if !(1..=MAX_JSON_SAFE_ID).contains(&tasks.next_id)
+        || tasks.items.len() > MAX_QUICK_TASKS
+        || tasks.items.iter().any(|task| {
+            task.id < 1
+                || task.id >= tasks.next_id
+                || !ids.insert(task.id)
+                || task.text.trim() != task.text
+                || !valid_quick_task_text(&task.text)
+        })
+    {
+        return Err(invalid("invalid Quick Tasks table"));
+    }
+    match operation {
+        QuickTasksOperation::Add { text } => {
+            let text = text.trim();
+            if !valid_quick_task_text(text) {
+                return Err(invalid(
+                    "task text must contain 1..=256 characters after trimming",
+                ));
+            }
+            if tasks.items.len() == MAX_QUICK_TASKS {
+                return Err(invalid("Quick Tasks can contain at most 200 items"));
+            }
+            if tasks.next_id == MAX_JSON_SAFE_ID {
+                return Err(invalid("Quick Tasks ID limit reached"));
+            }
+            tasks.items.push(QuickTask {
+                id: tasks.next_id,
+                text: text.to_owned(),
+                done: false,
+            });
+            tasks.next_id += 1;
+        }
+        QuickTasksOperation::SetDone { id, done } => {
+            let task = tasks
+                .items
+                .iter_mut()
+                .find(|task| task.id == id)
+                .ok_or_else(|| invalid("Quick Tasks item does not exist"))?;
+            task.done = done;
+        }
+    }
+    state
+        .tables
+        .insert(QUICK_TASKS_KEY.into(), toml::Value::try_from(tasks)?);
+    Ok(())
+}
+
+fn valid_quick_task_text(text: &str) -> bool {
+    !text.is_empty() && text.chars().take(MAX_QUICK_TASK_CHARS + 1).count() <= MAX_QUICK_TASK_CHARS
 }
 
 // Taking the handle out lets shutdown await D-Bus lease release even if a command or
@@ -304,21 +404,22 @@ impl DaemonApp {
             .load_state()
             .context("loading state.toml at startup")?;
         let startup_now_ms = z_shell_session::idle::current_epoch_ms();
-        let lease_is_stale = runtime_state
-            .keep_awake_lease
-            .as_ref()
-            .is_some_and(|lease| {
+        let lease_is_stale = |state: &RuntimeState| {
+            state.keep_awake_lease.as_ref().is_some_and(|lease| {
                 resolved_boot_id
                     .as_deref()
                     .filter(|id| !id.is_empty())
                     .is_none_or(|boot_id| {
                         lease.boot_id != boot_id || lease.expires_at_ms <= startup_now_ms
                     })
-            });
-        if lease_is_stale {
+            })
+        };
+        if lease_is_stale(&runtime_state) {
             runtime_state = store
                 .update_state(|st| {
-                    st.keep_awake_lease = None;
+                    if lease_is_stale(st) {
+                        st.keep_awake_lease = None;
+                    }
                     Ok(())
                 })
                 .context("clearing expired or rebooted keep_awake_lease in state.toml")?;
@@ -1080,8 +1181,10 @@ fn register_core_commands(
     // state.get-table (privileged host only)
     {
         let state_ref = Arc::clone(&state_cell);
+        let store_ref = Arc::clone(&store);
         let handler: CommandHandler = Arc::new(move |call: CommandCall| {
             let state_ref = Arc::clone(&state_ref);
+            let store_ref = Arc::clone(&store_ref);
             Box::pin(async move {
                 require_host_role(&call, "state.get-table")?;
                 let key = call
@@ -1103,11 +1206,34 @@ fn register_core_commands(
                             "state.get-table requires a non-empty key",
                         )
                     })?;
-                let guard = state_ref.lock().await;
-                let value = guard
-                    .tables
-                    .get(key)
-                    .map(|v| serde_json::to_value(v).expect("toml::Value serializes"));
+                let fresh = match call.params.payload.as_ref().and_then(|p| p.get("fresh")) {
+                    Some(Value::Bool(fresh)) => *fresh,
+                    None => false,
+                    _ => {
+                        return Err(RpcError::new(
+                            ErrorCode::InvalidParams,
+                            "fresh must be a boolean",
+                        ));
+                    }
+                };
+                let read = |state: &RuntimeState| {
+                    state
+                        .tables
+                        .get(key)
+                        .map(|v| serde_json::to_value(v).expect("toml::Value serializes"))
+                };
+                let value = if fresh {
+                    let state = tokio::task::spawn_blocking(move || store_ref.load_state())
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .ok_or_else(|| {
+                            RpcError::new(ErrorCode::Internal, "failed to read state.toml")
+                        })?;
+                    read(&state)
+                } else {
+                    read(&*state_ref.lock().await)
+                };
                 Ok(CommandInvokeResult {
                     message: None,
                     data: Some(json!({
@@ -1149,6 +1275,12 @@ fn register_core_commands(
                         "payload.key must be a non-empty string",
                     ));
                 };
+                if key == QUICK_TASKS_KEY {
+                    return Err(RpcError::new(
+                        ErrorCode::InvalidParams,
+                        "use quick-tasks.apply to update Quick Tasks",
+                    ));
+                }
                 let Some(raw_val) = payload.get("value") else {
                     return Err(RpcError::new(
                         ErrorCode::InvalidParams,
@@ -1196,6 +1328,53 @@ fn register_core_commands(
         hub.register_core_command(
             cmd("state.set-table"),
             "Persist an owner-scoped table in state.toml atomically (privileged host only)",
+            handler,
+        );
+    }
+
+    {
+        let store_ref = Arc::clone(&store);
+        let state_ref = Arc::clone(&state_cell);
+        let handler: CommandHandler = Arc::new(move |call: CommandCall| {
+            let store_ref = Arc::clone(&store_ref);
+            let state_ref = Arc::clone(&state_ref);
+            Box::pin(async move {
+                require_host_role(&call, "quick-tasks.apply")?;
+                let operation = serde_json::from_value(call.params.payload.unwrap_or(Value::Null))
+                    .map_err(|_| {
+                        RpcError::new(
+                            ErrorCode::InvalidParams,
+                            "expected a Quick Tasks add or set_done operation",
+                        )
+                    })?;
+                let mut guard = state_ref.lock().await;
+                let committed = store_ref
+                    .update_state(|state| apply_quick_tasks(state, operation))
+                    .map_err(|err| match err {
+                        z_shell_config::ConfigError::Validation(message) => {
+                            RpcError::new(ErrorCode::InvalidParams, message)
+                        }
+                        // TOML parse errors can include the private source line.
+                        _ => RpcError::new(ErrorCode::Internal, "failed to persist Quick Tasks"),
+                    })?;
+                let data = serde_json::to_value(&committed.tables[QUICK_TASKS_KEY])
+                    .expect("Quick Tasks table serializes");
+                *guard = committed;
+                call.hub.publish_core_topic(
+                    topic(topics::STATE),
+                    serde_json::to_value(guard.public_summary())
+                        .expect("PublicStateSummary serializes"),
+                    UpdateKind::Live,
+                );
+                Ok(CommandInvokeResult {
+                    message: None,
+                    data: Some(data),
+                })
+            })
+        });
+        hub.register_core_command(
+            cmd("quick-tasks.apply"),
+            "Apply one operation to the private Quick Tasks list (privileged host only)",
             handler,
         );
     }

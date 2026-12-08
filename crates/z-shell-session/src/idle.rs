@@ -365,6 +365,8 @@ pub struct IdleSnapshot {
     pub caffeine_duration_seconds: Option<u32>,
     /// Unix epoch timestamp in milliseconds when timed Keep awake expires (`None` if disabled/indefinite).
     pub caffeine_expires_at_ms: Option<u64>,
+    /// Whether `idle.caffeine` accepts a lease-only extension.
+    pub caffeine_extend_supported: bool,
     /// Status of the OS-level `systemd-logind` `sleep:block` inhibitor.
     pub sleep_block_status: SleepBlockStatus,
     /// Effective backend for Screen off and resume.
@@ -642,6 +644,15 @@ impl IdlePolicy {
             effects.insert(0, IdleEffect::WarningCancelled { token });
         }
         effects
+    }
+
+    pub(crate) fn caffeine_deadline(&self) -> Option<u64> {
+        self.caffeine_expires_at_ms
+    }
+
+    // Extending an existing lease changes neither inhibition nor the next activation preset.
+    pub(crate) fn set_caffeine_deadline(&mut self, expires_at_ms: u64) {
+        self.caffeine_expires_at_ms = Some(expires_at_ms);
     }
 
     /// Restores a durable Keep awake preset and optional boot-scoped active lease (`ADR-0009`).
@@ -1038,6 +1049,7 @@ impl IdlePolicy {
             caffeine_scope: InhibitorScope::Sleep,
             caffeine_duration_seconds: self.caffeine_duration_seconds,
             caffeine_expires_at_ms: self.caffeine_expires_at_ms,
+            caffeine_extend_supported: true,
             sleep_block_status: self.sleep_block_status.clone(),
             screen_off_backend: self.screen_off_backend,
             media_playing: self.media == MediaPlayback::Playing,

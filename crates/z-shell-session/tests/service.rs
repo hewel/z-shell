@@ -663,6 +663,13 @@ async fn keep_awake_presets_sleep_block_failure_and_timed_expiry() {
         .unwrap();
     assert!(indef["caffeine_duration_seconds"].is_null());
     assert!(indef["caffeine_expires_at_ms"].is_null());
+    assert_eq!(
+        caffeine(&hub, json!({"extend_seconds": 900}))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidParams,
+    );
     caffeine(&hub, json!({"enabled": false})).await.unwrap();
     assert_eq!(service.idle_snapshot().caffeine_duration_seconds, None);
     caffeine(&hub, json!({"enabled": true})).await.unwrap();
@@ -685,6 +692,64 @@ async fn keep_awake_presets_sleep_block_failure_and_timed_expiry() {
     assert_eq!(expired.sleep_block_status, SleepBlockStatus::Inactive);
     assert_eq!(expired.caffeine_expires_at_ms, None);
     assert_eq!(expired.caffeine_duration_seconds, Some(1));
+    assert_eq!(
+        caffeine(&hub, json!({"extend_seconds": 900}))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidParams,
+    );
+}
+
+#[tokio::test]
+async fn keep_awake_extension_adds_to_the_deadline_without_changing_the_next_activation() {
+    let (service, _, hub) = service(Arc::new(MockAuthenticator::new([])));
+    let start = caffeine(&hub, json!({"enabled": true, "duration_seconds": 3600}))
+        .await
+        .unwrap();
+    let deadline = start["caffeine_expires_at_ms"].as_u64().unwrap();
+    for invalid in [
+        json!({"extend_seconds": 0}),
+        json!({"extend_seconds": 86401}),
+        json!({"extend_seconds": null}),
+        json!({"extend_seconds": 900, "enabled": false}),
+        json!({"extend_seconds": 900, "enabled": null}),
+        json!({"extend_seconds": 900, "duration_seconds": null}),
+    ] {
+        assert_eq!(
+            caffeine(&hub, invalid).await.unwrap_err().code,
+            ErrorCode::InvalidParams
+        );
+        assert_eq!(
+            service.idle_snapshot().caffeine_expires_at_ms,
+            Some(deadline)
+        );
+    }
+    let extended = caffeine(&hub, json!({"extend_seconds": 900}))
+        .await
+        .unwrap();
+    assert_eq!(extended["caffeine_expires_at_ms"], deadline + 900_000);
+    assert_eq!(extended["caffeine_duration_seconds"], 3600);
+    let now = z_shell_session::idle::current_epoch_ms;
+    let before = now();
+    let clipped = caffeine(&hub, json!({"extend_seconds": 86400}))
+        .await
+        .unwrap();
+    let deadline = clipped["caffeine_expires_at_ms"].as_u64().unwrap();
+    assert!((before + 86_400_000..=now() + 86_400_000).contains(&deadline));
+
+    let (_extension, disable) = tokio::join!(
+        caffeine(&hub, json!({"extend_seconds": 900})),
+        caffeine(&hub, json!({"enabled": false})),
+    );
+    disable.unwrap();
+    assert!(!service.idle_snapshot().caffeine);
+    assert_eq!(service.idle_snapshot().caffeine_expires_at_ms, None);
+    let before = now();
+    let again = caffeine(&hub, json!({"enabled": true})).await.unwrap();
+    assert_eq!(again["caffeine_duration_seconds"], 3600);
+    let deadline = again["caffeine_expires_at_ms"].as_u64().unwrap();
+    assert!((before + 3_600_000..=now() + 3_600_000).contains(&deadline));
 }
 
 #[tokio::test]
