@@ -10,8 +10,8 @@ import {
   type Monitor,
   type NativeChild,
 } from "@hewel/zgui";
-import type { ZShellClient } from "@z-shell/sdk";
-import { M3Button, M3CardAction, M3InteractiveCard } from "@z-shell/sdk/primitives";
+import { TABLER_ICON_PATHS, type ZShellClient } from "@z-shell/sdk";
+import { M3Button, M3CardAction, M3IconButton, M3InteractiveCard } from "@z-shell/sdk/primitives";
 import {
   createPresence,
   ShellLayerSurface,
@@ -50,6 +50,11 @@ function WorkspaceCard(props: {
   const windows = createMemo(() => ws().windows.filter((win) => win.width > 0 && win.height > 0));
   const percent = (fraction: number) => `${(Math.max(0, Math.min(1, fraction)) * 100).toFixed(2)}%`;
   const active = () => ws().focused || ws().active;
+  const urgent = () => windows().some((win) => win.urgent);
+  const windowCountLabel = () => {
+    const count = `${windows().length} ${windows().length === 1 ? "window" : "windows"}`;
+    return urgent() ? `Urgent · ${count}` : count;
+  };
 
   return (
     <M3InteractiveCard
@@ -61,7 +66,11 @@ function WorkspaceCard(props: {
     >
       <row class={styles.wsHeader}>
         <row class={styles.wsTitleGroup}>
-          <box class={styles.wsIndexBadge} data-active={active() ? "true" : null}>
+          <box
+            class={styles.wsIndexBadge}
+            data-active={active() ? "true" : null}
+            data-urgent={urgent() ? "true" : null}
+          >
             <text data-tabular="true" class={styles.wsIndexText}>
               {ws().index}
             </text>
@@ -74,9 +83,10 @@ function WorkspaceCard(props: {
           data-tabular="true"
           class={styles.wsCount}
           data-active={active() ? "true" : null}
+          data-urgent={urgent() ? "true" : null}
           data-empty={windows().length === 0 ? "true" : null}
         >
-          {`${windows().length} ${windows().length === 1 ? "window" : "windows"}`}
+          {windowCountLabel()}
         </text>
       </row>
 
@@ -87,8 +97,8 @@ function WorkspaceCard(props: {
             <column class={styles.wsEmptyCol}>
               <vector
                 ariaHidden
-                viewBox="0 0 24 24"
-                d={"M12 5l0 14\nM5 12l14 0"}
+                viewBox={TABLER_ICON_PATHS.add.viewBox}
+                d={TABLER_ICON_PATHS.add.d}
                 class={styles.wsEmptyIcon}
               />
               <text class={styles.wsEmptyText}>Empty workspace</text>
@@ -133,28 +143,44 @@ function WorkspaceCard(props: {
                         {name()}
                       </text>
                       <Show when={win().focused || win().urgent}>
-                        <box ariaHidden class={styles.wsWindowDot} />
+                        <box
+                          ariaHidden
+                          class={styles.wsWindowDot}
+                          data-urgent={win().urgent ? "true" : null}
+                        />
                       </Show>
                     </row>
                     <M3CardAction layout="row" class={styles.wsWindowActions}>
                       <For each={[-1, 1] as const} keyed={(direction) => direction}>
                         {(direction) => (
                           <Show when={move(direction())}>
-                            {(target) => (
-                              <Button
-                                class={styles.wsWindowAction}
-                                ariaLabel={`Move ${name()} to workspace ${target().index}`}
-                                onClick={() =>
-                                  props.action({
-                                    kind: "move-window-to-workspace",
-                                    windowId: win().id,
-                                    workspaceIndex: target().index,
-                                  })
-                                }
-                              >
-                                <text>{direction() === -1 ? "Prev" : "Next"}</text>
-                              </Button>
-                            )}
+                            {(target) => {
+                              const arrow = () =>
+                                direction() === -1
+                                  ? TABLER_ICON_PATHS.arrowLeft
+                                  : TABLER_ICON_PATHS.arrowRight;
+                              return (
+                                <Button
+                                  class={styles.wsWindowAction}
+                                  testId={`niri-win-move-${direction() === -1 ? "prev" : "next"}-${win().id}`}
+                                  ariaLabel={`Move ${name()} to workspace ${target().index}`}
+                                  onClick={() =>
+                                    props.action({
+                                      kind: "move-window-to-workspace",
+                                      windowId: win().id,
+                                      workspaceIndex: target().index,
+                                    })
+                                  }
+                                >
+                                  <vector
+                                    ariaHidden
+                                    viewBox={arrow().viewBox}
+                                    d={arrow().d}
+                                    class={styles.wsWindowActionIcon}
+                                  />
+                                </Button>
+                              );
+                            }}
                           </Show>
                         )}
                       </For>
@@ -164,7 +190,12 @@ function WorkspaceCard(props: {
                         ariaLabel={`Close ${name()}`}
                         onClick={() => props.action({ kind: "close-window", id: win().id })}
                       >
-                        <text>Close</text>
+                        <vector
+                          ariaHidden
+                          viewBox={TABLER_ICON_PATHS.close.viewBox}
+                          d={TABLER_ICON_PATHS.close.d}
+                          class={styles.wsWindowActionIcon}
+                        />
                       </Button>
                     </M3CardAction>
                   </M3InteractiveCard>
@@ -217,7 +248,13 @@ function OverviewCard(props: {
     if (!focused) return [];
     const local = layouts.filter((ws) => ws.output === focused.output);
     const index = local.indexOf(focused);
-    return [local[index - 1], local[index + 1]].filter((target) => target !== undefined);
+    const targets: { readonly workspace: WorkspaceViewportLayout; readonly direction: -1 | 1 }[] =
+      [];
+    const prev = local[index - 1];
+    if (prev) targets.push({ workspace: prev, direction: -1 });
+    const next = local[index + 1];
+    if (next) targets.push({ workspace: next, direction: 1 });
+    return targets;
   });
   const [commandError, setCommandError] = createSignal<string>();
 
@@ -273,10 +310,8 @@ function OverviewCard(props: {
           <box ariaHidden class={styles.headerBadge}>
             <vector
               ariaHidden
-              viewBox="0 0 24 24"
-              d={
-                "M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1\nM5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1\nM15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1\nM15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1"
-              }
+              viewBox={TABLER_ICON_PATHS.overview.viewBox}
+              d={TABLER_ICON_PATHS.overview.d}
               class={styles.headerBadgeIcon}
             />
           </box>
@@ -289,53 +324,66 @@ function OverviewCard(props: {
             </text>
           </column>
           <row class={styles.headerActions}>
-            <For each={columnTargets()} keyed={(target) => target.workspaceId}>
-              {(target) => (
-                <M3Button
-                  size="sm"
-                  variant="neutral-tonal"
-                  testId={`niri-column-to-${target().index}`}
-                  ariaLabel={`Move column to workspace ${target().index}`}
-                  onClick={() =>
-                    void invoke("action", {
-                      kind: "move-column-to-workspace",
-                      workspaceIndex: target().index,
-                    })
-                  }
-                >
-                  <text data-tabular="true">{`Column to ${target().index}`}</text>
-                </M3Button>
-              )}
+            <For each={columnTargets()} keyed={(target) => target.workspace.workspaceId}>
+              {(target) => {
+                const arrow = () =>
+                  target().direction === -1
+                    ? TABLER_ICON_PATHS.arrowLeft
+                    : TABLER_ICON_PATHS.arrowRight;
+                return (
+                  <M3Button
+                    size="sm"
+                    variant="neutral-tonal"
+                    testId={`niri-column-to-${target().workspace.index}`}
+                    ariaLabel={`Move column to workspace ${target().workspace.index}`}
+                    onClick={() =>
+                      void invoke("action", {
+                        kind: "move-column-to-workspace",
+                        workspaceIndex: target().workspace.index,
+                      })
+                    }
+                    class={styles.columnMoveBtn}
+                  >
+                    <vector
+                      ariaHidden
+                      viewBox={arrow().viewBox}
+                      d={arrow().d}
+                      class={styles.columnMoveIcon}
+                    />
+                    <text data-tabular="true">{`Column to ${target().workspace.index}`}</text>
+                  </M3Button>
+                );
+              }}
             </For>
-            <Button
+            <M3IconButton
               testId="niri-workspace-refresh"
               ariaLabel="Refresh overview"
+              variant="filled-tonal"
               onClick={() => void invoke("refresh")}
-              class={styles.circleBtn}
+              class={styles.headerIconBtn}
             >
               <vector
                 ariaHidden
-                viewBox="0 0 24 24"
-                d={
-                  "M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4\nM4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"
-                }
-                class={styles.circleBtnIcon}
+                viewBox={TABLER_ICON_PATHS.refresh.viewBox}
+                d={TABLER_ICON_PATHS.refresh.d}
+                class={styles.headerIcon}
               />
-            </Button>
-            <Button
+            </M3IconButton>
+            <M3IconButton
               testId="niri-workspace-close"
               ariaLabel="Close overview"
+              variant="filled-tonal"
               ref={(node) => focus(node)}
               onClick={close}
-              class={styles.circleBtn}
+              class={styles.headerIconBtn}
             >
               <vector
                 ariaHidden
-                viewBox="0 0 24 24"
-                d={"M18 6l-12 12\nM6 6l12 12"}
-                class={styles.circleBtnIcon}
+                viewBox={TABLER_ICON_PATHS.close.viewBox}
+                d={TABLER_ICON_PATHS.close.d}
+                class={styles.headerIcon}
               />
-            </Button>
+            </M3IconButton>
           </row>
         </row>
         <Show when={commandError()} fallback={<box class={styles.hidden} />}>

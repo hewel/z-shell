@@ -1,153 +1,3 @@
-.subcard {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
-}
-
-.subcardInteractive {
-  color: var(--color-on-surface);
-}
-
-.errorCard {
-  background-color: var(--color-error-container);
-  color: var(--color-on-error-container);
-}
-
-.providerHeader {
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 34px;
-}
-
-.providerIconWell {
-  display: flex;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--color-surface-container-highest);
-}
-
-.providerIcon {
-  width: 16px;
-  height: 16px;
-  color: var(--color-primary);
-  --zgui-fill: transparent;
-  --zgui-stroke: var(--color-primary);
-  --zgui-stroke-width: 1.333px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-}
-
-.providerTitleCol {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 1px;
-  align-items: flex-start;
-}
-
-.providerTitle {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.providerSubtitle {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 11px;
-  color: var(--color-on-surface-variant);
-}
-
-.chevronIcon {
-  width: 18px;
-  height: 18px;
-  color: var(--color-on-surface-variant);
-  --zgui-fill: transparent;
-  --zgui-stroke: var(--color-on-surface-variant);
-  --zgui-stroke-width: 1.5px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-  flex-shrink: 0;
-}
-
-.extraEntries {
-  gap: 8px;
-}
-
-.metricCol {
-  gap: 4px;
-}
-
-.metricHeader {
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.metricLabel {
-  font-size: 12px;
-  color: var(--color-on-surface-variant);
-}
-
-.metricValue {
-  font-weight: 600;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--color-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.creditToggle {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-surface-container-highest);
-}
-
-.detailIcon[data-expanded="true"] {
-  transform: rotate(180deg);
-}
-
-.iconValue {
-  align-items: center;
-  gap: 5px;
-}
-
-.detailIcon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  --zgui-fill: transparent;
-  --zgui-stroke: var(--color-on-surface-variant);
-  --zgui-stroke-width: 1.167px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-}
-
-.monoMuted {
-  color: var(--color-on-surface-variant);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
 .panel {
   width: 100%;
   padding: 14px;
@@ -175,10 +25,12 @@
 .panelTitle {
   font-size: 20px;
   font-weight: 600;
+  line-height: 24px;
 }
 
 .panelSubtitle {
   font-size: 11px;
+  line-height: 15px;
   color: var(--color-on-surface-variant);
 }
 
@@ -198,6 +50,277 @@
   --zgui-stroke-linejoin: round;
 }
 
+.errorCard {
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background-color: var(--color-error-container);
+  color: var(--color-on-error-container);
+}
+
+.errorText {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-error-container);
+}
+
+.providerSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-container-high);
+  color: var(--color-on-surface);
+}
+
+.providerHeaderStatic {
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+}
+
+.providerHeaderBtn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 2px 4px;
+  border-radius: var(--radius-md);
+  color: var(--color-on-surface);
+}
+
+.providerIconWell {
+  display: flex;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+.providerIcon {
+  width: 16px;
+  height: 16px;
+  color: var(--color-on-primary-container);
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-primary-container);
+  --zgui-stroke-width: 1.333px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
+}
+
+.providerTitleCol {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 1px;
+  align-items: flex-start;
+}
+
+.providerTitle {
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.providerSubtitle {
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
+}
+
+.chevronIcon {
+  width: 18px;
+  height: 18px;
+  color: var(--color-on-surface-variant);
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-surface-variant);
+  --zgui-stroke-width: 1.5px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.extraEntries {
+  gap: 10px;
+}
+
+.metricCol {
+  gap: 5px;
+}
+
+.metricHeader {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.metricLabel {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-on-surface);
+}
+
+.metricValue {
+  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.metricFooter {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.metricDetail {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
+}
+
+.sectionHairline {
+  width: 100%;
+  height: 1px;
+  background-color: var(--border-hairline);
+}
+
+.creditsSection {
+  gap: 6px;
+}
+
+.creditsHeaderStatic {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+}
+
+.creditsToggleBtn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--color-on-surface);
+}
+
+.creditsLabelRow {
+  align-items: center;
+  gap: 6px;
+  min-width: 0px;
+}
+
+.creditsLabel {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.creditsMetaRow {
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.creditsBadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  background-color: var(--color-surface-container-highest);
+  color: var(--color-on-surface-variant);
+
+  &[data-available="true"] {
+    background-color: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+  }
+}
+
+.creditsBadgeText {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.creditList {
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.creditRow {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.creditTitle {
+  min-width: 0px;
+  flex-grow: 1;
+  flex-basis: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface);
+}
+
+.iconValue {
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.detailIcon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-surface-variant);
+  --zgui-stroke-width: 1.167px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
+}
+
+.monoMuted {
+  color: var(--color-on-surface-variant);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
 .emptyText {
   color: var(--color-on-surface-variant);
 }
@@ -205,7 +328,12 @@
 .divider {
   width: 100%;
   height: 1px;
-  background-color: color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
+  background-color: var(--border-hairline);
+}
+
+.resetsSection {
+  gap: 6px;
+  padding: 2px 2px 0;
 }
 
 .resetsHeader {
@@ -217,14 +345,31 @@
 .resetsTitle {
   font-weight: 600;
   font-size: 13px;
+  line-height: 18px;
 }
 
 .forecastBadge {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
   background-color: var(--color-surface-container-highest);
   color: var(--color-primary);
+}
+
+.forecastBadgeText {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+.resetsStrip {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }

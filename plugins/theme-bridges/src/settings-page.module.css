@@ -1,37 +1,150 @@
-.targetCard {
+.page {
+  gap: 12px;
+  width: 100%;
+  color: var(--color-on-surface);
+  font-family: var(--font-sans);
+}
+
+.headerCard {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-container-high);
+  padding: 14px;
+}
+
+.growCol {
   flex-grow: 1;
   flex-basis: 0px;
   min-width: 0px;
+  gap: 3px;
+}
+
+.cardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.headerSubtitle {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.headerActions {
+  align-items: center;
   gap: 8px;
-  padding: 12px;
-  border-radius: var(--radius-tile);
-  background-color: var(--color-surface-container);
+  flex-shrink: 0;
+}
+
+.reapplyBtn {
+  gap: 4px;
+}
+
+.reapplyBtnIcon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-primary);
+  --zgui-stroke-width: 1.5px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
+}
+
+.errorText {
+  color: var(--color-error);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.targetsStack {
+  width: 100%;
+  gap: 12px;
+}
+
+.targetCard {
+  width: 100%;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface-container-high);
 }
 
 .targetHeader {
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.targetIconWell {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+
+  &[data-tone="tertiary"] {
+    background-color: var(--color-tertiary-container);
+    color: var(--color-on-tertiary-container);
+  }
+}
+
+.targetIcon {
+  width: 18px;
+  height: 18px;
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-primary-container);
+  --zgui-stroke-width: 1.5px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
+
+  &[data-tone="tertiary"] {
+    --zgui-stroke: var(--color-on-tertiary-container);
+  }
+}
+
+.targetInfoCol {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 2px;
+}
+
+.targetTitleRow {
+  align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .targetName {
   font-size: 13px;
   font-weight: 600;
+  line-height: 18px;
 }
 
-.targetControls {
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+.targetDescription {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
 }
 
 .statusBadge {
-  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
   border-radius: var(--radius-pill);
   --zgui-corner-shape: none;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
   background-color: var(--color-surface-container-highest);
   color: var(--color-on-surface-variant);
 
@@ -46,23 +159,53 @@
   }
 }
 
-.targetPath {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-mono);
+.statusBadgeText {
   font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.fieldHeaderRow {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.fieldLabel {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
   color: var(--color-on-surface-variant);
 }
 
-.compositeInput {
-  gap: 4px;
+.savedBadge {
+  display: flex;
   align-items: center;
-  height: 34px;
-  border-radius: var(--radius-sm);
-  padding: 2px 3px 2px 8px;
-  background-color: var(--color-surface-container-high);
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
+  background-color: var(--color-secondary-container);
+  color: var(--color-on-secondary-container);
+  flex-shrink: 0;
+}
+
+.savedBadgeText {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.compositeInput {
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  height: 38px;
+  border-radius: var(--radius-md);
+  padding: 3px 4px 3px 10px;
+  background-color: var(--color-surface-container);
   border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
 
   &[data-focused="true"] {
@@ -70,8 +213,8 @@
   }
 
   & > .saveBtn {
-    height: 26px;
-    min-height: 26px;
+    height: 30px;
+    min-height: 30px;
   }
 }
 
@@ -79,83 +222,33 @@
   flex-grow: 1;
   flex-basis: 0px;
   min-width: 0px;
-  height: 28px;
-  padding: 2px;
+  height: 30px;
+  padding: 4px 2px;
   background-color: transparent;
   color: var(--color-on-surface);
   font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.saveBtn {
-  height: 26px;
-}
-
-.hidden {
-  display: none;
-}
-
-.statusMessage {
-  font-size: 11px;
-  color: var(--color-on-surface-variant);
-}
-
-.page {
-  gap: 12px;
-  width: 100%;
-  color: var(--color-on-surface);
-  font-family: var(--font-sans);
-}
-
-.headerCard {
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
-  padding: 14px;
-}
-
-.growCol {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 2px;
-}
-
-.cardTitle {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.headerSubtitle {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--color-on-surface-variant);
-}
-
-.headerActions {
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.errorText {
-  color: var(--color-error);
   font-size: 12px;
 }
 
-.targetsCard {
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
-  padding: 14px;
-  gap: 10px;
+.saveBtn {
+  height: 30px;
+  flex-shrink: 0;
 }
 
-.targetsRow {
-  gap: 10px;
-  width: 100%;
+.targetPath {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.statusMessage {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+
+  &[data-failed="true"] {
+    color: var(--color-error);
+  }
 }

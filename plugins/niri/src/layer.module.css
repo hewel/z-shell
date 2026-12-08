@@ -14,7 +14,8 @@
   color: var(--color-on-surface);
   border: 1.5px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
 
-  &[data-active="true"] {
+  &[data-active="true"],
+  &[data-selected="true"] {
     border-color: var(--color-primary);
   }
 }
@@ -40,7 +41,8 @@
   height: 20px;
   min-width: 24px;
   padding: 0 8px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
+  --zgui-corner-shape: none;
   flex-shrink: 0;
   background-color: var(--color-surface-container-highest);
   color: var(--color-on-surface-variant);
@@ -48,6 +50,11 @@
   &[data-active="true"] {
     background-color: var(--color-primary);
     color: var(--color-on-primary);
+  }
+
+  &[data-urgent="true"] {
+    background-color: var(--color-error-container);
+    color: var(--color-on-error-container);
   }
 }
 
@@ -87,6 +94,10 @@
 
   &[data-active="true"] {
     color: var(--color-primary);
+  }
+
+  &[data-urgent="true"] {
+    color: var(--color-error);
   }
 }
 
@@ -142,7 +153,8 @@
   background-color: var(--color-surface-container);
   border: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
 
-  &[data-focused="true"] {
+  &[data-focused="true"],
+  &[data-selected="true"] {
     border-color: var(--color-primary);
   }
 }
@@ -177,21 +189,43 @@
   --zgui-corner-shape: none;
   flex-shrink: 0;
   background-color: var(--color-primary);
+
+  &[data-urgent="true"] {
+    background-color: var(--color-error);
+  }
 }
 
 .wsWindowActions {
   margin-top: auto;
   justify-content: flex-end;
-  gap: 2px;
+  align-items: center;
+  gap: 4px;
 }
 
 .wsWindowAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   min-width: 24px;
   min-height: 24px;
-  padding: 0 4px;
-  border-radius: var(--radius-xs);
-  background-color: var(--color-surface-container-high);
+  padding: 0;
+  border-radius: 50%;
+  --zgui-corner-shape: none;
+  background-color: var(--color-surface-container-highest);
   color: var(--color-on-surface);
+  flex-shrink: 0;
+}
+
+.wsWindowActionIcon {
+  width: 13px;
+  height: 13px;
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-surface);
+  --zgui-stroke-width: 1.4px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
 }
 
 .backdrop {
@@ -275,19 +309,29 @@
   flex-shrink: 0;
 }
 
-.circleBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.columnMoveBtn {
+  gap: 4px;
+}
+
+.columnMoveIcon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  --zgui-fill: transparent;
+  --zgui-stroke: var(--color-on-surface);
+  --zgui-stroke-width: 1.4px;
+  --zgui-stroke-linecap: round;
+  --zgui-stroke-linejoin: round;
+}
+
+.headerIconBtn {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-pill);
   --zgui-corner-shape: none;
-  background-color: var(--color-surface-container-high);
-  color: var(--color-on-surface);
 }
 
-.circleBtnIcon {
+.headerIcon {
   width: 18px;
   height: 18px;
   --zgui-fill: transparent;

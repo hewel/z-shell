@@ -1,15 +1,5 @@
 import { describe, expect } from "bun:test";
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildShellApplication, composePlugins } from "@z-shell/composer";
@@ -35,18 +25,6 @@ import {
   treeNode,
 } from "./preview-harness.ts";
 
-function removeTempTree(target: string): void {
-  const stack = [target];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    const stat = lstatSync(current, { throwIfNoEntry: false });
-    if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) continue;
-    chmodSync(current, 0o700);
-    for (const name of readdirSync(current)) stack.push(join(current, name));
-  }
-  rmSync(target, { recursive: true, force: true });
-}
-
 function resolveCliBin(): string {
   const meta = Bun.spawnSync(["cargo", "metadata", "--format-version", "1", "--no-deps"], {
     cwd: repoRoot,
@@ -65,7 +43,7 @@ describe("first-party plugins headless preview", () => {
     "composes ai-usage, niri, and theme-bridges via CLI -> composer and verifies widget, panel, overview layer, and settings pages",
     async () => {
       const cliBin = resolveCliBin();
-      const { workspace, out } = createPreviewWorkspace("z-shell-first-party-plugins-");
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-first-party-plugins-");
       try {
         const [configDir, stateDir] = [join(workspace, "config"), join(workspace, "state")];
         const runCli = (args: string[]) => {
@@ -134,13 +112,17 @@ export default composedPlugins;
             {
               name: "DP-1",
               logical: { x: 0, y: 0, width: 1440, height: 900, scale: 1, transform: "Normal" },
-              modes: [{ width: 1440, height: 900, refreshRate: 60000, isPreferred: true }],
+              modes: [
+                { width: 1440, height: 900, refreshRate: 60000 },
+                { width: 1920, height: 1080, refreshRate: 144000 },
+              ],
               currentMode: 0,
+              customMode: false,
               vrrSupported: false,
               vrrEnabled: false,
             },
           ],
-          keyboardLayouts: { names: ["English (US)"], currentIdx: 0 },
+          keyboardLayouts: { names: ["English (US)"], currentIndex: 0 },
           version: "25.05",
           layouts: [
             {
@@ -168,6 +150,19 @@ export default composedPlugins;
                   height: 500,
                 },
               ],
+            },
+            {
+              workspaceId: 2,
+              index: 2,
+              name: "design",
+              output: "DP-1",
+              active: false,
+              focused: false,
+              x: 0,
+              y: 0,
+              width: 1440,
+              height: 900,
+              windows: [],
             },
           ],
           focusedColumn: 1,
@@ -220,13 +215,18 @@ export default composedPlugins;
               ],
             },
           ],
-          codexResets: null,
+          codexResets: {
+            forecastChancePercent: 84,
+            latest: { kind: "Rolling", announcedAt: "2026-12-07T00:12:00Z", scheduledFor: null },
+            scheduled: { kind: "Weekly", announcedAt: null, scheduledFor: "2026-12-11T06:00:00Z" },
+          },
           updatedAt: Date.UTC(2023, 10, 14, 22, 10, 0),
           lastError: null,
           stale: false,
           offlineBlocked: false,
           backoffMs: 0,
         };
+        const feedUrl = "https://status.example.test/codex.json";
 
         const t = createVirtualTimeline();
         t.boot([monitor], 40);
@@ -243,25 +243,52 @@ export default composedPlugins;
         t.click("bar-dp-1", "plugin-ai-usage-widget");
         t.advance("ai-panel-dismiss", 350);
 
-        // 2. niri overview layer -> focus workspace & window -> Escape closes
+        // 2. niri overview layer -> icon-only move action, focus workspace & window -> Escape closes
         const niriOpenAt = t.after(10);
         t.capture("niri-workspaces-dp-1", "niri-overview", 350);
         const wsActAt = t.after(5);
         t.click("niri-workspaces-dp-1", "niri-ws-1");
         const winActAt = t.after(10);
         t.click("niri-workspaces-dp-1", "niri-win-11");
-        const [escAt, niriCloseAt] = [t.after(15), t.after(25)];
+        const winMoveAt = t.after(15);
+        t.click("niri-workspaces-dp-1", "niri-win-move-next-11");
+        const [escAt, niriCloseAt] = [t.after(20), t.after(30)];
         t.key("niri-workspaces-dp-1", "Escape");
         t.advance("niri-close", 700);
         t.monitors([monitor], "after-niri-close");
 
-        // 3. Settings pages: niri & theme-bridges -> clean shutdown
+        // 3. Settings pages: niri (4 sub-tabs, display pickers, persistent confirmation), ai-usage, theme-bridges -> clean shutdown
         const [niriSetSubAt, niriReadAt] = [t.after(8), t.after(10)];
         t.control(
           ["settings", "z-shell-niri-settings"],
           '{"settingsWindowOpen":true,"settingsWindowTab":"z-shell-niri-settings"}',
         );
         t.capture("settings-window", "niri-settings", 300);
+
+        t.click("settings-window", "niri-tab-displays");
+        t.capture("settings-window", "niri-settings-displays", 150);
+        t.click("settings-window", "niri-mode-picker");
+        t.capture("settings-window", "niri-mode-menu-open", 250);
+        t.click("settings-window", "niri-mode-option-1");
+        t.advance("niri-mode-picked", 200);
+
+        const niriPendingAt = t.after(10);
+        t.advance("niri-pending-arrive", 100);
+        t.click("settings-window", "niri-tab-rules");
+        t.capture("settings-window", "niri-pending-other-tab", 150);
+        const [niriRevertAt, niriClearPendingAt] = [t.after(10), t.after(20)];
+        t.click("settings-window", "niri-output-revert");
+        t.advance("niri-revert-settle", 100);
+
+        const [aiSetSubAt, aiReadAt] = [t.after(10), t.after(15)];
+        t.control(
+          ["settings", "ai-usage-settings"],
+          '{"settingsWindowOpen":true,"settingsWindowTab":"ai-usage-settings"}',
+        );
+        t.capture("settings-window", "ai-settings", 300);
+        const aiPatchAt = t.after(10);
+        t.click("settings-window", "ai-settings-save-url");
+        t.capture("settings-window", "ai-settings-saved", 150);
 
         const [bridgesSubAt, bridgesReadAt] = [t.after(10), t.after(15)];
         t.control(
@@ -309,14 +336,21 @@ export default composedPlugins;
               {
                 topic: "plugin.z-shell.niri.state",
                 topicInstanceId: 25,
-                id: 32,
+                id: 33,
                 atMs: niriSetSubAt,
                 data: niriBase,
               },
               {
+                topic: "plugin.z-shell.ai-usage.quotas",
+                topicInstanceId: 26,
+                id: 35,
+                atMs: aiSetSubAt,
+                data: aiUsageData,
+              },
+              {
                 topic: "plugin.z-shell.theme-bridges.status",
                 topicInstanceId: 27,
-                id: 33,
+                id: 36,
                 atMs: bridgesSubAt,
                 data: {
                   lastThemeRevision: 1,
@@ -336,7 +370,7 @@ export default composedPlugins;
               },
             ],
             publicTopicUnsubscribes: [
-              { topic: "plugin.z-shell.theme-bridges.status", id: 34, atMs: unsubBridgesAt },
+              { topic: "plugin.z-shell.theme-bridges.status", id: 37, atMs: unsubBridgesAt },
             ],
             extraPublicEvents: [{ kind: "close", atMs: socketCloseAt }],
             topicUpdates: [
@@ -352,6 +386,26 @@ export default composedPlugins;
                 topicInstanceId: 25,
                 atMs: niriCloseAt,
                 revision: 3,
+                data: niriBase,
+              },
+              {
+                topic: "plugin.z-shell.niri.state",
+                topicInstanceId: 25,
+                atMs: niriPendingAt,
+                revision: 4,
+                data: {
+                  ...niriBase,
+                  pendingOutputConfirmation: {
+                    output: "DP-1",
+                    expiresAt: Date.now() + 15_000,
+                  },
+                },
+              },
+              {
+                topic: "plugin.z-shell.niri.state",
+                topicInstanceId: 25,
+                atMs: niriClearPendingAt,
+                revision: 5,
                 data: niriBase,
               },
             ],
@@ -370,9 +424,20 @@ export default composedPlugins;
               },
               {
                 id: 31,
+                name: "plugin.z-shell.niri.action",
+                payload: { kind: "move-window-to-workspace", windowId: 11, workspaceIndex: 2 },
+                atMs: winMoveAt,
+              },
+              {
+                id: 32,
                 name: "plugin.z-shell.niri.toggle-overview",
                 payload: { open: false, mode: "custom" },
                 atMs: escAt,
+              },
+              {
+                id: 34,
+                name: "plugin.z-shell.niri.cancel-output",
+                atMs: niriRevertAt,
               },
               {
                 socket: "host",
@@ -380,6 +445,37 @@ export default composedPlugins;
                 payload: { plugin_id: "z-shell/niri" },
                 atMs: niriReadAt,
                 result: { data: { settings: {} } },
+              },
+              {
+                socket: "host",
+                name: "settings.get-plugin",
+                payload: { plugin_id: "z-shell/ai-usage" },
+                atMs: aiReadAt,
+                result: {
+                  data: {
+                    settings: {
+                      refresh_seconds: 45,
+                      timeout_ms: 5000,
+                      codex_resets_url: feedUrl,
+                    },
+                  },
+                },
+              },
+              {
+                socket: "host",
+                name: "settings.patch-plugin",
+                payload: {
+                  plugin_id: "z-shell/ai-usage",
+                  settings: { codex_resets_url: feedUrl },
+                },
+                atMs: aiPatchAt,
+                result: {
+                  message: "plugin settings updated for z-shell/ai-usage",
+                  data: {
+                    plugin_id: "z-shell/ai-usage",
+                    settings: { codex_resets_url: feedUrl },
+                  },
+                },
               },
               {
                 socket: "host",
@@ -392,11 +488,16 @@ export default composedPlugins;
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(staged.dist, fixture, scenario, out), 7, 0);
+        expectCleanPreview(runPreview(staged.dist, fixture, scenario, out), 12, 0);
 
         expectNodes(readCapture(out, "bar-dp-1", "bar-ai-widget").tree, ["plugin-ai-usage-widget"]);
         const aiCol = readCapture(out, "plugin-panel-ai-quota-panel", "ai-panel-collapsed").tree;
-        expectNodes(aiCol, ["plugin-ai-usage-panel"]);
+        expectNodes(aiCol, [
+          "plugin-ai-usage-panel",
+          "quota-windows-toggle-Codex",
+          "reset-credits-toggle-Codex",
+          "ai-usage-codex-resets",
+        ]);
         expect(hasNode(aiCol, "reset-credit-list-Codex")).toBe(false);
         expectNodes(readCapture(out, "plugin-panel-ai-quota-panel", "ai-panel-expanded").tree, [
           "reset-credit-list-Codex",
@@ -408,21 +509,80 @@ export default composedPlugins;
           ),
         ).toBe(false);
 
-        expectNodes(readCapture(out, "niri-workspaces-dp-1", "niri-overview").tree, [
+        const niriOverview = readCapture(out, "niri-workspaces-dp-1", "niri-overview").tree;
+        expectNodes(niriOverview, [
           "niri-ws-1",
+          "niri-ws-2",
           "niri-win-11",
+          "niri-win-move-next-11",
+          "niri-win-close-11",
+          "niri-column-to-2",
+          "niri-workspace-refresh",
+          "niri-workspace-close",
         ]);
+        const moveBtn = treeNode(niriOverview, "niri-win-move-next-11");
+        expect(moveBtn.name).toBe("Move Editor to workspace 2");
+        expect(moveBtn.text ?? "").toBe("");
+        const closeBtn = treeNode(niriOverview, "niri-win-close-11");
+        expect(closeBtn.name).toBe("Close Editor");
+        expect(closeBtn.text ?? "").toBe("");
         expect(previewSurfaces(out, "after-niri-close")).not.toContain("niri-workspaces-dp-1");
 
         const niriSet = readCapture(out, "settings-window", "niri-settings").tree;
-        expectNodes(niriSet, ["plugin-niri-settings"]);
+        expectNodes(niriSet, [
+          "plugin-niri-settings",
+          "niri-tab-rules",
+          "niri-tab-input",
+          "niri-tab-displays",
+          "niri-tab-keybinds",
+          "niri-panel-rules",
+        ]);
         expect(treeNode(niriSet, "niri-connection-status").text).toBe("Connected");
+        expect(hasNode(niriSet, "niri-panel-displays")).toBe(false);
+
+        const niriDisplays = readCapture(out, "settings-window", "niri-settings-displays").tree;
+        expectNodes(niriDisplays, [
+          "niri-panel-displays",
+          "niri-mode-picker",
+          "niri-transform-picker",
+        ]);
+        const niriModeMenu = readCapture(out, "settings-window", "niri-mode-menu-open").tree;
+        expectNodes(niriModeMenu, ["niri-mode-menu", "niri-mode-option-0", "niri-mode-option-1"]);
+
+        const niriPending = readCapture(out, "settings-window", "niri-pending-other-tab").tree;
+        expectNodes(niriPending, [
+          "niri-panel-rules",
+          "niri-output-confirmation",
+          "niri-output-confirm",
+          "niri-output-revert",
+        ]);
+
+        const aiSettings = readCapture(out, "settings-window", "ai-settings").tree;
+        expectNodes(aiSettings, [
+          "plugin-ai-usage-settings",
+          "ai-refresh-custom",
+          "ai-refresh-300",
+          "ai-timeout-5000",
+          "ai-settings-save-url",
+        ]);
+        expect(hasNode(aiSettings, "ai-settings-url-saved")).toBe(false);
+        const aiSettingsSaved = readCapture(out, "settings-window", "ai-settings-saved").tree;
+        expectNodes(aiSettingsSaved, ["ai-settings-url-saved"]);
 
         const bridgeSet = readCapture(out, "settings-window", "bridges-settings").tree;
-        expectNodes(bridgeSet, ["plugin-theme-bridges-settings"]);
+        expectNodes(bridgeSet, [
+          "plugin-theme-bridges-settings",
+          "bridge-card-shojiwm",
+          "bridge-card-zen",
+        ]);
         expect(treeNode(bridgeSet, "bridge-shojiwm-state").text).toBe("applied");
+        expect(treeNode(bridgeSet, "bridge-zen-state").text).toBe("disabled");
+        const shojiBounds = treeNode(bridgeSet, "bridge-card-shojiwm").boundsLogical!;
+        const zenBounds = treeNode(bridgeSet, "bridge-card-zen").boundsLogical!;
+        expect(zenBounds.y).toBeGreaterThan(shojiBounds.y + shojiBounds.height - 1);
+        expect(Math.abs(zenBounds.width - shojiBounds.width)).toBeLessThanOrEqual(2);
       } finally {
-        if (!process.env.PREVIEW_OUT_DIR?.trim()) removeTempTree(workspace);
+        cleanup();
       }
     },
     30_000,

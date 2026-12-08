@@ -5,18 +5,11 @@ import {
   createInterval,
   createMemo,
   createSignal,
-  cx,
   type Accessor,
   type NativeChild,
 } from "@hewel/zgui";
-import type { ZShellClient } from "@z-shell/sdk";
-import {
-  M3CardAction,
-  M3Collapsible,
-  M3IconButton,
-  M3InteractiveCard,
-  M3LinearProgress,
-} from "@z-shell/sdk/primitives";
+import { TABLER_ICON_PATHS, type ZShellClient } from "@z-shell/sdk";
+import { M3Collapsible, M3IconButton, M3LinearProgress } from "@z-shell/sdk/primitives";
 import {
   SPRING_EPSILON,
   createM3Spring,
@@ -27,22 +20,11 @@ import {
 import styles from "./panel.module.css";
 import type { AiUsageSnapshot, QuotaEntry } from "./service.ts";
 
-// Tabler Icons v3.53, 24x24 Outline.
-const AUTO_AWESOME =
-  "M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6";
-const REFRESH_ICON =
-  "M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4\nM4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4";
-const SETTINGS_ICON =
-  "M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065\nM9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0";
-const EXPAND_MORE = "M6 9l6 6l6 -6";
+// Tabler Icons v3.53, 24x24 Outline (paths not in shared SDK icon map).
 const TICKET =
   "M15 5v2M15 11v2M15 17v2M5 5h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-3a2 2 0 0 0 0 -4v-3a2 2 0 0 1 2 -2";
 const HOURGLASS =
   "M6.5 7h11M6.5 17h11M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1";
-const CLOCK = "M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0M12 7v5l3 3";
-const HISTORY = "M12 8v4l2 2M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5";
-const CALENDAR =
-  "M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12M16 3v4M8 3v4M4 11h16M8 15h2v2h-2z";
 
 function IconValue(props: { icon: string; label: string; value: string }): NativeChild {
   return (
@@ -84,133 +66,11 @@ function localTime(value: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function ProviderQuotaCard(props: {
-  readonly provider: string;
-  readonly entries: readonly QuotaEntry[];
-  readonly resetCredits: AiUsageSnapshot["resetCredits"][number] | undefined;
-  readonly now: Accessor<number>;
-  readonly scheme: Accessor<MotionScheme>;
-}): NativeChild {
-  const [expanded, setExpanded] = createSignal(true);
-  const [creditsExpanded, setCreditsExpanded] = createSignal(false);
-  const creditCount = () => props.resetCredits?.credits.length ?? 0;
-  const chevronDeg = createM3Spring(() => (expanded() ? 180 : 0), "fastSpatial", {
-    scheme: () => props.scheme(),
-    epsilon: SPRING_EPSILON.deg,
-  });
-  const primaryEntry = () => props.entries[0];
-  const extraEntries = () => props.entries.slice(1);
-
-  return (
-    <M3InteractiveCard
-      layout="column"
-      ariaLabel={extraEntries().length > 0 ? `Toggle ${props.provider} details` : null}
-      expanded={expanded()}
-      onClick={extraEntries().length > 0 ? () => setExpanded((open) => !open) : undefined}
-      class={cx(styles.subcard, styles.subcardInteractive)}
-    >
-      <row class={styles.providerHeader}>
-        <box ariaHidden class={styles.providerIconWell}>
-          <vector d={AUTO_AWESOME} viewBox="0 0 24 24" class={styles.providerIcon} />
-        </box>
-        <column class={styles.providerTitleCol}>
-          <text class={styles.providerTitle}>{props.provider}</text>
-          <text class={styles.providerSubtitle}>
-            {`${props.entries.length} ${props.entries.length === 1 ? "window" : "windows"}`}
-          </text>
-        </column>
-        <Show when={props.resetCredits}>
-          {(resets) => (
-            <Show
-              when={creditCount() > 1}
-              fallback={
-                <IconValue
-                  icon={TICKET}
-                  label="Available reset credits"
-                  value={String(resets().available)}
-                />
-              }
-            >
-              <M3CardAction>
-                <Button
-                  testId={`reset-credits-toggle-${props.provider}`}
-                  ariaLabel={`${props.provider} reset credits: ${resets().available} available`}
-                  expanded={creditsExpanded()}
-                  onClick={() => setCreditsExpanded((open) => !open)}
-                  class={styles.creditToggle}
-                >
-                  <vector ariaHidden d={TICKET} viewBox="0 0 24 24" class={styles.detailIcon} />
-                  <text data-tabular="true" class={styles.monoMuted}>
-                    {resets().available}
-                  </text>
-                  <vector
-                    ariaHidden
-                    d={EXPAND_MORE}
-                    viewBox="0 0 24 24"
-                    class={styles.detailIcon}
-                    data-expanded={creditsExpanded() ? "true" : null}
-                  />
-                </Button>
-              </M3CardAction>
-            </Show>
-          )}
-        </Show>
-        <Show when={extraEntries().length > 0}>
-          <vector
-            ariaHidden
-            d={EXPAND_MORE}
-            viewBox="0 0 24 24"
-            class={styles.chevronIcon}
-            style={{
-              transform: `rotate(${chevronDeg().toFixed(1)}deg)`,
-            }}
-          />
-        </Show>
-      </row>
-
-      <Show when={primaryEntry()}>{(entry) => <MetricBar quota={entry()} />}</Show>
-
-      <M3Collapsible
-        open={expanded() && extraEntries().length > 0}
-        estimatedHeight={Math.max(54, extraEntries().length * 76)}
-      >
-        <column class={styles.extraEntries}>
-          <For each={extraEntries()} keyed={(item) => `${item.provider}:${item.label}`}>
-            {(entry) => <MetricBar quota={entry()} />}
-          </For>
-        </column>
-      </M3Collapsible>
-      <Show when={creditCount() === 1 || (creditCount() > 1 && creditsExpanded())}>
-        <column testId={`reset-credit-list-${props.provider}`} class={styles.metricCol}>
-          <For each={props.resetCredits?.credits}>
-            {(credit) => (
-              <row class={styles.metricHeader}>
-                <text class={styles.metricLabel}>{credit.title}</text>
-                <Show
-                  when={credit.expiresAt}
-                  fallback={
-                    <IconValue icon={HOURGLASS} label="Time until expiry" value="Unknown" />
-                  }
-                >
-                  {(expiry) => (
-                    <IconValue
-                      icon={HOURGLASS}
-                      label="Time until expiry"
-                      value={expiryRemaining(expiry(), props.now())}
-                    />
-                  )}
-                </Show>
-              </row>
-            )}
-          </For>
-        </column>
-      </Show>
-    </M3InteractiveCard>
-  );
-}
-
 function MetricBar(props: { readonly quota: QuotaEntry }): NativeChild {
   const remaining = () => props.quota.remainingPercent;
+  const hasDetail = () => Boolean(props.quota.detail);
+  const hasResetsAt = () => Boolean(props.quota.resetsAt);
+
   return (
     <column class={styles.metricCol}>
       <row class={styles.metricHeader}>
@@ -220,27 +80,212 @@ function MetricBar(props: { readonly quota: QuotaEntry }): NativeChild {
         </text>
       </row>
       <M3LinearProgress value={remaining() ?? 0} ariaLabel={`${props.quota.label} remaining`} />
-      <Show when={props.quota.detail}>
-        {(detail) => (
-          <Show
-            when={detail().startsWith("Resets in ")}
-            fallback={<text class={styles.metricLabel}>{detail()}</text>}
-          >
-            <IconValue
-              icon={REFRESH_ICON}
-              label="Resets in"
-              value={detail().slice("Resets in ".length)}
-            />
-          </Show>
-        )}
-      </Show>
+      <row class={styles.metricFooter}>
+        <Show
+          when={hasDetail()}
+          fallback={
+            <Show when={!hasResetsAt()}>
+              <text class={styles.monoMuted}>Reset time unavailable</text>
+            </Show>
+          }
+        >
+          <text class={styles.metricDetail}>{props.quota.detail!}</text>
+        </Show>
+        <Show when={props.quota.resetsAt}>
+          {(time) => (
+            <text
+              ariaLabel={`Reset time: ${localTime(time())}`}
+              data-tabular="true"
+              class={styles.monoMuted}
+            >
+              {localTime(time())}
+            </text>
+          )}
+        </Show>
+      </row>
+    </column>
+  );
+}
+
+function ProviderIdentity(props: {
+  readonly provider: string;
+  readonly windowCount: number;
+}): NativeChild {
+  return (
+    <>
+      <box ariaHidden class={styles.providerIconWell}>
+        <vector
+          d={TABLER_ICON_PATHS.autoAwesome.d}
+          viewBox={TABLER_ICON_PATHS.autoAwesome.viewBox}
+          class={styles.providerIcon}
+        />
+      </box>
+      <column class={styles.providerTitleCol}>
+        <text class={styles.providerTitle}>{props.provider}</text>
+        <text class={styles.providerSubtitle}>
+          {`${props.windowCount} ${props.windowCount === 1 ? "window" : "windows"}`}
+        </text>
+      </column>
+    </>
+  );
+}
+
+function ProviderQuotaSection(props: {
+  readonly provider: string;
+  readonly entries: readonly QuotaEntry[];
+  readonly resetCredits: AiUsageSnapshot["resetCredits"][number] | undefined;
+  readonly now: Accessor<number>;
+  readonly scheme: Accessor<MotionScheme>;
+}): NativeChild {
+  const [windowsExpanded, setWindowsExpanded] = createSignal(true);
+  const [creditsExpanded, setCreditsExpanded] = createSignal(false);
+  const creditCount = () => props.resetCredits?.credits.length ?? 0;
+  const primaryEntry = () => props.entries[0];
+  const extraEntries = () => props.entries.slice(1);
+  const windowsChevronDeg = createM3Spring(() => (windowsExpanded() ? 180 : 0), "fastSpatial", {
+    scheme: () => props.scheme(),
+    epsilon: SPRING_EPSILON.deg,
+  });
+  const creditsChevronDeg = createM3Spring(() => (creditsExpanded() ? 180 : 0), "fastSpatial", {
+    scheme: () => props.scheme(),
+    epsilon: SPRING_EPSILON.deg,
+  });
+
+  return (
+    <column class={styles.providerSection}>
       <Show
-        when={props.quota.resetsAt}
+        when={extraEntries().length > 0}
         fallback={
-          !props.quota.detail && <text class={styles.monoMuted}>Reset time unavailable</text>
+          <row class={styles.providerHeaderStatic}>
+            <ProviderIdentity provider={props.provider} windowCount={props.entries.length} />
+          </row>
         }
       >
-        {(time) => <IconValue icon={CLOCK} label="Reset time" value={localTime(time())} />}
+        <Button
+          testId={`quota-windows-toggle-${props.provider}`}
+          ariaLabel={`Toggle ${props.provider} quota windows`}
+          expanded={windowsExpanded()}
+          onClick={() => setWindowsExpanded((open) => !open)}
+          class={styles.providerHeaderBtn}
+        >
+          <ProviderIdentity provider={props.provider} windowCount={props.entries.length} />
+          <vector
+            ariaHidden
+            d={TABLER_ICON_PATHS.expandMore.d}
+            viewBox={TABLER_ICON_PATHS.expandMore.viewBox}
+            class={styles.chevronIcon}
+            style={{
+              transform: `rotate(${windowsChevronDeg().toFixed(1)}deg)`,
+            }}
+          />
+        </Button>
+      </Show>
+
+      <Show when={primaryEntry()}>{(entry) => <MetricBar quota={entry()} />}</Show>
+
+      <M3Collapsible
+        open={windowsExpanded() && extraEntries().length > 0}
+        estimatedHeight={Math.max(54, extraEntries().length * 64)}
+      >
+        <column class={styles.extraEntries}>
+          <For each={extraEntries()} keyed={(item) => `${item.provider}:${item.label}`}>
+            {(entry) => <MetricBar quota={entry()} />}
+          </For>
+        </column>
+      </M3Collapsible>
+
+      <Show when={props.resetCredits}>
+        {(resets) => (
+          <>
+            <box ariaHidden class={styles.sectionHairline} />
+            <Show
+              when={creditCount() > 0}
+              fallback={
+                <row class={styles.creditsHeaderStatic}>
+                  <row class={styles.creditsLabelRow}>
+                    <vector ariaHidden d={TICKET} viewBox="0 0 24 24" class={styles.detailIcon} />
+                    <text class={styles.creditsLabel}>Reset credits</text>
+                  </row>
+                  <box
+                    class={styles.creditsBadge}
+                    data-available={resets().available > 0 ? "true" : null}
+                  >
+                    <text data-tabular="true" class={styles.creditsBadgeText}>
+                      {`${resets().available} available`}
+                    </text>
+                  </box>
+                </row>
+              }
+            >
+              <column class={styles.creditsSection}>
+                <Button
+                  testId={`reset-credits-toggle-${props.provider}`}
+                  ariaLabel={`${props.provider} reset credits: ${resets().available} available`}
+                  expanded={creditsExpanded()}
+                  onClick={() => setCreditsExpanded((open) => !open)}
+                  class={styles.creditsToggleBtn}
+                >
+                  <row class={styles.creditsLabelRow}>
+                    <vector ariaHidden d={TICKET} viewBox="0 0 24 24" class={styles.detailIcon} />
+                    <text class={styles.creditsLabel}>Reset credits</text>
+                  </row>
+                  <row class={styles.creditsMetaRow}>
+                    <box
+                      class={styles.creditsBadge}
+                      data-available={resets().available > 0 ? "true" : null}
+                    >
+                      <text data-tabular="true" class={styles.creditsBadgeText}>
+                        {`${resets().available} available`}
+                      </text>
+                    </box>
+                    <vector
+                      ariaHidden
+                      d={TABLER_ICON_PATHS.expandMore.d}
+                      viewBox={TABLER_ICON_PATHS.expandMore.viewBox}
+                      class={styles.detailIcon}
+                      style={{
+                        transform: `rotate(${creditsChevronDeg().toFixed(1)}deg)`,
+                      }}
+                    />
+                  </row>
+                </Button>
+
+                <M3Collapsible
+                  open={creditsExpanded()}
+                  estimatedHeight={Math.max(28, creditCount() * 26)}
+                >
+                  <column testId={`reset-credit-list-${props.provider}`} class={styles.creditList}>
+                    <For each={resets().credits}>
+                      {(credit) => (
+                        <row class={styles.creditRow}>
+                          <text class={styles.creditTitle}>{credit.title}</text>
+                          <Show
+                            when={credit.expiresAt}
+                            fallback={
+                              <IconValue
+                                icon={HOURGLASS}
+                                label="Time until expiry"
+                                value="Unknown"
+                              />
+                            }
+                          >
+                            {(expiry) => (
+                              <IconValue
+                                icon={HOURGLASS}
+                                label="Time until expiry"
+                                value={expiryRemaining(expiry(), props.now())}
+                              />
+                            )}
+                          </Show>
+                        </row>
+                      )}
+                    </For>
+                  </column>
+                </M3Collapsible>
+              </column>
+            </Show>
+          </>
+        )}
       </Show>
     </column>
   );
@@ -273,6 +318,10 @@ export default function Panel(props: {
     }
     return [...byProvider.entries()].map(([provider, entries]) => ({ provider, entries }));
   });
+  const subtitle = () =>
+    groups().length > 0
+      ? `Remaining quota · ${groups().length} ${groups().length === 1 ? "provider" : "providers"}`
+      : "Remaining quota";
 
   return (
     <column testId="plugin-ai-usage-panel" class={styles.panel}>
@@ -281,7 +330,7 @@ export default function Panel(props: {
           <text role="heading" class={styles.panelTitle}>
             AI usage
           </text>
-          <text class={styles.panelSubtitle}>Remaining quota</text>
+          <text class={styles.panelSubtitle}>{subtitle()}</text>
         </column>
         <row class={styles.headerActions}>
           <M3IconButton
@@ -295,7 +344,12 @@ export default function Panel(props: {
                 .catch(() => undefined)
             }
           >
-            <vector d={REFRESH_ICON} viewBox="0 0 24 24" class={styles.actionIcon} />
+            <vector
+              ariaHidden
+              d={TABLER_ICON_PATHS.refresh.d}
+              viewBox={TABLER_ICON_PATHS.refresh.viewBox}
+              class={styles.actionIcon}
+            />
           </M3IconButton>
           <Show when={props.onOpenSettings}>
             {(openSettings) => (
@@ -305,20 +359,30 @@ export default function Panel(props: {
                 variant="filled-tonal"
                 onClick={openSettings()}
               >
-                <vector d={SETTINGS_ICON} viewBox="0 0 24 24" class={styles.actionIcon} />
+                <vector
+                  ariaHidden
+                  d={TABLER_ICON_PATHS.settings.d}
+                  viewBox={TABLER_ICON_PATHS.settings.viewBox}
+                  class={styles.actionIcon}
+                />
               </M3IconButton>
             )}
           </Show>
         </row>
       </row>
 
-      <Show when={snapshot()?.offlineBlocked || snapshot()?.lastError != null}>
-        <column role="status" class={cx(styles.subcard, styles.errorCard)}>
+      <Show when={snapshot()?.offlineBlocked || snapshot()?.lastError != null || snapshot()?.stale}>
+        <column role="status" testId="ai-usage-status-banner" class={styles.errorCard}>
           <Show when={snapshot()?.offlineBlocked}>
-            <text>Offline mode blocks Codex Resets updates.</text>
+            <text class={styles.errorText}>Offline mode blocks Codex Resets updates.</text>
           </Show>
           <Show when={snapshot()?.lastError}>
-            {(error) => <text>{`Data may be stale: ${error().message}`}</text>}
+            {(error) => (
+              <text class={styles.errorText}>{`Data may be stale: ${error().message}`}</text>
+            )}
+          </Show>
+          <Show when={snapshot()?.stale && !snapshot()?.lastError}>
+            <text class={styles.errorText}>Quota data may be stale.</text>
           </Show>
         </column>
       </Show>
@@ -329,7 +393,7 @@ export default function Panel(props: {
         fallback={<text class={styles.emptyText}>No quota data available</text>}
       >
         {(group) => (
-          <ProviderQuotaCard
+          <ProviderQuotaSection
             provider={group().provider}
             entries={group().entries}
             resetCredits={snapshot()?.resetCredits?.find(
@@ -345,32 +409,38 @@ export default function Panel(props: {
         {(resets) => (
           <>
             <box ariaHidden class={styles.divider} />
-            <column class={styles.subcard}>
+            <column testId="ai-usage-codex-resets" class={styles.resetsSection}>
               <row class={styles.resetsHeader}>
                 <text role="heading" class={styles.resetsTitle}>
                   Codex resets
                 </text>
-                <text data-tabular="true" class={styles.forecastBadge}>
-                  {`Forecast ${formatPercent(resets().forecastChancePercent)}`}
-                </text>
+                <box class={styles.forecastBadge}>
+                  <text data-tabular="true" class={styles.forecastBadgeText}>
+                    {`Forecast ${formatPercent(resets().forecastChancePercent)}`}
+                  </text>
+                </box>
               </row>
-              <Show when={resets().latest}>
-                {(event) => (
-                  <IconValue
-                    icon={HISTORY}
-                    label="Latest reset"
-                    value={resetDetail(event().kind, event().announcedAt ?? event().scheduledFor)}
-                  />
-                )}
-              </Show>
-              <Show when={resets().scheduled}>
-                {(event) => (
-                  <IconValue
-                    icon={CALENDAR}
-                    label="Scheduled reset"
-                    value={resetDetail(event().kind, event().scheduledFor ?? event().announcedAt)}
-                  />
-                )}
+              <Show when={resets().latest || resets().scheduled}>
+                <row class={styles.resetsStrip}>
+                  <Show when={resets().latest}>
+                    {(event) => (
+                      <IconValue
+                        icon={TABLER_ICON_PATHS.restore.d}
+                        label="Latest reset"
+                        value={`Latest ${resetDetail(event().kind, event().announcedAt ?? event().scheduledFor)}`}
+                      />
+                    )}
+                  </Show>
+                  <Show when={resets().scheduled}>
+                    {(event) => (
+                      <IconValue
+                        icon={TABLER_ICON_PATHS.calendar.d}
+                        label="Scheduled reset"
+                        value={`Scheduled ${resetDetail(event().kind, event().scheduledFor ?? event().announcedAt)}`}
+                      />
+                    )}
+                  </Show>
+                </row>
               </Show>
             </column>
           </>
