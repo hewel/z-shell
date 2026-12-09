@@ -319,9 +319,29 @@ impl Notifications {
             &service,
             "notifications.fetch-blob",
             "Pull a notification attachment on the host channel",
-            |service, call| async move { service.state().blobs.fetch(&call) },
+            |service, call| async move {
+                let state = service.state();
+                if state.lock == ImeLockState::Locked {
+                    return Err(RpcError::new(
+                        ErrorCode::PermissionDenied,
+                        "notifications media is unavailable while the session is locked",
+                    ));
+                }
+                state.blobs.fetch(&call)
+            },
         );
         service
+    }
+
+    pub(crate) fn fetch_blob_bytes(&self, token: &str) -> Result<Arc<[u8]>, RpcError> {
+        let state = self.state();
+        if state.lock == ImeLockState::Locked {
+            return Err(RpcError::new(
+                ErrorCode::PermissionDenied,
+                "notifications media is unavailable while the session is locked",
+            ));
+        }
+        state.blobs.get_png(token)
     }
 
     pub(crate) async fn run(self: &Arc<Self>, connection: &Connection) -> zbus::Result<()> {

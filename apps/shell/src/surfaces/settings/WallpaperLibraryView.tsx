@@ -72,8 +72,8 @@ function LibraryTile(props: {
   readonly registerNode: (node: NativeNode) => void;
   readonly onApply: () => void;
 }): NativeChild {
-  const { hostClient } = useShellStore();
-  const image = useDaemonMedia(hostClient, () => props.item().thumbnail, {
+  const { mediaClient } = useShellStore();
+  const image = useDaemonMedia(mediaClient, () => props.item().thumbnail, {
     fetchCommand: "wallpaper.fetch-blob",
   });
   const label = () => filenameOf(props.item().source_path, props.item().name);

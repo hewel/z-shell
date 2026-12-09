@@ -396,13 +396,33 @@ impl ClipboardService {
         }
     }
 
-    fn blob(&self, token: &str) -> Option<Blob> {
-        self.state
-            .lock()
-            .expect("clipboard state lock poisoned")
-            .history
-            .fetch_blob(token)
-            .cloned()
+    /// Fetches a bounded clipboard image blob by token, denying access while the session is locked.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RpcError`] (`PermissionDenied` while locked, `NotFound` for unknown/revoked tokens,
+    /// or `ResourceExhausted` when the blob exceeds [`MAX_BLOB_RESPONSE_BYTES`]).
+    pub fn fetch_blob_bytes(&self, token: &str) -> Result<Blob, RpcError> {
+        let state = self.state.lock().expect("clipboard state lock poisoned");
+        if state.locked == LockedState::Locked {
+            return Err(RpcError::new(
+                ErrorCode::PermissionDenied,
+                "clipboard media is unavailable while the session is locked",
+            ));
+        }
+        let blob = state.history.fetch_blob(token).cloned().ok_or_else(|| {
+            RpcError::new(
+                ErrorCode::NotFound,
+                "clipboard blob token is unknown or revoked",
+            )
+        })?;
+        if blob.bytes().len() > MAX_BLOB_RESPONSE_BYTES {
+            return Err(RpcError::new(
+                ErrorCode::ResourceExhausted,
+                format!("clipboard blob exceeds {MAX_BLOB_RESPONSE_BYTES}-byte fetch limit"),
+            ));
+        }
+        Ok(blob)
     }
 }
 
@@ -563,18 +583,7 @@ fn fetch_blob(service: &Arc<ClipboardService>, call: CommandCall) -> Result<Valu
         ));
     }
     let params: TokenParams = parse_params(call.params.payload)?;
-    let blob = service.blob(&params.token).ok_or_else(|| {
-        RpcError::new(
-            ErrorCode::NotFound,
-            "clipboard blob token is unknown or revoked",
-        )
-    })?;
-    if blob.bytes().len() > MAX_BLOB_RESPONSE_BYTES {
-        return Err(RpcError::new(
-            ErrorCode::ResourceExhausted,
-            format!("clipboard blob exceeds {MAX_BLOB_RESPONSE_BYTES}-byte fetch limit"),
-        ));
-    }
+    let blob = service.fetch_blob_bytes(&params.token)?;
     let bytes = blob
         .bytes()
         .iter()

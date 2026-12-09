@@ -54,8 +54,8 @@ function WallpaperCardTile(props: {
   active: boolean;
   onClick: () => void;
 }): NativeChild {
-  const { hostClient } = useShellStore();
-  const image = useDaemonMedia(hostClient, () => props.item().thumbnail, {
+  const { mediaClient } = useShellStore();
+  const image = useDaemonMedia(mediaClient, () => props.item().thumbnail, {
     fetchCommand: "wallpaper.fetch-blob",
   });
   return (

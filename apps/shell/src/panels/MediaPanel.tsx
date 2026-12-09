@@ -64,8 +64,8 @@ function formatSourcePreview(player: MediaPlayer): string {
 }
 
 function TrackControls(props: { player: Accessor<MediaPlayer> }) {
-  const { media, hostClient, invokePublic } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => media.data()?.cover, {
+  const { media, mediaClient, invokePublic } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => media.data()?.cover, {
     fetchCommand: "media.fetch-blob",
   });
   const scheme = useMotionScheme();

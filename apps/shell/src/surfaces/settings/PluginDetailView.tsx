@@ -31,8 +31,8 @@ function PreviewBlobImage(props: {
   readonly variant: "icon" | "screenshot";
   readonly testId?: string;
 }): NativeChild {
-  const { hostClient } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.media(), {
+  const { mediaClient } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => props.media(), {
     fetchCommand: "plugins.catalog.fetch-blob",
   });
   return (

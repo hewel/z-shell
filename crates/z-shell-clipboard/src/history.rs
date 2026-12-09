@@ -56,6 +56,12 @@ impl Blob {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+
+    /// Returns a shared zero-copy handle to the encoded image bytes.
+    #[must_use]
+    pub fn bytes_arc(&self) -> Arc<[u8]> {
+        Arc::clone(&self.bytes)
+    }
 }
 
 /// History mutation failure without any plaintext fallback.

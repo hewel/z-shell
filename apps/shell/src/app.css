@@ -197,6 +197,14 @@ control:not(:disabled):not([data-switch-root="true"]):not([data-dock-item="true"
   );
 }
 
+[data-bar-segment="floating"][data-active="true"]:not(:disabled):active {
+  background-color: color-mix(
+    in srgb,
+    var(--color-on-surface) var(--state-pressed),
+    var(--surface-bar-floating-active)
+  );
+}
+
 [data-bar-segment="docked"] {
   background-color: transparent;
   border: 1px solid transparent;
@@ -222,6 +230,14 @@ control:not(:disabled):not([data-switch-root="true"]):not([data-dock-item="true"
   background-color: color-mix(
     in srgb,
     var(--color-on-primary-container) var(--state-hover),
+    var(--color-primary-container)
+  );
+}
+
+[data-bar-segment="docked"][data-active="true"]:not(:disabled):active {
+  background-color: color-mix(
+    in srgb,
+    var(--color-on-primary-container) var(--state-pressed),
     var(--color-primary-container)
   );
 }

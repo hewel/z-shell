@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 import { createEffect, createSignal, flush, renderShell } from "@hewel/zgui";
-import type { HostServiceError, UnixSocketOptions } from "@hewel/zgui-services";
+import type { HostServiceError, ImageHandle, UnixSocketOptions } from "@hewel/zgui-services";
 import type { createRoot as SolidCreateRoot } from "solid-js";
 import {
   METHODS,
+  ZShellClient,
   type FixtureOptions,
   type FixtureResponder,
   type MediaRef,
@@ -14,6 +15,8 @@ import {
 } from "../src/index.ts";
 import {
   ShellLayerSurface,
+  connectZguiMediaClient,
+  createDaemonMediaCache,
   createFrameScheduler,
   createM3Spring,
   createPresence,
@@ -565,6 +568,370 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
         expect(images.registered).toEqual([]);
       },
     );
+
+    test("bounds concurrent blob fetches per client and skips canceled queued mounts", async () => {
+      const images = mockImages();
+      const pendingReplies: Array<() => void> = [];
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const requestedTokens: string[] = [];
+
+      const listeners = new Set<(line: string) => void>();
+      const closeListeners = new Set<() => void>();
+      const transport = {
+        sendLine(line: string) {
+          const frame = JSON.parse(line) as {
+            id: number;
+            method: string;
+            params?: { payload?: { token?: string } };
+          };
+          if (frame.method === METHODS.BUS_HELLO) {
+            queueMicrotask(() => {
+              const reply = JSON.stringify({
+                jsonrpc: "2.0",
+                id: frame.id,
+                result: {
+                  protocol_version: 1,
+                  daemon_version: "0.1.0-test",
+                  daemon_instance_id: "daemon-1",
+                  client_id: 1,
+                  role: "privileged_host",
+                  media_dir: "/tmp",
+                },
+              });
+              for (const listener of listeners) listener(reply);
+            });
+            return;
+          }
+          const token = frame.params?.payload?.token ?? "";
+          requestedTokens.push(token);
+          inFlight++;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          pendingReplies.push(() => {
+            inFlight--;
+            const reply = JSON.stringify({
+              jsonrpc: "2.0",
+              id: frame.id,
+              result: { data: { bytes: [1, 2, 3] } },
+            });
+            for (const listener of listeners) listener(reply);
+          });
+        },
+        onLine(listener: (line: string) => void) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        onClose(listener: () => void) {
+          closeListeners.add(listener);
+          return () => closeListeners.delete(listener);
+        },
+        close() {
+          for (const listener of closeListeners) listener();
+        },
+      };
+      const client = await ZShellClient.connect(transport, "media-queue-test");
+
+      const mounts = Array.from({ length: 8 }, (_, index) =>
+        mount(() =>
+          useDaemonMedia(
+            client,
+            { kind: "blob_handle", token: `tok-${index + 1}`, mime: "image/png", byte_len: 3 },
+            { fetchCommand },
+          ),
+        ),
+      );
+      flush();
+
+      // At most 3 concurrent fetches should be in flight simultaneously.
+      expect(maxInFlight).toBeLessThanOrEqual(3);
+      expect(requestedTokens).toEqual(["tok-1", "tok-2", "tok-3"]);
+
+      // Dispose queued mounts #6..#8 before their turn: they must never hit the wire.
+      for (const m of mounts.slice(5)) m.dispose();
+
+      while (pendingReplies.length > 0) {
+        pendingReplies.shift()!();
+        await settle();
+      }
+
+      expect(maxInFlight).toBeLessThanOrEqual(3);
+      expect(requestedTokens).toEqual(["tok-1", "tok-2", "tok-3", "tok-4", "tok-5"]);
+      expect(mounts.slice(0, 5).map((m) => m.state.src())).toEqual([
+        "zgui-blob://1",
+        "zgui-blob://2",
+        "zgui-blob://3",
+        "zgui-blob://4",
+        "zgui-blob://5",
+      ]);
+
+      for (const m of mounts.slice(0, 5)) m.dispose();
+      expect(images.released).toHaveLength(5);
+      client.close();
+    });
+
+    test("reuses cached blob handles across remounts, evicts LRU idle entries, and releases on clear", async () => {
+      const images = mockImages();
+      let fetchCalls = 0;
+      const { client } = await connectFixture(({ params }) => {
+        fetchCalls++;
+        const token = (params as { payload?: { token?: string } }).payload?.token ?? "";
+        return { result: { data: { bytes: [token.length, 2, 3] } } };
+      });
+      const cache = createDaemonMediaCache({ maxEntries: 2 });
+
+      const first = mount(() =>
+        useDaemonMedia(
+          client,
+          { kind: "blob_handle", token: "a", mime: "image/png", byte_len: 3 },
+          { fetchCommand, cache },
+        ),
+      );
+      flush();
+      await settle();
+      expect(first.state.src()).toBe("zgui-blob://1");
+      expect(fetchCalls).toBe(1);
+
+      // Unmounting keeps the handle warm in the cache.
+      first.dispose();
+      expect(images.released).toEqual([]);
+
+      // Remounting with the same token resolves synchronously from cache with zero bus calls.
+      const reopened = mount(() =>
+        useDaemonMedia(
+          client,
+          { kind: "blob_handle", token: "a", mime: "image/png", byte_len: 3 },
+          { fetchCommand, cache },
+        ),
+      );
+      flush();
+      expect([reopened.state.src(), reopened.state.loading(), fetchCalls]).toEqual([
+        "zgui-blob://1",
+        false,
+        1,
+      ]);
+      reopened.dispose();
+
+      // Load tokens "b" and "c" to push LRU "a" out of the 2-entry cache.
+      const second = mount(() =>
+        useDaemonMedia(
+          client,
+          { kind: "blob_handle", token: "b", mime: "image/png", byte_len: 3 },
+          { fetchCommand, cache },
+        ),
+      );
+      const third = mount(() =>
+        useDaemonMedia(
+          client,
+          { kind: "blob_handle", token: "c", mime: "image/png", byte_len: 3 },
+          { fetchCommand, cache },
+        ),
+      );
+      flush();
+      await settle();
+      expect(images.released).toEqual(["zgui-blob://1"]);
+
+      // retainTokens keeps "b", evicts "c" once unmounted; clear releases everything.
+      second.dispose();
+      third.dispose();
+      cache.retainTokens(new Set(["b"]));
+      expect(images.released).toEqual(["zgui-blob://1", "zgui-blob://3"]);
+      cache.clear();
+      expect(images.released).toEqual(["zgui-blob://1", "zgui-blob://3", "zgui-blob://2"]);
+    });
+  });
+
+  describe("connectZguiMediaClient & binary useDaemonMedia", () => {
+    function mockLengthSocket() {
+      const sent: Record<string, unknown>[] = [];
+      const released: string[] = [];
+      const connections: { path: string; options: UnixSocketOptions }[] = [];
+      let closeCalls = 0;
+      let nextImage = 1;
+      setGlobal("__zguiServices", {
+        connectUnixSocket(path: string, options: UnixSocketOptions) {
+          connections.push({ path, options });
+          return {
+            send(text: string) {
+              sent.push(JSON.parse(text) as Record<string, unknown>);
+            },
+            close() {
+              closeCalls++;
+              options.onClose?.(null);
+            },
+          };
+        },
+        registerImageBytes() {
+          throw new Error("binary media path must not call registerImageBytes");
+        },
+      });
+      const makeHandle = (label?: string): ImageHandle => {
+        const src = label ?? `zgui-blob://media-${nextImage++}`;
+        return { src, release: () => void released.push(src) };
+      };
+      return {
+        connections,
+        sent,
+        released,
+        makeHandle,
+        get closeCalls() {
+          return closeCalls;
+        },
+      };
+    }
+
+    test("authenticates over length framing, pairs out-of-order 0x00/0x01 replies, and integrates with useDaemonMedia", async () => {
+      const sock = mockLengthSocket();
+      const pendingConnect = connectZguiMediaClient("/tmp/media-wayland-1.sock", "ticket-123");
+      const conn = sock.connections[0];
+      expect([conn?.path, conn?.options.framing]).toEqual(["/tmp/media-wayland-1.sock", "length"]);
+      expect(sock.sent).toEqual([{ type: "hello", protocol_version: 1, ticket: "ticket-123" }]);
+
+      conn?.options.onMessage(
+        JSON.stringify({
+          type: "hello_ok",
+          protocol_version: 1,
+          daemon_instance_id: "daemon-m1",
+          max_image_bytes: 2 * 1024 * 1024,
+        }),
+      );
+      const client = await pendingConnect;
+      expect(client.helloInfo).toEqual({
+        protocol_version: 1,
+        daemon_instance_id: "daemon-m1",
+        max_image_bytes: 2 * 1024 * 1024,
+      });
+
+      const cache = createDaemonMediaCache({ maxEntries: 4 });
+      const first = mount(() =>
+        useDaemonMedia(
+          client,
+          { kind: "blob_handle", token: "tok-a", mime: "image/png", byte_len: 10 },
+          { fetchCommand, cache },
+        ),
+      );
+      const second = mount(() =>
+        useDaemonMedia(
+          client,
+          { kind: "blob_handle", token: "tok-b", mime: "image/png", byte_len: 10 },
+          { fetchCommand, cache },
+        ),
+      );
+      flush();
+      expect(sock.sent.slice(1)).toEqual([
+        { type: "fetch", id: 1, domain: "notifications", token: "tok-a" },
+        { type: "fetch", id: 2, domain: "notifications", token: "tok-b" },
+      ]);
+
+      // Complete id=2 before id=1 to prove pairing uses metadata id rather than FIFO order.
+      conn?.options.onMessage(
+        JSON.stringify({ type: "image", id: 2, mime: "image/png", byte_len: 10 }),
+      );
+      conn?.options.onBinaryImage?.(sock.makeHandle("zgui-blob://img-b"));
+      conn?.options.onMessage(
+        JSON.stringify({ type: "image", id: 1, mime: "image/png", byte_len: 10 }),
+      );
+      conn?.options.onBinaryImage?.(sock.makeHandle("zgui-blob://img-a"));
+      await settle();
+
+      expect([first.state.src(), second.state.src()]).toEqual([
+        "zgui-blob://img-a",
+        "zgui-blob://img-b",
+      ]);
+      first.dispose();
+      second.dispose();
+      expect(sock.released).toEqual([]);
+      cache.clear();
+      expect(sock.released).toEqual(["zgui-blob://img-b", "zgui-blob://img-a"]);
+      client.close();
+      expect(sock.closeCalls).toBe(1);
+    });
+
+    test("caps in-flight media requests at 3, skips canceled queued items, and releases late canceled binary handles", async () => {
+      const sock = mockLengthSocket();
+      const pendingConnect = connectZguiMediaClient("/tmp/media.sock", "ticket-cap");
+      const conn = sock.connections[0]!;
+      conn.options.onMessage(
+        JSON.stringify({
+          type: "hello_ok",
+          protocol_version: 1,
+          daemon_instance_id: "daemon-m2",
+          max_image_bytes: 2 * 1024 * 1024,
+        }),
+      );
+      const client = await pendingConnect;
+
+      const requests = Array.from({ length: 5 }, (_, i) =>
+        client.fetchImage("notifications", `tok-${i + 1}`),
+      );
+      for (const req of requests) void req.promise.catch(() => undefined);
+
+      // Only 3 hit the wire initially.
+      expect(sock.sent.slice(1).map((m) => m.token)).toEqual(["tok-1", "tok-2", "tok-3"]);
+
+      // Cancel queued #4 before send (must never hit wire) and in-flight #2 (late 0x01 must release).
+      requests[3]!.cancel();
+      requests[1]!.cancel();
+
+      // Deliver #2 (canceled) -> handle must be released immediately, and #5 is pumped next.
+      conn.options.onMessage(
+        JSON.stringify({ type: "image", id: 2, mime: "image/png", byte_len: 4 }),
+      );
+      conn.options.onBinaryImage?.(sock.makeHandle("zgui-blob://canceled-2"));
+      expect(sock.released).toEqual(["zgui-blob://canceled-2"]);
+      expect(sock.sent.slice(1).map((m) => m.token)).toEqual(["tok-1", "tok-2", "tok-3", "tok-5"]);
+
+      // Deliver per-request permission_denied for #3 without closing the socket.
+      conn.options.onMessage(
+        JSON.stringify({
+          type: "error",
+          id: 3,
+          code: "permission_denied",
+          message: "locked",
+        }),
+      );
+      await expect(requests[2]!.promise).rejects.toMatchObject({ code: "permission_denied" });
+      expect(sock.closeCalls).toBe(0);
+
+      // Deliver #1 and #5 cleanly.
+      conn.options.onMessage(
+        JSON.stringify({ type: "image", id: 1, mime: "image/png", byte_len: 4 }),
+      );
+      conn.options.onBinaryImage?.(sock.makeHandle("zgui-blob://ok-1"));
+      conn.options.onMessage(
+        JSON.stringify({ type: "image", id: 5, mime: "image/png", byte_len: 4 }),
+      );
+      conn.options.onBinaryImage?.(sock.makeHandle("zgui-blob://ok-5"));
+      expect((await requests[0]!.promise).src).toBe("zgui-blob://ok-1");
+      expect((await requests[4]!.promise).src).toBe("zgui-blob://ok-5");
+      client.close();
+    });
+
+    test("tears down and releases handle on binary framing desync", async () => {
+      const sock = mockLengthSocket();
+      const errors: unknown[] = [];
+      let closedCount = 0;
+      const pendingConnect = connectZguiMediaClient("/tmp/media.sock", "ticket-desync", {
+        onError: (err) => errors.push(err),
+      });
+      const conn = sock.connections[0]!;
+      conn.options.onMessage(
+        JSON.stringify({
+          type: "hello_ok",
+          protocol_version: 1,
+          daemon_instance_id: "daemon-m3",
+          max_image_bytes: 2 * 1024 * 1024,
+        }),
+      );
+      const client = await pendingConnect;
+      client.onClose(() => closedCount++);
+
+      const req = client.fetchImage("tray", "t1");
+      // Unexpected 0x01 without a preceding 0x00 image header must release and close.
+      conn.options.onBinaryImage?.(sock.makeHandle("zgui-blob://stray"));
+      await expect(req.promise).rejects.toThrow(/desync/i);
+      expect(sock.released).toEqual(["zgui-blob://stray"]);
+      expect([sock.closeCalls, closedCount, errors.length]).toEqual([1, 1, 1]);
+    });
   });
 
   describe("motion runtime (createM3Spring, createPresence & createFrameScheduler)", () => {

@@ -1252,7 +1252,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           t.after(45),
         ];
         t.capture("panel-calendar", "cal-notif-media-12b", 450);
-        const [toast12bAt, tb1, tb2] = [t.after(20), t.after(30), t.after(35)];
+        const toast12bAt = t.after(20);
         t.capture("notification-toasts", "toast-notif-media-12b", 450);
         const clear12bAt = t.after(10);
         t.advance("clear-12b", 120);
@@ -1504,8 +1504,6 @@ describe("apps/shell design geometry & pixel lint", () => {
               blobCmd("notifications.fetch-blob", "notif-12b-discord-icon", discordIcon, b2),
               blobCmd("notifications.fetch-blob", "notif-12b-niri-shot", niriShot, b3),
               blobCmd("notifications.fetch-blob", "notif-12b-ghostty-icon", ghosttyIcon, b4),
-              blobCmd("notifications.fetch-blob", "notif-12b-discord-avatar", discordAvatar, tb1),
-              blobCmd("notifications.fetch-blob", "notif-12b-discord-icon", discordIcon, tb2),
             ],
           },
           t.steps,

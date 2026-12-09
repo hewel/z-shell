@@ -263,6 +263,45 @@ impl PluginService {
         }
     }
 
+    /// Fetches bounded PNG bytes for a catalog preview token without JSON array encoding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RpcError`] when the token is unknown/expired, offline policy blocks fetching,
+    /// or image verification fails.
+    pub(crate) async fn fetch_catalog_blob_bytes(&self, token: &str) -> Result<Vec<u8>, RpcError> {
+        let asset_ref = self
+            .state
+            .lock()
+            .expect("plugin store state lock poisoned")
+            .preview_blobs
+            .get(token)
+            .cloned()
+            .ok_or_else(|| {
+                RpcError::new(
+                    ErrorCode::NotFound,
+                    "catalog preview token is unknown or expired",
+                )
+            })?;
+
+        let paths = self.paths.clone();
+        let policy = self.offline_policy();
+        let cancel = Arc::clone(&self.cancel);
+        tokio::task::spawn_blocking(move || {
+            catalog_media::load_or_fetch_preview_png(
+                &paths,
+                &asset_ref.source,
+                &asset_ref.asset_url,
+                &asset_ref.sha256,
+                policy,
+                Some(&cancel),
+            )
+            .map_err(media_rpc_error)
+        })
+        .await
+        .map_err(|_| internal_rpc("preview fetch did not complete"))?
+    }
+
     fn offline_policy(&self) -> OfflinePolicy {
         if self
             .state
@@ -746,36 +785,7 @@ impl PluginService {
                     token: String,
                 }
                 let params: Params = parse_payload(&call)?;
-                let asset_ref = svc
-                    .state
-                    .lock()
-                    .expect("plugin store state lock poisoned")
-                    .preview_blobs
-                    .get(&params.token)
-                    .cloned()
-                    .ok_or_else(|| {
-                        RpcError::new(
-                            ErrorCode::NotFound,
-                            "catalog preview token is unknown or expired",
-                        )
-                    })?;
-
-                let paths = svc.paths.clone();
-                let policy = svc.offline_policy();
-                let cancel = Arc::clone(&svc.cancel);
-                let png = tokio::task::spawn_blocking(move || {
-                    catalog_media::load_or_fetch_preview_png(
-                        &paths,
-                        &asset_ref.source,
-                        &asset_ref.asset_url,
-                        &asset_ref.sha256,
-                        policy,
-                        Some(&cancel),
-                    )
-                    .map_err(media_rpc_error)
-                })
-                .await
-                .map_err(|_| internal_rpc("preview fetch did not complete"))??;
+                let png = svc.fetch_catalog_blob_bytes(&params.token).await?;
 
                 Ok(ok_data(json!({
                     "mime": "image/png",

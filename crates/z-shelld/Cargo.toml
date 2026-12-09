@@ -18,6 +18,7 @@ z-shell-theme = { workspace = true }
 z-shell-wallpaper = { workspace = true }
 z-shell-wayland = { workspace = true }
 anyhow = { workspace = true }
+getrandom = { workspace = true }
 kdl = { workspace = true }
 rustix = { workspace = true, features = ["process"] }
 serde = { workspace = true }

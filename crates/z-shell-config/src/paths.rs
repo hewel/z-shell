@@ -56,6 +56,7 @@ pub struct ShellPaths {
     display: String,
     socket_path: PathBuf,
     host_socket_path: PathBuf,
+    media_socket_path: PathBuf,
     daemon_lock_path: PathBuf,
 }
 
@@ -81,6 +82,7 @@ impl ShellPaths {
         let runtime_dir = runtime_base.join(APP_DIR_NAME);
         let socket_path = runtime_dir.join(format!("bus-{display}.sock"));
         let host_socket_path = runtime_dir.join(format!("host-{display}.sock"));
+        let media_socket_path = runtime_dir.join(format!("media-{display}.sock"));
         let daemon_lock_path = runtime_dir.join(format!("daemon-{display}.lock"));
 
         Ok(Self {
@@ -91,6 +93,7 @@ impl ShellPaths {
             display,
             socket_path,
             host_socket_path,
+            media_socket_path,
             daemon_lock_path,
         })
     }
@@ -129,6 +132,10 @@ impl ShellPaths {
             .parent()
             .unwrap_or(&runtime_dir)
             .join("host.sock");
+        let media_socket_path = socket_path
+            .parent()
+            .unwrap_or(&runtime_dir)
+            .join("media.sock");
         let daemon_lock_path = socket_path
             .parent()
             .unwrap_or(&runtime_dir)
@@ -142,6 +149,7 @@ impl ShellPaths {
             display: "default".to_owned(),
             socket_path,
             host_socket_path,
+            media_socket_path,
             daemon_lock_path,
         }
     }
@@ -173,6 +181,13 @@ impl ShellPaths {
     #[must_use]
     pub fn with_host_socket_path(mut self, host_socket_path: PathBuf) -> Self {
         self.host_socket_path = host_socket_path;
+        self
+    }
+
+    /// Returns a copy with an overridden binary media transfer socket path.
+    #[must_use]
+    pub fn with_media_socket_path(mut self, media_socket_path: PathBuf) -> Self {
+        self.media_socket_path = media_socket_path;
         self
     }
 
@@ -316,6 +331,12 @@ impl ShellPaths {
         &self.host_socket_path
     }
 
+    /// Returns the dedicated length-framed binary media Unix domain socket path.
+    #[must_use]
+    pub fn media_socket_path(&self) -> &Path {
+        &self.media_socket_path
+    }
+
     /// Returns the single-instance `flock` lockfile path for this daemon display.
     #[must_use]
     pub fn daemon_lock_path(&self) -> &Path {
@@ -335,7 +356,11 @@ impl ShellPaths {
         }
         ensure_private_dir(&self.runtime_dir, uid)?;
         ensure_private_dir(&self.media_dir(), uid)?;
-        for sock in [&self.socket_path, &self.host_socket_path] {
+        for sock in [
+            &self.socket_path,
+            &self.host_socket_path,
+            &self.media_socket_path,
+        ] {
             if let Some(parent) = sock.parent()
                 && parent != self.runtime_dir
             {

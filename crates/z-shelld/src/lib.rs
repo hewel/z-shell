@@ -2,6 +2,7 @@
 
 mod display_power;
 mod kdl;
+mod media;
 mod plugins;
 
 use anyhow::{Context, Result};
@@ -334,6 +335,7 @@ impl DaemonOptions {
 pub struct DaemonApp {
     hub: BusHub,
     server: BusServer,
+    media_server: media::MediaServer,
     wallpaper_theme: WallpaperThemeBridge,
     _wayland: Option<Arc<WaylandHandle>>,
     display_power: Arc<DisplayPower>,
@@ -589,6 +591,19 @@ impl DaemonApp {
         let polkit = Arc::new(PolkitService::new(&settings.polkit));
         polkit.install_on_bus(&hub);
 
+        let media_registry = Arc::new(media::MediaSessionRegistry::new(hub.daemon_instance_id()));
+        let media_server = media::MediaServer::bind(
+            paths.media_socket_path().to_path_buf(),
+            Arc::clone(&media_registry),
+            media::MediaBlobSources {
+                desktop: desktop.as_ref().map(Arc::downgrade),
+                clipboard: Arc::downgrade(&clipboard),
+                plugins: Arc::downgrade(&plugins_service),
+            },
+            shutdown.subscribe(),
+        )
+        .context("binding z-shelld binary media Unix socket")?;
+
         let sleep_inhibitor = Arc::new(LazyLogindSleepInhibitor::new(logind_bus));
         let authenticator = Arc::new(PamHelperAuthenticator::resolve(pam_helper_path.as_deref()));
         let session = Arc::new(
@@ -608,7 +623,20 @@ impl DaemonApp {
                 desktop.as_ref().map(Arc::downgrade),
                 Arc::downgrade(&polkit),
                 Arc::downgrade(&wallpaper),
+                Arc::downgrade(&media_registry),
             ))
+            .with_media_ticket_issuer({
+                let media_registry = Arc::clone(&media_registry);
+                move |client_id, ui_session_generation| {
+                    media_registry.issue_ticket(client_id, ui_session_generation)
+                }
+            })
+            .with_host_disconnect_hook({
+                let media_registry = Arc::clone(&media_registry);
+                move |client_id| {
+                    media_registry.revoke_for_host(client_id);
+                }
+            })
             .with_sleep_guard({
                 let wallpaper = Arc::downgrade(&wallpaper);
                 move |state| {
@@ -659,12 +687,14 @@ impl DaemonApp {
         info!(
             public_socket = %paths.socket_path().display(),
             host_socket = %paths.host_socket_path().display(),
+            media_socket = %paths.media_socket_path().display(),
             daemon_instance_id = hub.daemon_instance_id(),
             "z-shelld bootstrapped"
         );
         Ok(Self {
             hub,
             server,
+            media_server,
             wallpaper_theme,
             _wayland: wayland,
             display_power,
@@ -701,12 +731,20 @@ impl DaemonApp {
     pub async fn run(mut self) -> Result<()> {
         self.wallpaper_theme.start();
         self.kdl.start(&self.hub);
+        let media_shutdown = self.server.shutdown_handle();
+        let media_task = tokio::spawn(self.media_server.serve());
         let result = tokio::select! {
             result = self.server.serve() => result.context("serving z-shelld bus"),
             () = self.display_power.monitor(self.plugins.subscribe_registry_updates()) => {
                 unreachable!("display power monitor owns its hub and daemon owns plugin service")
             }
         };
+        media_shutdown.shutdown();
+        match media_task.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "media socket server exited with error"),
+            Err(error) => tracing::warn!(%error, "media socket server task failed on shutdown"),
+        }
         self.plugins.shutdown();
         self.session.shutdown();
         drop(self.wallpaper);
@@ -1795,23 +1833,29 @@ impl CrossDomainBridge {
         desktop: Option<Weak<DesktopSlot>>,
         polkit: Weak<PolkitService>,
         wallpaper: Weak<WallpaperService>,
+        media_registry: Weak<media::MediaSessionRegistry>,
     ) -> impl Fn(LockPhaseName) {
         // Apply privacy changes before publishing the lock transition, not through a subscriber.
         move |phase| {
-            let (ime, clip, polkit_lock, wallpaper_lock) = match phase {
+            let (ime, clip, polkit_lock, wallpaper_lock, media_locked) = match phase {
                 LockPhaseName::Unlocked | LockPhaseName::FallbackSpawned => (
                     ImeLockState::Unlocked,
                     LockedState::Unlocked,
                     PolkitLockState::Unlocked,
                     WallpaperLockState::Unlocked,
+                    false,
                 ),
                 LockPhaseName::Locked | LockPhaseName::Unlocking | LockPhaseName::Engaging => (
                     ImeLockState::Locked,
                     LockedState::Locked,
                     PolkitLockState::Locked,
                     WallpaperLockState::Locked,
+                    true,
                 ),
             };
+            if let Some(media_registry) = media_registry.upgrade() {
+                media_registry.set_locked(media_locked);
+            }
             if let Some(polkit) = polkit.upgrade() {
                 polkit.set_locked(polkit_lock);
             }

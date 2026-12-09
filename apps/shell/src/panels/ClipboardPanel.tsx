@@ -47,9 +47,9 @@ function ClipboardRow(props: {
   selected: boolean;
   onRowRef?: (node: NativeNode) => void;
 }) {
-  const { hostClient, invokePublic, closePanels } = useShellStore();
+  const { mediaClient, invokePublic, closePanels } = useShellStore();
   const { src } = useDaemonMedia(
-    hostClient,
+    mediaClient,
     () => (props.entry().kind === "image" ? props.entry().media : undefined),
     { fetchCommand: "clipboard.fetch-blob" },
   );

@@ -1,6 +1,6 @@
 //! Dual-socket Unix domain socket server with flock single-instance ownership and bounded drain.
 
-use crate::hub::{BusHub, ClientOutbound, invalid_request_frame};
+use crate::hub::{BusHub, CONTROL_BACKPRESSURE_TIMEOUT, ClientOutbound, invalid_request_frame};
 use rustix::fs::{FlockOperation, flock};
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -51,6 +51,12 @@ impl ShutdownHandle {
     /// Signals the bus server to stop accepting new connections and drain active replies.
     pub fn shutdown(&self) {
         let _ = self.tx.send(true);
+    }
+
+    /// Subscribes a receiver that resolves to `true` when daemon shutdown is signaled.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<bool> {
+        self.tx.subscribe()
     }
 }
 
@@ -238,7 +244,14 @@ fn acquire_single_instance_lock(lock_path: &Path) -> Result<File, BusError> {
     }
 }
 
-fn bind_private_socket(socket_path: &Path) -> Result<UnixListener, BusError> {
+/// Binds a `0600` Unix domain socket listener, replacing any stale socket at `socket_path`
+/// while refusing to unlink non-socket paths.
+///
+/// # Errors
+///
+/// Returns [`BusError::RefusingToRemoveNonSocket`] if `socket_path` exists and is not a socket,
+/// or [`BusError::Io`] on directory creation, unlink, bind, or permission errors.
+pub fn bind_private_socket(socket_path: &Path) -> Result<UnixListener, BusError> {
     if let Some(parent) = socket_path.parent() {
         fs::create_dir_all(parent).map_err(|source| BusError::Io {
             path: parent.to_path_buf(),
@@ -280,7 +293,12 @@ fn bind_private_socket(socket_path: &Path) -> Result<UnixListener, BusError> {
     Ok(listener)
 }
 
-fn current_process_uid() -> Result<u32, BusError> {
+/// Returns the current process's effective UID from `/proc/self` for `SO_PEERCRED` verification.
+///
+/// # Errors
+///
+/// Returns [`BusError::Io`] if `/proc/self` metadata cannot be read.
+pub fn current_process_uid() -> Result<u32, BusError> {
     fs::metadata("/proc/self")
         .map(|meta| meta.uid())
         .map_err(|source| BusError::Io {
@@ -299,9 +317,11 @@ async fn serve_connection(
     let (read_half, mut write_half) = stream.into_split();
     debug!(client_id, "bus client connected");
 
+    let hub_writer = hub.clone();
     let writer = tokio::spawn(async move {
         while let Some(line) = outbound.next_line().await {
             if write_half.write_all(line.as_bytes()).await.is_err() {
+                hub_writer.close_client_outbound(client_id);
                 break;
             }
         }
@@ -359,7 +379,13 @@ async fn serve_connection(
                                             ),
                                             Err(err) => ServerMessage::err(req_id, err),
                                         };
-                                        hub_task.enqueue_control(client_id, &resp);
+                                        hub_task
+                                            .enqueue_control_async(
+                                                client_id,
+                                                &resp,
+                                                CONTROL_BACKPRESSURE_TIMEOUT,
+                                            )
+                                            .await;
                                     });
                                 }
                             }

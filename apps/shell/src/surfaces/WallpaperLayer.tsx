@@ -35,7 +35,7 @@ function WallpaperContent(props: {
   readonly monitor: Accessor<Monitor>;
   readonly active: Accessor<ActiveWallpaper | null>;
 }): NativeChild {
-  const { theme, backdropBlurEnabled, hostClient } = useShellStore();
+  const { theme, backdropBlurEnabled, mediaClient } = useShellStore();
   useShellTheme(theme.data, backdropBlurEnabled);
   const scheme = useMotionScheme();
 
@@ -65,7 +65,7 @@ function WallpaperContent(props: {
     <For each={frames()}>
       {(request) => {
         const { wallpaper } = request;
-        const media = useDaemonMedia(hostClient, wallpaper.media, {
+        const media = useDaemonMedia(mediaClient, wallpaper.media, {
           fetchCommand: "wallpaper.fetch-blob",
         });
         const isCurrent = () => currentSrc()?.request === request;

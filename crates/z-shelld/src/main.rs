@@ -44,6 +44,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<ShellPaths> {
     let mut runtime_dir: Option<PathBuf> = None;
     let mut socket_path: Option<PathBuf> = None;
     let mut host_socket_path: Option<PathBuf> = None;
+    let mut media_socket_path: Option<PathBuf> = None;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -52,9 +53,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<ShellPaths> {
             "--runtime-dir" => runtime_dir = Some(next_path(&mut args, "--runtime-dir")?),
             "--socket" => socket_path = Some(next_path(&mut args, "--socket")?),
             "--host-socket" => host_socket_path = Some(next_path(&mut args, "--host-socket")?),
+            "--media-socket" => media_socket_path = Some(next_path(&mut args, "--media-socket")?),
             "--help" | "-h" => {
                 println!(
-                    "Usage: z-shelld [--socket PATH] [--host-socket PATH] [--config-dir PATH] [--state-dir PATH] [--runtime-dir PATH]"
+                    "Usage: z-shelld [--socket PATH] [--host-socket PATH] [--media-socket PATH] [--config-dir PATH] [--state-dir PATH] [--runtime-dir PATH]"
                 );
                 std::process::exit(0);
             }
@@ -69,6 +71,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<ShellPaths> {
         let mut paths = ShellPaths::from_roots(cfg.clone(), st.clone(), rt.clone(), sock);
         if let Some(host_sock) = host_socket_path {
             paths = paths.with_host_socket_path(host_sock);
+        }
+        if let Some(media_sock) = media_socket_path {
+            paths = paths.with_media_socket_path(media_sock);
         }
         return Ok(paths);
     }
@@ -92,6 +97,11 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<ShellPaths> {
         paths = paths.with_host_socket_path(host_sock);
     } else if paths.runtime_dir() == base.runtime_dir() {
         paths = paths.with_host_socket_path(base.host_socket_path().to_path_buf());
+    }
+    if let Some(media_sock) = media_socket_path {
+        paths = paths.with_media_socket_path(media_sock);
+    } else if paths.runtime_dir() == base.runtime_dir() {
+        paths = paths.with_media_socket_path(base.media_socket_path().to_path_buf());
     }
     Ok(paths)
 }

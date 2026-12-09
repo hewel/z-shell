@@ -40,8 +40,8 @@ const hiddenSlideOffset = dockHeight + dockBottomMargin + 18;
 const tints = ["primary", "secondary", "tertiary"] as const;
 
 function DockApp(props: { entry: Accessor<DockEntry> }) {
-  const { hostClient, invokePublic, invokeHost } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.entry().icon, {
+  const { mediaClient, invokePublic, invokeHost } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => props.entry().icon, {
     fetchCommand: "launcher.fetch-blob",
   });
   const tint = createMemo(() => {

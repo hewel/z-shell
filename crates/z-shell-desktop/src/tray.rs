@@ -337,6 +337,10 @@ impl Tray {
         tray
     }
 
+    pub(crate) fn fetch_blob_bytes(&self, token: &str) -> Result<Arc<[u8]>, RpcError> {
+        self.state().blobs.get_png(token)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().expect("tray state lock poisoned")
     }

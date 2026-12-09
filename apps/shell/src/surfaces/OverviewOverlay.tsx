@@ -208,7 +208,7 @@ function OverviewContent(props: {
   readonly opacity: M3Spring;
 }): NativeChild {
   const {
-    hostClient,
+    mediaClient,
     workspaces,
     windows,
     outputs,
@@ -258,7 +258,7 @@ function OverviewContent(props: {
     return pairs;
   });
   const activeWallpaper = () => resolveMonitorWallpaper(wallpaper.data(), monitorName());
-  const { src: wallpaperSrc } = useDaemonMedia(hostClient, () => activeWallpaper()?.media, {
+  const { src: wallpaperSrc } = useDaemonMedia(mediaClient, () => activeWallpaper()?.media, {
     fetchCommand: "wallpaper.fetch-blob",
   });
 

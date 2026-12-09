@@ -121,7 +121,7 @@ function LockScreen(props: {
   readonly avatar: Accessor<string | undefined>;
   readonly controls: LockControls;
 }): NativeChild {
-  const { hostClient, wallpaper, power, ime, media } = useShellStore();
+  const { mediaClient, wallpaper, power, ime, media } = useShellStore();
   const capsLock = useCapsLock();
   const scheme = useMotionScheme();
   const entryFade = createOpacityEnter("slowEffects", scheme);
@@ -139,7 +139,7 @@ function LockScreen(props: {
   const activeWallpaper = createMemo(() =>
     resolveMonitorWallpaper(wallpaper.data(), props.monitor().name),
   );
-  const backdrop = useDaemonMedia(hostClient, () => activeWallpaper()?.media, {
+  const backdrop = useDaemonMedia(mediaClient, () => activeWallpaper()?.media, {
     fetchCommand: "wallpaper.fetch-blob",
   });
   const playing = () => {
@@ -342,8 +342,8 @@ function LockScreen(props: {
 }
 
 function LockSurfaces(props: { readonly controls: LockControls }): NativeChild {
-  const { activeMonitor, monitors, hostClient, user } = useShellStore();
-  const avatar = useDaemonMedia(hostClient, () => user.data()?.avatar, {
+  const { activeMonitor, monitors, mediaClient, user } = useShellStore();
+  const avatar = useDaemonMedia(mediaClient, () => user.data()?.avatar, {
     fetchCommand: "user.fetch-blob",
   });
   // Monitor has no primary flag; focus the active output, falling back to the first output.

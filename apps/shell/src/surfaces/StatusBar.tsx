@@ -339,9 +339,9 @@ function ActiveWindowPill(props: {
   docked: boolean;
   trackBlur: TrackBlurNode;
 }) {
-  const { apps, hostClient } = useShellStore();
+  const { apps, mediaClient } = useShellStore();
   const app = createMemo(() => resolveDesktopApp(apps.data()?.apps, props.window().app_id));
-  const { src } = useDaemonMedia(hostClient, () => app()?.icon, {
+  const { src } = useDaemonMedia(mediaClient, () => app()?.icon, {
     fetchCommand: "launcher.fetch-blob",
   });
   const blurRef = useBlurRef((node) => props.trackBlur(node));
@@ -393,8 +393,8 @@ function TrayButton(props: {
   layout: ResolvedBarLayout;
   openContext: OpenContext;
 }) {
-  const { hostClient, invokePublic, openTrayMenu } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.item.icon, {
+  const { mediaClient, invokePublic, openTrayMenu } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => props.item.icon, {
     fetchCommand: "tray.fetch-blob",
   });
   const anchorFor = (node: NativeNode): NativeWindowRect =>

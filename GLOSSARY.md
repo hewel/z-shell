@@ -17,8 +17,12 @@ The same-UID `0600` Unix socket (`bus-<display>.sock`) used by `z-shell`, observ
 Avoid: host socket, control pipe.
 
 **Host control channel**
-The same-UID `0600` Unix socket (`host-<display>.sock`) reserved for the trusted `zgui-js` native host to send lock acknowledgements, unlock approvals, Polkit replies, Wi-Fi secrets, media blob fetches, and privileged writes.
+The same-UID `0600` Unix socket (`host-<display>.sock`) reserved for the trusted `zgui-js` native host to send lock acknowledgements, unlock approvals, Polkit replies, Wi-Fi secrets, KDL operations, and privileged writes.
 Avoid: admin socket, public bus.
+
+**Media transfer channel**
+The same-UID `0600` length-framed Unix socket (`media-<display>.sock`) authenticated by an ephemeral `media_ticket` from `host.session-register`, delivering `0x00` control frames and `0x01` raw binary image frames directly to `zgui-host` without blocking the host control channel.
+Avoid: image socket, blob bus.
 
 **Bus**
 The bidirectional NDJSON JSON-RPC 2.0 protocol over the public bus channel and the host control channel.

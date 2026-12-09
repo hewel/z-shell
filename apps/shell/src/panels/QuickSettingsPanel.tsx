@@ -511,7 +511,7 @@ function MainPage(props: {
   const backEnter = createEnterProgress("defaultSpatial", { scheme });
   const {
     user,
-    hostClient,
+    mediaClient,
     network,
     bluetooth,
     idle,
@@ -525,7 +525,7 @@ function MainPage(props: {
     requestPowerDialog,
     openSettingsWindow,
   } = useShellStore();
-  const avatar = useDaemonMedia(hostClient, () => user.data()?.avatar, {
+  const avatar = useDaemonMedia(mediaClient, () => user.data()?.avatar, {
     fetchCommand: "user.fetch-blob",
   });
   const name = () => user.data()?.display_name ?? user.data()?.username ?? "User";

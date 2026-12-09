@@ -22,17 +22,19 @@ These boundaries stay fixed across the codebase:
 
 `z-shelld` creates `$XDG_RUNTIME_DIR/z-shell` with mode `0700` and refuses to fall back to `/tmp` or follow symlinks. An exclusive `flock` on `daemon-<display>.lock` guarantees one daemon per `WAYLAND_DISPLAY` so a new process never unlinks an active socket.
 
-`z-shelld` binds two Unix domain sockets with mode `0600` and verifies same-UID peers through `SO_PEERCRED`:
+`z-shelld` binds three Unix domain sockets with mode `0600` and verifies same-UID peers through `SO_PEERCRED`:
 
 1. **Public bus channel (`bus-<display>.sock`):** Assigns the `Public` trust role. Used by `z-shell`, observers, and non-privileged clients.
-2. **Host control channel (`host-<display>.sock`):** Assigns the `PrivilegedHost` trust role. Reserved for `zgui-host` to send lock acknowledgements, PAM unlock approvals, Polkit replies, Wi-Fi passwords, media blob fetches, KDL drop-in operations, and durable writes.
+2. **Host control channel (`host-<display>.sock`):** Assigns the `PrivilegedHost` trust role. Reserved for `zgui-host` to send lock acknowledgements, PAM unlock approvals, Polkit replies, Wi-Fi passwords, KDL drop-in operations, durable writes, and legacy blob fallbacks.
+3. **Media transfer channel (`media-<display>.sock`):** Dedicated length-framed binary channel (`0x00` UTF-8 JSON control, `0x01` raw encoded PNG/JPEG/WebP image frames) for `zgui-host` image fetches. Requires a 128-bit ephemeral `media_ticket` minted by `host.session-register` and bound to `(daemon_instance_id, host_client_id, ui_session_generation)`, revoked automatically on host disconnect or replacement.
 
 The daemon derives the trust role strictly from the connected socket. Caller-supplied `plugin_id` fields record attribution only and never grant privilege.
 
 ```text
 zgui-host (V8: apps/shell + composed plugins)
-	|-- host-<display>.sock (PrivilegedHost, 0600, SO_PEERCRED) --> z-shelld
-	|-- bus-<display>.sock  (Public, 0600, SO_PEERCRED)         --> z-shelld
+	|-- host-<display>.sock  (PrivilegedHost, NDJSON, 0600, SO_PEERCRED)          --> z-shelld
+	|-- media-<display>.sock (Length-framed 0x00/0x01, ticket, 0600, SO_PEERCRED) --> z-shelld
+	|-- bus-<display>.sock   (Public, NDJSON, 0600, SO_PEERCRED)                  --> z-shelld
 z-shelld
 	|-- private stdio pipe --> z-shell-pam-helper (libpam.so.0)
 	|-- Wayland, PipeWire native socket, session D-Bus, system D-Bus, polkit-agent-helper-1
@@ -60,7 +62,7 @@ Each topic commit, revision increment, and per-subscriber enqueue runs inside on
 
 ### Out-of-band media
 
-The bus never base64-encodes images into topic payloads. `z-shelld` publishes a `MediaRef` token pointing either to a restricted runtime cache file under `$XDG_RUNTIME_DIR/z-shell/media/` or to a revocable binary pull handle. `zgui-host` fetches binary handles over the host control channel under byte and dimension budgets and exposes them to UI components as session-scoped `zgui-blob://<id>` handles.
+The bus never base64-encodes images into topic payloads. `z-shelld` publishes a `MediaRef` token pointing either to a restricted runtime cache file under `$XDG_RUNTIME_DIR/z-shell/media/` or to a revocable binary pull handle. `zgui-host` fetches binary handles over the dedicated `media-<display>.sock` length-framed channel (`0x00` JSON metadata followed atomically by a `0x01` encoded image frame) under byte and dimension budgets, turning each frame directly into a session-scoped `zgui-blob://<id>` handle without JSON byte-array serialization or control-plane contention. Sensitive domains (`notifications`, `clipboard`) reject blob fetches on both `media-<display>.sock` and legacy `*.fetch-blob` commands whenever session lock or sleep hold is active. Legacy `*.fetch-blob` RPCs on `host-<display>.sock` remain supported only for compatibility with older daemons that do not advertise `media_ticket`.
 
 ## Core topics and control commands
 

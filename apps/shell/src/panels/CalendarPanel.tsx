@@ -35,17 +35,15 @@ const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const rowStarts = [0, 7, 14, 21, 28, 35] as const;
 
 function NotificationRow(props: { item: Accessor<NotificationItem> }) {
-  const { hostClient, invokePublic } = useShellStore();
+  const { mediaClient, invokePublic, notificationMediaCache } = useShellStore();
   const mediaLayout = createMemo(() => resolveNotificationMediaLayout(props.item()));
-  const leading = useDaemonMedia(hostClient, () => mediaLayout().leadingMedia, {
+  const mediaOptions = {
     fetchCommand: "notifications.fetch-blob",
-  });
-  const badge = useDaemonMedia(hostClient, () => mediaLayout().appBadge, {
-    fetchCommand: "notifications.fetch-blob",
-  });
-  const preview = useDaemonMedia(hostClient, () => mediaLayout().previewBanner, {
-    fetchCommand: "notifications.fetch-blob",
-  });
+    cache: notificationMediaCache,
+  };
+  const leading = useDaemonMedia(mediaClient, () => mediaLayout().leadingMedia, mediaOptions);
+  const badge = useDaemonMedia(mediaClient, () => mediaLayout().appBadge, mediaOptions);
+  const preview = useDaemonMedia(mediaClient, () => mediaLayout().previewBanner, mediaOptions);
   const actions = createMemo(() => splitNotificationActions(props.item().actions));
   const formattedBody = createMemo(() => formatNotificationBody(props.item().body));
 
@@ -60,11 +58,13 @@ function NotificationRow(props: { item: Accessor<NotificationItem> }) {
               class={cx(styles.imageTile, styles.notifFallback)}
               data-kind={mediaLayout().fallbackKind}
             >
-              <ShellIcon
-                name={mediaLayout().fallbackKind === "image" ? "image" : "bell"}
-                size={17}
-                color={mediaLayout().fallbackKind === "image" ? onPrimaryContainer : primary}
-              />
+              <Show when={!mediaLayout().leadingMedia || !leading.loading()}>
+                <ShellIcon
+                  name={mediaLayout().fallbackKind === "image" ? "image" : "bell"}
+                  size={17}
+                  color={mediaLayout().fallbackKind === "image" ? onPrimaryContainer : primary}
+                />
+              </Show>
             </box>
           }
         >
@@ -135,17 +135,19 @@ function NotificationRow(props: { item: Accessor<NotificationItem> }) {
           </Button>
         </M3CardAction>
       </row>
-      <Show when={preview.src()}>
+      <Show when={preview.src() || (mediaLayout().previewBanner !== null && preview.loading())}>
         <box
           testId={`cal-notif-preview-${props.item().id}`}
           class={styles.notifPreviewFrame}
           data-fit={mediaLayout().previewFit}
         >
-          <Image
-            src={preview.src()}
-            class={styles.notifPreviewImg}
-            data-fit={mediaLayout().previewFit}
-          />
+          <Show when={preview.src()}>
+            <Image
+              src={preview.src()}
+              class={styles.notifPreviewImg}
+              data-fit={mediaLayout().previewFit}
+            />
+          </Show>
         </box>
       </Show>
       <Show when={actions().buttonActions.length > 0}>

@@ -53,8 +53,8 @@ function LauncherTile(props: {
   registerNode: (node: NativeNode) => void;
   activate: (item: LauncherItem) => void;
 }): NativeChild {
-  const { hostClient } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.item().icon, {
+  const { mediaClient } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => props.item().icon, {
     fetchCommand: "launcher.fetch-blob",
   });
   const letter = () => props.item().title.trim().codePointAt(0);

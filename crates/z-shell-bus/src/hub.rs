@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, oneshot};
+use tracing::warn;
 use z_shell_protocol::{
     BusHelloParams, BusHelloResult, ClientMessage, ClientRole, CommandDispatchNotification,
     CommandInvokeParams, CommandInvokeResult, CommandName, CommandRegisterParams,
@@ -22,6 +23,9 @@ use z_shell_protocol::{
 
 /// Maximum duration the hub waits for a plugin to reply to a dispatched control command.
 pub const PLUGIN_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Maximum duration an async command reply waits for outbound queue space before retiring a stalled peer.
+pub const CONTROL_BACKPRESSURE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Canonical topic name publishing active idle/sleep/lock inhibitors.
 pub const INHIBITORS_TOPIC: &str = "inhibitors";
@@ -104,6 +108,38 @@ struct QueuedFrame {
     is_topic_update: bool,
 }
 
+fn control_hard_limits(limits: BusLimits) -> (usize, usize) {
+    // Allow control frames 2x soft budgets before closing an unresponsive peer.
+    let hard_frames = limits.max_queued_frames.saturating_mul(2).max(16);
+    let hard_bytes = limits
+        .max_queued_bytes
+        .saturating_mul(2)
+        .max(MAX_FRAME_BYTES);
+    (hard_frames, hard_bytes)
+}
+
+fn encode_control_line(msg: &ServerMessage) -> Option<String> {
+    match encode_line(msg) {
+        Ok(line) => Some(line),
+        Err(err) => {
+            // Never silently drop a correlated RPC response that exceeded MAX_FRAME_BYTES.
+            let fallback = match msg {
+                ServerMessage::Ok { id, .. } | ServerMessage::Err { id: Some(id), .. } => {
+                    ServerMessage::err(
+                        id.clone(),
+                        RpcError::new(
+                            ErrorCode::ResourceExhausted,
+                            format!("response exceeds maximum frame budget: {err}"),
+                        ),
+                    )
+                }
+                _ => return None,
+            };
+            encode_line(&fallback).ok()
+        }
+    }
+}
+
 struct ClientRecord {
     role: ClientRole,
     handshake_complete: bool,
@@ -111,6 +147,7 @@ struct ClientRecord {
     queued_bytes: usize,
     closed: bool,
     notify: Arc<Notify>,
+    space_notify: Arc<Notify>,
 }
 
 impl ClientRecord {
@@ -122,55 +159,55 @@ impl ClientRecord {
             queued_bytes: 0,
             closed: false,
             notify: Arc::new(Notify::new()),
+            space_notify: Arc::new(Notify::new()),
         }
+    }
+
+    fn close_and_clear(&mut self) {
+        self.closed = true;
+        self.queue.clear();
+        self.queued_bytes = 0;
+        self.notify.notify_one();
+        self.space_notify.notify_waiters();
+    }
+
+    fn has_control_space(&self, bytes: usize, limits: BusLimits) -> bool {
+        let (hard_frames, hard_bytes) = control_hard_limits(limits);
+        self.queue.len() < hard_frames && self.queued_bytes + bytes <= hard_bytes
+    }
+
+    fn push_encoded_control(&mut self, line: String) {
+        self.queued_bytes += line.len();
+        self.queue.push_back(QueuedFrame {
+            line,
+            is_topic_update: false,
+        });
+        self.notify.notify_one();
     }
 
     fn push_control(&mut self, msg: &ServerMessage, limits: BusLimits) -> bool {
         if self.closed {
             return false;
         }
-        let encoded = match encode_line(msg) {
-            Ok(line) => line,
-            Err(err) => {
-                // Never silently drop a correlated RPC response that exceeded MAX_FRAME_BYTES.
-                let fallback = match msg {
-                    ServerMessage::Ok { id, .. } | ServerMessage::Err { id: Some(id), .. } => {
-                        ServerMessage::err(
-                            id.clone(),
-                            RpcError::new(
-                                ErrorCode::ResourceExhausted,
-                                format!("response exceeds maximum frame budget: {err}"),
-                            ),
-                        )
-                    }
-                    _ => return false,
-                };
-                match encode_line(&fallback) {
-                    Ok(line) => line,
-                    Err(_) => return false,
-                }
-            }
+        let Some(encoded) = encode_control_line(msg) else {
+            return false;
         };
         let bytes = encoded.len();
-        // Allow control frames 2x soft byte budget before closing an unresponsive peer.
-        let hard_bytes = limits
-            .max_queued_bytes
-            .saturating_mul(2)
-            .max(MAX_FRAME_BYTES);
-        let hard_frames = limits.max_queued_frames.saturating_mul(2).max(16);
-        if self.queue.len() >= hard_frames || self.queued_bytes + bytes > hard_bytes {
-            self.closed = true;
-            self.queue.clear();
-            self.queued_bytes = 0;
-            self.notify.notify_one();
+        if !self.has_control_space(bytes, limits) {
+            let (hard_frames, hard_bytes) = control_hard_limits(limits);
+            warn!(
+                role = ?self.role,
+                queued_frames = self.queue.len(),
+                queued_bytes = self.queued_bytes,
+                frame_bytes = bytes,
+                hard_frames,
+                hard_bytes,
+                "closing bus client: outbound control queue budget exceeded"
+            );
+            self.close_and_clear();
             return false;
         }
-        self.queued_bytes += bytes;
-        self.queue.push_back(QueuedFrame {
-            line: encoded,
-            is_topic_update: false,
-        });
-        self.notify.notify_one();
+        self.push_encoded_control(encoded);
         true
     }
 
@@ -205,6 +242,7 @@ impl ClientRecord {
         }
         self.queue = kept;
         self.queued_bytes = bytes;
+        self.space_notify.notify_waiters();
     }
 }
 
@@ -230,6 +268,7 @@ impl ClientOutbound {
                 let client = state.clients.get_mut(&self.client_id)?;
                 if let Some(frame) = client.queue.pop_front() {
                     client.queued_bytes = client.queued_bytes.saturating_sub(frame.line.len());
+                    client.space_notify.notify_waiters();
                     return Some(frame.line);
                 }
                 if client.closed {
@@ -394,6 +433,7 @@ impl BusHub {
         if let Some(client) = state.clients.get_mut(&client_id) {
             client.closed = true;
             client.notify.notify_one();
+            client.space_notify.notify_waiters();
         }
     }
 
@@ -431,6 +471,7 @@ impl BusHub {
                 });
                 client.closed = true;
                 client.notify.notify_one();
+                client.space_notify.notify_waiters();
             }
 
             // Collect plugin topics owned by this retiring client before removing them.
@@ -520,6 +561,80 @@ impl BusHub {
     /// Enqueues a single control/error frame directly onto one active client's ordered queue.
     pub fn enqueue_control(&self, client_id: u64, msg: &ServerMessage) {
         let _ = self.try_enqueue_control(client_id, msg);
+    }
+
+    /// Enqueues a control frame, waiting up to `timeout` for outbound queue space before retiring
+    /// an unresponsive peer.
+    pub async fn enqueue_control_async(
+        &self,
+        client_id: u64,
+        msg: &ServerMessage,
+        timeout: Duration,
+    ) -> bool {
+        let Some(encoded) = encode_control_line(msg) else {
+            return false;
+        };
+        let bytes = encoded.len();
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut space_notify: Option<Arc<Notify>> = None;
+
+        loop {
+            let waiter = space_notify
+                .as_ref()
+                .map(|n| Arc::clone(n).notified_owned());
+            tokio::pin!(waiter);
+            if let Some(w) = waiter.as_mut().as_pin_mut() {
+                w.enable();
+            }
+
+            let step = {
+                let mut state = self.inner.state.lock().expect("hub state lock poisoned");
+                let Some(client) = state.clients.get_mut(&client_id) else {
+                    return false;
+                };
+                if client.closed {
+                    return false;
+                }
+                if client.has_control_space(bytes, self.inner.limits) {
+                    client.push_encoded_control(encoded);
+                    return true;
+                }
+                if space_notify.is_none() {
+                    Some(Arc::clone(&client.space_notify))
+                } else {
+                    None
+                }
+            };
+
+            if let Some(notify) = step {
+                space_notify = Some(notify);
+                continue;
+            }
+
+            let Some(w) = waiter.as_pin_mut() else {
+                unreachable!("space_notify is initialized before awaiting");
+            };
+            if tokio::time::timeout_at(deadline, w).await.is_err() {
+                let mut state = self.inner.state.lock().expect("hub state lock poisoned");
+                if let Some(client) = state.clients.get_mut(&client_id)
+                    && !client.closed
+                {
+                    let (hard_frames, hard_bytes) = control_hard_limits(self.inner.limits);
+                    warn!(
+                        client_id,
+                        role = ?client.role,
+                        queued_frames = client.queue.len(),
+                        queued_bytes = client.queued_bytes,
+                        frame_bytes = bytes,
+                        hard_frames,
+                        hard_bytes,
+                        "closing unresponsive bus client after control queue backpressure timeout"
+                    );
+                    client.close_and_clear();
+                }
+                return false;
+            }
+        }
     }
 
     /// Enqueues a control frame or reports why it could not be queued.
@@ -1421,4 +1536,41 @@ fn parse_params<T: serde::de::DeserializeOwned>(params: Option<Value>) -> Result
 #[must_use]
 pub fn invalid_request_frame(message: impl Into<String>) -> ServerMessage {
     ServerMessage::parse_err(RpcError::new(ErrorCode::InvalidRequest, message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn enqueue_control_async_closes_stalled_peer_after_timeout() {
+        let hub = BusHub::with_limits(
+            "0.1.0-test",
+            PathBuf::from("/tmp"),
+            BusLimits {
+                max_queued_bytes: 512 * 1024,
+                ..BusLimits::default()
+            },
+        );
+        let (client_id, outbound) = hub.register_client(ClientRole::PrivilegedHost).unwrap();
+        let big = ServerMessage::ok(
+            RequestId::try_number(1).unwrap(),
+            json!({ "blob": "x".repeat(600 * 1024) }),
+        );
+
+        // First 600 KiB frame fits inside the 1 MiB hard_bytes ceiling.
+        assert!(
+            hub.enqueue_control_async(client_id, &big, Duration::from_millis(50))
+                .await
+        );
+        assert!(hub.is_client_active(client_id));
+
+        // Second 600 KiB frame exceeds 1 MiB while nobody drains `outbound`, so timeout closes peer.
+        assert!(
+            !hub.enqueue_control_async(client_id, &big, Duration::from_millis(20))
+                .await
+        );
+        assert!(!hub.is_client_active(client_id));
+        assert!(outbound.next_line().await.is_none());
+    }
 }

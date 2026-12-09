@@ -224,6 +224,9 @@ describe("apps/shell preview", () => {
     expect(published.manifest.capabilities?.unixSockets).toContain(
       "$XDG_RUNTIME_DIR/z-shell/host-${WAYLAND_DISPLAY}.sock",
     );
+    expect(published.manifest.capabilities?.unixSockets).toContain(
+      "$XDG_RUNTIME_DIR/z-shell/media-${WAYLAND_DISPLAY}.sock",
+    );
   });
 
   previewTest(

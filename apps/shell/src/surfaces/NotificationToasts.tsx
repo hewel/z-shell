@@ -43,7 +43,7 @@ import {
 } from "../topics.ts";
 import styles from "./NotificationToasts.module.css";
 
-const notificationMedia = { fetchCommand: "notifications.fetch-blob" } as const;
+const NOTIFICATION_BLOB_COMMAND = "notifications.fetch-blob";
 
 type TrackNode = (node: NativeNode) => () => void;
 type ExpandedCardPos = "standalone" | "start" | "middle" | "end";
@@ -72,7 +72,7 @@ function ToastCard(props: {
   onDismissGroup?: () => void;
   onActionDispatch?: (pending: Promise<void>) => void;
 }): NativeChild {
-  const { hostClient, invokePublic } = useShellStore();
+  const { mediaClient, invokePublic, notificationMediaCache } = useShellStore();
   const countValue = () =>
     typeof props.groupCount === "function" ? props.groupCount() : (props.groupCount ?? 1);
   const expandedValue = () =>
@@ -81,9 +81,13 @@ function ToastCard(props: {
       : (props.groupExpanded ?? false);
   const critical = () => props.toast().urgency === 2;
   const mediaLayout = createMemo(() => resolveNotificationMediaLayout(props.toast()));
-  const leading = useDaemonMedia(hostClient, () => mediaLayout().leadingMedia, notificationMedia);
-  const badge = useDaemonMedia(hostClient, () => mediaLayout().appBadge, notificationMedia);
-  const preview = useDaemonMedia(hostClient, () => mediaLayout().previewBanner, notificationMedia);
+  const notificationMedia = {
+    fetchCommand: NOTIFICATION_BLOB_COMMAND,
+    cache: notificationMediaCache,
+  };
+  const leading = useDaemonMedia(mediaClient, () => mediaLayout().leadingMedia, notificationMedia);
+  const badge = useDaemonMedia(mediaClient, () => mediaLayout().appBadge, notificationMedia);
+  const preview = useDaemonMedia(mediaClient, () => mediaLayout().previewBanner, notificationMedia);
   const actions = createMemo(() => splitNotificationActions(props.toast().actions));
   const formattedBody = createMemo(() => formatNotificationBody(props.toast().body));
   const fallbackTone = () =>

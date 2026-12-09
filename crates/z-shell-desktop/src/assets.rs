@@ -5,6 +5,7 @@ use std::io::{self, Cursor, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use image::{
     ExtendedColorType, ImageEncoder, ImageFormat, ImageReader, Limits, codecs::png::PngEncoder,
@@ -208,7 +209,7 @@ impl Write for BlobWriter {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Blobs(HashMap<String, Vec<u8>>);
+pub(crate) struct Blobs(HashMap<String, Arc<[u8]>>);
 
 impl Blobs {
     pub(crate) fn insert_png(&mut self, bytes: Vec<u8>) -> Option<MediaRef> {
@@ -217,7 +218,7 @@ impl Blobs {
         }
         let token = random_token()?;
         let byte_len = bytes.len() as u64;
-        self.0.insert(token.clone(), bytes);
+        self.0.insert(token.clone(), Arc::from(bytes));
         Some(MediaRef::BlobHandle {
             token,
             mime: "image/png".to_owned(),
@@ -229,6 +230,13 @@ impl Blobs {
         if let Some(MediaRef::BlobHandle { token, .. }) = media {
             self.0.remove(token);
         }
+    }
+
+    pub(crate) fn get_png(&self, token: &str) -> Result<Arc<[u8]>, RpcError> {
+        self.0
+            .get(token)
+            .cloned()
+            .ok_or_else(|| not_found("blob token is unknown or revoked"))
     }
 
     pub(crate) fn fetch(&self, call: &CommandCall) -> Result<CommandInvokeResult, RpcError> {
@@ -243,12 +251,9 @@ impl Blobs {
             token: &'a str,
         }
         let token: Token<'_> = payload(call)?;
-        let bytes = self
-            .0
-            .get(token.token)
-            .ok_or_else(|| not_found("blob token is unknown or revoked"))?;
+        let bytes = self.get_png(token.token)?;
         Ok(data(
-            json!({"mime":"image/png", "byte_len":bytes.len(), "bytes":bytes}),
+            json!({"mime":"image/png", "byte_len":bytes.len(), "bytes":&*bytes}),
         ))
     }
 }

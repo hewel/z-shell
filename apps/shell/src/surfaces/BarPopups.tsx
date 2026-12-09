@@ -273,8 +273,8 @@ function TrayOverflowTile(props: {
   readonly overflowTarget: TrayOverflowTarget;
   readonly onExternalContextMenu: (itemId: string) => void;
 }): NativeChild {
-  const { hostClient, invokePublic, openTrayMenu } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.item.icon, {
+  const { mediaClient, invokePublic, openTrayMenu } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => props.item.icon, {
     fetchCommand: "tray.fetch-blob",
   });
   const label = () =>

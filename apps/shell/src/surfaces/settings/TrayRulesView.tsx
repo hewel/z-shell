@@ -50,8 +50,8 @@ interface TrayRuleEntry {
 }
 
 function TrayRuleIcon(props: { readonly entry: TrayRuleEntry }): NativeChild {
-  const { hostClient } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.entry.activeItem?.icon, {
+  const { mediaClient } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => props.entry.activeItem?.icon, {
     fetchCommand: "tray.fetch-blob",
   });
   const fallbackLetter = () => {

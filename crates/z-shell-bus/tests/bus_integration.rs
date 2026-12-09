@@ -382,3 +382,98 @@ async fn slow_subscriber_receives_topic_reset_and_recovers_latest_state() {
     bus.shutdown.shutdown();
     bus.task.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn concurrent_large_command_replies_apply_backpressure_instead_of_disconnecting() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::UnixStream;
+
+    let bus = start_bus(Some(BusLimits {
+        max_queued_bytes: 512 * 1024,
+        max_in_flight_per_client: 16,
+        ..BusLimits::default()
+    }));
+    let payload = "x".repeat(300 * 1024);
+    let expected = payload.clone();
+    bus.hub.register_core_command(
+        CommandName::try_new("test.blob").unwrap(),
+        "Return a large response payload",
+        std::sync::Arc::new(move |_| {
+            let body = payload.clone();
+            Box::pin(async move {
+                Ok(CommandInvokeResult {
+                    message: None,
+                    data: Some(json!({ "blob": body })),
+                })
+            })
+        }),
+    );
+
+    let stream = UnixStream::connect(&bus.host_sock).await.unwrap();
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+
+    let hello = serde_json::to_string(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": methods::BUS_HELLO,
+        "params": { "protocol_version": PROTOCOL_VERSION, "client_name": "burst-test" },
+    }))
+    .unwrap();
+    write_half
+        .write_all(format!("{hello}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut line = String::new();
+    reader.read_line(&mut line).await.unwrap();
+    assert!(
+        line.contains("\"result\""),
+        "unexpected hello reply: {line}"
+    );
+
+    // Pipeline 12 concurrent 300 KiB replies (~3.6 MiB total > 1 MiB hard_bytes) before reading.
+    let burst_count = 12u64;
+    let mut batch = String::new();
+    for id in 2..(2 + burst_count) {
+        let req = serde_json::to_string(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": methods::COMMAND_INVOKE,
+            "params": { "name": "test.blob", "args": [] },
+        }))
+        .unwrap();
+        batch.push_str(&req);
+        batch.push('\n');
+    }
+    write_half.write_all(batch.as_bytes()).await.unwrap();
+    write_half.flush().await.unwrap();
+
+    // Yield briefly so daemon invoke tasks complete concurrently before the reader drains.
+    tokio::time::sleep(Duration::from_millis(40)).await;
+
+    let mut received_ids = Vec::with_capacity(burst_count as usize);
+    for _ in 0..burst_count {
+        line.clear();
+        let n = timeout(Duration::from_secs(3), reader.read_line(&mut line))
+            .await
+            .expect("timed out waiting for command reply")
+            .expect("read error");
+        assert!(
+            n > 0,
+            "host connection dropped prematurely after {} of {burst_count} replies",
+            received_ids.len()
+        );
+        let parsed: ServerMessage = serde_json::from_str(line.trim_end()).unwrap();
+        match parsed {
+            ServerMessage::Ok { id, result, .. } => {
+                assert_eq!(result["data"]["blob"].as_str(), Some(expected.as_str()));
+                received_ids.push(id);
+            }
+            other => panic!("expected ok reply, got {other:?}"),
+        }
+    }
+    assert_eq!(received_ids.len(), burst_count as usize);
+
+    bus.shutdown.shutdown();
+    bus.task.await.unwrap().unwrap();
+}

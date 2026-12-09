@@ -14,10 +14,10 @@ import { useWidgetClock } from "./clock.ts";
 import styles from "./Widgets.module.css";
 
 export function NowPlaying() {
-  const { media, hostClient, invokePublic } = useShellStore();
+  const { media, mediaClient, invokePublic } = useShellStore();
   const player = createMemo(() => selectActiveMediaPlayer(media.data()));
   const sourceCount = () => media.data()?.players.length ?? 0;
-  const { src } = useDaemonMedia(hostClient, () => (player() ? media.data()?.cover : null), {
+  const { src } = useDaemonMedia(mediaClient, () => (player() ? media.data()?.cover : null), {
     fetchCommand: "media.fetch-blob",
   });
   const length = () => {

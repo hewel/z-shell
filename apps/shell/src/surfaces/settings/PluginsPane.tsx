@@ -53,8 +53,8 @@ interface PluginCardRow {
 }
 
 function PluginCardIcon(props: { readonly media: Accessor<MediaRef | null> }): NativeChild {
-  const { hostClient } = useShellStore();
-  const { src } = useDaemonMedia(hostClient, () => props.media(), {
+  const { mediaClient } = useShellStore();
+  const { src } = useDaemonMedia(mediaClient, () => props.media(), {
     fetchCommand: "plugins.catalog.fetch-blob",
   });
   return (

@@ -334,7 +334,7 @@ impl DesktopServices {
                     Some(notifications_setting),
                 )),
                 tokio::spawn(supervise(
-                    DbusDomain::Tray(tray),
+                    DbusDomain::Tray(Arc::clone(&tray)),
                     options.session_bus.clone(),
                     running.clone(),
                     Some(tray_setting),
@@ -354,6 +354,7 @@ impl DesktopServices {
             notifications_enabled,
             tray_enabled,
             notifications,
+            tray,
             ime,
             media,
             launcher,
@@ -369,6 +370,7 @@ pub struct DesktopHandle {
     notifications_enabled: watch::Sender<bool>,
     tray_enabled: watch::Sender<bool>,
     notifications: Arc<notifications::Notifications>,
+    tray: Arc<tray::Tray>,
     ime: Arc<ime::Ime>,
     media: Arc<media::Media>,
     launcher: Arc<launcher::Launcher>,
@@ -435,6 +437,24 @@ impl DesktopHandle {
     /// Applies the session privacy policy synchronously across desktop services.
     pub fn set_ime_locked(&self, state: ImeLockState) {
         self.set_locked(state);
+    }
+
+    /// Fetches raw PNG bytes for an active notification attachment token.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RpcError`] (`PermissionDenied` while locked, `NotFound` for unknown/revoked tokens).
+    pub fn fetch_notification_blob(&self, token: &str) -> Result<Arc<[u8]>, RpcError> {
+        self.notifications.fetch_blob_bytes(token)
+    }
+
+    /// Fetches raw PNG bytes for an active StatusNotifierItem tray icon token.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RpcError`] (`NotFound` for unknown/revoked tokens).
+    pub fn fetch_tray_blob(&self, token: &str) -> Result<Arc<[u8]>, RpcError> {
+        self.tray.fetch_blob_bytes(token)
     }
 
     /// Stops the integrations and waits until the session D-Bus connections are closed.

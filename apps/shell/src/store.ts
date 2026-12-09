@@ -21,17 +21,29 @@ import { getResolvedCapabilities, onControlMessage, type JsonValue } from "@hewe
 import { Predicate } from "effect";
 import type { PluginEntryKind } from "@z-shell/plugin-api";
 import { ZShellClient, type BusHelloResult, type CommandInvokeResult } from "@z-shell/sdk";
-import { connectClientScoped, invokeCommandEffect, type BusError } from "@z-shell/sdk/effect";
 import {
+  busEffect,
+  connectClientScoped,
+  invokeCommandEffect,
+  toBusError,
+  type BusError,
+} from "@z-shell/sdk/effect";
+import {
+  createDaemonMediaCache,
   createZguiSocketTransport,
   getMountedShellLayerNamespaces,
+  openZguiMediaConnection,
   setGlobalMotionScheme,
   useTopic,
+  type DaemonMediaCache,
+  type DaemonMediaClient,
+  type DaemonMediaSource,
   type TopicState,
 } from "@z-shell/sdk/zgui";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import type * as Fiber from "effect/Fiber";
 import { decodeBarLayout, type BarLayout, type BarZone } from "./bar-items.ts";
 import {
   DEFAULT_DESKTOP_WIDGETS,
@@ -61,6 +73,7 @@ import type {
   DesktopTraySnapshot,
   IdleSnapshot,
   LockSnapshot,
+  NotificationItem,
   OsdPayload,
   PinnedOutputState,
   PluginBarWidgetRegistration,
@@ -114,6 +127,7 @@ export type SocketStatus = "disconnected" | "connecting" | "ready" | "error";
 export type ShellSocketPaths = {
   readonly publicSocket: string | null;
   readonly hostSocket: string | null;
+  readonly mediaSocket: string | null;
 };
 
 const PANEL_IDS = [
@@ -219,7 +233,7 @@ export type BarOverlay =
 export type BarOverlayKind = BarOverlay["kind"];
 
 export function resolveShellSocketPaths(unixSockets: readonly string[]): ShellSocketPaths {
-  const find = (kind: "bus" | "host") => {
+  const find = (kind: "bus" | "host" | "media") => {
     const prefix = `${kind}-`;
     const plain = `${kind}.sock`;
     return (
@@ -232,7 +246,14 @@ export function resolveShellSocketPaths(unixSockets: readonly string[]): ShellSo
       }) ?? null
     );
   };
-  return { publicSocket: find("bus"), hostSocket: find("host") };
+  return { publicSocket: find("bus"), hostSocket: find("host"), mediaSocket: find("media") };
+}
+
+function extractMediaTicket(data: unknown): string | undefined {
+  if (!Predicate.isObject(data) || !("media_ticket" in data)) return undefined;
+  return typeof data.media_ticket === "string" && data.media_ticket.length > 0
+    ? data.media_ticket
+    : undefined;
 }
 
 interface ShellTopics {
@@ -278,11 +299,14 @@ export interface ShellStore extends ShellTopics {
   setNotificationAnchor(output: string, rect: NativeWindowRect | undefined): void;
   readonly publicClient: Accessor<ZShellClient | undefined>;
   readonly hostClient: Accessor<ZShellClient | undefined>;
+  readonly mediaClient: Accessor<DaemonMediaSource | undefined>;
   readonly publicStatus: Accessor<SocketStatus>;
   readonly hostStatus: Accessor<SocketStatus>;
+  readonly mediaStatus: Accessor<SocketStatus>;
   readonly publicHello: Accessor<BusHelloResult | undefined>;
   readonly hostHello: Accessor<BusHelloResult | undefined>;
   readonly lastError: Accessor<string | undefined>;
+  readonly notificationMediaCache: DaemonMediaCache;
   invokePublic(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
   invokeHost(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
   readonly invokeHostResult: (
@@ -386,7 +410,7 @@ export function createShellStore(): ShellStore {
   const [notificationAnchors, setNotificationAnchors] = createSignal<
     ReadonlyMap<string, NativeWindowRect>
   >(new Map());
-  const { publicSocket, hostSocket } = resolveShellSocketPaths(
+  const { publicSocket, hostSocket, mediaSocket } = resolveShellSocketPaths(
     getResolvedCapabilities().unixSockets,
   );
   const [lastError, setLastError] = createSignal<string>();
@@ -897,6 +921,7 @@ export function createShellStore(): ShellStore {
     path: string | null,
     name: string,
     onConnected?: (client: ZShellClient) => Effect.Effect<void, BusError>,
+    onDisconnected?: () => void,
   ) {
     const [client, setClient] = createSignal<ZShellClient>();
     const [status, setStatus] = createSignal<SocketStatus>(
@@ -906,9 +931,14 @@ export function createShellStore(): ShellStore {
     if (path === null) return { client, status, hello, close: undefined };
 
     const socketPath = path;
+    const STABLE_CONNECTION_MS = 2_000;
     let ownerClosed = false;
     let retryDelay = 100;
-    const onError = (error: unknown) => {
+    const onClientError = (error: unknown) => {
+      if (disposed || ownerClosed) return;
+      reportError(error);
+    };
+    const onConnectionError = (error: unknown) => {
       if (disposed || ownerClosed) return;
       reportError(error);
       setStatus("error");
@@ -917,28 +947,35 @@ export function createShellStore(): ShellStore {
     const connectAttempt = Effect.scoped(
       Effect.gen(function* () {
         const { client: connected, closed } = yield* connectClientScoped(
-          () => runWithOwner(null, () => createZguiSocketTransport(socketPath, { onError })),
+          () =>
+            runWithOwner(null, () =>
+              createZguiSocketTransport(socketPath, { onError: onConnectionError }),
+            ),
           name,
-          { onError },
+          { onError: onClientError },
         );
         if (onConnected && !disposed && !ownerClosed && !Deferred.isDoneUnsafe(closed)) {
           yield* onConnected(connected);
         }
         if (disposed || ownerClosed || Deferred.isDoneUnsafe(closed)) return;
-        retryDelay = 100;
+        const connectedAt = Date.now();
         setClient(connected);
         setStatus("ready");
         yield* Deferred.await(closed).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               if (disposed || ownerClosed) return;
+              if (Date.now() - connectedAt >= STABLE_CONNECTION_MS) retryDelay = 100;
               setClient(undefined);
               setStatus((previous) => (previous === "error" ? previous : "disconnected"));
             }),
           ),
         );
       }),
-    ).pipe(Effect.catch((error) => Effect.sync(() => onError(error))));
+    ).pipe(
+      Effect.catch((error) => Effect.sync(() => onConnectionError(error))),
+      Effect.ensuring(Effect.sync(() => onDisconnected?.())),
+    );
 
     const supervisor = shellServiceRuntime.fork(
       Effect.gen(function* () {
@@ -965,17 +1002,166 @@ export function createShellStore(): ShellStore {
     hello: publicHello,
     close: closePublic,
   } = open(publicSocket, "z-shell-ui");
+  const notificationMediaCache = createDaemonMediaCache({ maxEntries: 32 });
+  const [binaryMediaClient, setBinaryMediaClient] = createSignal<DaemonMediaClient>();
+  const [mediaStatus, setMediaStatus] = createSignal<SocketStatus>("disconnected");
+  const [mediaChannelSupported, setMediaChannelSupported] = createSignal(false);
+  let activeMediaSession: { readonly stop: () => void } | undefined;
+
+  function stopMediaSession(): void {
+    const current = activeMediaSession;
+    activeMediaSession = undefined;
+    current?.stop();
+    setBinaryMediaClient(undefined);
+    setMediaStatus("disconnected");
+    setMediaChannelSupported(false);
+  }
+
+  function startMediaSession(ticket: string): void {
+    stopMediaSession();
+    if (mediaSocket === null || disposed) return;
+    setMediaChannelSupported(true);
+
+    const socketPath = mediaSocket;
+    const STABLE_CONNECTION_MS = 2_000;
+    let sessionStopped = false;
+    let mediaRetryDelay = 100;
+    let activeSocketClose: (() => void) | undefined;
+    const onMediaError = (error: unknown) => {
+      if (disposed || sessionStopped) return;
+      reportError(error);
+      setMediaStatus("error");
+    };
+
+    const connectMediaAttempt = Effect.scoped(
+      Effect.gen(function* () {
+        setMediaStatus("connecting");
+        const { client: connected, closed } = yield* Effect.acquireRelease(
+          Effect.gen(function* () {
+            const closed = Deferred.makeUnsafe<void>();
+            const pending = yield* Effect.try({
+              try: () =>
+                runWithOwner(null, () =>
+                  openZguiMediaConnection(socketPath, ticket, { onError: onMediaError }),
+                ),
+              catch: toBusError,
+            });
+            activeSocketClose = pending.close;
+            const client = yield* busEffect(() => pending.ready).pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  if (activeSocketClose === pending.close) activeSocketClose = undefined;
+                  pending.close();
+                }),
+              ),
+              Effect.onError(() =>
+                Effect.sync(() => {
+                  if (activeSocketClose === pending.close) activeSocketClose = undefined;
+                  pending.close();
+                }),
+              ),
+            );
+            const stopWatchingClose = client.onClose(() => {
+              Deferred.doneUnsafe(closed, Effect.void);
+            });
+            if (client.closed) Deferred.doneUnsafe(closed, Effect.void);
+            return { client, closed, stopWatchingClose, closeFn: pending.close };
+          }),
+          ({ client, stopWatchingClose, closeFn }) =>
+            Effect.sync(() => {
+              stopWatchingClose();
+              if (activeSocketClose === closeFn) activeSocketClose = undefined;
+              client.close();
+            }),
+        );
+        if (disposed || sessionStopped || Deferred.isDoneUnsafe(closed)) return;
+        const connectedAt = Date.now();
+        setBinaryMediaClient(connected);
+        setMediaStatus("ready");
+        yield* Deferred.await(closed).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (disposed || sessionStopped) return;
+              if (Date.now() - connectedAt >= STABLE_CONNECTION_MS) mediaRetryDelay = 100;
+              setBinaryMediaClient(undefined);
+              setMediaStatus((previous) => (previous === "error" ? previous : "disconnected"));
+            }),
+          ),
+        );
+      }),
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          if (disposed || sessionStopped) return;
+          reportError(error);
+          setMediaStatus("error");
+        }),
+      ),
+    );
+
+    const mediaFiber: Fiber.Fiber<void, never> = shellServiceRuntime.fork(
+      Effect.gen(function* () {
+        while (!disposed && !sessionStopped) {
+          yield* connectMediaAttempt;
+          if (disposed || sessionStopped) break;
+          const delayMs = mediaRetryDelay;
+          mediaRetryDelay = Math.min(mediaRetryDelay * 2, 5_000);
+          yield* Effect.sleep(Duration.millis(delayMs));
+        }
+      }),
+    );
+
+    activeMediaSession = {
+      stop() {
+        sessionStopped = true;
+        activeSocketClose?.();
+        activeSocketClose = undefined;
+        mediaFiber.interruptUnsafe();
+      },
+    };
+  }
+
+  let lastHostDaemonInstanceId: string | undefined;
   const {
     client: hostClient,
     status: hostStatus,
     hello: hostHello,
     close: closeHost,
-  } = open(hostSocket, "z-shell-host", (connected) =>
-    // Complete Host session registration before services can use the connection.
-    invokeCommandEffect(connected, "host.session-register", [], {
-      ui_session_generation: getSessionGeneration(),
-    }).pipe(Effect.asVoid),
+  } = open(
+    hostSocket,
+    "z-shell-host",
+    (connected) => {
+      const instanceId = connected.helloInfo?.daemon_instance_id;
+      if (
+        lastHostDaemonInstanceId !== undefined &&
+        instanceId !== undefined &&
+        instanceId !== lastHostDaemonInstanceId
+      ) {
+        notificationMediaCache.clear();
+      }
+      if (instanceId !== undefined) lastHostDaemonInstanceId = instanceId;
+      // Complete Host session registration before services can use the connection.
+      return invokeCommandEffect(connected, "host.session-register", [], {
+        ui_session_generation: getSessionGeneration(),
+      }).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            const ticket = extractMediaTicket(result.data);
+            if (ticket !== undefined && mediaSocket !== null) {
+              startMediaSession(ticket);
+            } else {
+              stopMediaSession();
+            }
+          }),
+        ),
+        Effect.asVoid,
+      );
+    },
+    stopMediaSession,
   );
+  // Once the daemon advertises `media_ticket`, never silently downgrade blob fetches to `hostClient`.
+  const mediaClient: Accessor<DaemonMediaSource | undefined> = () =>
+    mediaChannelSupported() ? binaryMediaClient() : hostClient();
 
   const canEditOn = (monitorId: string) =>
     !disposed &&
@@ -1001,9 +1187,11 @@ export function createShellStore(): ShellStore {
   onCleanup(() => {
     disposed = true;
     osdDelay.cancel();
+    stopMediaSession();
     closePublic?.();
     closeHost?.();
     disposeTopics?.();
+    notificationMediaCache.clear();
   });
 
   function subscribeOsd<T>(
@@ -1114,9 +1302,32 @@ export function createShellStore(): ShellStore {
       createEffect(
         () => isSessionLockActive(topics.sessionLock.data()),
         (locked) => {
-          if (locked) clearOverlayWithGrab();
+          if (locked) {
+            clearOverlayWithGrab();
+            notificationMediaCache.clear();
+          }
         },
       );
+      createEffect(topics.notifications.data, (snapshot) => {
+        if (!snapshot || snapshot.locked === "locked") {
+          notificationMediaCache.clear();
+          return;
+        }
+        const activeTokens = new Set<string>();
+        const collect = (items: readonly NotificationItem[]) => {
+          for (const item of items) {
+            if (item.icon && typeof item.icon !== "string" && item.icon.kind === "blob_handle") {
+              activeTokens.add(item.icon.token);
+            }
+            if (item.attachment?.kind === "blob_handle") {
+              activeTokens.add(item.attachment.token);
+            }
+          }
+        };
+        collect(snapshot.popups);
+        collect(snapshot.history);
+        notificationMediaCache.retainTokens(activeTokens);
+      });
       createEffect(
         () => {
           const edit = editSession();
@@ -1234,11 +1445,14 @@ export function createShellStore(): ShellStore {
     },
     publicClient,
     hostClient,
+    mediaClient,
     publicStatus,
     hostStatus,
+    mediaStatus,
     publicHello,
     hostHello,
     lastError,
+    notificationMediaCache,
     ...topics,
     invokePublic: (name, payload) => invoke(publicClient(), name, payload),
     invokeHost: (name, payload) => invoke(hostClient(), name, payload),

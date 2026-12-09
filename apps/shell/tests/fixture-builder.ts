@@ -112,6 +112,14 @@ export interface FixtureTopicUnsubscribe {
   readonly atMs: number;
 }
 
+export interface FixtureMediaSocketOptions {
+  readonly ticket?: string;
+  readonly helloAtMs?: number;
+  readonly maxImageBytes?: number;
+  readonly send?: readonly string[];
+  readonly events?: readonly Record<string, unknown>[];
+}
+
 export interface ShellPreviewFixtureOptions {
   readonly id?: string;
   readonly waylandDisplay?: string;
@@ -130,6 +138,7 @@ export interface ShellPreviewFixtureOptions {
   readonly extraPublicEvents?: readonly Record<string, unknown>[];
   readonly extraHostSends?: readonly string[];
   readonly extraHostEvents?: readonly Record<string, unknown>[];
+  readonly mediaSocket?: FixtureMediaSocketOptions;
   readonly sessionLock?: { readonly outcome: "locked" | "finished" };
   readonly expectHostRegister?: boolean;
   readonly hostRegisterAtMs?: number;
@@ -941,11 +950,16 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
   const publicCommands = commands.filter((c) => (c.socket ?? "public") === "public");
   const hostCommands = commands.filter((c) => c.socket === "host");
   const expectHostRegister = options.expectHostRegister !== false;
+  const mediaTicket =
+    options.mediaSocket !== undefined
+      ? (options.mediaSocket.ticket ?? "preview-media-ticket")
+      : undefined;
   const hostRegisterCommand: FixtureCommandExpectation = {
     name: "host.session-register",
     args: [],
     payload: { ui_session_generation: 1 },
     atMs: options.hostRegisterAtMs ?? 2,
+    ...(mediaTicket !== undefined ? { result: { data: { media_ticket: mediaTicket } } } : {}),
   };
   const publicCommandIds = publicCommands.map((c, i) => c.id ?? SHELL_TOPIC_ORDER.length + 2 + i);
   const hostCommandIds = hostCommands.map((c, i) => c.id ?? (expectHostRegister ? 3 : 2) + i);
@@ -1095,6 +1109,31 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
             ...(options.extraHostEvents ?? []),
           ],
         ),
+        ...(options.mediaSocket !== undefined && mediaTicket !== undefined
+          ? [
+              {
+                path: `${xdgRuntimeDir}/z-shell/media-${waylandDisplay}.sock`,
+                framing: "length",
+                send: [
+                  JSON.stringify({
+                    type: "hello",
+                    protocol_version: 1,
+                    ticket: mediaTicket,
+                  }),
+                  ...(options.mediaSocket.send ?? []),
+                ],
+                events: [
+                  msg(options.mediaSocket.helloAtMs ?? (options.hostRegisterAtMs ?? 2) + 2, {
+                    type: "hello_ok",
+                    protocol_version: 1,
+                    daemon_instance_id: DAEMON_INSTANCE_ID,
+                    max_image_bytes: options.mediaSocket.maxImageBytes ?? 2 * 1024 * 1024,
+                  }),
+                  ...sortEvents(options.mediaSocket.events ?? []),
+                ],
+              },
+            ]
+          : []),
       ],
       control: {},
       ...(options.sessionLock === undefined ? {} : { sessionLock: options.sessionLock }),

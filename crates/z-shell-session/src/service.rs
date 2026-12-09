@@ -125,6 +125,8 @@ pub struct SessionService {
     lock_snapshot: Mutex<LockSnapshot>,
     lock_guard: Option<LockGuard>,
     sleep_guard: Option<SleepGuard>,
+    media_ticket_issuer: Option<Box<dyn Fn(u64, u64) -> String + Send + Sync>>,
+    host_disconnect_hook: Option<Box<dyn Fn(u64) + Send + Sync>>,
     account_resolver: AccountResolver,
     idle: Mutex<IdlePolicy>,
     caffeine_timer: Mutex<CaffeineTimer>,
@@ -186,6 +188,8 @@ impl SessionService {
             lock_snapshot: Mutex::new(lock_snapshot),
             lock_guard: None,
             sleep_guard: None,
+            media_ticket_issuer: None,
+            host_disconnect_hook: None,
             account_resolver: Box::new(resolve_effective_username),
             idle: Mutex::new(idle),
             caffeine_timer: Mutex::new(CaffeineTimer::default()),
@@ -251,6 +255,23 @@ impl SessionService {
     #[must_use]
     pub fn with_sleep_guard(mut self, guard: impl Fn(SleepState) + Send + Sync + 'static) -> Self {
         self.sleep_guard = Some(Box::new(guard));
+        self
+    }
+
+    /// Installs a callback that mints an ephemeral media-socket ticket on `host.session-register`.
+    #[must_use]
+    pub fn with_media_ticket_issuer(
+        mut self,
+        issuer: impl Fn(u64, u64) -> String + Send + Sync + 'static,
+    ) -> Self {
+        self.media_ticket_issuer = Some(Box::new(issuer));
+        self
+    }
+
+    /// Installs a synchronous callback invoked when the active registered host client disconnects.
+    #[must_use]
+    pub fn with_host_disconnect_hook(mut self, hook: impl Fn(u64) + Send + Sync + 'static) -> Self {
+        self.host_disconnect_hook = Some(Box::new(hook));
         self
     }
 
@@ -977,6 +998,9 @@ impl SessionService {
                 return;
             }
             session.active_client_id = None;
+            if let Some(hook) = &self.host_disconnect_hook {
+                hook(client_id);
+            }
             let actions = session.coordinator.host_disconnected();
             let hold_generation = session.coordinator.sleep_hold_generation();
             self.publish_lock(session.coordinator.snapshot());
@@ -1382,20 +1406,28 @@ async fn dispatch(
         }
         "host.session-register" => {
             let params: SessionRegisterParams = parse_params(call.params.payload)?;
-            let (actions, hold_generation) = {
+            let (actions, hold_generation, media_ticket) = {
                 let mut session = service.lock_session.lock().await;
                 session.active_client_id = Some(call.caller.client_id);
+                let media_ticket = service
+                    .media_ticket_issuer
+                    .as_ref()
+                    .map(|issuer| issuer(call.caller.client_id, params.ui_session_generation));
                 let coordinator = &mut session.coordinator;
                 let actions = coordinator.register_host(params.ui_session_generation);
                 let hold_generation = coordinator.sleep_hold_generation();
                 let snapshot = coordinator.snapshot();
                 service.publish_lock(snapshot);
-                (actions, hold_generation)
+                (actions, hold_generation, media_ticket)
             };
             service
                 .finish_coordinator_actions(actions, hold_generation)
                 .await?;
-            Ok(serde_json::to_value(service.lock_snapshot()).expect("lock snapshot serializes"))
+            Ok(serde_json::to_value(RegisteredLockSnapshot {
+                snapshot: service.lock_snapshot(),
+                media_ticket,
+            })
+            .expect("registered lock snapshot serializes"))
         }
         "host.lock-ack" => {
             let params: LockScopeParams = parse_params(call.params.payload)?;
@@ -1717,4 +1749,12 @@ struct ConsumedLockSnapshot {
     snapshot: LockSnapshot,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+struct RegisteredLockSnapshot {
+    #[serde(flatten)]
+    snapshot: LockSnapshot,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_ticket: Option<String>,
 }
