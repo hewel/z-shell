@@ -881,6 +881,10 @@ export interface LockSnapshot {
   readonly last_error: string | null;
 }
 
+export interface ConsumedLockSnapshot extends LockSnapshot {
+  readonly revision?: number;
+}
+
 /**
  * Reports whether the session is locking, locked, or holding for sleep so transient
  * popovers and notification toasts exit immediately and stay suppressed.

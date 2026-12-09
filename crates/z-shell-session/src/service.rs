@@ -10,7 +10,7 @@ use crate::idle::{
     ScreenOffBackend, ScreenOffState, SleepBlockStatus, SleepState, current_epoch_ms,
 };
 use crate::pam::{Authenticator, Credentials};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
 use std::pin::Pin;
@@ -1005,7 +1005,7 @@ impl SessionService {
         }
     }
 
-    fn publish_lock(&self, snapshot: LockSnapshot) {
+    fn publish_lock(&self, snapshot: LockSnapshot) -> Option<u64> {
         if let Some(guard) = &self.lock_guard {
             let effective_phase = if snapshot.sleep_hold
                 && matches!(
@@ -1025,14 +1025,19 @@ impl SessionService {
                 SleepState::Awake
             });
         }
-        *self.lock_snapshot.lock().expect("lock snapshot poisoned") = snapshot.clone();
-        if let Some(hub) = self.hub.lock().expect("session hub lock poisoned").as_ref() {
-            hub.publish_core_topic(
-                TopicName::try_new(LOCK_TOPIC).expect("session.lock is a valid topic"),
-                serde_json::to_value(snapshot).expect("lock snapshot serializes"),
-                UpdateKind::Live,
-            );
-        }
+        let payload = serde_json::to_value(&snapshot).expect("lock snapshot serializes");
+        *self.lock_snapshot.lock().expect("lock snapshot poisoned") = snapshot;
+        self.hub
+            .lock()
+            .expect("session hub lock poisoned")
+            .as_ref()
+            .map(|hub| {
+                hub.publish_core_topic(
+                    TopicName::try_new(LOCK_TOPIC).expect("session.lock is a valid topic"),
+                    payload,
+                    UpdateKind::Live,
+                )
+            })
     }
 
     fn publish_idle(&self) {
@@ -1490,8 +1495,9 @@ async fn dispatch(
                 .consume_unlock(&params.token, params.ui_session_generation, params.lock_id)
                 .map_err(coordinator_error)?;
             let snapshot = coordinator.snapshot();
-            let data = serde_json::to_value(&snapshot).expect("lock snapshot serializes");
-            service.publish_lock(snapshot);
+            let revision = service.publish_lock(snapshot.clone());
+            let data = serde_json::to_value(ConsumedLockSnapshot { snapshot, revision })
+                .expect("lock snapshot serializes");
             Ok(data)
         }
         "host.lock-unlock-complete" => {
@@ -1703,4 +1709,12 @@ struct ConsumeUnlockParams {
     token: String,
     lock_id: u64,
     ui_session_generation: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct ConsumedLockSnapshot {
+    #[serde(flatten)]
+    snapshot: LockSnapshot,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<u64>,
 }

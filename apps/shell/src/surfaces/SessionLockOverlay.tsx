@@ -41,6 +41,7 @@ import {
   formatSurfaceName,
   resolveMonitorWallpaper,
   selectActiveMediaPlayer,
+  type ConsumedLockSnapshot,
   type LockSnapshot,
   type UnlockApproval,
 } from "../topics.ts";
@@ -598,7 +599,7 @@ export function SessionLockOverlay(): NativeChild {
     const release = { lockId, daemonId, request, generation, host };
     const seq = ++authSeq;
     let beforeConsume: LockSnapshot | undefined;
-    let consumedSnapshot: LockSnapshot | undefined;
+    let consumedSnapshot: ConsumedLockSnapshot | undefined;
     flush(() => {
       setPassword("");
       setError(null);
@@ -607,10 +608,19 @@ export function SessionLockOverlay(): NativeChild {
 
     function isCurrent(consumed = false): boolean {
       const current = sessionLock.data();
+      const consumedRevision = consumedSnapshot?.revision;
       // The host RPC reply can beat the topic publication over the separate public socket.
-      // Use it only if public state has not advanced since the request.
+      // Use it only when the public topic has not yet reached the consumed commit revision
+      // (or, against an older daemon without revision, has not changed since the request).
       const snapshot =
-        consumed && current === beforeConsume ? (consumedSnapshot ?? current) : current;
+        consumed &&
+        current !== undefined &&
+        consumedSnapshot !== undefined &&
+        (typeof consumedRevision === "number"
+          ? sessionLock.revision() < consumedRevision
+          : current === beforeConsume)
+          ? consumedSnapshot
+          : current;
       return (
         !disposed &&
         seq === authSeq &&
@@ -668,7 +678,7 @@ export function SessionLockOverlay(): NativeChild {
         if (isCurrent()) setError(consumeRes.error || "Unlock approval rejected");
         return;
       }
-      consumedSnapshot = consumeRes.result.data as LockSnapshot | undefined;
+      consumedSnapshot = consumeRes.result.data as ConsumedLockSnapshot | undefined;
       if (!isCurrent(true)) {
         const reason = "Session changed before native unlock · Try again";
         await reportUnlockFailure(release, reason);

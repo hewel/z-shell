@@ -332,6 +332,84 @@ async fn bus_lock_flow_requires_matching_ack_and_returns_single_use_scoped_appro
 }
 
 #[tokio::test]
+async fn consume_unlock_returns_committed_lock_topic_revision_after_authenticate_publish() {
+    let (service, _, hub) = service(Arc::new(MockAuthenticator::new([
+        AuthOutcome::Authenticated,
+    ])));
+    let lock_id = lock_session(&service, &hub, 1).await;
+
+    let (public_id, outbound) = hub.register_client(ClientRole::Public).unwrap();
+    hub.handle_inline_message(
+        public_id,
+        ClientMessage::request(
+            RequestId::Number(1),
+            methods::BUS_HELLO,
+            Some(json!({"protocol_version": PROTOCOL_VERSION})),
+        ),
+    );
+    hub.handle_inline_message(
+        public_id,
+        ClientMessage::request(
+            RequestId::Number(2),
+            methods::TOPIC_SUBSCRIBE,
+            Some(json!({"topic": "session.lock"})),
+        ),
+    );
+    let _hello = outbound.next_line().await.unwrap();
+    let subscribed = decode_server_line(&outbound.next_line().await.unwrap()).unwrap();
+    let initial_rev = match subscribed {
+        ServerMessage::Ok { result, .. } => result["revision"].as_u64().unwrap(),
+        other => panic!("expected topic.subscribe ok, got {other:?}"),
+    };
+
+    let approval = host(
+        &hub,
+        "host.lock-authenticate",
+        json!({"username": "alice", "password": "secret", "lock_id": lock_id, "ui_session_generation": 1}),
+    )
+    .await
+    .unwrap();
+    let auth_update = decode_server_line(&outbound.next_line().await.unwrap()).unwrap();
+    let auth_rev = match auth_update {
+        ServerMessage::Notification { method, params } if method == methods::TOPIC_UPDATE => {
+            assert_eq!(params["topic"], "session.lock");
+            assert_eq!(params["data"]["phase"], "locked");
+            params["revision"].as_u64().unwrap()
+        }
+        other => panic!("expected session.lock update from authenticate, got {other:?}"),
+    };
+    assert!(
+        auth_rev > initial_rev,
+        "auth update revision {auth_rev} must exceed initial revision {initial_rev}"
+    );
+
+    let consumed = host(
+        &hub,
+        "host.lock-consume-unlock",
+        json!({"token": approval["token"], "lock_id": lock_id, "ui_session_generation": 1}),
+    )
+    .await
+    .unwrap();
+    let consume_update = decode_server_line(&outbound.next_line().await.unwrap()).unwrap();
+    let consume_rev = match consume_update {
+        ServerMessage::Notification { method, params } if method == methods::TOPIC_UPDATE => {
+            assert_eq!(params["topic"], "session.lock");
+            assert_eq!(params["data"]["phase"], "unlocking");
+            params["revision"].as_u64().unwrap()
+        }
+        other => panic!("expected session.lock update from consume-unlock, got {other:?}"),
+    };
+
+    assert_eq!(consumed["phase"], "unlocking");
+    assert_eq!(consumed["lock_id"], lock_id);
+    assert_eq!(consumed["revision"].as_u64(), Some(consume_rev));
+    assert!(
+        consume_rev > auth_rev,
+        "consume revision {consume_rev} must exceed auth revision {auth_rev}"
+    );
+}
+
+#[tokio::test]
 async fn old_connection_cannot_mutate_or_disconnect_replacement_with_same_generation() {
     let (service, _, hub) = service(Arc::new(MockAuthenticator::new([
         AuthOutcome::Authenticated,

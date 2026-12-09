@@ -1105,8 +1105,9 @@ describe("apps/shell preview", () => {
         tu.click("lock-dp-1", "lock-password");
         tu.text("lock-dp-1", "correct");
         tu.advance("pw-commit", 1);
-        const [uAuthAt, uConsumeAt, uUnlockingAt, uDoneAt] = [
+        const [uAuthAt, uAuthTopicAt, uConsumeAt, uUnlockingAt, uDoneAt] = [
           tu.after(9),
+          tu.after(14),
           tu.after(19),
           tu.after(22),
           tu.after(25),
@@ -1140,14 +1141,20 @@ describe("apps/shell preview", () => {
               },
               {
                 topic: "session.lock",
-                atMs: uUnlockingAt,
+                atMs: uAuthTopicAt,
                 revision: 3,
+                data: makeLockTopic("locked", 8),
+              },
+              {
+                topic: "session.lock",
+                atMs: uUnlockingAt,
+                revision: 4,
                 data: makeLockTopic("unlocking", 8),
               },
               {
                 topic: "session.lock",
                 atMs: uDoneAt,
-                revision: 4,
+                revision: 5,
                 data: makeLockTopic("unlocked", null),
               },
             ],
@@ -1172,7 +1179,7 @@ describe("apps/shell preview", () => {
                 "host.lock-consume-unlock",
                 { token: "unlock-8", lock_id: 8, ui_session_generation: 1 },
                 uConsumeAt,
-                { result: { data: makeLockTopic("unlocking", 8) } },
+                { result: { data: makeLockTopic("unlocking", 8, { revision: 4 }) } },
               ),
               hostCmd(
                 "host.lock-unlock-complete",
@@ -1191,6 +1198,109 @@ describe("apps/shell preview", () => {
         expectCleanPreview(runPreview(uRun.fixture, uRun.scenario, outUnsettled), 0, 1);
         expect(previewSessionLock(outUnsettled, "after-unlock").state).toBe("unlocked");
         expect(sessionLockTrace(outUnsettled)).toMatchObject({ state: "unlocked", unlockCount: 1 });
+
+        // A post-consume topic revision superseding the consumed snapshot must still fail closed.
+        const ts = createVirtualTimeline();
+        ts.boot([dp1]);
+        const [sLockedAt, sHostRegAt] = [ts.after(10), ts.after(13)];
+        ts.advance("superseded-lock", 20);
+        ts.click("lock-dp-1", "lock-password");
+        ts.text("lock-dp-1", "correct");
+        ts.advance("superseded-pw-commit", 1);
+        const [sAuthAt, sAuthTopicAt, sUnlockingAt, sSupersedeAt, sConsumeAt, sFailAt] = [
+          ts.after(9),
+          ts.after(12),
+          ts.after(14),
+          ts.after(16),
+          ts.after(19),
+          ts.after(23),
+        ];
+        ts.click("lock-dp-1", "lock-submit");
+        ts.advance("superseded-flow", 30);
+        ts.settle();
+        ts.assert("lock-dp-1", "lock-error", {
+          property: "text",
+          equals: "Session changed before native unlock · Try again",
+        });
+        ts.monitors([dp1], "still-locked");
+
+        const outSuperseded = join(workspace, "superseded-out");
+        const sRun = writePreviewScenario(
+          workspace,
+          "z-shell-lock-superseded-consume",
+          {
+            sessionLock: { outcome: "locked" },
+            hostRegisterAtMs: sHostRegAt,
+            topicUpdates: [
+              {
+                topic: "session.lock",
+                atMs: sLockedAt,
+                revision: 2,
+                data: makeLockTopic("locked", 10),
+              },
+              {
+                topic: "session.lock",
+                atMs: sAuthTopicAt,
+                revision: 3,
+                data: makeLockTopic("locked", 10),
+              },
+              {
+                topic: "session.lock",
+                atMs: sUnlockingAt,
+                revision: 4,
+                data: makeLockTopic("unlocking", 10),
+              },
+              {
+                topic: "session.lock",
+                atMs: sSupersedeAt,
+                revision: 5,
+                data: makeLockTopic("locked", 10, { last_error: "Unlock interrupted" }),
+              },
+            ],
+            commands: [
+              hostCmd(
+                "host.lock-authenticate",
+                { username: "hewel", password: "correct", lock_id: 10, ui_session_generation: 1 },
+                sAuthAt,
+                {
+                  result: {
+                    data: {
+                      token: "unlock-10",
+                      daemon_instance_id: "preview-daemon",
+                      ui_session_generation: 1,
+                      lock_id: 10,
+                      auth_attempt_id: 1,
+                    },
+                  },
+                },
+              ),
+              hostCmd(
+                "host.lock-consume-unlock",
+                { token: "unlock-10", lock_id: 10, ui_session_generation: 1 },
+                sConsumeAt,
+                { result: { data: makeLockTopic("unlocking", 10, { revision: 4 }) } },
+              ),
+              hostCmd(
+                "host.lock-unlock-failed",
+                {
+                  lock_id: 10,
+                  ui_session_generation: 1,
+                  reason: "Session changed before native unlock · Try again",
+                },
+                sFailAt,
+              ),
+            ],
+          },
+          ts.steps,
+          {
+            fixtureName: "superseded-fixture.json",
+            scenarioName: "superseded-scenario.json",
+            requiredCapabilities: ["session-lock", "surface.multiple", "virtual-time"],
+          },
+        );
+        expectCleanPreview(runPreview(sRun.fixture, sRun.scenario, outSuperseded), 0, 1);
+        expect(previewSessionLock(outSuperseded, "still-locked").state).toBe("locked");
+        expect(sessionLockTrace(outSuperseded)).toMatchObject({ state: "locked", unlockCount: 0 });
       } finally {
         cleanup();
       }
