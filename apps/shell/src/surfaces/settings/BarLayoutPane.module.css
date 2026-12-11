@@ -1,7 +1,7 @@
 .pane {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
 }
 
@@ -10,8 +10,8 @@
   flex-direction: column;
   border-radius: var(--radius-card);
   background-color: var(--color-surface-container-high);
-  padding: 10px 14px;
-  gap: 8px;
+  padding: 8px 14px;
+  gap: 6px;
 }
 
 .splitRow {
@@ -20,35 +20,98 @@
   width: 100%;
 }
 
-.topActionRow {
+.layoutCard {
+  width: 100%;
+  border-radius: var(--radius-card);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+  padding: 7px 12px;
+  gap: 5px;
+}
+
+.layoutCardHeader {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
 }
 
-.topActionButtons {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.widgetsInlineToggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 6px 2px 10px;
-  border-radius: var(--radius-pill);
-  --zgui-corner-shape: none;
-  background-color: var(--color-surface-container-high);
+.layoutCardMeta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
-.widgetsInlineLabel {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-on-surface);
+.miniPreviewBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 22px;
+  padding: 2px 5px;
+  border-radius: var(--radius-sm);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container);
+}
+
+.miniZone {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1 1 0px;
+  min-width: 0px;
+  overflow: hidden;
+
+  &[data-align="center"] {
+    justify-content: center;
+  }
+
+  &[data-align="end"] {
+    justify-content: flex-end;
+  }
+}
+
+.miniChip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background-color: var(--color-surface-container-highest);
+  flex-shrink: 0;
+
+  &[data-spacer="true"] {
+    background-color: transparent;
+    border: 1px dashed var(--color-outline-variant);
+  }
+}
+
+.miniChipText {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 11px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.miniSeparator {
+  width: 1px;
+  height: 10px;
+  margin: 0 2px;
+  background-color: var(--color-outline);
+  flex-shrink: 0;
+}
+
+.miniEmpty {
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--color-outline);
 }
 
 .fieldCol {
@@ -146,8 +209,8 @@
   flex-direction: column;
   border-radius: var(--radius-card);
   background-color: var(--color-surface-container-high);
-  padding: 10px 14px;
-  gap: 6px;
+  padding: 8px 14px;
+  gap: 4px;
 }
 
 .switchRow {
@@ -162,7 +225,7 @@
   min-width: 0px;
   border-radius: var(--radius-card);
   background-color: var(--color-surface-container-high);
-  padding: 6px 12px;
+  padding: 5px 12px;
   gap: 2px;
 }
 
@@ -197,7 +260,7 @@
   gap: 10px;
   border-radius: var(--radius-tile);
   background-color: var(--color-surface-container-high);
-  padding: 9px 14px;
+  padding: 7px 14px;
 }
 
 .monitorLead {

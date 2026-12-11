@@ -582,8 +582,6 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.click("bar-dp-1", "bar-clock");
         t.capture("bar-dp-1", "bar-left-docked-active", 450);
         t.click("bar-dp-1", "tray-item-razer", "secondary");
-        t.advance("tray-ctx", 180);
-        t.click("bar-context", "bar-context-secondary");
         t.capture("tray-menu", "tray-menu-long", 450);
 
         const rates = [
@@ -1326,8 +1324,6 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.advance("clear-12b", 120);
 
         t.click("bar-dp-1", "bar-ime", "secondary");
-        t.advance("ime-ctx", 180);
-        t.click("bar-context", "bar-context-secondary");
         t.capture("ime-menu", "ime-menu-09e", 400);
         t.key("ime-menu", "Escape");
         const kimShowAt = t.after(20);
@@ -2666,8 +2662,6 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.advance("ov-dis", 250);
 
         t.click("bar-dp-1", "bar-tray-overflow-toggle", "secondary");
-        t.advance("tray-rules-ctx", 180);
-        t.click("bar-context", "bar-context-secondary");
         t.capture("settings-window", "tray-rules-22b2", 400);
         t.click("settings-window", "tray-rule-reset-dropbox");
         const resetOneAt = t.after(15);

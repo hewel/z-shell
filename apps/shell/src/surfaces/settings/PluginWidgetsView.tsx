@@ -8,7 +8,7 @@ import {
   type BarPluginZoneOption,
   type PluginBarWidgetRow,
 } from "../../topics.ts";
-import { barEditor, openEditorFromSettings } from "../bar-customize/editor.ts";
+import { barEditor } from "../bar-customize/editor.ts";
 import { pluginWidgetEdit } from "../bar-customize/model.ts";
 import styles from "./PluginWidgetsView.module.css";
 import { SettingsCloseButton } from "./SettingsCloseButton.tsx";
@@ -116,6 +116,7 @@ function PluginWidgetRow(props: {
 
 export function PluginWidgetsView(props: {
   readonly onBack: () => void;
+  readonly onOpenBarLayout: () => void;
   readonly onClose?: () => void;
 }): NativeChild {
   const store = useShellStore();
@@ -152,16 +153,17 @@ export function PluginWidgetsView(props: {
       </row>
 
       <row class={styles.banner}>
-        <ShellIcon name="gridView" size={16} />
-        <text class={styles.bannerCopy}>Arrange widgets live on your bar.</text>
+        <ShellIcon name="gridView" size={16} color="var(--color-on-primary-container)" />
+        <text class={styles.bannerCopy}>
+          Arrange built-in modules, spacers, and plugin widgets together.
+        </text>
         <M3Button
           size="sm"
           variant="filled"
           testId="settings-bar-plugins-customize"
-          disabled={!store.activeMonitor() || store.hostStatus() !== "ready"}
-          onClick={() => openEditorFromSettings(store, "bar")}
+          onClick={props.onOpenBarLayout}
         >
-          <text>Customize bar</text>
+          <text>Bar layout</text>
         </M3Button>
       </row>
 

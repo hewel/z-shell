@@ -44,7 +44,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
-import { decodeBarLayout, type BarLayout, type BarZone } from "./bar-items.ts";
+import { decodeBarLayout, type BarLayout } from "./bar-items.ts";
 import {
   DEFAULT_DESKTOP_WIDGETS,
   EMPTY_QUICK_TASKS,
@@ -175,7 +175,12 @@ export type TrayOverflowTarget = {
   readonly monitorId?: string;
 };
 
-export type SettingsSubpage = "wallpaper-library" | "tray-rules" | "bar-plugins" | "plugin-detail";
+export type SettingsSubpage =
+  | "wallpaper-library"
+  | "bar-layout"
+  | "tray-rules"
+  | "bar-plugins"
+  | "plugin-detail";
 
 export type ImeMenuTarget = {
   readonly parentSurface: string;
@@ -204,17 +209,8 @@ export interface PluginRuntimeError {
 }
 
 export type LayoutEditSession = {
-  readonly kind: "bar" | "widgets";
+  readonly kind: "widgets";
   readonly monitorId: string;
-};
-
-export type BarContextTarget = {
-  readonly parentSurface: string;
-  readonly monitorId: string;
-  readonly zone: BarZone;
-  /** Null when the menu is anchored to empty space in the zone. */
-  readonly occurrenceKey: string | null;
-  readonly anchorRect: NativeWindowRect;
 };
 
 export type BarOverlay =
@@ -222,7 +218,6 @@ export type BarOverlay =
   | { readonly kind: "tray"; readonly target: TrayMenuTarget }
   | { readonly kind: "tray-overflow"; readonly target: TrayOverflowTarget }
   | { readonly kind: "ime"; readonly target: ImeMenuTarget }
-  | { readonly kind: "bar-context"; readonly target: BarContextTarget }
   | {
       readonly kind: "plugin";
       readonly instanceId: string;
@@ -328,9 +323,6 @@ export interface ShellStore extends ShellTopics {
   readonly editSession: Accessor<LayoutEditSession | null>;
   openLayoutEditor(session: LayoutEditSession): boolean;
   finishLayoutEdit(): void;
-  readonly activeBarContext: Accessor<BarContextTarget | null>;
-  openBarContext(target: BarContextTarget): void;
-  closeBarContext(): void;
   readonly activePanel: Accessor<PanelId | null>;
   readonly activePanelTarget: Accessor<PanelTarget | null>;
   readonly overlayKind: Accessor<BarOverlayKind | null>;
@@ -419,7 +411,6 @@ export function createShellStore(): ShellStore {
   let disposed = false;
   const [overlay, setOverlay] = createSignal<BarOverlay | null>(null);
   const [editSession, setEditSession] = createSignal<LayoutEditSession | null>(null);
-  let barContextBasis: string | undefined;
   const [barPopupGrab, setBarPopupGrab] = createSignal(true);
   let lastBarPointerDownAtMs: number | null = null;
   let lastCompositorDismiss: {
@@ -465,10 +456,6 @@ export function createShellStore(): ShellStore {
   const activeImeMenu = () => {
     const active = overlay();
     return active?.kind === "ime" ? active.target : null;
-  };
-  const activeBarContext = () => {
-    const active = overlay();
-    return active?.kind === "bar-context" ? active.target : null;
   };
   const activePluginPanelTarget = () => {
     const active = overlay();
@@ -1170,19 +1157,6 @@ export function createShellStore(): ShellStore {
     hostStatus() === "ready" &&
     monitors().some(({ id }) => id === monitorId);
 
-  const barContextStamp = () => {
-    const bar = topics.settings.data()?.bar;
-    return JSON.stringify([
-      bar?.layout,
-      bar?.plugins,
-      bar?.position,
-      bar?.style,
-      bar?.gaps,
-      bar?.edge_overrides,
-      bar?.launcher_enabled,
-      pluginBarWidgets().map(({ id, outputId }) => [id, outputId]),
-    ]);
-  };
   let disposeTopics: (() => void) | undefined;
   onCleanup(() => {
     disposed = true;
@@ -1331,17 +1305,10 @@ export function createShellStore(): ShellStore {
       createEffect(
         () => {
           const edit = editSession();
-          const context = activeBarContext();
-          return {
-            staleEdit: edit !== null && !canEditOn(edit.monitorId),
-            staleContext:
-              context !== null &&
-              (!canEditOn(context.monitorId) || barContextBasis !== barContextStamp()),
-          };
+          return edit !== null && !canEditOn(edit.monitorId);
         },
-        ({ staleEdit, staleContext }) => {
+        (staleEdit) => {
           if (staleEdit) setEditSession(null);
-          if (staleContext) closeOverlay("bar-context");
         },
       );
     }),
@@ -1474,17 +1441,6 @@ export function createShellStore(): ShellStore {
       return true;
     },
     finishLayoutEdit: () => setEditSession(null),
-    activeBarContext,
-    openBarContext(target) {
-      if (!canEditOn(target.monitorId)) return;
-      recordActiveMonitor(target.monitorId);
-      const { current, recent } = readOverlayTransition();
-      const inPlace =
-        current?.kind === "bar-context" && current.target.parentSurface === target.parentSurface;
-      barContextBasis = barContextStamp();
-      commitBarOverlay({ kind: "bar-context", target }, inPlace, recent, current);
-    },
-    closeBarContext: () => closeOverlay("bar-context"),
     activePanel,
     activePanelTarget,
     overlayKind,

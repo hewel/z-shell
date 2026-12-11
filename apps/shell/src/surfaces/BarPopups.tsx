@@ -8,7 +8,6 @@ import {
   createMemo,
   createSignal,
   cx,
-  flush,
   onCleanup,
   untrack,
   type NativeChild,
@@ -21,7 +20,6 @@ import {
   mintActivationToken,
   withActivationToken,
 } from "../activation.ts";
-import { BAR_ZONES, type BarLayoutEdit } from "../bar-items.ts";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
 import {
   createRetainedPresence,
@@ -37,7 +35,6 @@ import {
 } from "../panels/ShellPanels.tsx";
 import {
   useShellStore,
-  type BarContextTarget,
   type ImeMenuTarget,
   type TrayMenuTarget,
   type TrayOverflowTarget,
@@ -54,8 +51,6 @@ import {
   type TrayItem,
   type TrayMenuNode,
 } from "../topics.ts";
-import { barContextAction, barEditor } from "./bar-customize/editor.ts";
-import { editForSlot, findOccurrence, itemLabel, zoneLabel } from "./bar-customize/model.ts";
 import styles from "./BarPopups.module.css";
 
 const MENU_MIN_WIDTH = 220;
@@ -426,147 +421,7 @@ function TrayOverflowCard(props: {
   );
 }
 
-function BarContextMenu(props: {
-  readonly target: BarContextTarget;
-  readonly vertical: boolean;
-  readonly runFromMenu: (run: () => void) => void;
-  readonly onSave: (monitorId: string) => void;
-}) {
-  const store = useShellStore();
-  const editor = barEditor(store);
-  const target = () => props.target;
-  const item = createMemo(() => {
-    const key = target().occurrenceKey;
-    return key === null ? undefined : findOccurrence(editor.state().draft, key);
-  });
-  const action = () => barContextAction(target());
-  function activate(run: () => void) {
-    if (store.activeBarContext() !== target()) return;
-    props.runFromMenu(run);
-  }
-  function saveEdit(edit: BarLayoutEdit) {
-    const { monitorId } = target();
-    const onSave = props.onSave;
-    activate(() => {
-      if (editor.apply(edit)) onSave(monitorId);
-    });
-  }
-  return (
-    <>
-      <MenuButton
-        testId="bar-context-customize"
-        label="Customize bar…"
-        icon="gridView"
-        activate={() => {
-          const { monitorId } = target();
-          activate(() => {
-            store.openLayoutEditor({ kind: "bar", monitorId });
-          });
-        }}
-      />
-      <MenuButton
-        testId="bar-context-widgets-toggle"
-        label="Show desktop widgets"
-        toggle="checkmark"
-        checked={store.desktopWidgetSettings().enabled}
-        activate={() => {
-          const next = !store.desktopWidgetSettings().enabled;
-          activate(() => {
-            void store.invokeHost("settings.patch", { desktop_widgets: { enabled: next } });
-          });
-        }}
-      />
-      <MenuButton
-        testId="bar-context-widgets-customize"
-        label="Customize desktop widgets…"
-        icon="desktop"
-        activate={() => {
-          const { monitorId } = target();
-          activate(() => {
-            store.openLayoutEditor({ kind: "widgets", monitorId });
-          });
-        }}
-      />
-      <MenuButton
-        testId="bar-context-insert-blank"
-        label="Insert blank space after"
-        icon={props.vertical ? "arrowsVertical" : "arrowsHorizontal"}
-        activate={() => {
-          const { zone } = target();
-          const index = item()?.index;
-          const insertion =
-            index === undefined ? editor.state().draft.zones[zone].length : index + 1;
-          saveEdit({
-            kind: "place",
-            item: { kind: "blank_spacer", width: 24 },
-            zone,
-            index: insertion,
-          });
-        }}
-      />
-      <Show when={item()}>
-        {(selected) => (
-          <>
-            <box ariaHidden class={styles.separator} />
-            <For each={BAR_ZONES} keyed={(zone) => zone}>
-              {(zone) => (
-                <MenuButton
-                  testId={`bar-context-zone-${zone()}`}
-                  label={zoneLabel(zone(), props.vertical)}
-                  toggle="checkmark"
-                  checked={selected().zone === zone()}
-                  activate={() => {
-                    const destination = zone();
-                    const current = selected();
-                    const edit =
-                      current.zone === destination
-                        ? undefined
-                        : editForSlot(
-                            editor.state().draft,
-                            { key: current.occurrence.key },
-                            { zone: destination, before: null },
-                          );
-                    if (edit) saveEdit(edit);
-                  }}
-                />
-              )}
-            </For>
-          </>
-        )}
-      </Show>
-      <Show when={action()}>
-        {(secondary) => (
-          <MenuButton
-            testId="bar-context-secondary"
-            label={secondary().label}
-            activate={() => {
-              const { run } = secondary();
-              const { anchorRect } = target();
-              activate(() => run(anchorRect));
-            }}
-          />
-        )}
-      </Show>
-      <Show when={item()}>
-        {(selected) => (
-          <>
-            <box ariaHidden class={styles.separator} />
-            <MenuButton
-              testId="bar-context-remove"
-              label="Remove from bar"
-              icon="trash"
-              destructive
-              activate={() => saveEdit({ kind: "remove", key: selected().occurrence.key })}
-            />
-          </>
-        )}
-      </Show>
-    </>
-  );
-}
-
 type ActiveBarPopup =
-  | { readonly kind: "bar-context"; readonly key: string; readonly target: BarContextTarget }
   | {
       readonly kind: "tray-menu";
       readonly key: string;
@@ -587,22 +442,10 @@ type ActiveBarPopup =
 
 export function BarPopups(): NativeChild {
   const store = useShellStore();
-  const editor = barEditor(store);
-  const [contextSaveMonitor, setContextSaveMonitor] = createSignal<string | null>(null);
-  createEffect(
-    () => ({ monitorId: contextSaveMonitor(), saving: editor.saving(), error: editor.error() }),
-    ({ monitorId, saving, error }) => {
-      if (monitorId === null || saving) return;
-      setContextSaveMonitor(null);
-      if (error) store.openLayoutEditor({ kind: "bar", monitorId });
-    },
-  );
   const {
     overlayKind,
     barPopupGrab,
     dismissBarPopupFromCompositor,
-    activeBarContext,
-    closeBarContext,
     activeTrayMenu,
     closeTrayMenu,
     activeTrayOverflow,
@@ -710,19 +553,6 @@ export function BarPopups(): NativeChild {
   const overflowWidth = createMemo(() => resolveTrayOverflowWidth(collapsedTrayItems().length));
   const activePopup = createMemo((): ActiveBarPopup | null => {
     if (lockActive()) return null;
-    const context = activeBarContext();
-    if (context)
-      return {
-        kind: "bar-context",
-        target: context,
-        key: JSON.stringify([
-          "bar-context",
-          context.monitorId,
-          context.zone,
-          context.occurrenceKey,
-          context.anchorRect,
-        ]),
-      };
     const trayMenuTarget = activeTrayMenu();
     if (trayMenuTarget) {
       const item = tray.data()?.items.find((candidate) => candidate.id === trayMenuTarget.itemId);
@@ -830,63 +660,6 @@ export function BarPopups(): NativeChild {
         const entry = untrack(() => presence.value()!);
         const initialGrab = untrack(barPopupGrab);
         const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
-
-        if (entry.kind === "bar-context") {
-          const target = () => activeBarContext() ?? entry.target;
-          const draft = () => editor.state().draft;
-          const title = () => {
-            const key = target().occurrenceKey;
-            const occurrence = key === null ? undefined : findOccurrence(draft(), key)?.occurrence;
-            return occurrence ? itemLabel(occurrence.item, draft()) : "Bar";
-          };
-          return (
-            <PopupSurface
-              name="bar-context"
-              parent={entry.target.parentSurface}
-              anchorRect={entry.target.anchorRect}
-              width={Math.max(
-                244,
-                resolveMenuWidth([{ label: barContextAction(entry.target)?.label ?? "" }]),
-              )}
-              height="auto"
-              minHeight={48}
-              maxHeight={MENU_MAX_HEIGHT}
-              geometryInsets={POPOVER_SHADOW_INSETS}
-              inputRegion={cardNode() ? [cardNode()!] : []}
-              placement={geometry().placement}
-              offset={geometry().offset}
-              grab={initialGrab}
-              blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
-              onDismiss={() => {
-                presence.dismissInstant();
-                dismissBarPopupFromCompositor("bar-context");
-              }}
-            >
-              <PopupContent
-                label="Bar context menu"
-                header={title()}
-                cardTestId="bar-context-card"
-                position={position()}
-                inert={!presence.present()}
-                spatial={presence.progress}
-                opacity={presence.opacity}
-                cardRef={setCardNode}
-                onDismiss={closeBarContext}
-              >
-                <BarContextMenu
-                  target={target()}
-                  vertical={position() !== "top"}
-                  onSave={setContextSaveMonitor}
-                  runFromMenu={(run) => {
-                    // Flush so a replacement bar overlay (tray/IME menu) is committed before closing bar-context.
-                    flush(run);
-                    closeBarContext();
-                  }}
-                />
-              </PopupContent>
-            </PopupSurface>
-          );
-        }
 
         if (entry.kind === "tray-menu") {
           const currentLabel = () => {

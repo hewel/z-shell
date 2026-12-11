@@ -2,7 +2,6 @@ import { renderShell } from "@hewel/zgui";
 import { ShellPanels } from "./panels/ShellPanels.tsx";
 import { PluginHost } from "./plugins/PluginHost.tsx";
 import { createShellStore, ShellProvider } from "./store.ts";
-import { BarCustomizeOverlay } from "./surfaces/BarCustomizeOverlay.tsx";
 import { BarPopups } from "./surfaces/BarPopups.tsx";
 import { BarPopoverBackdrop } from "./surfaces/BarPopoverBackdrop.tsx";
 import { ClipboardOverlay } from "./surfaces/ClipboardOverlay.tsx";
@@ -34,7 +33,6 @@ function ShellApp() {
       <StatusBar />
       <DockSurface />
       <BarPopups />
-      <BarCustomizeOverlay />
       <ShellPanels />
       <NotificationToasts />
       <OsdOverlay />

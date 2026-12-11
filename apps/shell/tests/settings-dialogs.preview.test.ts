@@ -893,7 +893,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
   );
 
   previewTest(
-    "SettingsCloseButton appears consistently across top-level header, WallpaperLibraryView, TrayRulesView, and PluginWidgetsView",
+    "SettingsCloseButton appears consistently across top-level header, WallpaperLibraryView, BarLayoutEditorView, TrayRulesView, and PluginWidgetsView",
     () => {
       const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-track-d1-close-");
       try {
@@ -919,15 +919,21 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         t.click(surface, "wp-library-back");
         t.advance("back-from-wp", 160);
 
-        // 3. TrayRulesView sub-view
+        // 3. BarLayoutEditorView sub-view
         t.click(surface, "settings-nav-bar");
         t.advance("on-bar-tab", 180);
+        t.click(surface, "settings-customize-bar");
+        t.capture(surface, "subview-bar-layout", 240);
+        t.click(surface, "settings-bar-layout-back");
+        t.advance("back-from-bar-layout", 180);
+
+        // 4. TrayRulesView sub-view
         t.click(surface, "settings-bar-tray-configure");
         t.capture(surface, "subview-tray", 240);
         t.click(surface, "settings-tray-rules-back");
         t.advance("back-from-tray", 180);
 
-        // 4. PluginWidgetsView sub-view + click Close settings to close entire window
+        // 5. PluginWidgetsView sub-view + click Close settings to close entire window
         t.click(surface, "settings-bar-plugins-configure");
         t.capture(surface, "subview-plugin-widgets", 240);
         t.click(surface, "settings-window-close");
@@ -968,12 +974,13 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
           t.steps,
         );
 
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 4, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 5, 0);
 
         const cap = (id: string) => readCapture(out, surface, id);
         for (const [captureId, subviewNode] of [
           ["header-top-level", "settings-content-pane"],
           ["subview-wallpaper", "settings-wallpaper-library"],
+          ["subview-bar-layout", "settings-bar-layout-view"],
           ["subview-tray", "settings-tray-rules-view"],
           ["subview-plugin-widgets", "settings-bar-plugins-view"],
         ] as const) {

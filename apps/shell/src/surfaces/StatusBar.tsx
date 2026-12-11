@@ -11,11 +11,9 @@ import {
   getWindowRect,
   observeGeometry,
   onCleanup,
-  untrack,
   type Accessor,
+  type ButtonProps,
   type NativeChild,
-  type NativeContextMenuEvent,
-  type NativePointerDownEvent,
   type Monitor,
   type NativeNode,
   type NativeStyle,
@@ -40,7 +38,6 @@ import { useShellStore, type PluginBarWidgetSlot } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
   DEFAULT_BAR_SETTINGS,
-  barPluginOutputMatches,
   computeMemoryBreakdown,
   filterWorkspacesForMonitor,
   findActiveWindowForMonitor,
@@ -53,7 +50,6 @@ import {
   resolveBarLayout,
   resolveBarPopupAnchor,
   resolveDesktopApp,
-  resolveMonitorLogicalSize,
   resolveWorkspaceLabel,
   selectActiveMediaPlayer,
   type ResolvedBarLayout,
@@ -61,22 +57,8 @@ import {
   type WaylandWindow,
   type WaylandWorkspace,
 } from "../topics.ts";
-import {
-  BarZoneTrack,
-  contextHandlers,
-  contextRect,
-  type BarTrackGroup,
-  type OpenContext,
-  type SecondaryBarAction,
-} from "./bar-customize/BarZoneTrack.tsx";
-import {
-  barDragBridge,
-  barSurfaceOrigin,
-  offsetRect,
-  orderedMeasuredZones,
-  type MeasuredBarItem,
-} from "./bar-customize/drag.ts";
-import { barEditor, rememberBarContextAction } from "./bar-customize/editor.ts";
+import { BarZoneTrack, type BarTrackGroup } from "./bar-customize/BarZoneTrack.tsx";
+import { barEditor } from "./bar-customize/editor.ts";
 import { itemIdentity } from "./bar-customize/model.ts";
 import styles from "./StatusBar.module.css";
 
@@ -117,6 +99,32 @@ function wheelDirection(event: NativeWheelEvent): number {
   return Math.sign(
     Math.abs(event.delta.y) >= Math.abs(event.delta.x) ? event.delta.y : event.delta.x,
   );
+}
+
+function secondaryAction(
+  activate: (node: NativeNode) => void,
+): Pick<ButtonProps, "onPointerDown" | "onContextMenu"> {
+  let press: { at: number; pointer: string } | undefined;
+  return {
+    // zgui emits contextmenu for touch long presses; mouse input arrives as a secondary press.
+    onPointerDown(event) {
+      if (event.button !== "secondary") return;
+      event.preventDefault();
+      event.stopPropagation();
+      press = { at: event.timestamp, pointer: event.pointerId };
+      activate(event.currentTarget);
+    },
+    onContextMenu(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (press?.pointer === event.pointerId && event.timestamp - press.at < 500) {
+        press = undefined;
+        return;
+      }
+      press = undefined;
+      activate(event.currentTarget);
+    },
+  };
 }
 
 const WS_SLOT_WIDTH_H = 24;
@@ -391,7 +399,6 @@ function TrayButton(props: {
   monitorId: string;
   surfaceName: string;
   layout: ResolvedBarLayout;
-  openContext: OpenContext;
 }) {
   const { mediaClient, invokePublic, openTrayMenu } = useShellStore();
   const { src } = useDaemonMedia(mediaClient, () => props.item.icon, {
@@ -429,24 +436,19 @@ function TrayButton(props: {
           });
         }
       }}
-      {...contextHandlers((event) =>
-        props.openContext(event, {
-          label: `Open ${props.item.title || "tray item"} menu`,
-          run: (anchorRect) => {
-            const item = props.item;
-            if (hasTrayMenu(item)) {
-              openTrayMenu({
-                itemId: item.id,
-                monitorId: props.monitorId,
-                parentSurface: props.surfaceName,
-                anchorRect,
-              });
-            } else {
-              void invokePublic("tray.context-menu", { id: item.id });
-            }
-          },
-        }),
-      )}
+      {...secondaryAction((node) => {
+        const item = props.item;
+        if (hasTrayMenu(item)) {
+          openTrayMenu({
+            itemId: item.id,
+            monitorId: props.monitorId,
+            parentSurface: props.surfaceName,
+            anchorRect: anchorFor(node),
+          });
+        } else {
+          void invokePublic("tray.context-menu", { id: item.id });
+        }
+      })}
     >
       <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
         <Show
@@ -704,7 +706,6 @@ interface BarModuleProps {
   monitorId: string;
   surfaceName: string;
   layout: ResolvedBarLayout;
-  openContext: OpenContext;
 }
 
 function ImeIndicator(props: BarModuleProps) {
@@ -721,15 +722,14 @@ function ImeIndicator(props: BarModuleProps) {
       data-active={store.activeImeMenu()?.parentSurface === props.surfaceName ? "true" : "false"}
       class={styles.imeButton}
       onClick={() => void store.invokePublic("ime.toggle", {})}
-      {...contextHandlers((event) =>
-        props.openContext(event, {
-          label: "Input method menu",
-          run: (anchorRect) =>
-            store.openImeMenu({
-              monitorId: props.monitorId,
-              parentSurface: props.surfaceName,
-              anchorRect,
-            }),
+      {...secondaryAction((node) =>
+        store.openImeMenu({
+          monitorId: props.monitorId,
+          parentSurface: props.surfaceName,
+          anchorRect: resolveBarPopupAnchor(props.layout, {
+            align: "target",
+            targetRect: getWindowRect(node),
+          }),
         }),
       )}
     >
@@ -928,20 +928,15 @@ function SystemPill(props: BarModuleProps) {
           const volume = Math.max(0, Math.min(1, device.volume - direction * 0.05));
           void invokePublic("audio.set-volume", { kind: "sink", index: device.index, volume });
         }}
-        {...contextHandlers((event) => {
+        {...secondaryAction(() => {
           const device = sink();
-          props.openContext(
-            event,
-            device && {
-              label: device.muted ? "Unmute audio" : "Mute audio",
-              run: () =>
-                void invokePublic("audio.set-mute", {
-                  kind: "sink",
-                  index: device.index,
-                  muted: !device.muted,
-                }),
-            },
-          );
+          if (device) {
+            void invokePublic("audio.set-mute", {
+              kind: "sink",
+              index: device.index,
+              muted: !device.muted,
+            });
+          }
         })}
       >
         <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
@@ -1123,118 +1118,6 @@ function BarContent(props: {
     void invokePublic("wayland.workspace.activate", { workspace_id: id });
   };
 
-  const editSession = createMemo(() => {
-    const session = store.editSession();
-    return session?.kind === "bar" && session.monitorId === props.monitor.id ? session : null;
-  });
-  const editing = () => editSession() !== null;
-  const dragBridge = barDragBridge(store);
-  const barOrigin = createMemo(() =>
-    barSurfaceOrigin(props.layout, resolveMonitorLogicalSize(props.monitor, store.outputs.data())),
-  );
-  let barRootNode: NativeNode | undefined;
-  const zoneNodes = new Map<BarZone, NativeNode>();
-  const itemNodes = new Map<BarZone, Map<string, NativeNode>>();
-  const registerZone = (zone: BarZone, node: NativeNode) => {
-    zoneNodes.set(zone, node);
-    return () => {
-      if (zoneNodes.get(zone) === node) zoneNodes.delete(zone);
-    };
-  };
-  const registerItem = (zone: BarZone, key: string, node: NativeNode) => {
-    let entries = itemNodes.get(zone);
-    if (!entries) {
-      entries = new Map();
-      itemNodes.set(zone, entries);
-    }
-    entries.set(key, node);
-    return () => {
-      if (entries.get(key) === node) entries.delete(key);
-    };
-  };
-  createEffect(editing, (isEditing) => {
-    if (!isEditing) {
-      if (dragBridge.activeDrag()?.monitorId === props.monitor.id) dragBridge.cancelDrag();
-      return;
-    }
-    return dragBridge.registerBar(props.monitor.id, () =>
-      untrack(() => {
-        if (!barRootNode) return null;
-        const rootRect = getWindowRect(barRootNode);
-        if (!rootRect) return null;
-        const origin = barOrigin();
-        const zoneRects = new Map<BarZone, NativeWindowRect>();
-        const itemsByZone = new Map<BarZone, readonly MeasuredBarItem[]>();
-        const currentDraft = draft();
-        for (const zone of BAR_ZONES) {
-          const zoneNode = zoneNodes.get(zone);
-          const rawZone = zoneNode ? getWindowRect(zoneNode) : null;
-          if (!rawZone) continue;
-          zoneRects.set(zone, offsetRect(rawZone, origin));
-          const measured: MeasuredBarItem[] = [];
-          const zoneItems = itemNodes.get(zone);
-          for (const occurrence of currentDraft.zones[zone]) {
-            const itemNode = zoneItems?.get(occurrence.key);
-            const rawItem = itemNode ? getWindowRect(itemNode) : null;
-            if (rawItem) measured.push({ key: occurrence.key, rect: offsetRect(rawItem, origin) });
-          }
-          itemsByZone.set(zone, measured);
-        }
-        return {
-          vertical: vertical(),
-          barRect: offsetRect(rootRect, origin),
-          zones: orderedMeasuredZones(zoneRects, itemsByZone),
-        };
-      }),
-    );
-  });
-  const activeDrag = () => {
-    const current = dragBridge.activeDrag();
-    return current?.monitorId === props.monitor.id ? current : null;
-  };
-  const hover = () => {
-    const target = activeDrag()?.target;
-    return target?.kind === "slot" ? target.slot : null;
-  };
-  const draggingKey = () => {
-    const current = activeDrag();
-    return current?.source === "bar" && "key" in current.selection ? current.selection.key : null;
-  };
-  let press: { at: number; pointer: string } | undefined;
-  let suppressActivation = false;
-  function openContext(
-    event: NativePointerDownEvent | NativeContextMenuEvent,
-    zone: BarZone,
-    key: string | null,
-    action?: SecondaryBarAction,
-  ) {
-    if (editing()) return;
-    suppressActivation = true;
-    if (
-      event.type === "contextmenu" &&
-      press?.pointer === event.pointerId &&
-      event.timestamp - press.at < 500
-    ) {
-      press = undefined;
-      return;
-    }
-    press =
-      event.type === "contextmenu" ? undefined : { at: event.timestamp, pointer: event.pointerId };
-    const anchorRect = resolveBarPopupAnchor(props.layout, {
-      align: "target",
-      targetRect: contextRect(event, key === null),
-    });
-    const target = {
-      parentSurface: surfaceName(),
-      monitorId: props.monitor.id,
-      zone,
-      occurrenceKey: key,
-      anchorRect,
-    };
-    if (action) rememberBarContextAction(target, action);
-    store.openBarContext(target);
-  }
-
   const visible: Readonly<Partial<Record<BarBuiltin, () => boolean>>> = {
     launcher: () => props.launcher,
     active_window: () => Boolean(activeWindow()),
@@ -1266,7 +1149,7 @@ function BarContent(props: {
       const noGap = (candidate: BarItemOccurrence | undefined) =>
         candidate?.item.kind === "blank_spacer" || candidate?.item.kind === "flex_spacer";
       const spaced = previous !== undefined && !noGap(previous) && !noGap(occurrence);
-      if (isSystem(occurrence) && !editing()) {
+      if (isSystem(occurrence)) {
         if (!run) {
           run = [];
           if (zone === "right" && config().layout === undefined && docked()) {
@@ -1287,29 +1170,18 @@ function BarContent(props: {
       previous = occurrence;
     };
     const authored = draft().zones[zone];
-    if (editing()) {
-      for (const occurrence of authored) {
-        if (
-          occurrence.item.kind === "plugin" &&
-          !barPluginOutputMatches(occurrence.item.output, props.monitor)
-        )
-          continue;
-        add(occurrence);
-      }
-    } else {
-      // Use the per-output resolution (including aliased selectors and the canonical plugin order).
-      let spacerCursor = 0;
-      for (const item of resolved()[zone]) {
-        const identity = itemIdentity(item);
-        const repeatable = item.kind !== "plugin" && item.kind !== "builtin";
-        const index = authored.findIndex(
-          ({ item }, index) =>
-            (!repeatable || index >= spacerCursor) && itemIdentity(item) === identity,
-        );
-        if (repeatable && index !== -1) spacerCursor = index + 1;
-        const occurrence = { key: authored[index]?.key ?? `live:${identity}`, item };
-        if (isLive(occurrence)) add(occurrence);
-      }
+    // Use the per-output resolution (including aliased selectors and the canonical plugin order).
+    let spacerCursor = 0;
+    for (const item of resolved()[zone]) {
+      const identity = itemIdentity(item);
+      const repeatable = item.kind !== "plugin" && item.kind !== "builtin";
+      const index = authored.findIndex(
+        ({ item }, index) =>
+          (!repeatable || index >= spacerCursor) && itemIdentity(item) === identity,
+      );
+      if (repeatable && index !== -1) spacerCursor = index + 1;
+      const occurrence = { key: authored[index]?.key ?? `live:${identity}`, item };
+      if (isLive(occurrence)) add(occurrence);
     }
     return result;
   }
@@ -1328,11 +1200,7 @@ function BarContent(props: {
     };
   });
 
-  function renderItem(
-    item: BarLayoutItem,
-    open: OpenContext,
-    joinedAfter: () => boolean,
-  ): NativeChild {
+  function renderItem(item: BarLayoutItem, joinedAfter: () => boolean): NativeChild {
     if (item.kind === "plugin") {
       return (
         <Show when={livePlugins().get(itemIdentity(item))}>
@@ -1365,7 +1233,6 @@ function BarContent(props: {
       get layout() {
         return props.layout;
       },
-      openContext: open,
     };
     switch (item.id) {
       case "launcher":
@@ -1517,12 +1384,8 @@ function BarContent(props: {
                       }),
                     });
                   }}
-                  {...contextHandlers((event) => {
-                    const player = active();
-                    open(event, {
-                      label: player.playback_status === "playing" ? "Pause media" : "Play media",
-                      run: () => void invokePublic("media.play-pause", { player_id: player.id }),
-                    });
+                  {...secondaryAction(() => {
+                    void invokePublic("media.play-pause", { player_id: active().id });
                   })}
                   onWheel={(event) => {
                     const direction = wheelDirection(event);
@@ -1586,12 +1449,7 @@ function BarContent(props: {
             data-vertical={vertical() ? "true" : "false"}
             data-docked={docked() ? "true" : "false"}
             class={cx(styles.segment, styles.segmentSurface, styles.trayIsland)}
-            {...contextHandlers((event) =>
-              open(event, {
-                label: "Tray rules…",
-                run: () => store.openSettingsWindow("bar", "tray-rules"),
-              }),
-            )}
+            {...secondaryAction(() => store.openSettingsWindow("bar", "tray-rules"))}
           >
             <Show when={trayPartition().collapsed.length > 0}>
               <Button
@@ -1614,12 +1472,7 @@ function BarContent(props: {
                     }),
                   });
                 }}
-                {...contextHandlers((event) =>
-                  open(event, {
-                    label: "Tray rules…",
-                    run: () => store.openSettingsWindow("bar", "tray-rules"),
-                  }),
-                )}
+                {...secondaryAction(() => store.openSettingsWindow("bar", "tray-rules"))}
               >
                 <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
                   <ShellIcon
@@ -1643,7 +1496,6 @@ function BarContent(props: {
                   monitorId={props.monitor.id}
                   surfaceName={surfaceName()}
                   layout={props.layout}
-                  openContext={open}
                 />
               )}
             </For>
@@ -1669,30 +1521,17 @@ function BarContent(props: {
 
   return (
     <box
-      ref={(node) => {
-        barRootNode = node;
-      }}
       testId={`bar-root-${props.monitor.id}`}
       data-theme-rev={String(store.theme.revision())}
       data-position={props.layout.position}
       data-bar-style={props.layout.style}
       data-vertical={vertical() ? "true" : "false"}
       data-active-panel={activePanel() ?? "none"}
-      onPointerDownCapture={(event) => {
+      onPointerDownCapture={() => {
         store.recordBarPointerDown();
-        if (event.button !== "secondary") {
-          press = undefined;
-          suppressActivation = false;
-        }
-      }}
-      {...contextHandlers((event) => openContext(event, "center", null))}
-      onClickCapture={(event) => {
-        if (!suppressActivation) return;
-        event.preventDefault();
-        event.stopPropagation();
       }}
       onClick={() => {
-        if (!editing()) dismissOverlay();
+        dismissOverlay();
       }}
       class={styles.barRoot}
       style={rootStyle()}
@@ -1702,17 +1541,13 @@ function BarContent(props: {
           const groups = createMemo(() => groupsFor(zone()));
           return (
             <BarZoneTrack
-              monitorId={props.monitor.id}
               zone={zone()}
               vertical={vertical()}
-              editing={editing()}
-              barOrigin={barOrigin}
               groups={groups()}
               centerFills={groups().some(({ items }) =>
                 items.some(({ item }) => item.kind === "flex_spacer"),
               )}
               isLive={isLive}
-              open={openContext}
               render={renderItem}
               renderSystem={(items, hasIme) => (
                 <SystemCapsule
@@ -1725,10 +1560,6 @@ function BarContent(props: {
                 </SystemCapsule>
               )}
               renderLegacyDivider={() => <Divider vertical={vertical()} />}
-              hover={hover()}
-              draggingKey={draggingKey()}
-              registerZone={registerZone}
-              registerItem={registerItem}
             />
           );
         }}
@@ -1779,7 +1610,6 @@ export function StatusBar() {
       previousMonitors = monitors;
     },
   );
-  createEffect(store.editSession, () => editor.clearSelection());
   const barSettings = () => editor.state().settings;
   const [now, setNow] = createSignal(Date.now());
   const clockSeconds = () => barSettings().clock_seconds;

@@ -1,0 +1,540 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  gap: 2px;
+}
+
+.headingRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.heading {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 24px;
+}
+
+.sectionBadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+  flex-shrink: 0;
+}
+
+.sectionBadgeText {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 12px;
+  color: var(--color-on-surface-variant);
+}
+
+.subtitle {
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--color-on-surface-variant);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-error-container);
+  color: var(--color-on-error-container);
+  flex-shrink: 0;
+}
+
+.errorText {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.previewCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+  flex-shrink: 0;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cardHeaderLead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0px;
+}
+
+.sectionTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.metaChip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container);
+  flex-shrink: 0;
+}
+
+.metaChipText {
+  font-size: 10px;
+  line-height: 13px;
+  font-weight: 500;
+  color: var(--color-on-surface-variant);
+}
+
+.countText {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.previewTrack {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container);
+}
+
+.previewZone {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  flex: 1 1 0px;
+  min-width: 0px;
+  min-height: 46px;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+  border: 1px solid transparent;
+  color: var(--color-on-surface);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-outline-variant);
+  }
+
+  &[data-active="true"] {
+    background-color: var(--color-primary-container);
+    border-color: var(--color-primary);
+    color: var(--color-on-primary-container);
+  }
+}
+
+.previewZoneHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.previewZoneLabel {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.previewZoneCount {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.previewChips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-height: 18px;
+  pointer-events: none;
+}
+
+.previewChip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background-color: var(--color-surface-container-highest);
+  color: var(--color-on-surface);
+
+  &[data-active="true"] {
+    background-color: var(--color-surface-container);
+    color: var(--color-on-surface);
+  }
+
+  &[data-spacer="true"] {
+    background-color: transparent;
+    border: 1px dashed var(--color-outline);
+    padding: 0 4px;
+  }
+}
+
+.previewChipText {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.previewSeparator {
+  width: 1px;
+  height: 12px;
+  margin: 0 2px;
+  background-color: var(--color-outline);
+}
+
+.previewEmpty {
+  font-size: 10px;
+  line-height: 14px;
+  opacity: 0.72;
+}
+
+.scrollArea {
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  min-height: 0px;
+  width: 100%;
+  overflow: hidden auto;
+}
+
+.scrollContent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: var(--radius-card);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-high);
+}
+
+.itemList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+
+.emptyZone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 12px;
+  border-radius: 12px;
+  --zgui-corner-shape: superellipse(2.83);
+  border: 1px dashed var(--color-outline-variant);
+  background-color: var(--color-surface-container);
+}
+
+.emptyZoneText {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.itemRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container);
+}
+
+.itemIconWell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-highest);
+  color: var(--color-on-surface);
+  flex-shrink: 0;
+
+  &[data-spacer="true"] {
+    background-color: transparent;
+    border: 1px dashed var(--color-outline);
+    color: var(--color-on-surface-variant);
+  }
+}
+
+.itemMeta {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0px;
+  min-width: 0px;
+  gap: 1px;
+}
+
+.itemTitle {
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-on-surface);
+}
+
+.itemDetail {
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
+}
+
+.itemControls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.widthButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-highest);
+  border: 1px dashed var(--color-outline);
+  color: var(--color-on-surface);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+}
+
+.widthButtonText {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoneMiniGroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container-highest);
+}
+
+.zoneMiniButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-xs);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: transparent;
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-surface-container-high);
+    color: var(--color-on-surface);
+  }
+
+  &[data-active="true"] {
+    background-color: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+  }
+}
+
+.zoneMiniText {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
+}
+
+.subSectionLabel {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
+  padding-top: 2px;
+}
+
+.spacerRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.addGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.addTile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0px;
+  min-height: 36px;
+  padding: 6px 9px;
+  border-radius: var(--radius-md);
+  --zgui-corner-shape: superellipse(2.83);
+  background-color: var(--color-surface-container);
+  border: 1px solid transparent;
+  color: var(--color-on-surface);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-outline-variant);
+    background-color: var(--color-surface-container-highest);
+  }
+}
+
+.addTileVisual {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0px;
+  pointer-events: none;
+}
+
+.addTileText {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0px;
+  min-width: 0px;
+  gap: 1px;
+}
+
+.addTileTitle {
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.addTileDetail {
+  min-width: 0px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--color-on-surface-variant);
+}
+
+.allPlacedHint {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.footerHint {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--color-outline);
+}

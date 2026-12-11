@@ -1,6 +1,5 @@
-import { createSignal, type Accessor, type NativeWindowRect } from "@hewel/zgui";
+import { createSignal, type Accessor } from "@hewel/zgui";
 import {
-  RESET_BAR_LAYOUT_PATCH,
   applyBarLayoutEdit,
   createBarLayoutDraft,
   decodeBarLayout,
@@ -9,14 +8,13 @@ import {
   type BarLayoutEdit,
   type BarLayoutPatch,
 } from "../../bar-items.ts";
-import type { BarContextTarget, ShellStore } from "../../store.ts";
+import type { ShellStore } from "../../store.ts";
 import {
   DEFAULT_BAR_SETTINGS,
   buildPluginBarWidgetRows,
   type BarPluginsSettings,
   type BarSettings,
 } from "../../topics.ts";
-import { editForSlot, findOccurrence, placedItem, type Selection, type Slot } from "./model.ts";
 
 type Preferences = Pick<
   BarSettings,
@@ -40,21 +38,8 @@ type SaveResult =
   | { readonly ok: true; readonly bar?: BarSettings }
   | { readonly ok: false; readonly error: string };
 
-type ContextAction = {
-  readonly label: string;
-  readonly run: (anchorRect: NativeWindowRect) => void;
-};
 const EMPTY_PLUGINS: BarPluginsSettings = { left: [], center: [], right: [], hidden: [] };
-const defaults: BarPatch = {
-  layout: RESET_BAR_LAYOUT_PATCH.bar.layout,
-  position: RESET_BAR_LAYOUT_PATCH.bar.position,
-  gaps: RESET_BAR_LAYOUT_PATCH.bar.gaps,
-  edge_overrides: RESET_BAR_LAYOUT_PATCH.bar.edge_overrides,
-  style: DEFAULT_BAR_SETTINGS.style ?? "docked",
-  clock_24h: RESET_BAR_LAYOUT_PATCH.bar.clock_24h,
-  workspace_numbers: DEFAULT_BAR_SETTINGS.workspace_numbers !== false,
-  dock_enabled: DEFAULT_BAR_SETTINGS.dock_enabled,
-};
+const RESET_LAYOUT: BarPatch = { layout: null };
 const stamps = new WeakMap<BarSettings, string>();
 
 function mergePatch(previous: BarPatch, next: BarPatch): BarPatch {
@@ -109,26 +94,20 @@ function stamp(bar: BarSettings): string {
   return result;
 }
 
-interface BarEditor {
+export interface BarEditor {
   state: Accessor<State>;
-  selection: Accessor<Selection | null>;
-  setSelection(selection: Selection | null): void;
-  slot: Accessor<Slot>;
-  setSlot(slot: Slot): void;
   error: Accessor<string | null>;
   saving: Accessor<boolean>;
   apply(...edits: readonly BarLayoutEdit[]): boolean;
-  place(target: Slot, picked?: Selection | null): void;
   reset(): void;
   observe(bar: BarSettings, registrationsChanged?: boolean): void;
-  clearSelection(): void;
   canRetry(): boolean;
   patch(patch: Partial<Preferences>): void;
   retry(): void;
   discard(): void;
 }
 
-/** A single writer for the palette, context menu and Settings; never includes private plugin data. */
+/** A single optimistic writer shared by Settings views and StatusBar; never includes private plugin data. */
 export function createBarEditor(
   initial: BarSettings,
   buildDraft: (bar: BarSettings) => BarLayoutDraft,
@@ -144,17 +123,10 @@ export function createBarEditor(
   const [state, setState] = createSignal(committed);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [selection, setSelection] = createSignal<Selection | null>(null);
-  const [slot, setSlot] = createSignal<Slot>({ zone: "center", before: null });
 
   function publish(snapshot: State) {
     optimistic = snapshot;
     setState(snapshot);
-  }
-
-  function clearSelection() {
-    setSelection(null);
-    setSlot({ zone: "center", before: null });
   }
 
   function adopt(bar: BarSettings) {
@@ -163,7 +135,6 @@ export function createBarEditor(
     rematerialize = false;
     committed = { settings: bar, draft: buildDraft(bar) };
     publish(committed);
-    clearSelection();
   }
 
   function observe(bar: BarSettings, registrationsChanged = false) {
@@ -258,43 +229,21 @@ export function createBarEditor(
     const settings = withPatch(current.settings, patch);
     if (edits.some(({ kind }) => kind === "remove_plugin_rule")) draft = buildDraft(settings);
     enqueue(settings, draft, patch);
-    const selected = selection();
-    if (selected && "key" in selected && !findOccurrence(draft, selected.key)) setSelection(null);
-    const target = slot();
-    if (target.before !== null && findOccurrence(draft, target.before)?.zone !== target.zone) {
-      setSlot({ zone: target.zone, before: null });
-    }
     return true;
   }
 
-  function place(target: Slot, picked = selection()) {
-    setSlot(target);
-    if (!picked) return;
-    const current = optimistic.draft;
-    const existing = "item" in picked && placedItem(current, picked.item);
-    const edit = editForSlot(current, existing ? { key: existing.key } : picked, target);
-    if (edit && apply(edit)) setSelection(null);
-  }
-
   function reset() {
-    const settings = withPatch(optimistic.settings, defaults);
-    clearSelection();
-    enqueue(settings, buildDraft(settings), defaults);
+    const settings = withPatch(optimistic.settings, RESET_LAYOUT);
+    enqueue(settings, buildDraft(settings), RESET_LAYOUT);
   }
 
   return {
     state,
-    selection,
-    setSelection,
-    slot,
-    setSlot,
     error,
     saving,
     apply,
-    place,
     reset,
     observe,
-    clearSelection,
     canRetry: () => error() !== null && pending !== undefined,
     patch(patch: Partial<Preferences>) {
       const { settings, draft } = optimistic;
@@ -307,7 +256,6 @@ export function createBarEditor(
     discard() {
       pending = undefined;
       publish(committed);
-      clearSelection();
       setError(null);
     },
   };
@@ -334,18 +282,4 @@ export function barEditor(store: ShellStore) {
   );
   editors.set(store, editor);
   return editor;
-}
-
-const contextActions = new WeakMap<BarContextTarget, ContextAction>();
-export function rememberBarContextAction(target: BarContextTarget, action: ContextAction) {
-  contextActions.set(target, action);
-}
-export function barContextAction(target: BarContextTarget) {
-  return contextActions.get(target);
-}
-
-export function openEditorFromSettings(store: ShellStore, kind: "bar" | "widgets") {
-  const monitor = store.activeMonitor();
-  if (monitor && store.openLayoutEditor({ kind, monitorId: monitor.id }))
-    store.closeSettingsWindow();
 }

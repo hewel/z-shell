@@ -17,6 +17,7 @@ import { createEnterProgress, sharedAxisXStyle, useMotionScheme } from "../motio
 import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import { AppearancePane } from "./settings/AppearancePane.tsx";
+import { BarLayoutEditorView } from "./settings/BarLayoutEditorView.tsx";
 import { BarLayoutPane } from "./settings/BarLayoutPane.tsx";
 import { ClipboardPane } from "./settings/ClipboardPane.tsx";
 import { DesktopWidgetsPane } from "./settings/DesktopWidgetsPane.tsx";
@@ -219,7 +220,7 @@ function SettingsWindowContent(): NativeChild {
     setReturnedFromLibrary(true);
     setSettingsSubpage(null);
   };
-  const openBarSubpage = (subpage: "tray-rules" | "bar-plugins") => {
+  const openBarSubpage = (subpage: "bar-layout" | "tray-rules" | "bar-plugins") => {
     setReturnedFromBarSubpage(false);
     setSettingsSubpage(subpage);
   };
@@ -232,6 +233,7 @@ function SettingsWindowContent(): NativeChild {
     switch (subpage) {
       case "wallpaper-library":
         return activeTab() === "appearance" ? subpage : null;
+      case "bar-layout":
       case "tray-rules":
       case "bar-plugins":
         return activeTab() === "bar" ? subpage : null;
@@ -241,6 +243,7 @@ function SettingsWindowContent(): NativeChild {
   });
   const barLayout = () => (
     <BarLayoutPane
+      onOpenBarLayout={() => openBarSubpage("bar-layout")}
       onOpenTrayRules={() => openBarSubpage("tray-rules")}
       onOpenPluginWidgets={() => openBarSubpage("bar-plugins")}
     />
@@ -404,11 +407,18 @@ function SettingsWindowContent(): NativeChild {
                       onCloseSettings={closeSettingsWindow}
                     />
                   </Match>
+                  <Match when={activeSubpage() === "bar-layout"}>
+                    <BarLayoutEditorView onBack={closeBarSubpage} onClose={closeSettingsWindow} />
+                  </Match>
                   <Match when={activeSubpage() === "tray-rules"}>
                     <TrayRulesView onBack={closeBarSubpage} onClose={closeSettingsWindow} />
                   </Match>
                   <Match when={activeSubpage() === "bar-plugins"}>
-                    <PluginWidgetsView onBack={closeBarSubpage} onClose={closeSettingsWindow} />
+                    <PluginWidgetsView
+                      onBack={closeBarSubpage}
+                      onOpenBarLayout={() => openBarSubpage("bar-layout")}
+                      onClose={closeSettingsWindow}
+                    />
                   </Match>
                 </Switch>
               </SharedAxisXPane>

@@ -2136,10 +2136,6 @@ describe("apps/shell preview", () => {
         t.advance("cal-open", 250);
         t.monitors(monitors, "after-open-cal");
         t.click("bar-dp-1", "bar-ime", "secondary");
-        t.advance("ctx-15", 15);
-        t.monitors(monitors, "after-ctx-15ms");
-        t.advance("ctx-250", 250);
-        t.click("bar-context", "bar-context-secondary");
         t.advance("ime-15", 15);
         t.monitors(monitors, "after-ime-15ms");
         t.advance("ime-250", 250);
@@ -2206,9 +2202,7 @@ describe("apps/shell preview", () => {
 
         const surfs = (step: string) => previewSurfaces(out, step);
         expect(surfs("after-open-cal")).toContain("panel-calendar");
-        expect(surfs("after-ctx-15ms")).not.toContain("panel-calendar");
-        expect(surfs("after-ctx-15ms")).toContain("bar-context");
-        expect(surfs("after-ime-15ms")).not.toContain("bar-context");
+        expect(surfs("after-ime-15ms")).not.toContain("panel-calendar");
         expect(surfs("after-ime-15ms")).toContain("ime-menu");
         expect(surfs("after-ime-250ms")).toContain("ime-menu");
         expect(surfs("after-dismiss-ime")).not.toContain("ime-menu");

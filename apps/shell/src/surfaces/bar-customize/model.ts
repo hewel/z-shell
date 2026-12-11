@@ -25,10 +25,19 @@ export const BUILTIN_DESCRIPTORS: Readonly<Record<BarBuiltin, readonly [string, 
   clipboard: ["Clipboard", "copy"],
 };
 
+const BUILTIN_HINTS: Readonly<Partial<Record<BarBuiltin, string>>> = {
+  active_window: "Shown when a window is focused",
+  media: "Shown during media playback",
+  tray: "Shown when tray apps are running",
+  ime: "Shown when IME indicator is enabled",
+  keep_awake: "Shown while Keep awake is active",
+  privacy: "Shown while microphone is active",
+};
+
 export const SPACERS = [
-  { item: { kind: "blank_spacer", width: 24 }, detail: "Invisible gap · 12/24/48px · Repeatable" },
-  { item: { kind: "flex_spacer" }, detail: "Auto-expands · Repeatable" },
-  { item: { kind: "separator" }, detail: "Visible hairline · Repeatable" },
+  { item: { kind: "blank_spacer", width: 24 }, label: "Blank space", detail: "12 / 24 / 48px gap" },
+  { item: { kind: "flex_spacer" }, label: "Flexible space", detail: "Auto-expands" },
+  { item: { kind: "separator" }, label: "Separator", detail: "Hairline divider" },
 ] as const;
 
 export function itemIdentity(item: BarLayoutItem): string {
@@ -39,24 +48,56 @@ export function itemIdentity(item: BarLayoutItem): string {
       : item.kind;
 }
 
+export function findPluginRow(draft: BarLayoutDraft, key: string): PluginBarWidgetRow | undefined {
+  return (
+    draft.plugins.left.find((row) => row.key === key) ??
+    draft.plugins.center.find((row) => row.key === key) ??
+    draft.plugins.right.find((row) => row.key === key) ??
+    draft.plugins.hidden.find((row) => row.key === key)
+  );
+}
+
+export function pluginScopeLabel(
+  row: Pick<PluginBarWidgetRow, "output" | "instance" | "explicitInstance">,
+): string {
+  return [row.output, row.explicitInstance || row.instance !== "default" ? row.instance : undefined]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function itemLabel(item: BarLayoutItem, draft: BarLayoutDraft): string {
   switch (item.kind) {
     case "builtin":
       return BUILTIN_DESCRIPTORS[item.id][0];
     case "plugin": {
-      const row =
-        draft.plugins.left.find((row) => row.key === itemIdentity(item)) ??
-        draft.plugins.center.find((row) => row.key === itemIdentity(item)) ??
-        draft.plugins.right.find((row) => row.key === itemIdentity(item)) ??
-        draft.plugins.hidden.find((row) => row.key === itemIdentity(item));
+      const row = findPluginRow(draft, itemIdentity(item));
       return row?.title ?? item.entry;
     }
     case "blank_spacer":
-      return `Blank space, ${item.width} pixels`;
+      return "Blank space";
     case "flex_spacer":
       return "Flexible space";
     case "separator":
       return "Separator";
+  }
+}
+
+export function itemDetail(item: BarLayoutItem, draft: BarLayoutDraft): string | undefined {
+  switch (item.kind) {
+    case "builtin":
+      return BUILTIN_HINTS[item.id];
+    case "plugin": {
+      const row = findPluginRow(draft, itemIdentity(item));
+      const scope = row ? pluginScopeLabel(row) : (item.output ?? "");
+      const base = scope ? `${item.entry} · ${scope}` : item.entry;
+      return row && !row.mounted ? `${base} · Not mounted` : base;
+    }
+    case "blank_spacer":
+      return "Fixed gap · Click size to cycle";
+    case "flex_spacer":
+      return "Expands to fill available space";
+    case "separator":
+      return "Visible hairline divider";
   }
 }
 
@@ -79,8 +120,10 @@ export function zoneLabel(zone: BarZone, vertical: boolean): string {
   return zone === "left" ? "Left" : zone === "center" ? "Center" : "Right";
 }
 
-export type Selection = { readonly key: string } | { readonly item: BarLayoutItem };
-export type Slot = { readonly zone: BarZone; readonly before: string | null };
+export function zoneShortLabel(zone: BarZone, vertical: boolean): string {
+  if (vertical) return zone === "left" ? "T" : zone === "center" ? "M" : "B";
+  return zone === "left" ? "L" : zone === "center" ? "C" : "R";
+}
 
 export function findOccurrence(draft: BarLayoutDraft, key: string) {
   for (const zone of BAR_ZONES) {
@@ -103,25 +146,14 @@ export function placedItem(
   return undefined;
 }
 
-/** Translate a visual insertion slot to the reducer's post-removal index. */
-export function editForSlot(
+export function moveToZoneEdit(
   draft: BarLayoutDraft,
-  selection: Selection,
-  slot: Slot,
+  key: string,
+  zone: BarZone,
 ): BarLayoutEdit | undefined {
-  const items = draft.zones[slot.zone];
-  const index =
-    slot.before === null ? items.length : items.findIndex(({ key }) => key === slot.before);
-  if (index < 0) return undefined;
-  if ("item" in selection) return { kind: "place", item: selection.item, zone: slot.zone, index };
-  const from = findOccurrence(draft, selection.key);
-  if (!from) return undefined;
-  return {
-    kind: "move",
-    key: selection.key,
-    zone: slot.zone,
-    index: from.zone === slot.zone && from.index < index ? index - 1 : index,
-  };
+  const from = findOccurrence(draft, key);
+  if (!from || from.zone === zone) return undefined;
+  return { kind: "move", key, zone, index: draft.zones[zone].length };
 }
 
 export function pluginWidgetEdit(
@@ -150,8 +182,7 @@ export function pluginWidgetEdit(
   }
   if (change.zone === widget.zone) return undefined;
   if (change.zone === "hidden") return occurrence && { kind: "remove", key: occurrence.key };
-  return editForSlot(draft, occurrence ? { key: occurrence.key } : { item }, {
-    zone: change.zone,
-    before: null,
-  });
+  return occurrence
+    ? moveToZoneEdit(draft, occurrence.key, change.zone)
+    : { kind: "place", item, zone: change.zone, index: draft.zones[change.zone].length };
 }

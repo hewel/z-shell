@@ -12,7 +12,6 @@ import {
 } from "../../desktop-widget-layout.ts";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
-import { openEditorFromSettings } from "../bar-customize/editor.ts";
 import { WIDGETS } from "../desktop-widgets/catalog.ts";
 import styles from "./DesktopWidgetsPane.module.css";
 import { SettingsSwitch, muted, primary } from "./shared.tsx";
@@ -88,7 +87,12 @@ export function DesktopWidgetsPane(): NativeChild {
             variant="filled"
             testId="settings-widgets-customize"
             disabled={!activeMonitor() || !hostReady()}
-            onClick={() => openEditorFromSettings(store, "widgets")}
+            onClick={() => {
+              const monitor = activeMonitor();
+              if (monitor && store.openLayoutEditor({ kind: "widgets", monitorId: monitor.id })) {
+                store.closeSettingsWindow();
+              }
+            }}
           >
             <ShellIcon name="desktop" size={15} color="currentColor" />
             <text>Customize layout on desktop</text>

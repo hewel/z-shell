@@ -1,19 +1,15 @@
 import {
   Button,
   For,
+  Show,
   createEffect,
   createMemo,
   createSignal,
   cx,
   type NativeChild,
 } from "@hewel/zgui";
-import {
-  M3Button,
-  M3InteractiveCard,
-  M3SegmentedControl,
-  M3Slider,
-  M3Switch,
-} from "@z-shell/sdk/primitives";
+import { M3InteractiveCard, M3SegmentedControl, M3Slider } from "@z-shell/sdk/primitives";
+import { BAR_ZONES, type BarLayoutItem } from "../../bar-items.ts";
 import { ShellIcon, type ShellIconName } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import {
@@ -26,7 +22,8 @@ import {
   type BarPosition,
   type BarStyle,
 } from "../../topics.ts";
-import { openEditorFromSettings } from "../bar-customize/editor.ts";
+import { barEditor } from "../bar-customize/editor.ts";
+import { itemIcon, zoneLabel } from "../bar-customize/model.ts";
 import styles from "./BarLayoutPane.module.css";
 import { SettingsSwitch, muted, primary } from "./shared.tsx";
 
@@ -50,6 +47,41 @@ const BAR_POSITIONS: readonly {
 ];
 
 const GAP_PRESETS = [0, 8, 12, 14, 16, 24] as const;
+
+function MiniPreviewChip(props: {
+  readonly item: BarLayoutItem;
+  readonly vertical: boolean;
+}): NativeChild {
+  const item = () => props.item;
+  const blankWidth = () => {
+    const current = item();
+    return current.kind === "blank_spacer" ? current.width : 0;
+  };
+  const isSpacer = () => item().kind === "blank_spacer" || item().kind === "flex_spacer";
+  return (
+    <Show
+      when={item().kind !== "separator"}
+      fallback={<box ariaHidden class={styles.miniSeparator} />}
+    >
+      <box ariaHidden data-spacer={isSpacer() ? "true" : null} class={styles.miniChip}>
+        <Show
+          when={blankWidth() > 0}
+          fallback={
+            <ShellIcon
+              name={itemIcon(item(), props.vertical)}
+              size={10}
+              color={isSpacer() ? muted : "var(--color-on-surface)"}
+            />
+          }
+        >
+          <text data-tabular="true" class={styles.miniChipText}>
+            {blankWidth()}
+          </text>
+        </Show>
+      </box>
+    </Show>
+  );
+}
 
 function BarRulesCard(props: {
   readonly id: "tray" | "plugins";
@@ -79,10 +111,12 @@ function BarRulesCard(props: {
 }
 
 export function BarLayoutPane(props: {
+  readonly onOpenBarLayout: () => void;
   readonly onOpenTrayRules: () => void;
   readonly onOpenPluginWidgets: () => void;
 }): NativeChild {
   const store = useShellStore();
+  const editor = barEditor(store);
   const { settings, outputs, monitors, tray, ime, pluginBarWidgets, invokeHost } = store;
   const bar = () => settings.data()?.bar;
   const imeSettings = () => settings.data()?.ime;
@@ -126,7 +160,13 @@ export function BarLayoutPane(props: {
   });
   const style = (): BarStyle => bar()?.style ?? "docked";
   const position = (): BarPosition => bar()?.position ?? "top";
+  const vertical = () => position() !== "top";
   const gaps = () => bar()?.gaps ?? 14;
+  const draft = () => editor.state().draft;
+  const layoutItemCount = createMemo(
+    () => draft().zones.left.length + draft().zones.center.length + draft().zones.right.length,
+  );
+  const isCustomLayout = () => editor.state().settings.layout !== undefined;
   const patchBar = (patch: Record<string, unknown>) => {
     void invokeHost("settings.patch", { bar: patch });
   };
@@ -148,48 +188,49 @@ export function BarLayoutPane(props: {
     formatBarClock(Date.now(), { clock24h: bar()?.clock_24h !== false, clockSeconds: false })
       .horizontal;
   const imeEnabled = () => imeSettings()?.mode !== "disabled";
-  const widgetsEnabled = () => store.desktopWidgetSettings().enabled;
 
   return (
     <column testId="settings-bar-pane" class={cx(styles.pane)}>
-      <row class={styles.topActionRow}>
-        <row class={styles.topActionButtons}>
-          <M3Button
-            size="sm"
-            variant="filled"
-            testId="settings-customize-bar"
-            disabled={!store.activeMonitor() || store.hostStatus() !== "ready"}
-            onClick={() => openEditorFromSettings(store, "bar")}
-          >
-            <ShellIcon name="gridView" size={15} color="currentColor" />
-            <text>Customize bar</text>
-          </M3Button>
-          <M3Button
-            size="sm"
-            variant="neutral-tonal"
-            testId="settings-customize-desktop-widgets"
-            disabled={!store.activeMonitor() || store.hostStatus() !== "ready"}
-            onClick={() => openEditorFromSettings(store, "widgets")}
-          >
-            <ShellIcon name="desktop" size={15} />
-            <text>Customize desktop widgets</text>
-          </M3Button>
+      <M3InteractiveCard
+        testId="settings-bar-layout-card"
+        actionTestId="settings-customize-bar"
+        ariaLabel="Edit bar layout"
+        onClick={props.onOpenBarLayout}
+        class={styles.layoutCard}
+      >
+        <row class={styles.layoutCardHeader}>
+          <ShellIcon name="gridView" size={16} color={primary} />
+          <text class={styles.rulesTitle}>Bar layout</text>
+          <text data-tabular="true" class={styles.layoutCardMeta}>
+            {layoutItemCount()} {layoutItemCount() === 1 ? "item" : "items"} ·{" "}
+            {isCustomLayout() ? "Custom" : "Default"}
+          </text>
+          <ShellIcon name="chevronRight" size={14} color={muted} />
         </row>
-        <row class={styles.widgetsInlineToggle}>
-          <text class={styles.widgetsInlineLabel}>Widgets</text>
-          <M3Switch
-            ariaLabel="Show desktop widgets"
-            testId="settings-bar-desktop-widgets-toggle"
-            checked={widgetsEnabled()}
-            disabled={store.hostStatus() !== "ready"}
-            onToggle={() =>
-              void invokeHost("settings.patch", {
-                desktop_widgets: { enabled: !widgetsEnabled() },
-              })
-            }
-          />
+        <row ariaHidden class={styles.miniPreviewBar}>
+          <For each={BAR_ZONES} keyed={(zone) => zone}>
+            {(zone) => {
+              const items = () => draft().zones[zone()];
+              const align = () =>
+                zone() === "right" ? "end" : zone() === "center" ? "center" : "start";
+              return (
+                <row data-align={align()} class={styles.miniZone}>
+                  <For
+                    each={items()}
+                    keyed={(occurrence) => occurrence.key}
+                    fallback={<text class={styles.miniEmpty}>{zoneLabel(zone(), vertical())}</text>}
+                  >
+                    {(occurrence) => (
+                      <MiniPreviewChip item={occurrence().item} vertical={vertical()} />
+                    )}
+                  </For>
+                </row>
+              );
+            }}
+          </For>
         </row>
-      </row>
+      </M3InteractiveCard>
+
       <column class={cx(styles.topCard)}>
         <row class={cx(styles.splitRow)}>
           <column class={cx(styles.fieldCol)}>

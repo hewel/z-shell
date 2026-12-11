@@ -3,11 +3,6 @@ import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { buildShellApplication } from "@z-shell/composer";
 import { createBarLayoutDraft, decodeBarLayout, type BarLayoutWire } from "../src/bar-items.ts";
-import {
-  barSurfaceOrigin,
-  resolveBarDropTarget,
-  type BarGeometrySnapshot,
-} from "../src/surfaces/bar-customize/drag.ts";
 import { createBarEditor, type BarPatch } from "../src/surfaces/bar-customize/editor.ts";
 import { pluginWidgetEdit } from "../src/surfaces/bar-customize/model.ts";
 import { DEFAULT_BAR_SETTINGS, buildPluginBarWidgetRows } from "../src/topics.ts";
@@ -37,7 +32,7 @@ import {
 
 const monitor = makeMonitor();
 const bar = "bar-dp-1";
-const palette = "bar-customize-dp-1";
+const settingsSurface = "settings-window";
 const plugin = { entry: "acme/meter:usage", instance: "desk", output: "DP-1" };
 let dist: string;
 let cleanBuild: (() => void) | undefined;
@@ -53,7 +48,7 @@ beforeAll(async () => {
   }
   symlinkSync(join(repoRoot, "node_modules"), join(staged, "node_modules"), "dir");
   const main = join(staged, "src/main.tsx");
-  // Production main.tsx mounts BarCustomizeOverlay; inject only the synthetic test plugin here.
+  // Inject only the synthetic test plugin into the staged production main.tsx.
   writeFileSync(
     main,
     `import { createEffect } from "@hewel/zgui";
@@ -151,7 +146,7 @@ previewTest(
 );
 
 previewTest(
-  "context menu and settings open the live editor; keyboard placement, identical spacers, and save recovery",
+  "Settings bar layout editor edits items live, recovers from failed saves, and keeps direct bar right-click actions",
   () => {
     const { workspace, out, cleanup } = createPreviewWorkspace("bar-customize-flow-");
     try {
@@ -168,12 +163,12 @@ previewTest(
         center: ["clock"],
         right: ["media", "system"],
       };
-      const initial = makeSettings({ bar: { layout } });
+      const initial = makeSettings({ bar: { layout, style: "floating" } });
       const commands: FixtureCommandExpectation[] = [];
       const updates: FixtureTopicUpdate[] = [];
       function save(next: BarLayoutWire) {
         layout = next;
-        const data = makeSettings({ bar: { layout } });
+        const data = makeSettings({ bar: { layout, style: "floating" } });
         updates.push({ topic: "settings", revision: updates.length + 2, data, atMs: t.after(16) });
         commands.push({
           socket: "host",
@@ -184,21 +179,32 @@ previewTest(
         });
         t.advance(`saved-${commands.length}`, 40);
       }
+
+      // Direct module right-click invokes play/pause without opening any bar context menu.
       t.click(bar, "bar-media", "secondary");
-      t.capture("bar-context", "media-context", 180);
-      t.click("bar-context", "bar-context-secondary");
       commands.push({
         name: "media.play-pause",
         payload: { player_id: "music" },
         atMs: t.after(20),
       });
-      t.advance("media-command", 40);
-      t.click(bar, "bar-clock", "secondary");
-      t.advance("clock-menu", 170);
-      t.click("bar-context", "bar-context-customize");
-      t.capture(palette, "opened-from-bar", 120);
+      t.advance("media-right-click", 60);
+      t.monitors([monitor], "after-media-right-click");
+
+      // Right-clicking empty bar space does not open a context menu.
+      t.click(bar, "bar-zone-left", "secondary");
+      t.advance("empty-right-click", 60);
+      t.monitors([monitor], "after-empty-right-click");
+
+      // Open Settings -> Bar & layout -> Bar layout subpage.
+      t.control(["settings", "bar"], '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}');
+      t.capture(settingsSurface, "settings-bar-pane", 250);
+      t.click(settingsSurface, "settings-customize-bar");
+      t.capture(settingsSurface, "settings-bar-layout", 250);
+      t.monitors([monitor], "after-open-bar-layout");
+
+      // Cycle blank_spacer (key 2) width: 12 -> 24 -> 48 -> 12.
       for (const width of [24, 48, 12] as const) {
-        t.click(bar, "bar-edit-width-2");
+        t.click(settingsSurface, "bar-layout-width-2");
         save({
           ...layout,
           left: [
@@ -209,38 +215,24 @@ previewTest(
             "workspaces",
           ],
         });
-        t.capture(bar, `width-${width}`);
+        t.capture(settingsSurface, `width-${width}`);
       }
-      t.click(bar, "bar-edit-remove-2");
+
+      // Remove the middle blank spacer (key 2) and reorder workspaces earlier.
+      t.click(settingsSurface, "bar-layout-remove-2");
       save({ ...layout, left: ["launcher", "blank_spacer", "blank_spacer", "workspaces"] });
-      t.click(palette, "bar-customize-add-separator");
-      t.click(palette, "bar-customize-zone-center");
-      t.key(palette, "ArrowRight");
-      t.click(palette, "bar-customize-place");
+
+      // Switch to Right zone and append a separator.
+      t.click(settingsSurface, "bar-layout-zone-right");
+      t.advance("zone-right", 60);
+      t.click(settingsSurface, "bar-layout-add-separator");
       save({ ...layout, right: ["media", "system", "separator"] });
-      t.click(palette, "bar-customize-done");
       t.capture(bar, "edited", 80);
-      t.control(
-        ["settings", "widgets"],
-        '{"settingsWindowOpen":true,"settingsWindowTab":"widgets"}',
-      );
-      t.capture("settings-window", "settings-widgets", 250);
-      t.control(["settings", "bar"], '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}');
-      t.capture("settings-window", "settings-bar-top", 250);
-      t.click("settings-window", "settings-customize-desktop-widgets");
-      t.advance("widgets-editor-open", 120);
-      t.monitors([monitor], "after-widgets-from-settings");
-      t.click("widgets-edit-dp-1", "widget-editor-done");
-      t.advance("widgets-editor-close", 80);
-      t.monitors([monitor], "after-widgets-done");
-      t.control(["settings", "bar"], '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}');
-      t.advance("settings-reopen", 250);
-      t.click("settings-window", "settings-customize-bar");
-      t.capture(palette, "opened-from-settings", 100);
-      t.monitors([monitor], "after-bar-from-settings");
-      t.click(palette, "bar-customize-add-clock");
-      t.click(palette, "bar-customize-zone-left");
-      t.click(palette, "bar-customize-place");
+
+      // Switch to Center zone, trigger a failed move of clock to Left, verify error & discard.
+      t.click(settingsSurface, "bar-layout-zone-center");
+      t.advance("zone-center", 60);
+      t.click(settingsSurface, "bar-layout-move-5-left");
       const failedId = 3 + commands.filter((command) => command.socket === "host").length;
       const moved = {
         ...layout,
@@ -253,49 +245,37 @@ previewTest(
         payload: { bar: { layout: moved } },
         atMs: t.after(20),
       });
-      t.capture(palette, "failed", 60);
-      t.click(palette, "bar-customize-discard");
-      t.click(palette, "bar-customize-done");
+      t.capture(settingsSurface, "failed", 80);
+      t.click(settingsSurface, "bar-layout-discard");
       t.capture(bar, "discarded", 80);
-      t.click(bar, "bar-clock", "secondary");
-      t.advance("move-menu", 180);
-      t.click("bar-context", "bar-context-zone-left");
+
+      // Move clock from Center to Left successfully, verify live bar and calendar click.
+      t.click(settingsSurface, "bar-layout-move-5-left");
       save(moved);
       t.capture(bar, "clock-left");
       t.click(bar, "bar-clock");
       t.capture("panel-calendar", "clock-calendar", 180);
       t.click(bar, "bar-clock");
       t.advance("calendar-closed", 180);
-      t.click(bar, "bar-clock", "secondary");
-      t.advance("remove-menu", 180);
-      t.click("bar-context", "bar-context-remove");
+
+      // Switch to Left zone, remove clock, verify it appears in available modules, and add blank spacer.
+      t.click(settingsSurface, "bar-layout-zone-left");
+      t.advance("zone-left", 60);
+      t.click(settingsSurface, "bar-layout-remove-5");
       save({ ...layout, left: layout.left.slice(0, -1) });
       t.capture(bar, "clock-removed");
-      t.click(bar, "bar-zone-left", "secondary");
-      t.capture("bar-context", "empty-menu", 180);
-      t.click("bar-context", "bar-context-insert-blank");
+      t.capture(settingsSurface, "clock-available");
+      t.click(settingsSurface, "bar-layout-add-blank_spacer");
       save({ ...layout, left: [...layout.left, "blank_spacer"] });
       t.capture(bar, "inserted");
-      t.click(bar, "bar-zone-left", "secondary");
-      t.advance("restore-menu", 180);
-      t.click("bar-context", "bar-context-customize");
-      t.advance("restore-palette", 80);
-      t.click(palette, "bar-customize-restore");
-      const reset = {
-        layout: null,
-        position: "top",
-        gaps: 14,
-        edge_overrides: null,
-        style: "docked",
-        clock_24h: true,
-        workspace_numbers: true,
-        dock_enabled: true,
-      };
-      const restoredSettings = makeSettings();
+
+      // Reset defaults sends layout: null only, keeping floating style intact.
+      t.click(settingsSurface, "bar-layout-reset");
+      const restoredSettings = makeSettings({ bar: { style: "floating" } });
       commands.push({
         socket: "host",
         name: "settings.patch",
-        payload: { bar: reset },
+        payload: { bar: { layout: null } },
         result: { data: restoredSettings },
         atMs: t.after(20),
       });
@@ -305,9 +285,9 @@ previewTest(
         data: restoredSettings,
         atMs: t.after(16),
       });
-      t.advance("restored", 40);
-      t.click(palette, "bar-customize-done");
+      t.advance("restored", 60);
       t.capture(bar, "defaults-restored", 80);
+
       const { fixture, scenario } = writePreviewScenario(
         workspace,
         "bar-customize-flow",
@@ -333,26 +313,26 @@ previewTest(
           },
         },
       );
-      expectCleanPreview(runPreview(dist, fixture, scenario, out), 17, 0);
-      const widgetsPane = readCapture(out, "settings-window", "settings-widgets").tree;
-      expect(treeNode(widgetsPane, "settings-widgets-enabled").role).toBe("switch");
-      expect(treeNode(widgetsPane, "settings-widgets-customize").role).toBe("button");
-      const barTop = readCapture(out, "settings-window", "settings-bar-top").tree;
-      expect(treeNode(barTop, "settings-bar-desktop-widgets-toggle").role).toBe("switch");
-      expect(previewSurfaces(out, "after-widgets-from-settings")).toContain("widgets-edit-dp-1");
-      expect(previewSurfaces(out, "after-widgets-from-settings")).not.toContain("settings-window");
-      expect(previewSurfaces(out, "after-widgets-done")).not.toContain("widgets-edit-dp-1");
-      expect(previewSurfaces(out, "after-bar-from-settings")).toContain(palette);
-      expect(previewSurfaces(out, "after-bar-from-settings")).not.toContain("settings-window");
-      const menu = readCapture(out, "bar-context", "media-context").tree;
-      expect(treeNode(menu, "bar-context-secondary").text).toBe("Pause media");
-      expect(treeNode(menu, "bar-context-zone-right").role).toBe("menuItemCheckBox");
-      expect(treeNode(menu, "bar-context-widgets-toggle").role).toBe("menuItemCheckBox");
-      expect(treeNode(menu, "bar-context-widgets-customize").text).toContain("desktop widgets");
+      expectCleanPreview(runPreview(dist, fixture, scenario, out), 14, 0);
+
+      expect(previewSurfaces(out, "after-media-right-click")).not.toContain("bar-context");
+      expect(previewSurfaces(out, "after-empty-right-click")).not.toContain("bar-context");
+      expect(previewSurfaces(out, "after-open-bar-layout")).toContain(settingsSurface);
+      expect(previewSurfaces(out, "after-open-bar-layout")).not.toContain("bar-customize-dp-1");
+
+      const barPane = readCapture(out, settingsSurface, "settings-bar-pane").tree;
+      expect(treeNode(barPane, "settings-bar-layout-card").role).toBeDefined();
+      expect(treeNode(barPane, "settings-customize-bar").role).toBe("button");
+
+      const layoutView = readCapture(out, settingsSurface, "settings-bar-layout").tree;
+      expect(treeNode(layoutView, "settings-bar-layout-view").role).toBeDefined();
+      expect(treeNode(layoutView, "bar-layout-preview").role).toBeDefined();
+
       for (const width of [24, 48, 12]) {
-        const tree = readCapture(out, bar, `width-${width}`).tree;
-        expect(treeNode(tree, "bar-edit-width-2").name).toContain(`${width} pixels`);
+        const tree = readCapture(out, settingsSurface, `width-${width}`).tree;
+        expect(treeNode(tree, "bar-layout-width-2").text).toContain(`${width}px`);
       }
+
       const edited = readCapture(out, bar, "edited").tree;
       expect(
         edited.nodes
@@ -360,25 +340,32 @@ previewTest(
           .map((node) => node.testId),
       ).toEqual(["bar-blank-1", "bar-blank-3"]);
       expect(edited.nodes.some((node) => node.testId?.startsWith("bar-separator-"))).toBe(true);
-      const failed = readCapture(out, palette, "failed").tree;
-      expect(treeNode(failed, "bar-customize-done").state?.enabled).toBe(false);
+
+      const failed = readCapture(out, settingsSurface, "failed").tree;
       expect(failed.nodes.some((node) => node.text?.includes("Settings file is read-only"))).toBe(
         true,
       );
+      expect(treeNode(failed, "bar-layout-reset").state?.enabled).toBe(false);
+
       const restored = readCapture(out, bar, "discarded").tree;
       expect(treeNode(restored, "bar-clock").boundsLogical!.x).toBe(
         treeNode(edited, "bar-clock").boundsLogical!.x,
       );
+
       const left = readCapture(out, bar, "clock-left").tree;
       expect(treeNode(left, "bar-clock").boundsLogical!.x).toBeLessThan(monitor.width / 3);
+
       const removed = readCapture(out, bar, "clock-removed").tree;
       expect(removed.nodes.some((node) => node.testId === "bar-clock")).toBe(false);
-      const empty = readCapture(out, "bar-context", "empty-menu").tree;
-      expect(empty.nodes.some((node) => node.testId === "bar-context-remove")).toBe(false);
+
+      const clockAvailable = readCapture(out, settingsSurface, "clock-available").tree;
+      expect(treeNode(clockAvailable, "bar-layout-add-clock").role).toBe("button");
+
       const inserted = readCapture(out, bar, "inserted").tree;
       expect(inserted.nodes.filter((node) => node.testId?.startsWith("bar-blank-"))).toHaveLength(
         3,
       );
+
       const resetBar = readCapture(out, bar, "defaults-restored").tree;
       const restoredClock = treeNode(resetBar, "bar-clock").boundsLogical!;
       expect(restoredClock.x + restoredClock.width / 2).toBeCloseTo(monitor.width / 2, 0);
@@ -391,7 +378,7 @@ previewTest(
 );
 
 previewTest(
-  "plugin settings move and hide a mounted scoped widget without overriding its private configuration",
+  "plugin settings move and hide a mounted scoped widget and link to in-Settings bar layout editor",
   () => {
     const { workspace, out, cleanup } = createPreviewWorkspace("bar-customize-plugin-");
     try {
@@ -414,8 +401,8 @@ previewTest(
       t.boot([monitor], 80);
       t.control(["settings", "bar"], '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}');
       t.advance("settings-open", 250);
-      t.click("settings-window", "settings-bar-plugins-configure");
-      t.capture("settings-window", "plugin-row", 250);
+      t.click(settingsSurface, "settings-bar-plugins-configure");
+      t.capture(settingsSurface, "plugin-row", 250);
       const left = {
         ...start,
         left: [...start.left, ref],
@@ -427,7 +414,7 @@ previewTest(
         layout: BarLayoutWire,
         patch: Record<string, unknown>,
       ) {
-        t.click("settings-window", `bar-plugins-set-${key}-${zone}`);
+        t.click(settingsSurface, `bar-plugins-set-${key}-${zone}`);
         const data = settings({
           layout,
           plugins: { left: [], center: [], right: [], hidden: [], ...patch },
@@ -444,8 +431,8 @@ previewTest(
       }
       change("left", left, { right: [], left: [plugin] });
       change("hidden", hidden, { left: [], hidden: [plugin] });
-      t.click("settings-window", "settings-bar-plugins-customize");
-      t.capture(palette, "plugin-shortcut", 80);
+      t.click(settingsSurface, "settings-bar-plugins-customize");
+      t.capture(settingsSurface, "plugin-shortcut", 250);
       const { fixture, scenario } = writePreviewScenario(
         workspace,
         "bar-customize-plugin",
@@ -453,7 +440,7 @@ previewTest(
         t.steps,
       );
       expectCleanPreview(runPreview(dist, fixture, scenario, out), 4, 0);
-      const row = readCapture(out, "settings-window", "plugin-row").tree;
+      const row = readCapture(out, settingsSurface, "plugin-row").tree;
       expect(treeNode(row, `bar-plugins-row-${key}`).text).toContain(
         "Power Meter · Office Display",
       );
@@ -464,6 +451,9 @@ previewTest(
       );
       const removed = readCapture(out, bar, "hidden").tree;
       expect(removed.nodes.some((node) => node.testId === "test-meter-reading")).toBe(false);
+      const layoutShortcut = readCapture(out, settingsSurface, "plugin-shortcut").tree;
+      expect(treeNode(layoutShortcut, "settings-bar-layout-view").role).toBeDefined();
+      expect(treeNode(layoutShortcut, `bar-layout-add-plugin-${key}`).role).toBe("button");
     } finally {
       cleanup();
     }
@@ -527,77 +517,4 @@ test("moving and hiding a configured plugin sends identity-only atomic patches; 
     output: plugin.output,
   });
   expect(writes[1]?.dock_enabled).toBe(false);
-});
-
-test("bar drag drop targeting resolves midpoints on horizontal and vertical rails and supports drop-to-remove", () => {
-  const verticalBar: BarGeometrySnapshot = {
-    vertical: true,
-    barRect: { x: 0, y: 0, width: 32, height: 900 },
-    zones: [
-      {
-        zone: "left",
-        rect: { x: 0, y: 0, width: 32, height: 240 },
-        items: [
-          { key: "0", rect: { x: 0, y: 10, width: 32, height: 48 } },
-          { key: "1", rect: { x: 0, y: 66, width: 32, height: 48 } },
-        ],
-      },
-      {
-        zone: "center",
-        rect: { x: 0, y: 380, width: 32, height: 140 },
-        items: [{ key: "2", rect: { x: 0, y: 410, width: 32, height: 60 } }],
-      },
-      {
-        zone: "right",
-        rect: { x: 0, y: 700, width: 32, height: 200 },
-        items: [{ key: "3", rect: { x: 0, y: 740, width: 32, height: 50 } }],
-      },
-    ],
-  };
-  const paletteRect = { x: 240, y: 120, width: 960, height: 640 };
-
-  // Upper half of item "1" (midpoint y=90) inserts before "1"; lower half inserts at end of zone.
-  expect(
-    resolveBarDropTarget({ x: 18, y: 82 }, verticalBar, {
-      source: "bar",
-      draggedKey: "2",
-      paletteRect,
-    }),
-  ).toEqual({ kind: "slot", slot: { zone: "left", before: "1" } });
-  expect(
-    resolveBarDropTarget({ x: 76, y: 98 }, verticalBar, {
-      source: "bar",
-      draggedKey: "2",
-      paletteRect,
-    }),
-  ).toEqual({ kind: "slot", slot: { zone: "left", before: null } });
-
-  // Dragging item "0" across its own midpoint skips itself and targets before "1".
-  expect(
-    resolveBarDropTarget({ x: 16, y: 50 }, verticalBar, {
-      source: "bar",
-      draggedKey: "0",
-      paletteRect,
-    }),
-  ).toEqual({ kind: "slot", slot: { zone: "left", before: "1" } });
-
-  // Dropping an existing bar item over the palette card removes it; dragging from palette stays null.
-  expect(
-    resolveBarDropTarget({ x: 420, y: 300 }, verticalBar, {
-      source: "bar",
-      draggedKey: "0",
-      paletteRect,
-    }),
-  ).toEqual({ kind: "remove" });
-  expect(
-    resolveBarDropTarget({ x: 420, y: 300 }, verticalBar, { source: "palette", paletteRect }),
-  ).toBeNull();
-
-  // Right-edge vertical bar surface origin accounts for monitor width and margin.
-  expect(
-    barSurfaceOrigin(
-      { position: "right", width: 54, margin: { top: 4, right: 0, bottom: 0, left: 0 } },
-      { width: 1440, height: 900 },
-    ),
-  ).toEqual({ x: 1386, y: 4 });
 });
