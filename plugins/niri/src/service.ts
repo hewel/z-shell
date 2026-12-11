@@ -29,6 +29,7 @@ import {
   outputKeys,
   outputRequests,
   outputsFragment,
+  overlayXrayRule,
   overrideFields,
   parseConfirmed,
   parseOutputConfig,
@@ -728,11 +729,10 @@ function setup(
       });
       if (!source.valid) return;
       const want = config;
+      const rulesXray = want.disable_chrome_xray ? xrayRule : overlayXrayRule;
       const contents: Record<(typeof fragments)[number], string | null | undefined> = {
         theme: want.enable_theme ? themeFragment(theme, want.border_preset) : null,
-        rules: want.enable_rules
-          ? wallpaperRule + (want.disable_chrome_xray ? xrayRule : "")
-          : null,
+        rules: want.enable_rules ? wallpaperRule + rulesXray : null,
         input: inputFragment(want, reduced, input),
         outputs: want.enable_outputs
           ? outputsFragment(parseConfirmed(want.confirmed_outputs_json), nodes, knownOutputs)
@@ -747,11 +747,13 @@ function setup(
           Effect.result,
         );
         if (writeResult._tag === "Success") {
-          if (fragment === "rules" && content?.includes(xrayRule)) chromeXrayRuleSupported = true;
+          if (fragment === "rules" && content?.includes(rulesXray)) {
+            chromeXrayRuleSupported = true;
+          }
         } else {
           if (
             fragment !== "rules" ||
-            !want.disable_chrome_xray ||
+            !want.enable_rules ||
             !hasReason(writeResult.failure, "validation_failed")
           ) {
             return yield* Effect.fail(writeResult.failure);

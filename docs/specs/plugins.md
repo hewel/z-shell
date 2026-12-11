@@ -174,7 +174,7 @@ Three first-party plugins ship in this repository (all `plugin_api = 1` with `*.
 	- Validates staged fragments standalone with `niri validate -c` and rolls back on live `ConfigLoaded { failed: true }`.
 	- Reports shadowing diagnostics when user blocks override managed `output`, `theme`, `input`, or `layer-rule` settings.
 	- Applies display changes transiently with a 15-second confirm-or-revert dialog before writing `outputs.kdl`, preserving sibling user output options and keeping failed restores pending across reconnects.
-	- Writes `rules.kdl` with `place-within-backdrop true` for `z-shell-wallpaper` only (never `blur true` or top-level `blur {}`). Optional `disable_chrome_xray` (default `false`) emits `background-effect { xray false }` for `^z-shell-(bar|dock|notifications|osd|kimpanel)$`.
+	- Writes `rules.kdl` with `place-within-backdrop true` for `z-shell-wallpaper` and `background-effect { xray false }` for `z-shell-overlay` (never `blur true` or top-level `blur {}`, falling back to the wallpaper rule if validation rejects `background-effect`). Optional `disable_chrome_xray` (default `false`) expands `background-effect { xray false }` to `^z-shell-(bar|dock|notifications|osd|kimpanel|overlay)$`.
 	- Provides an all-output `display_power` fallback (`PowerOffMonitors` and `PowerOnMonitors`) while the Niri stream is settled.
 	- Registers launcher providers prefixed with `?` (hotkey search) and `>` (windows, workspaces, and Niri actions).
 2. **`z-shell/ai-usage` (`plugins/ai-usage`):** Polls the `ai-usagebar` CLI and an optional Codex Resets feed, honors `[general].offline_mode`, retains last good snapshots with exponential backoff on failure, and renders a bar widget, detail panel, and settings page.

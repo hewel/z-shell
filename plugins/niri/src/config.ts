@@ -260,7 +260,8 @@ export function themeFragment(
 }
 
 export const wallpaperRule = `layer-rule {\n    match namespace="^z-shell-wallpaper$"\n    place-within-backdrop true\n}\n`;
-export const xrayRule = `layer-rule {\n    match namespace="^z-shell-(bar|dock|notifications|osd|kimpanel)$"\n    background-effect {\n        xray false\n    }\n}\n`;
+export const overlayXrayRule = `layer-rule {\n    match namespace="^z-shell-overlay$"\n    background-effect {\n        xray false\n    }\n}\n`;
+export const xrayRule = `layer-rule {\n    match namespace="^z-shell-(bar|dock|notifications|osd|kimpanel|overlay)$"\n    background-effect {\n        xray false\n    }\n}\n`;
 
 export type ShadowDomain = "outputs" | "theme" | "input" | "rules";
 export interface ShadowWarning {

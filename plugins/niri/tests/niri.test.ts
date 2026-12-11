@@ -743,7 +743,7 @@ test("probes xray fallback rules, syncs reduced motion, and resets sparse overri
           const rules = accepted.commits.find((c) => c.fragment === "rules")?.content ?? "";
           expect(rules).toContain("xray false");
           expect(rules).not.toContain("blur true");
-          expect(rules).not.toContain("overlay");
+          expect(rules).toContain("^z-shell-(bar|dock|notifications|osd|kimpanel|overlay)$");
           expect(rules).not.toContain("z-shell-backdrop");
 
           const darkTheme = accepted.commits.find((c) => c.fragment === "theme")?.content;
@@ -755,6 +755,30 @@ test("probes xray fallback rules, syncs reduced motion, and resets sparse overri
           const lightTheme = accepted.commits.filter((c) => c.fragment === "theme").at(-1)?.content;
           expect(lightTheme).toBeTruthy();
           expect(lightTheme).not.toBe(darkTheme);
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const overlayOnly = yield* mount({
+            config: { enable_rules: true, disable_chrome_xray: false },
+          });
+          const rules = overlayOnly.commits.find((c) => c.fragment === "rules")?.content ?? "";
+          expect(rules).toContain("^z-shell-overlay$");
+          expect(rules).toContain("xray false");
+          expect(rules).not.toContain("z-shell-(bar|");
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const overlayFallback = yield* mount({
+            config: { enable_rules: true, disable_chrome_xray: false },
+            rejectBlur: true,
+          });
+          const rules = overlayFallback.commits.find((c) => c.fragment === "rules")?.content ?? "";
+          expect(rules).toContain("z-shell-wallpaper");
+          expect(rules).not.toContain("background-effect");
         }),
       );
     }),
