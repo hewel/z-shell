@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+bun tools/zgui-upstream.ts check-clean --staged
 bun run fmt:check
 bun run lint
 bun run typecheck

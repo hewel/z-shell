@@ -21,7 +21,11 @@
     "test:rust": "cargo test --workspace && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo doc --workspace --no-deps",
     "test:ui": "bun run lint && bun run typecheck && bun test --timeout=30000 packages/sdk/tests/zgui.test.ts apps/shell/tests/ plugins/",
     "test:ts": "cargo build --bins && bun test --timeout=30000 packages/ plugins/ apps/ tools/tests/",
-    "check": "cargo fmt --check && bun run fmt:check && bun run lint && bun run typecheck && bun run test:rust && bun run test:ts"
+    "check": "cargo fmt --check && bun run fmt:check && bun run lint && bun run typecheck && bun run test:rust && bun run test:ts",
+    "zgui:status": "bun tools/zgui-upstream.ts status",
+    "zgui:local": "bun tools/zgui-upstream.ts local",
+    "zgui:npm": "bun tools/zgui-upstream.ts npm",
+    "zgui:canary": "bun tools/zgui-upstream.ts npm canary"
   },
   "devDependencies": {
     "@effect/tsgo": "0.74.1",

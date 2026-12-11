@@ -21,7 +21,18 @@ bun tools/resolve-zgui-host.ts
 
 The default host source is `platform-package`.
 
-To test against an upstream `zgui-js` checkout, set `ZGUI_JS_HOST_EXECUTABLE` to a built binary or set `ZGUI_ROOT` to the upstream Cargo workspace (`target/release` takes priority over `target/debug`). `ZGUI_JS_HOST_EXECUTABLE` takes precedence when both are set. If no prebuilt host or override exists, `tools/resolve-zgui-host.ts` checks a sibling `../zgui-js` checkout.
+To iterate against a local `../zgui-js` checkout without cutting a release:
+
+```bash
+bun run zgui:local      # link @hewel/zgui{,-services,-build} to ../zgui-js and build stale SDK dist
+bun run zgui:status     # inspect active mode, manifest specs, and resolved zgui-host
+bun run zgui:npm        # switch back to the pinned npm version (or pass a SemVer / dist-tag)
+bun run zgui:canary     # upgrade all @hewel/zgui* packages to the latest npm canary prerelease
+```
+
+- When linked to a local `zgui-js` checkout, `tools/resolve-zgui-host.ts` picks the newer executable between `target/release/zgui-host` and `target/debug/zgui-host` (breaking ties toward `release`). Set `ZGUI_HOST_PROFILE=release|debug` (or pass `--profile release|debug`) to force one profile; `./install.sh` always passes `--profile release`.
+- You can also override the host directly with `ZGUI_JS_HOST_EXECUTABLE` (highest priority) or `ZGUI_ROOT`. If no prebuilt host or override exists, `tools/resolve-zgui-host.ts` falls back to a sibling `../zgui-js` checkout.
+- `.githooks/pre-commit` blocks staging `link:` / `file:` `@hewel/zgui*` entries so local link edits are not committed accidentally.
 
 Upstream troubleshooting entry points in `zgui-js`:
 

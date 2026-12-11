@@ -1,5 +1,5 @@
 import { probeNativeHost, resolveNativeHost, type ResolvedNativeHost } from "@hewel/zgui-build";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 
@@ -47,40 +47,81 @@ export function detectLinkedZguiRoot(rootDir: string = repoRoot): string | null 
   }
 }
 
-function resolveBuiltHost(cargoRoot: string): ResolvedZguiHost | null {
-  for (const profile of ["release", "debug"]) {
+export type HostBuildProfile = "newest" | "release" | "debug";
+
+function parseHostBuildProfile(raw: string | undefined): HostBuildProfile {
+  const normalized = raw?.trim().toLowerCase();
+  if (!normalized || normalized === "newest") return "newest";
+  if (normalized === "release" || normalized === "debug") return normalized;
+  throw new Error(`无效的宿主构建配置 "${raw}"（仅支持 newest、release 或 debug）。`);
+}
+
+export function selectBuiltHostExecutable(
+  cargoRoot: string,
+  profilePreference: HostBuildProfile = "newest",
+): string | null {
+  const candidates: Array<{
+    readonly profile: "release" | "debug";
+    readonly executable: string;
+    readonly mtimeMs: number;
+  }> = [];
+  const profiles: readonly ("release" | "debug")[] =
+    profilePreference === "newest" ? ["release", "debug"] : [profilePreference];
+
+  for (const profile of profiles) {
     const executable = join(cargoRoot, "target", profile, "zgui-host");
     try {
       accessSync(executable, constants.X_OK);
+      const { mtimeMs } = statSync(executable);
+      candidates.push({ profile, executable, mtimeMs });
     } catch {
       continue;
     }
-    return {
-      executable,
-      source: "cargo",
-      runRoot: cargoRoot,
-      cargoRoot,
-      abi: probeNativeHost(executable),
-    };
   }
-  return null;
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    if (b.mtimeMs !== a.mtimeMs) return b.mtimeMs - a.mtimeMs;
+    return a.profile === "release" ? -1 : 1;
+  });
+  return candidates[0]!.executable;
 }
 
-export async function resolveZguiHost(): Promise<ResolvedZguiHost | null> {
+function resolveBuiltHost(
+  cargoRoot: string,
+  profilePreference: HostBuildProfile = "newest",
+): ResolvedZguiHost | null {
+  const executable = selectBuiltHostExecutable(cargoRoot, profilePreference);
+  if (executable === null) return null;
+  return {
+    executable,
+    source: "cargo",
+    runRoot: cargoRoot,
+    cargoRoot,
+    abi: probeNativeHost(executable),
+  };
+}
+
+export async function resolveZguiHost(optionsArg?: {
+  readonly profile?: HostBuildProfile;
+}): Promise<ResolvedZguiHost | null> {
   const options = { allowCargoBuild: false, verifyAbi: true };
   if (process.env.ZGUI_JS_HOST_EXECUTABLE?.trim()) return resolveNativeHost(options);
+
+  const profilePreference =
+    optionsArg?.profile ?? parseHostBuildProfile(process.env.ZGUI_HOST_PROFILE);
 
   const root = process.env.ZGUI_ROOT?.trim();
   if (root) {
     const cargoRoot = resolve(root);
-    const host = resolveBuiltHost(cargoRoot);
+    const host = resolveBuiltHost(cargoRoot, profilePreference);
     if (host === null) throw new Error(`ZGUI_ROOT 下没有已构建的可执行 zgui-host：${cargoRoot}`);
     return host;
   }
 
   const linkedRoot = detectLinkedZguiRoot(repoRoot);
   if (linkedRoot !== null) {
-    const linkedHost = resolveBuiltHost(linkedRoot);
+    const linkedHost = resolveBuiltHost(linkedRoot, profilePreference);
     if (linkedHost !== null) return linkedHost;
   }
 
@@ -97,7 +138,7 @@ export async function resolveZguiHost(): Promise<ResolvedZguiHost | null> {
     ) {
       throw error;
     }
-    return resolveBuiltHost(resolve(repoRoot, "../zgui-js"));
+    return resolveBuiltHost(resolve(repoRoot, "../zgui-js"), profilePreference);
   }
 }
 
@@ -110,7 +151,16 @@ if (import.meta.main) {
       console.log(linkedRoot);
     }
   } else {
-    const host = await resolveZguiHost();
+    let profile: HostBuildProfile | undefined;
+    const profileIdx = process.argv.indexOf("--profile");
+    if (profileIdx !== -1) {
+      const value = process.argv[profileIdx + 1];
+      if (!value || value.startsWith("-")) {
+        throw new Error("--profile 需要指定配置值（newest、release 或 debug）。");
+      }
+      profile = parseHostBuildProfile(value);
+    }
+    const host = await resolveZguiHost(profile !== undefined ? { profile } : undefined);
     if (host === null) {
       console.error("未找到 zgui-host。");
       process.exitCode = 1;

@@ -472,7 +472,7 @@ resolve_host_binary() {
       fi
       (cd "$upstream_root" && cargo "${host_cargo_args[@]}")
     fi
-    resolved="$(ZGUI_ROOT="$upstream_root" bun "$REPO_ROOT/tools/resolve-zgui-host.ts")"
+    resolved="$(ZGUI_ROOT="$upstream_root" bun "$REPO_ROOT/tools/resolve-zgui-host.ts" --profile release)"
   else
     resolved="$(bun "$REPO_ROOT/tools/resolve-zgui-host.ts")"
   fi
