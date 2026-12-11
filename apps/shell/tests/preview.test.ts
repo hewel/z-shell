@@ -843,7 +843,7 @@ describe("apps/shell preview", () => {
         ) => {
           commands.push({
             name: "launcher.query",
-            payload: { query, query_id, limit: 18 },
+            payload: { query, query_id, limit: 48 },
             atMs: t.after(5),
             result: { data: { query_id, items } },
           });
@@ -961,6 +961,188 @@ describe("apps/shell preview", () => {
         expectNodes(launcher.tree, [
           "launcher-item-desktop-zen.desktop",
           "launcher-item-desktop-alacritty.desktop",
+        ]);
+      } finally {
+        cleanup();
+      }
+    },
+  );
+
+  previewTest(
+    "Launcher Raycast list: grouped sections, Actions menu (Esc layering, pin toggle, secondary action) & command mode",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace(
+        "z-shell-preview-launcher-raycast-",
+      );
+      try {
+        const dp1 = makeMonitor("dp-1", "DP-1", 1440, 900);
+        const zenPinned = {
+          provider_id: "desktop",
+          item_id: "zen.desktop",
+          title: "Zen Browser",
+          subtitle: "Fast privacy-focused web browser",
+          pinned: true,
+          actions: [
+            { action_id: "new-window", title: "New Window" },
+            { action_id: "new-private", title: "New Private Window" },
+          ],
+          score: 0,
+        };
+        const alacrittyUnpinned = {
+          provider_id: "desktop",
+          item_id: "alacritty.desktop",
+          title: "Alacritty",
+          subtitle: "GPU-accelerated terminal emulator",
+          pinned: false,
+          actions: [{ action_id: "new-window", title: "New Terminal" }],
+          score: 0,
+        };
+        const filesUnpinned = {
+          provider_id: "desktop",
+          item_id: "org.gnome.Nautilus.desktop",
+          title: "Files",
+          subtitle: "Access and organize local files",
+          pinned: false,
+          actions: [],
+          score: 0,
+        };
+        const providerId = "provider-1";
+        const cmdReload = {
+          provider_id: providerId,
+          item_id: "reload-config",
+          title: "Reload Config",
+          subtitle: "Compositor action",
+          actions: [],
+          score: 0,
+        };
+        const winTerminal = {
+          provider_id: providerId,
+          item_id: "window:42",
+          title: "Alacritty — ~/Codes/z-shell",
+          subtitle: "Alacritty",
+          actions: [{ action_id: "close", title: "Close window" }],
+          score: 0,
+        };
+        const wsMain = {
+          provider_id: providerId,
+          item_id: "workspace:2",
+          title: "Workspace 2",
+          subtitle: "DP-1",
+          actions: [],
+          score: 0,
+        };
+
+        const t = createVirtualTimeline();
+        const commands: FixtureCommandExpectation[] = [];
+        const addQuery = (
+          query_id: number,
+          query: string,
+          items: readonly Record<string, unknown>[],
+        ) => {
+          commands.push({
+            name: "launcher.query",
+            payload: { query, query_id, limit: 48 },
+            atMs: t.after(5),
+            result: { data: { query_id, items } },
+          });
+          t.advance(`query-${query_id}`, 10);
+        };
+
+        t.boot([dp1]);
+        t.click("bar-dp-1", "bar-launcher");
+        addQuery(1, "", [zenPinned, alacrittyUnpinned, filesUnpinned]);
+        t.capture("launcher-overlay", "raycast-default", 350);
+
+        // Open Actions menu from footer button, then verify Escape closes only the Actions panel.
+        t.click("launcher-overlay", "launcher-actions-toggle");
+        t.capture("launcher-overlay", "raycast-actions", 220);
+        t.assert("launcher-overlay", "launcher-actions-panel", {
+          property: "exists",
+          equals: true,
+        });
+        t.key("launcher-overlay", "Escape");
+        t.advance("actions-close", 220);
+        t.assert("launcher-overlay", "launcher-actions-panel", {
+          property: "exists",
+          equals: false,
+        });
+        t.assert("launcher-overlay", "launcher-card", { property: "exists", equals: true });
+
+        // Re-open Actions menu and toggle pin -> triggers host apps.pin and live re-query.
+        t.click("launcher-overlay", "launcher-actions-toggle");
+        t.advance("actions-reopen", 200);
+        commands.push({
+          socket: "host",
+          name: "apps.pin",
+          payload: { id: "zen.desktop", pinned: false },
+          atMs: t.after(5),
+          result: { data: { id: "zen.desktop", pinned: false } },
+        });
+        t.click("launcher-overlay", "launcher-action-toggle-pin");
+        t.advance("pin-reply", 15);
+        addQuery(2, "", [{ ...zenPinned, pinned: false }, alacrittyUnpinned, filesUnpinned]);
+        t.advance("after-unpin", 180);
+        t.assert("launcher-overlay", "launcher-section-pinned", {
+          property: "exists",
+          equals: false,
+        });
+
+        // Switch to command mode (`> `), capture grouped sections, and invoke destructive Close window action.
+        t.click("launcher-overlay", "launcher-search");
+        t.text("launcher-overlay", "> ");
+        addQuery(3, "> ", [cmdReload, winTerminal, wsMain]);
+        t.capture("launcher-overlay", "raycast-commands", 220);
+        t.key("launcher-overlay", "ArrowDown");
+        t.advance("select-window", 120);
+        t.click("launcher-overlay", "launcher-actions-toggle");
+        t.capture("launcher-overlay", "raycast-window-actions", 220);
+        commands.push({
+          name: "launcher.activate",
+          payload: {
+            query_id: 3,
+            provider_id: providerId,
+            item_id: "window:42",
+            action_id: "close",
+          },
+          atMs: t.after(5),
+        });
+        t.click("launcher-overlay", "launcher-action-action-close");
+        t.advance("after-close-action", 260);
+        t.monitors([dp1], "after-secondary-activate");
+
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-launcher-raycast",
+          { commands },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(fixture, scenario, out), 4, 4);
+        expect(previewSurfaces(out, "after-secondary-activate")).not.toContain("launcher-overlay");
+
+        const def = readCapture(out, "launcher-overlay", "raycast-default");
+        expectNodes(def.tree, [
+          "launcher-section-pinned",
+          "launcher-section-applications",
+          "launcher-item-desktop-zen.desktop",
+          "launcher-item-desktop-alacritty.desktop",
+          "launcher-primary-action",
+          "launcher-actions-toggle",
+        ]);
+        const acts = readCapture(out, "launcher-overlay", "raycast-actions");
+        expectNodes(acts.tree, [
+          "launcher-actions-panel",
+          "launcher-action-primary",
+          "launcher-action-action-new-window",
+          "launcher-action-action-new-private",
+          "launcher-action-toggle-pin",
+        ]);
+        const cmds = readCapture(out, "launcher-overlay", "raycast-commands");
+        expectNodes(cmds.tree, [
+          "launcher-mode-badge",
+          "launcher-section-commands",
+          "launcher-section-windows",
+          "launcher-section-workspaces",
+          "launcher-clear",
         ]);
       } finally {
         cleanup();
@@ -1900,13 +2082,13 @@ describe("apps/shell preview", () => {
             commands: [
               {
                 name: "launcher.query",
-                payload: { query: "", query_id: 1, limit: 18 },
+                payload: { query: "", query_id: 1, limit: 48 },
                 atMs: q1At,
                 result: { data: { query_id: 1, items: [item] } },
               },
               {
                 name: "launcher.query",
-                payload: { query: "", query_id: 2, limit: 18 },
+                payload: { query: "", query_id: 2, limit: 48 },
                 atMs: q2At,
                 result: { data: { query_id: 2, items: [item] } },
               },
@@ -3162,7 +3344,7 @@ export function installTestActivationShim(): void {
 
         commands.push({
           name: "launcher.query",
-          payload: { query: "", query_id: 1, limit: 18 },
+          payload: { query: "", query_id: 1, limit: 48 },
           atMs: t.after(5),
           result: {
             data: {

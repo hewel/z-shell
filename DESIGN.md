@@ -155,7 +155,7 @@ Desktop spacing follows the `[bar].gaps = 14` (`14px`) tiling margin. Popovers m
 | Bar strut (floating) | Top `100% x 46px` (`32px` islands + `14px` margin), vertical `54px x 100%` (`40px` islands + `14px` margin) | Exclusive `wlr-layer-shell` strut | `StatusBar` floating top and vertical |
 | Compact popover | `50px` to `360px` wide | Fit-content, no scroll | Tray overflow (`50px` to `170px`, 1 to 4 columns), `PowerDialog`, `PolkitDialog` (`360px`) |
 | Standard popover | `396px` wide | Max height `760px`, no scroll at `1440x900` | `QuickSettingsPanel`, `QuickSettingsSubpages`, `BatteryPanel`, `SystemMonitorPanel`, `NotificationToasts` (max 3 app groups), `CalendarPanel`, `MediaPanel`, plugin panels |
-| Centered modal | `560px` to `684px` wide | Centered over dimmed scrim | `ClipboardOverlay` (`560px`), `LauncherOverlay` (`652px`), `OverviewOverlay` (`684px`) |
+| Centered modal | `560px` to `684px` wide | Centered over dimmed scrim | `ClipboardOverlay` (`560px`), `LauncherOverlay` (`652x452px` command palette), `OverviewOverlay` (`684px`) |
 | Toplevel windows | `820px x 600px` | `216px` sidebar + `604px` content pane | `SettingsWindow`, `SystemMonitorWindow` |
 | Fullscreen lock | `100% x 100%` | Exclusive `ext-session-lock-v1` | `SessionLockOverlay` |
 
@@ -181,8 +181,8 @@ When `[theme].backdrop_blur = true` and the compositor advertises `ext_backgroun
 1. **Level 0 (Recessed):** `surface`, no shadow (`SettingsWindow` sidebar, desktop canvas).
 2. **Level 1A (Floating Dock):** Dark `surface-container` at `42%` or Light `surface` at `40%`, `blur(26px) saturate(165%)`, `1px` rim, elevated shadow.
 3. **Level 1B (Floating Bar Islands):** Dark `surface-container` at `52%` to `60%` or Light `surface-container-low` at `54%` to `62%`, `blur(22px) saturate(150% to 165%)`, `1px` rim. Active islands step to `primary-container` at `58%` to `66%` with a `primary` border.
-4. **Level 2 (Transient Popovers):** Dark `surface-container` or Light `surface-container-low` at `78%`, `blur(22px to 24px) saturate(135% to 140%)`, `1px` rim, `var(--shadow-level-2)`.
-5. **Level 1C and Level 3 (Docked Bars, Settings Window, Scrim Modals):** Always `100%` opaque `surface-container` with `1px` `outline-variant` hairline. Centered modals (`18` to `20`) and idle warning pills on `z-shell-backdrop` remain solid over a dimmed scrim.
+4. **Level 2 (Transient Popovers and Launcher):** Dark `surface-container` or Light `surface-container-low` at `78%`, `blur(22px to 24px) saturate(135% to 140%)`, `1px` rim, `var(--shadow-level-2)` (`var(--shadow-level-3)` on `LauncherOverlay`, with `blurRegion` bound strictly to `launcher-card` and cut off on exit).
+5. **Level 1C and Level 3 (Docked Bars, Settings Window, Scrim Dialogs):** Always `100%` opaque `surface-container` with `1px` `outline-variant` hairline. `ClipboardOverlay`, `OverviewOverlay`, auth/power dialogs, and idle warning pills on `z-shell-backdrop` remain solid over a dimmed scrim.
 
 ### Wayland surface chrome and layer namespaces
 

@@ -18,6 +18,7 @@ const OUTLINE_BBOX_PATH = "M0 0h24v24H0z";
  */
 export const TABLER_ICON_MAP = {
   apps: "grid-dots",
+  launcherApps: "apps",
   gridView: "layout-grid",
   overview: "layout-dashboard",
   dashboard: "layout-board-split",

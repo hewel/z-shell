@@ -98,16 +98,27 @@ const defaultIme = makeImeTopic({
 const centerY = (b: DeviceBounds) => b.y + b.height / 2;
 const launcherReply = (
   query_id: number,
-  items: readonly (readonly [string, string, string?])[],
+  items: readonly (readonly [
+    string,
+    string,
+    string?,
+    {
+      readonly pinned?: boolean;
+      readonly actions?: readonly { readonly action_id: string; readonly title: string }[];
+    }?,
+  ])[],
 ) => ({
   data: {
     query_id,
-    items: items.map(([item_id, title, subtitle]) => ({
+    items: items.map(([item_id, title, subtitle, opts]) => ({
       provider_id: "desktop",
       item_id,
       title,
       ...(subtitle ? { subtitle } : {}),
       icon: null,
+      actions: opts?.actions ?? [],
+      score: 0,
+      ...(opts?.pinned === undefined ? {} : { pinned: opts.pinned }),
     })),
   },
 });
@@ -263,11 +274,27 @@ describe("apps/shell design geometry & pixel lint", () => {
               },
               {
                 name: "launcher.query",
-                payload: { query: "", query_id: 1, limit: 18 },
+                payload: { query: "", query_id: 1, limit: 48 },
                 atMs: launcherAt,
                 result: launcherReply(1, [
-                  ["org.example.editor", "Editor"],
-                  ["org.example.browser", "Browser"],
+                  [
+                    "org.example.editor",
+                    "Editor",
+                    "Code editor and workspace",
+                    {
+                      pinned: true,
+                      actions: [{ action_id: "new-window", title: "New Window" }],
+                    },
+                  ],
+                  ["org.example.browser", "Browser", "Web browser", { pinned: true }],
+                  [
+                    "org.example.terminal",
+                    "Alacritty",
+                    "GPU-accelerated terminal",
+                    { pinned: false },
+                  ],
+                  ["org.example.files", "Files", "Browse local folders", { pinned: false }],
+                  ["org.example.music", "Spotify", "Music & podcasts", { pinned: false }],
                 ]),
               },
             ],
@@ -374,7 +401,9 @@ describe("apps/shell design geometry & pixel lint", () => {
           "dock hover",
         );
 
-        expect(Math.round(treeNode(launcher.tree, "launcher-card").boundsLogical!.width)).toBe(652);
+        const launcherCard = treeNode(launcher.tree, "launcher-card").boundsLogical!;
+        expect(Math.round(launcherCard.width)).toBe(652);
+        assertRoundedBlurStrips(launcher.frame.blurRegion, launcherCard, 22, "launcher blur");
         const lBar = treeNode(launcher.tree, "launcher-search-bar").boundsLogical!;
         const lEsc = treeNode(launcher.tree, "launcher-esc-badge").boundsLogical!;
         expect(Math.abs(centerY(lEsc) - centerY(lBar))).toBeLessThanOrEqual(1);
@@ -727,6 +756,9 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.capture("settings-window", "settings-light", 250);
         t.control(["power", "poweroff"], '{"pendingPowerAction":"poweroff"}');
         t.capture("power-dialog", "power-light", 450);
+        const launcherLightAt = t.after(20);
+        t.control(["panel", "launcher"], '{"activePanel":"launcher"}');
+        t.capture("launcher-overlay", "launcher-light", 350);
 
         const { fixture, scenario } = writePreviewScenario(
           workspace,
@@ -752,11 +784,35 @@ describe("apps/shell design geometry & pixel lint", () => {
                 atMs: wpListAt,
                 result: { total: 0, items: [] },
               },
+              {
+                name: "launcher.query",
+                payload: { query: "", query_id: 1, limit: 48 },
+                atMs: launcherLightAt,
+                result: launcherReply(1, [
+                  [
+                    "org.example.editor",
+                    "Editor",
+                    "Code editor and workspace",
+                    {
+                      pinned: true,
+                      actions: [{ action_id: "new-window", title: "New Window" }],
+                    },
+                  ],
+                  ["org.example.browser", "Browser", "Web browser", { pinned: true }],
+                  [
+                    "org.example.terminal",
+                    "Alacritty",
+                    "GPU-accelerated terminal",
+                    { pinned: false },
+                  ],
+                  ["org.example.files", "Files", "Browse local folders", { pinned: false }],
+                ]),
+              },
             ],
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 6, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 7, 0);
 
         const cap = (s: string, id: string) => readCapture(out, s, id);
         const caps = {
@@ -766,7 +822,10 @@ describe("apps/shell design geometry & pixel lint", () => {
           "media-light": cap("panel-media", "media-light"),
           "settings-light": cap("settings-window", "settings-light"),
           "power-light": cap("power-dialog", "power-light"),
+          "launcher-light": cap("launcher-overlay", "launcher-light"),
         };
+        assertMinHitTargets(caps["launcher-light"].tree, "launcher-light");
+        expect(caps["launcher-light"].frame.blurRegion).toBe("none");
         const [barL, dockL, qsL] = [caps["bar-light"], caps["dock-light"], caps["qs-light"]];
         const qsCard = treeNode(qsL.tree, "panel-root-quick-settings").boundsDevice!;
         const qsBg = pixel(qsL.image, Math.round(qsCard.x + 12), Math.round(qsCard.y + 12));
@@ -1047,7 +1106,7 @@ describe("apps/shell design geometry & pixel lint", () => {
               { name: "media.refresh", payload: { player_id: "jellypilot" }, atMs: mediaRefreshAt },
               {
                 name: "launcher.query",
-                payload: { query: "", query_id: 1, limit: 18 },
+                payload: { query: "", query_id: 1, limit: 48 },
                 atMs: l1At,
                 result: launcherReply(1, [
                   ["editor", "Editor", "Code"],
@@ -1056,7 +1115,7 @@ describe("apps/shell design geometry & pixel lint", () => {
               },
               {
                 name: "launcher.query",
-                payload: { query: "bro", query_id: 2, limit: 18 },
+                payload: { query: "bro", query_id: 2, limit: 48 },
                 atMs: l2At,
                 result: launcherReply(2, [["browser", "Browser", "Web"]]),
               },
@@ -1122,13 +1181,22 @@ describe("apps/shell design geometry & pixel lint", () => {
           "settings-idle-custom-command",
         ]);
 
+        const launcherAfterFilter = cap("launcher-overlay", "launcher-after-filter");
         assertSameBounds(
           treeNode(cap("launcher-overlay", "launcher-before-filter").tree, "launcher-card")
             .boundsLogical!,
-          treeNode(cap("launcher-overlay", "launcher-after-filter").tree, "launcher-card")
-            .boundsLogical!,
+          treeNode(launcherAfterFilter.tree, "launcher-card").boundsLogical!,
           "launcher filter stability",
         );
+        const filteredRow = treeNode(
+          launcherAfterFilter.tree,
+          "launcher-item-desktop-browser",
+        ).boundsLogical!;
+        const filteredHighlight = treeNode(
+          launcherAfterFilter.tree,
+          "launcher-highlight",
+        ).boundsLogical!;
+        expect(Math.abs(filteredHighlight.y - filteredRow.y)).toBeLessThanOrEqual(1);
 
         const toast = cap("notification-toasts", "toast-16x9");
         const ib = treeNode(toast.tree, "toast-icon-101").boundsDevice!;
@@ -1484,13 +1552,13 @@ describe("apps/shell design geometry & pixel lint", () => {
               },
               {
                 name: "launcher.query",
-                payload: { query: "", query_id: 1, limit: 18 },
+                payload: { query: "", query_id: 1, limit: 48 },
                 atMs: l1At,
                 result: launcherReply(1, [["editor", "Editor", "Code"]]),
               },
               {
                 name: "launcher.query",
-                payload: { query: "photoshp", query_id: 2, limit: 18 },
+                payload: { query: "photoshp", query_id: 2, limit: 48 },
                 atMs: l2At,
                 result: launcherReply(2, []),
               },
@@ -1780,6 +1848,13 @@ describe("apps/shell design geometry & pixel lint", () => {
         tn.capture("notification-toasts", "toast-expanded-exiting", 65);
         tn.advance("exp-done", 260);
 
+        const launcherBlurAt = tn.after(20);
+        tn.control(["panel", "launcher"], '{"activePanel":"launcher"}');
+        tn.capture("launcher-overlay", "launcher-blur-settled", 350);
+        tn.key("launcher-overlay", "Escape");
+        tn.capture("launcher-overlay", "launcher-blur-exiting", 40);
+        tn.advance("launcher-blur-done", 260);
+
         const nativeRun = writePreviewScenario(
           workspace,
           "z-shell-native-blur",
@@ -1818,6 +1893,29 @@ describe("apps/shell design geometry & pixel lint", () => {
             commands: [
               { name: "notifications.set-paused", payload: { paused: true }, atMs: pauseTrueAt },
               { name: "notifications.set-paused", payload: { paused: false }, atMs: pauseFalseAt },
+              {
+                name: "launcher.query",
+                payload: { query: "", query_id: 1, limit: 48 },
+                atMs: launcherBlurAt,
+                result: launcherReply(1, [
+                  [
+                    "org.example.editor",
+                    "Editor",
+                    "Code editor and workspace",
+                    {
+                      pinned: true,
+                      actions: [{ action_id: "new-window", title: "New Window" }],
+                    },
+                  ],
+                  ["org.example.browser", "Browser", "Web browser", { pinned: true }],
+                  [
+                    "org.example.terminal",
+                    "Alacritty",
+                    "GPU-accelerated terminal",
+                    { pinned: false },
+                  ],
+                ]),
+              },
             ],
           },
           tn.steps,
@@ -1831,7 +1929,7 @@ describe("apps/shell design geometry & pixel lint", () => {
           runPreview(published.dist, nativeRun.fixture, nativeRun.scenario, outNative, {
             profile: createBlurProfile(workspace),
           }),
-          8,
+          10,
           0,
         );
 
@@ -1938,6 +2036,40 @@ describe("apps/shell design geometry & pixel lint", () => {
           }),
         ).toBe(false);
         expect(capN("notification-toasts", "toast-expanded-exiting").frame.blurRegion).toBe("none");
+
+        const launcherBlur = capN("launcher-overlay", "launcher-blur-settled");
+        const launcherBlurCard = treeNode(launcherBlur.tree, "launcher-card").boundsLogical!;
+        const launcherBlurDev = treeNode(launcherBlur.tree, "launcher-card").boundsDevice!;
+        const launcherFooterDev = treeNode(launcherBlur.tree, "launcher-footer").boundsDevice!;
+        assertRoundedBlurStrips(
+          launcherBlur.frame.blurRegion,
+          launcherBlurCard,
+          22,
+          "launcher blur settled",
+          { maxTopInset: 14 },
+        );
+        expect(
+          blurRegionCoversPoint(
+            launcherBlur.frame.blurRegion,
+            launcherBlurCard.x - 16,
+            launcherBlurCard.y + launcherBlurCard.height / 2,
+          ),
+        ).toBe(false);
+        expect(
+          pixel(
+            launcherBlur.image,
+            Math.round(launcherBlurDev.x + launcherBlurDev.width / 2),
+            Math.round(launcherBlurDev.y + launcherBlurDev.height - 64),
+          )[3]!,
+        ).toBeLessThan(255);
+        expect(
+          pixel(
+            launcherBlur.image,
+            Math.round(launcherFooterDev.x + launcherFooterDev.width / 2),
+            Math.round(launcherFooterDev.y + launcherFooterDev.height / 2),
+          )[3]!,
+        ).toBeLessThan(255);
+        expect(capN("launcher-overlay", "launcher-blur-exiting").frame.blurRegion).toBe("none");
       } finally {
         cleanup();
       }
