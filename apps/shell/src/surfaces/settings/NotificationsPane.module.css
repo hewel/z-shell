@@ -72,6 +72,15 @@
   white-space: nowrap;
 }
 
+.displayTriggerChevron {
+  display: flex;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .warningHint {
   font-size: 11px;
   line-height: 15px;

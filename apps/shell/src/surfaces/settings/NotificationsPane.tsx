@@ -98,11 +98,13 @@ function PopupDisplayPicker(props: {
             <text class={cx(styles.displayTriggerLabel)}>{selectedLabel()}</text>
           </row>
           <box
+            ariaHidden
+            class={cx(styles.displayTriggerChevron)}
             style={{
               transform: `rotate(${Math.max(0, Math.min(180, chevronProgress() * 180)).toFixed(2)}deg)`,
             }}
           >
-            <ShellIcon name="expandMore" size={15} color={muted} />
+            <ShellIcon name="expandMore" size={16} color={muted} />
           </box>
         </row>
       </Button>

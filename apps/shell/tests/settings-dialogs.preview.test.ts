@@ -465,7 +465,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
 
         // Select connected DP-1 from Popup display picker
         t.click(surface, "settings-notification-popup-display");
-        t.advance("open-display-list", 180);
+        t.capture(surface, "notif-display-open", 180);
         const patchDisplayAt = t.after(12);
         const updateDisplayAt = t.after(24);
         t.click(surface, "settings-notification-popup-display-DP-1");
@@ -652,7 +652,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
           t.steps,
         );
 
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 3, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 4, 0);
 
         const cap = (id: string) => readCapture(out, surface, id);
 
@@ -680,6 +680,47 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         expect(treeNode(initial.tree, "settings-notification-popup-display-warning").text).toBe(
           "Using the active display until it reconnects",
         );
+
+        // Verify Popup display trigger icons (leading desktop + trailing chevron) stay vertically centered
+        const assertDisplayTriggerIconsCentered = (tree: PreviewTree) => {
+          const trigger = treeNode(tree, "settings-notification-popup-display");
+          const triggerBounds = trigger.boundsLogical!;
+          const triggerCenterY = triggerBounds.y + triggerBounds.height / 2;
+          const byParent = new Map<string, PreviewTreeNode[]>();
+          for (const node of tree.nodes) {
+            if (!node.parent) continue;
+            const siblings = byParent.get(node.parent) ?? [];
+            siblings.push(node);
+            byParent.set(node.parent, siblings);
+          }
+          const vectors: PreviewTreeNode[] = [];
+          const stack = [trigger.token!];
+          while (stack.length > 0) {
+            for (const child of byParent.get(stack.pop()!) ?? []) {
+              if (child.kind === "vector") vectors.push(child);
+              if (child.token) stack.push(child.token);
+            }
+          }
+          expect(vectors.length).toBe(2);
+          for (const vector of vectors) {
+            const bounds = vector.boundsLogical!;
+            expect(Math.abs(bounds.y + bounds.height / 2 - triggerCenterY)).toBeLessThanOrEqual(
+              0.5,
+            );
+            const parent = tree.nodes.find((node) => node.token === vector.parent)!;
+            const parentBounds = parent.boundsLogical!;
+            expect(
+              Math.abs(parentBounds.y + parentBounds.height / 2 - triggerCenterY),
+            ).toBeLessThanOrEqual(0.5);
+          }
+          const trailingChevron = vectors.reduce((rightmost, node) =>
+            node.boundsLogical!.x > rightmost.boundsLogical!.x ? node : rightmost,
+          );
+          const chevronWrapper = tree.nodes.find((node) => node.token === trailingChevron.parent)!;
+          expect(chevronWrapper.boundsLogical!.height).toBe(trailingChevron.boundsLogical!.height);
+        };
+        assertDisplayTriggerIconsCentered(initial.tree);
+        assertDisplayTriggerIconsCentered(cap("notif-display-open").tree);
 
         // Verify 3x2 visual anchor grid geometry
         const tl = treeNode(
