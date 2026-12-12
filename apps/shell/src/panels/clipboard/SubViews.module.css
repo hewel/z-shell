@@ -1,0 +1,106 @@
+.subview {
+  flex-grow: 1;
+  min-height: 0px;
+  width: 100%;
+  padding: 16px;
+  gap: 12px;
+  background-color: var(--color-surface-container);
+}
+
+.subviewHeader {
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.subviewTitleRow {
+  align-items: center;
+  gap: 8px;
+}
+
+.subviewTitle {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--color-on-surface);
+}
+
+.subviewHint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.editorBox {
+  flex-grow: 1;
+  min-height: 0px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background-color: var(--color-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 60%, transparent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-on-surface);
+}
+
+.renameFieldWrap {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  align-items: center;
+  background-color: var(--color-surface-container-high);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 55%, var(--color-outline-variant));
+}
+
+.renameField {
+  width: 100%;
+  height: 36px;
+  line-height: 20px;
+  padding: 8px 0;
+  background-color: transparent;
+  color: var(--color-on-surface);
+  font-size: 14px;
+}
+
+.errorText {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-error);
+}
+
+.buttonRow {
+  width: 100%;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.qrCenter {
+  flex-grow: 1;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.qrCanvas {
+  width: 240px;
+  height: 240px;
+  border-radius: 12px;
+}
+
+.qrCaption {
+  max-width: 540px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

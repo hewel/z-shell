@@ -398,6 +398,8 @@ describe("apps/shell preview", () => {
         t.advance("clip-search", 5);
         t.assert("clipboard-overlay", "clip-entry-11", { property: "exists", equals: true });
         t.assert("clipboard-overlay", "clip-entry-12", { property: "exists", equals: false });
+        t.click("clipboard-overlay", "clipboard-type-trigger");
+        t.advance("clip-dropdown", 20);
         t.click("clipboard-overlay", "clipboard-filter-text");
         t.advance("clip-filter", 5);
         commands.push({ name: "clipboard.copy", payload: { id: 11 }, atMs: t.after(5) });
@@ -512,8 +514,10 @@ describe("apps/shell preview", () => {
         ]).toEqual(["Feather", "84%"]);
 
         expect([clip.image.width, clip.image.height]).toEqual([1440, 900]);
-        expect(Math.round(treeNode(clip.tree, "clipboard-card").boundsLogical!.width)).toBe(560);
-        expect(treeNode(clip.tree, "clipboard-count").text).toBe("2 kept");
+        expect(Math.round(treeNode(clip.tree, "clipboard-card").boundsLogical!.width)).toBe(760);
+        expect(Math.round(treeNode(clip.tree, "clipboard-card").boundsLogical!.height)).toBe(520);
+        expect(treeNode(clip.tree, "clipboard-count").text).toBe("2 kept · 1 pinned");
+        expectNodes(clip.tree, ["clipboard-preview-pane", "clipboard-info-panel"]);
         expect(centerPixel(clip.image, treeNode(clip.tree, "clip-image-12").boundsDevice)).toEqual([
           0x22, 0xc5, 0x5e, 255,
         ]);

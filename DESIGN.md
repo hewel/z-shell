@@ -155,7 +155,7 @@ Desktop spacing follows the `[bar].gaps = 14` (`14px`) tiling margin. Popovers m
 | Bar strut (floating) | Top `100% x 46px` (`32px` islands + `14px` margin), vertical `54px x 100%` (`40px` islands + `14px` margin) | Exclusive `wlr-layer-shell` strut | `StatusBar` floating top and vertical |
 | Compact popover | `50px` to `360px` wide | Fit-content, no scroll | Tray overflow (`50px` to `170px`, 1 to 4 columns), `PowerDialog`, `PolkitDialog` (`360px`) |
 | Standard popover | `396px` wide | Max height `760px`, no scroll at `1440x900` | `QuickSettingsPanel`, `QuickSettingsSubpages`, `BatteryPanel`, `SystemMonitorPanel`, `NotificationToasts` (max 3 app groups), `CalendarPanel`, `MediaPanel`, plugin panels |
-| Centered modal | `560px` to `684px` wide | Centered over dimmed scrim | `ClipboardOverlay` (`560px`), `LauncherOverlay` (`652x452px` command palette), `OverviewOverlay` (`684px`) |
+| Centered modal | `652px` to `760px` wide | Centered over dimmed scrim | `ClipboardOverlay` (`760px x 520px` split pane), `LauncherOverlay` (`652x452px` command palette), `OverviewOverlay` (`684px`) |
 | Toplevel windows | `820px x 600px` | `216px` sidebar + `604px` content pane | `SettingsWindow`, `SystemMonitorWindow` |
 | Fullscreen lock | `100% x 100%` | Exclusive `ext-session-lock-v1` | `SessionLockOverlay` |
 
@@ -167,6 +167,7 @@ Anchoring and bar layout rules:
 - **Status pill direct routing:** Network opens the unified Network subpage, Bluetooth opens Bluetooth, Audio and the mic indicator open Sound, Battery opens Battery and Power, Keep awake opens **Settings > Idle and sleep**, IME toggles on click and opens its menu on right-click, and the tune icon opens Quick Settings.
 - **Bar modes:** Docked bars use `6px` module gaps and one divider before the status pill. Active workspace renders a solid `primary` capsule (`24x24px` docked square or `28x28px` floating circle) showing 1-based numbers when `workspace_numbers = true`, custom names when present, or a centered surface-colored dot otherwise. The clock hides seconds by default.
 - **Floating dock (`DockSurface`):** Auto-hiding `60px` capsule (`border-radius: 22px`, `10px` inset, `exclusiveZone = 0`) holding the launcher button, pinned apps, a `1px x 30px` divider, and running-only apps.
+- **Clipboard history (`ClipboardOverlay`):** Raycast-style split pane with a `54px` search bar and type dropdown, grouped history on the left, and a live detail preview and Information table on the right. The `40px` action footer exposes the Action Panel (`Ctrl+K`). The Level 3 modal stays `100%` opaque over the dimmed scrim.
 
 ## Elevation, backdrop blur, and Wayland chrome
 

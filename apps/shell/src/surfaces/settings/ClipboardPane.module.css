@@ -47,3 +47,55 @@
   color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
+
+.excludedAppChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.excludedAppChip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding-left: 8px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-container);
+}
+
+.excludedAppId {
+  min-width: 0px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.excludedAppInputRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.excludedAppInput {
+  width: 240px;
+  min-width: 0px;
+  height: 28px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
+  background-color: var(--color-surface-container);
+  color: var(--color-on-surface);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.exclusionsError {
+  color: var(--color-error);
+  font-size: 11px;
+  line-height: 15px;
+}

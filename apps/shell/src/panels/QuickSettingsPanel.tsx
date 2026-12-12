@@ -772,8 +772,16 @@ function MainPage(props: {
           <QuickTile
             id="clipboard"
             label="Clipboard"
-            detail={`${clipboard.data()?.entry_count ?? 0} entries`}
-            icon="copy"
+            detail={(() => {
+              const snapshot = clipboard.data();
+              if (snapshot?.incognito === true) {
+                return snapshot.locked === "locked"
+                  ? "Paused"
+                  : `Paused · ${snapshot.entry_count} entries`;
+              }
+              return `${snapshot?.entry_count ?? 0} entries`;
+            })()}
+            icon={clipboard.data()?.incognito === true ? "visibilityOff" : "copy"}
             outgoing={props.outgoing}
             onClick={() => togglePanel("clipboard")}
           />

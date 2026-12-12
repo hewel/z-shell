@@ -1239,12 +1239,15 @@ function BarContent(props: {
       case "clipboard": {
         const panel = item.id;
         const launcher = panel === "launcher";
+        const capturePaused = () => !launcher && store.clipboard.data()?.incognito === true;
         const launcherRef = useBlurRef(props.trackBlur);
         return (
           <Button
             ref={launcherRef}
             testId={`bar-${panel}`}
-            ariaLabel={launcher ? "Launcher" : "Clipboard"}
+            ariaLabel={
+              launcher ? "Launcher" : capturePaused() ? "Clipboard (capture paused)" : "Clipboard"
+            }
             data-bar-segment={docked() ? "docked" : "floating"}
             data-active={activePanel() === panel ? "true" : null}
             data-vertical={vertical() ? "true" : "false"}
@@ -1256,7 +1259,11 @@ function BarContent(props: {
             }}
           >
             <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-              <ShellIcon name={launcher ? "apps" : "copy"} size={18} color="var(--color-primary)" />
+              <ShellIcon
+                name={launcher ? "apps" : capturePaused() ? "visibilityOff" : "copy"}
+                size={18}
+                color={capturePaused() ? "var(--color-tertiary)" : "var(--color-primary)"}
+              />
             </box>
           </Button>
         );

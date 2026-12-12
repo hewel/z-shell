@@ -94,6 +94,31 @@ export interface HistoryPersistenceSettings {
   readonly max_entries: number;
 }
 
+export type ClipboardShutdownPolicy = "keep_all" | "keep_pinned_and_tagged" | "clear";
+
+export const DEFAULT_CLIPBOARD_EXCLUDED_APPS: readonly string[] = [
+  "org.keepassxc.KeePassXC",
+  "KeePassXC",
+  "Bitwarden",
+  "1Password",
+  "org.gnome.World.Secrets",
+  "gcr-prompter",
+];
+
+export interface ClipboardSettings extends HistoryPersistenceSettings {
+  readonly max_age_minutes?: number;
+  readonly on_shutdown?: ClipboardShutdownPolicy;
+  readonly excluded_apps?: readonly string[];
+}
+
+export const DEFAULT_CLIPBOARD_SETTINGS: Required<ClipboardSettings> = {
+  persist_history: true,
+  max_entries: 100,
+  max_age_minutes: 0,
+  on_shutdown: "keep_all",
+  excluded_apps: DEFAULT_CLIPBOARD_EXCLUDED_APPS,
+};
+
 export type NotificationFullscreenPolicy = "none" | "critical" | "all";
 export type NotificationPosition =
   | "clock"
@@ -145,7 +170,7 @@ export interface PublicSettingsSummary {
     readonly sync_theme: boolean;
     readonly slideshow_seconds: number;
   };
-  readonly clipboard?: HistoryPersistenceSettings;
+  readonly clipboard?: ClipboardSettings;
   readonly notifications?: NotificationSettings;
   readonly pre_action_fade_seconds: number;
   readonly configured_plugins: readonly string[];
@@ -1088,25 +1113,135 @@ export type TransportStatus =
   | { readonly status: "ready" }
   | { readonly status: "unavailable"; readonly reason: string };
 
+export type ClipboardContentType =
+  | "text"
+  | "code"
+  | "link"
+  | "color"
+  | "character"
+  | "image"
+  | "files";
+
+export type ClipboardTag =
+  | "red"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "teal"
+  | "blue"
+  | "purple"
+  | "pink"
+  | "slate";
+
+export type ClipboardCopyTransform = "plain_text" | "paths" | "hex" | "rgb" | "hsl" | "oklch";
+
 export interface ClipboardEntrySummary {
   readonly id: number;
-  readonly kind: "text" | "image";
+  readonly kind: "text" | "image" | "files";
+  readonly content_type?: ClipboardContentType;
   readonly mime: string;
   readonly preview: string;
+  readonly title?: string;
   readonly pinned: boolean;
+  readonly tag?: ClipboardTag;
+  readonly copied_at_ms?: number;
+  readonly source_app_id?: string;
   readonly byte_len: number;
   readonly dimensions?: {
     readonly width: number;
     readonly height: number;
   };
+  readonly thumb_media?: MediaRef;
   readonly media?: MediaRef;
+  readonly color_hex?: string;
+  readonly file_count?: number;
+  readonly language_hint?: string;
+}
+
+export interface ClipboardColorInfo {
+  readonly rgba: readonly [number, number, number, number];
+  readonly hex: string;
+  readonly rgb: string;
+  readonly hsl: string;
+  readonly oklch: string;
+  readonly is_light: boolean;
+}
+
+export interface ClipboardLinkInfo {
+  readonly scheme: string;
+  readonly host: string;
+  readonly url: string;
+}
+
+export interface ClipboardCodeInfo {
+  readonly language_hint?: string;
+  readonly char_count: number;
+  readonly line_count: number;
+}
+
+export interface ClipboardCharacterInfo {
+  readonly text: string;
+  readonly codepoints: readonly string[];
+}
+
+export interface ClipboardTextInfo {
+  readonly char_count: number;
+  readonly word_count: number;
+  readonly line_count: number;
+}
+
+export interface ClipboardImageInfo {
+  readonly dimensions: {
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly format: string;
+}
+
+export interface ClipboardFileEntryStat {
+  readonly path: string;
+  readonly name: string;
+  readonly exists: boolean;
+  readonly is_dir: boolean;
+  readonly size_bytes?: number;
+}
+
+export interface ClipboardFilesDetailInfo {
+  readonly operation: "copy" | "cut";
+  readonly count: number;
+  readonly common_dir?: string;
+  readonly items: readonly ClipboardFileEntryStat[];
+  readonly truncated: boolean;
+}
+
+export interface ClipboardEntryDetail {
+  readonly summary: ClipboardEntrySummary;
+  readonly text?: string;
+  readonly text_truncated: boolean;
+  readonly color?: ClipboardColorInfo;
+  readonly link?: ClipboardLinkInfo;
+  readonly code?: ClipboardCodeInfo;
+  readonly character?: ClipboardCharacterInfo;
+  readonly text_info?: ClipboardTextInfo;
+  readonly image_info?: ClipboardImageInfo;
+  readonly files?: ClipboardFilesDetailInfo;
+}
+
+export interface ClipboardListResult {
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly entries: readonly ClipboardEntrySummary[];
 }
 
 export interface ClipboardSnapshot {
   readonly persistence: PersistenceMode;
   readonly transport: TransportStatus;
   readonly locked: "unlocked" | "locked";
+  readonly incognito?: boolean;
+  readonly revision?: number;
   readonly entry_count: number;
+  readonly pinned_count?: number;
   readonly entries: readonly ClipboardEntrySummary[];
 }
 

@@ -2105,8 +2105,8 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.control(["panel", "clipboard"], '{"activePanel":"clipboard"}');
         t.capture("clipboard-overlay", "clip-rest", 400);
         t.hover("clipboard-overlay", "clip-copy-101", "clip-body-hover");
-        t.hover("clipboard-overlay", "clip-pin-101", "clip-pin-hover");
-        t.hover("clipboard-overlay", "clip-forget-101", "clip-forget-hover");
+        t.hover("clipboard-overlay", "clipboard-type-trigger", "clip-filter-hover");
+        t.hover("clipboard-overlay", "clipboard-actions-toggle", "clip-actions-hover");
 
         t.click("bar-dp-1", "bar-quick-settings");
         t.capture("panel-quick-settings", "qs-rest", 450);
@@ -2245,7 +2245,7 @@ describe("apps/shell design geometry & pixel lint", () => {
 
         const clipR = cap("clipboard-overlay", "clip-rest");
         const clipCard = treeNode(clipR.tree, "clip-entry-101").boundsDevice!;
-        const clipBody = { x: clipCard.x + 6, y: clipCard.y + 10, width: 160, height: 28 };
+        const clipBody = { x: clipCard.x + 6, y: clipCard.y + 8, width: 160, height: 22 };
         assertCardHover(
           clipR,
           cap("clipboard-overlay", "clip-body-hover"),
@@ -2254,17 +2254,17 @@ describe("apps/shell design geometry & pixel lint", () => {
         );
         assertIsolatedHover(
           clipR,
-          cap("clipboard-overlay", "clip-pin-hover"),
-          "clip-pin-101",
+          cap("clipboard-overlay", "clip-filter-hover"),
+          "clipboard-type-trigger",
           clipBody,
-          "clip-pin",
+          "clip-filter",
         );
         assertIsolatedHover(
           clipR,
-          cap("clipboard-overlay", "clip-forget-hover"),
-          "clip-forget-101",
+          cap("clipboard-overlay", "clip-actions-hover"),
+          "clipboard-actions-toggle",
           clipBody,
-          "clip-forget",
+          "clip-actions",
         );
 
         const idleR = cap("settings-window", "idle-rest");
