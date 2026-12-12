@@ -287,9 +287,12 @@ previewTest(
     try {
       const bar = "bar-dp-1";
       const t = createVirtualTimeline();
-      const output = (width: number) => makeMonitor("dp-1", "DP-1", width, 1200);
+      const output = (width: number, scale = 1) =>
+        makeMonitor("dp-1", "DP-1", width * scale, 1200 * scale, { scale });
       t.boot([output(1680)], 250);
       t.capture(bar, "wide");
+      t.monitors([output(1680, 1.75)]);
+      t.capture(bar, "scaled", 650);
       for (const width of [1045, 600, 268]) {
         t.monitors([output(width)]);
         t.capture(bar, `fit-${width}`, 650);
@@ -381,11 +384,12 @@ previewTest(
         },
         t.steps,
       );
-      expectCleanPreview(runPreview(dist, fixture, scenario, out), 10, 0);
+      expectCleanPreview(runPreview(dist, fixture, scenario, out), 11, 0);
       const portrait = readCapture(out, bar, "fit-1045");
       expectWorkspaceCentered(portrait, 1);
       expectWorkspaceCentered(readCapture(out, bar, "floating"), 10);
       expectBadgeCentered(portrait, "1");
+      expectBadgeCentered(readCapture(out, bar, "scaled"), "1");
       expectBadgeCentered(readCapture(out, bar, "two-digits"), "17");
       expectBadgeCentered(readCapture(out, bar, "do-not-disturb"), "0");
       const capture = (id: string) => readCapture(out, bar, id).tree;

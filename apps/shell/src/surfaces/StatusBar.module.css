@@ -422,6 +422,13 @@
   color: var(--color-on-primary);
   font-variant-numeric: tabular-nums;
 
+  &[data-number="true"] {
+    /* Workspace digits sit a pixel high in the 12px line box. */
+    line-height: 12px;
+    text-align: center;
+    transform: translateY(1px);
+  }
+
   &[data-vertical="true"] {
     max-width: 20px;
   }
@@ -907,16 +914,15 @@
   }
 }
 
-/* At 11px, the digits sit a pixel above the center of an even 12px line box. */
-.wsActiveLabel[data-number="true"],
-.notificationCount[data-vertical="false"] {
-  line-height: 12px;
-  text-align: center;
-  transform: translateY(1px);
-}
-
 .notificationCount {
   font-variant-numeric: tabular-nums;
+
+  &[data-vertical="false"] {
+    line-height: 12px;
+    text-align: center;
+    /* A full CSS pixel overcorrects the digit baseline on scaled outputs. */
+    transform: translateY(0.5px);
+  }
 
   &[data-vertical="true"] {
     font-size: 9px;
