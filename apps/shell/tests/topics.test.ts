@@ -291,15 +291,18 @@ describe("workspaces and active window", () => {
     expect(resolveWorkspaceLabel({ ...unnamed[1]!, name: "work" }, false, 1)).toBe("work");
   });
 
-  test("findActiveWindowForMonitor prefers monitor-local activated window, then global fallback, then null", () => {
+  test("findActiveWindowForMonitor only shows an activated window on its own outputs", () => {
     const elsewhere = mkWin(1, true, [22]);
     const onMonitor = mkWin(2, true, [11]);
     const inactive = mkWin(3, false, [11]);
     expect(
       findActiveWindowForMonitor(mkWins(elsewhere, inactive, onMonitor), outputs, "DP-1"),
     ).toBe(onMonitor);
-    expect(findActiveWindowForMonitor(mkWins(elsewhere), outputs, "DP-1")).toBe(elsewhere);
+    expect(findActiveWindowForMonitor(mkWins(elsewhere, inactive), outputs, "DP-1")).toBeNull();
     expect(findActiveWindowForMonitor(mkWins(inactive), outputs, "DP-1")).toBeNull();
+    expect(findActiveWindowForMonitor(mkWins(onMonitor), undefined, "DP-1")).toBeNull();
+    expect(findActiveWindowForMonitor(mkWins(onMonitor), outputs, "DP-2")).toBeNull();
+    expect(findActiveWindowForMonitor(mkWins(mkWin(4, true, [])), outputs, "DP-1")).toBeNull();
   });
 });
 

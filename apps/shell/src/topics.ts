@@ -2159,12 +2159,14 @@ export function findActiveWindowForMonitor(
   outputsSnapshot: WaylandOutputsSnapshot | undefined,
   monitorName: string,
 ): WaylandWindow | null {
-  const activated = windowsSnapshot?.windows.filter((window) => window.activated) ?? [];
   const output = outputsSnapshot?.outputs.find((candidate) => candidate.name === monitorName);
-  const matched = output
-    ? activated.find((window) => window.output_instance_ids.includes(output.output_instance_id))
-    : undefined;
-  return matched ?? activated[0] ?? null;
+  if (!output) return null;
+  return (
+    windowsSnapshot?.windows.find(
+      (window) =>
+        window.activated && window.output_instance_ids.includes(output.output_instance_id),
+    ) ?? null
+  );
 }
 
 export function selectActiveMediaPlayer(

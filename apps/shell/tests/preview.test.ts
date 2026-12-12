@@ -1911,7 +1911,7 @@ describe("apps/shell preview", () => {
   );
 
   previewTest(
-    "Multi-output overlay pinning (HiDPI scale) and primary output hotplug retargeting",
+    "Multi-output bar focus, overlay pinning (HiDPI scale) and primary output hotplug retargeting",
     () => {
       const { workspace, cleanup } = createPreviewWorkspace("z-shell-preview-multi-output-");
       try {
@@ -1930,6 +1930,7 @@ describe("apps/shell preview", () => {
         const notifs = (...ids: number[]) =>
           makeNotificationsTopic(ids.map((id) => makeNotification(id, { app_name: "Preview" })));
         const overlays = ["notification-toasts", "osd-overlay", "polkit-dialog"] as const;
+        const bars = ["bar-dp-1", "bar-hdmi-1"];
         const tp = createVirtualTimeline();
         tp.monitors([dp1, hdmi2x]);
         tp.advance("ready", 30);
@@ -1938,14 +1939,14 @@ describe("apps/shell preview", () => {
         const pauseAt = tp.after(20);
         tp.click("notification-toasts", "toast-group-toggle-2");
         tp.advance("expanded", 250);
-        for (const s of overlays) tp.capture(s, `${s}-initial`);
+        for (const s of [...overlays, ...bars]) tp.capture(s, `${s}-initial`);
         tp.click("polkit-dialog", "polkit-input");
         tp.text("polkit-dialog", "preview-secret");
         const focusAt = tp.after(10);
         tp.advance("focus-hdmi", 30);
         const mergeAt = tp.after(10);
         tp.advance("merge", 450);
-        for (const s of overlays) tp.capture(s, `${s}-pinned`);
+        for (const s of [...overlays, ...bars]) tp.capture(s, `${s}-pinned`);
         const respondAt = tp.after(10);
         tp.click("polkit-dialog", "polkit-submit");
         tp.advance("respond", 20);
@@ -2009,7 +2010,16 @@ describe("apps/shell preview", () => {
           tp.steps,
           { fixtureName: "pin-fixture.json", scenarioName: "pin-scenario.json" },
         );
-        expectCleanPreview(runPreview(pinRun.fixture, pinRun.scenario, outPin), 9, 0);
+        expectCleanPreview(runPreview(pinRun.fixture, pinRun.scenario, outPin), 13, 0);
+        const titles = (stage: string) =>
+          bars.map((bar) => {
+            const { tree } = readCapture(outPin, bar, `${bar}-${stage}`);
+            return hasNode(tree, "bar-active-window")
+              ? treeNode(tree, "bar-active-window-title").text
+              : null;
+          });
+        expect(titles("initial")).toEqual(["Window 1", null]);
+        expect(titles("pinned")).toEqual([null, "Window 2"]);
         for (const s of overlays)
           expect(previewSurfaces(outPin, "between-sessions")).not.toContain(s);
         const checkSize = (surface: string, stage: string, w: number, h: number) => {
