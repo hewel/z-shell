@@ -3,6 +3,7 @@ import {
   For,
   Show,
   TextField,
+  Transition,
   createDelay,
   createEffect,
   createInterval,
@@ -31,6 +32,7 @@ import {
   M3Switch,
 } from "@z-shell/sdk/primitives";
 import {
+  M3_DURATIONS,
   SPRING_EPSILON,
   createM3Spring,
   formatBackgroundBlurMode,
@@ -130,7 +132,7 @@ function buildModeEntries(modes: NiriOutput["modes"]): readonly ModeEntry[] {
 
 function Card(props: { title: string; children?: NativeChild; testId?: string }): NativeChild {
   return (
-    <column class={styles.card} testId={props.testId ?? null}>
+    <column layout class={styles.card} testId={props.testId ?? null}>
       <text role="heading" class={styles.title}>
         {props.title}
       </text>
@@ -230,10 +232,7 @@ function PickerMenu(props: {
   const visible = () => props.open && !props.disabled && props.options.length > 0;
 
   return (
-    <M3Collapsible
-      open={visible()}
-      estimatedHeight={Math.min(208, Math.max(44, props.options.length * 34 + 12))}
-    >
+    <M3Collapsible open={visible()} gap={10}>
       <MenuRootPrimitive
         open={visible()}
         onOpenChange={(next) => {
@@ -599,7 +598,7 @@ function DisplayEditor(props: {
         onClose={() => closePicker("transform")}
       />
 
-      <row class={styles.metricsRow}>
+      <row layout="position" class={styles.metricsRow}>
         <column class={styles.metricField}>
           <text class={styles.pickerLabel}>Scale</text>
           <NumericField
@@ -635,7 +634,7 @@ function DisplayEditor(props: {
         </row>
       </row>
 
-      <row class={styles.actions}>
+      <row layout="position" class={styles.actions}>
         <M3Button
           testId="niri-test-display"
           variant="accent-tonal"
@@ -895,7 +894,7 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
         )}
       </Show>
 
-      <column class={styles.statusStrip} testId="niri-connection-card">
+      <column layout class={styles.statusStrip} testId="niri-connection-card">
         <row class={styles.line}>
           <text class={styles.socketLabel}>
             {`$NIRI_SOCKET${data()?.version ? ` · v${data()!.version}` : ""}`}
@@ -969,189 +968,202 @@ export default function NiriSettingsPage(props: PluginSettingsProps): NativeChil
         </Show>
       </column>
 
-      <Show when={activeTab() === "rules"}>
-        <column class={styles.tabPanel} testId="niri-panel-rules">
-          <Card title="Theme and borders">
-            {toggle("enable_theme", "Sync shell colors")}
-            <row class={styles.line}>
-              <M3SegmentedControl
-                options={borderPresets}
-                ariaLabel="Border tint preset"
-                value={config().border_preset}
-                onChange={(border_preset) => void save({ border_preset })}
-              />
-              <M3Button
-                size="sm"
-                variant="text"
-                disabled={!connected()}
-                onClick={() => void invoke("reapply")}
-              >
-                <text>Reapply</text>
-              </M3Button>
-            </row>
-          </Card>
+      <Transition value={activeTab()} mode="fade-through" duration={M3_DURATIONS.short4}>
+        {(tab) => {
+          if (tab === "rules")
+            return (
+              <column class={styles.tabPanel} testId="niri-panel-rules">
+                <Card title="Theme and borders">
+                  {toggle("enable_theme", "Sync shell colors")}
+                  <row class={styles.line}>
+                    <M3SegmentedControl
+                      options={borderPresets}
+                      ariaLabel="Border tint preset"
+                      value={config().border_preset}
+                      onChange={(border_preset) => void save({ border_preset })}
+                    />
+                    <M3Button
+                      size="sm"
+                      variant="text"
+                      disabled={!connected()}
+                      onClick={() => void invoke("reapply")}
+                    >
+                      <text>Reapply</text>
+                    </M3Button>
+                  </row>
+                </Card>
 
-          <Card title="Surface rules and overview">
-            <row class={styles.line}>
-              <text class={styles.grow}>Wayland blur protocol</text>
-              <text testId="niri-blur-protocol" class={styles.monoPill}>
-                {formatBackgroundBlurMode(blurMode())}
-              </text>
-            </row>
-            {toggle("enable_rules", "Manage shell layer rules")}
-            {toggle(
-              "disable_chrome_xray",
-              "Blur content behind shell chrome instead of wallpaper (disable X-ray)",
-              () => !config().enable_rules,
-            )}
-            <text class={styles.detail}>
-              Higher GPU cost. On forks with liquid-glass, disabling X-ray also disables liquid
-              glass on matched layers.
-            </text>
-            <text testId="niri-xray-rule-status" class={styles.detail}>
-              {xrayRuleStatus()}
-            </text>
-            <M3SegmentedControl
-              options={overviewModes}
-              ariaLabel="Overview mode"
-              value={config().overview_mode}
-              onChange={(overview_mode) => void save({ overview_mode })}
-            />
-            <text
-              class={styles.detail}
-              data-tabular="true"
-            >{`Custom overview zoom · ${Math.round((zoomDraft() ?? config().zoom_scale) * 100)}%`}</text>
-            <M3Slider
-              label="Custom overview zoom"
-              value={(zoomDraft() ?? config().zoom_scale) * 100}
-              step={5}
-              onDraggingChange={(next) => {
-                dragging = next;
-                const draft = zoomDraft();
-                if (!next && draft !== undefined) saveZoom(draft);
-              }}
-              onChange={(value) => {
-                const zoom = Math.max(0.25, value / 100);
-                setZoomDraft(zoom);
-                if (!dragging) saveZoom(zoom);
-              }}
-            />
-          </Card>
-        </column>
-      </Show>
-
-      <Show when={activeTab() === "input"}>
-        <column class={styles.tabPanel} testId="niri-panel-input">
-          <Card title="Layout, motion and input">
-            {toggle("enable_motion_sync", "Honor the shell’s reduced motion setting")}
-            {toggle("enable_input", "Apply layout and input overrides")}
-            <Show when={data()?.keyboardLayouts}>
-              {(keyboard) => (
-                <text
-                  class={styles.detail}
-                >{`Keyboard layout: ${keyboard().names[keyboard().currentIndex] ?? "Unknown"}`}</text>
-              )}
-            </Show>
-            <For each={overrides} keyed={(definition) => definition.field}>
-              {(definition) => (
-                <OverrideRow
-                  field={definition().field}
-                  label={definition().label}
-                  config={config()}
-                  baseline={data()?.inputBaseline ?? null}
-                  save={(patch) => void save(patch)}
-                  reset={(field) => void invoke("reset-override", { field })}
-                />
-              )}
-            </For>
-          </Card>
-        </column>
-      </Show>
-
-      <Show when={activeTab() === "displays"}>
-        <column class={styles.tabPanel} testId="niri-panel-displays">
-          <Card title="Displays">
-            <row class={styles.displayHeaderRow}>
-              <Show
-                when={outputOptions().length > 1}
-                fallback={
-                  <Show when={activeOutput()}>
-                    {(output) => <text class={styles.monoPill}>{output().name}</text>}
-                  </Show>
-                }
-              >
-                <M3SegmentedControl
-                  options={outputOptions()}
-                  value={activeOutput()!.name}
-                  onChange={select}
-                  ariaLabel="Display"
-                  compact
-                />
-              </Show>
-              <row class={styles.manageOutputsToggle}>
-                <text class={styles.detail}>Manage outputs</text>
-                <M3Switch
-                  ariaLabel="Manage confirmed display settings"
-                  checked={config().enable_outputs}
-                  onToggle={() => void save({ enable_outputs: !config().enable_outputs })}
-                />
-              </row>
-            </row>
-            <Show when={data()?.outputRestorePending}>
-              {(output) => (
-                <text
-                  role="alert"
-                  class={styles.alert}
-                >{`Waiting to restore ${output()}. Reconnect the display or refresh to retry.`}</text>
-              )}
-            </Show>
-            <Show
-              when={activeOutput()}
-              fallback={<text class={styles.detail}>No active Niri displays.</text>}
-            >
-              <Show when={activeOutput()?.name} keyed>
-                {(_name) => (
-                  <DisplayEditor
-                    output={activeOutput()!}
-                    disabled={
-                      !!pending() || !!data()?.outputRestorePending || !config().enable_outputs
-                    }
-                    previewing={!!pending()}
-                    scheme={scheme}
-                    stage={(change) =>
-                      void invoke("stage-output", { output: activeOutput()?.name, config: change })
-                    }
+                <Card title="Surface rules and overview">
+                  <row class={styles.line}>
+                    <text class={styles.grow}>Wayland blur protocol</text>
+                    <text testId="niri-blur-protocol" class={styles.monoPill}>
+                      {formatBackgroundBlurMode(blurMode())}
+                    </text>
+                  </row>
+                  {toggle("enable_rules", "Manage shell layer rules")}
+                  {toggle(
+                    "disable_chrome_xray",
+                    "Blur content behind shell chrome instead of wallpaper (disable X-ray)",
+                    () => !config().enable_rules,
+                  )}
+                  <text class={styles.detail}>
+                    Higher GPU cost. On forks with liquid-glass, disabling X-ray also disables
+                    liquid glass on matched layers.
+                  </text>
+                  <text testId="niri-xray-rule-status" class={styles.detail}>
+                    {xrayRuleStatus()}
+                  </text>
+                  <M3SegmentedControl
+                    options={overviewModes}
+                    ariaLabel="Overview mode"
+                    value={config().overview_mode}
+                    onChange={(overview_mode) => void save({ overview_mode })}
                   />
-                )}
-              </Show>
-            </Show>
-          </Card>
-        </column>
-      </Show>
-
-      <Show when={activeTab() === "keybinds"}>
-        <column class={styles.tabPanel} testId="niri-panel-keybinds">
-          <Card title="Keybinds">
-            {toggle("enable_binds", "Add z-shell shortcut presets")}
-            <text class={styles.detail}>
-              In Launcher, type ? for hotkeys or &gt; for live Niri actions.
-            </text>
-            <For each={data()?.bindConflicts ?? []} keyed={(conflict) => conflict.chord}>
-              {(conflict) => (
-                <text
-                  class={styles.detail}
-                >{`${conflict().title} skipped: ${conflict().reason === "chord" ? "chord occupied" : "action already bound"} (${conflict().existingChord}).`}</text>
-              )}
-            </For>
-            <Show when={allStockPresetsOccupied()}>
-              <text testId="niri-stock-bind-note" class={styles.detail}>
-                Stock Niri binds Mod+D, Mod+V, and Mod+W by default, so z-shell skips conflicting
-                presets rather than overriding your config.
-              </text>
-            </Show>
-          </Card>
-        </column>
-      </Show>
+                  <text
+                    class={styles.detail}
+                    data-tabular="true"
+                  >{`Custom overview zoom · ${Math.round((zoomDraft() ?? config().zoom_scale) * 100)}%`}</text>
+                  <M3Slider
+                    label="Custom overview zoom"
+                    value={(zoomDraft() ?? config().zoom_scale) * 100}
+                    step={5}
+                    onDraggingChange={(next) => {
+                      dragging = next;
+                      const draft = zoomDraft();
+                      if (!next && draft !== undefined) saveZoom(draft);
+                    }}
+                    onChange={(value) => {
+                      const zoom = Math.max(0.25, value / 100);
+                      setZoomDraft(zoom);
+                      if (!dragging) saveZoom(zoom);
+                    }}
+                  />
+                </Card>
+              </column>
+            );
+          if (tab === "input")
+            return (
+              <column class={styles.tabPanel} testId="niri-panel-input">
+                <Card title="Layout, motion and input">
+                  {toggle("enable_motion_sync", "Honor the shell’s reduced motion setting")}
+                  {toggle("enable_input", "Apply layout and input overrides")}
+                  <Show when={data()?.keyboardLayouts}>
+                    {(keyboard) => (
+                      <text
+                        class={styles.detail}
+                      >{`Keyboard layout: ${keyboard().names[keyboard().currentIndex] ?? "Unknown"}`}</text>
+                    )}
+                  </Show>
+                  <For each={overrides} keyed={(definition) => definition.field}>
+                    {(definition) => (
+                      <OverrideRow
+                        field={definition().field}
+                        label={definition().label}
+                        config={config()}
+                        baseline={data()?.inputBaseline ?? null}
+                        save={(patch) => void save(patch)}
+                        reset={(field) => void invoke("reset-override", { field })}
+                      />
+                    )}
+                  </For>
+                </Card>
+              </column>
+            );
+          if (tab === "displays")
+            return (
+              <column class={styles.tabPanel} testId="niri-panel-displays">
+                <Card title="Displays">
+                  <row class={styles.displayHeaderRow}>
+                    <Show
+                      when={outputOptions().length > 1}
+                      fallback={
+                        <Show when={activeOutput()}>
+                          {(output) => <text class={styles.monoPill}>{output().name}</text>}
+                        </Show>
+                      }
+                    >
+                      <M3SegmentedControl
+                        options={outputOptions()}
+                        value={activeOutput()!.name}
+                        onChange={select}
+                        ariaLabel="Display"
+                        compact
+                      />
+                    </Show>
+                    <row class={styles.manageOutputsToggle}>
+                      <text class={styles.detail}>Manage outputs</text>
+                      <M3Switch
+                        ariaLabel="Manage confirmed display settings"
+                        checked={config().enable_outputs}
+                        onToggle={() => void save({ enable_outputs: !config().enable_outputs })}
+                      />
+                    </row>
+                  </row>
+                  <Show when={data()?.outputRestorePending}>
+                    {(output) => (
+                      <text
+                        role="alert"
+                        class={styles.alert}
+                      >{`Waiting to restore ${output()}. Reconnect the display or refresh to retry.`}</text>
+                    )}
+                  </Show>
+                  <Show
+                    when={activeOutput()}
+                    fallback={<text class={styles.detail}>No active Niri displays.</text>}
+                  >
+                    <Transition
+                      value={activeOutput()?.name}
+                      mode="fade"
+                      duration={M3_DURATIONS.short3}
+                    >
+                      {() => (
+                        <DisplayEditor
+                          output={activeOutput()!}
+                          disabled={
+                            !!pending() ||
+                            !!data()?.outputRestorePending ||
+                            !config().enable_outputs
+                          }
+                          previewing={!!pending()}
+                          scheme={scheme}
+                          stage={(change) =>
+                            void invoke("stage-output", {
+                              output: activeOutput()?.name,
+                              config: change,
+                            })
+                          }
+                        />
+                      )}
+                    </Transition>
+                  </Show>
+                </Card>
+              </column>
+            );
+          return (
+            <column class={styles.tabPanel} testId="niri-panel-keybinds">
+              <Card title="Keybinds">
+                {toggle("enable_binds", "Add z-shell shortcut presets")}
+                <text class={styles.detail}>
+                  In Launcher, type ? for hotkeys or &gt; for live Niri actions.
+                </text>
+                <For each={data()?.bindConflicts ?? []} keyed={(conflict) => conflict.chord}>
+                  {(conflict) => (
+                    <text
+                      class={styles.detail}
+                    >{`${conflict().title} skipped: ${conflict().reason === "chord" ? "chord occupied" : "action already bound"} (${conflict().existingChord}).`}</text>
+                  )}
+                </For>
+                <Show when={allStockPresetsOccupied()}>
+                  <text testId="niri-stock-bind-note" class={styles.detail}>
+                    Stock Niri binds Mod+D, Mod+V, and Mod+W by default, so z-shell skips
+                    conflicting presets rather than overriding your config.
+                  </text>
+                </Show>
+              </Card>
+            </column>
+          );
+        }}
+      </Transition>
     </column>
   );
 }

@@ -251,7 +251,7 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
 
   return (
     <column testId="plugin-ai-usage-settings" class={styles.page}>
-      <column class={styles.card}>
+      <column layout class={styles.card}>
         <row class={styles.sectionHeader}>
           <row class={styles.titleRow}>
             <text role="heading" class={styles.sectionTitle}>
@@ -288,11 +288,11 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
             fallback={<text class={styles.sectionDesc}>Waiting for quota telemetry</text>}
           >
             {(group) => (
-              <column class={styles.quotaTile}>
+              <column layout class={styles.quotaTile}>
                 <text class={styles.quotaProvider}>{group().provider}</text>
                 <For each={group().entries} keyed={(entry) => entry.label}>
                   {(entry) => (
-                    <row class={styles.quotaRow}>
+                    <row layout="position" class={styles.quotaRow}>
                       <text class={styles.quotaLabel}>{entry().label}</text>
                       <text data-tabular="true" class={styles.quotaValue}>
                         {formatPercent(entry().remainingPercent)}
@@ -307,7 +307,7 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
 
         <box ariaHidden class={styles.divider} />
 
-        <row class={styles.settingRow}>
+        <row layout="position" class={styles.settingRow}>
           <column class={styles.growCol}>
             <text class={styles.settingLabel}>Usage refresh interval</text>
             <text data-tabular="true" class={styles.settingMeta}>
@@ -323,7 +323,7 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
           />
         </row>
 
-        <row class={styles.settingRow}>
+        <row layout="position" class={styles.settingRow}>
           <column class={styles.growCol}>
             <text class={styles.settingLabel}>Command timeout</text>
             <text data-tabular="true" class={styles.settingMeta}>
@@ -348,7 +348,7 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
         </Show>
       </column>
 
-      <column class={styles.card}>
+      <column layout class={styles.card}>
         <row class={styles.sectionHeader}>
           <column class={styles.growCol}>
             <text role="heading" class={styles.sectionTitle}>

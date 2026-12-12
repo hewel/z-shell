@@ -2,8 +2,11 @@ import {
   Button,
   For,
   Image,
+  LayoutGroup,
+  MotionConfig,
   Show,
   TextField,
+  Transition,
   createDelay,
   createEffect,
   createMemo,
@@ -18,10 +21,10 @@ import {
   type NativeNode,
 } from "@hewel/zgui";
 import { createVirtualFocus } from "@hewel/zgui/primitives";
-import { M3Button } from "@z-shell/sdk/primitives";
+import { M3Button, M3Motion } from "@z-shell/sdk/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
-import { SPRING_EPSILON, createM3Spring, createPresence, useMotionScheme } from "../motion.ts";
+import { M3_DURATIONS, createPresence, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import {
   resolveClipboardSelection,
@@ -34,9 +37,7 @@ import {
 import { ClipboardActionPanel, TypeFilterDropdown } from "./clipboard/ActionPanel.tsx";
 import {
   CLIPBOARD_FILTER_OPTIONS,
-  CLIPBOARD_LIST_METRICS,
   buildClipboardActions,
-  computeClipboardHighlightY,
   contentTypeIcon,
   filterClipboardEntriesClient,
   formatFooterCount,
@@ -86,7 +87,7 @@ function ClipboardListRow(props: {
   readonly entry: Accessor<ClipboardEntrySummary>;
   readonly selected: boolean;
   readonly ordinal: number | null;
-  readonly registerNode: (node: NativeNode) => void;
+  readonly registerNode: (node: NativeNode) => () => void;
   readonly onActivate: () => void;
   readonly onContextAction: () => void;
 }) {
@@ -104,16 +105,30 @@ function ClipboardListRow(props: {
   const title = () => rowDisplayTitle(props.entry());
   const iconColor = () =>
     props.selected ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)";
+  let unregister: (() => void) | undefined;
+  onCleanup(() => unregister?.());
 
   return (
     <box
       testId={`clip-entry-${props.entry().id}`}
-      ref={props.registerNode}
+      class={styles.rowFrame}
+      ref={(node) => {
+        unregister = props.registerNode(node);
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         props.onContextAction();
       }}
     >
+      <Show when={props.selected}>
+        <box
+          testId="clipboard-highlight"
+          ariaHidden
+          layout="position"
+          layoutId="selection"
+          class={styles.highlight}
+        />
+      </Show>
       <Button
         testId={`clip-copy-${props.entry().id}`}
         ariaLabel={title()}
@@ -341,6 +356,14 @@ export function ClipboardPanel() {
 
   const sections = createMemo(() => groupClipboardSections(visibleEntries(), nowMs()));
   const orderedEntries = createMemo(() => sections().flatMap((section) => section.items));
+  // Selection moves within the current results, not while query or filter changes replace them.
+  const listRevision = createMemo<number>((previous = 0) => {
+    orderedEntries();
+    query();
+    filter();
+    return previous + 1;
+  });
+  const [selectionLayoutFor, setSelectionLayoutFor] = createSignal(0);
   const hasMore = createMemo(() => {
     const remote = serverList();
     if (remote !== null) return remote.entries.length < remote.total;
@@ -370,6 +393,7 @@ export function ClipboardPanel() {
       void copyEntry(entry.id);
     },
     onReveal: () => {
+      setSelectionLayoutFor(listRevision());
       const node = virtualFocus.activeNode();
       if (node) scrollIntoView(node, { block: "nearest" });
     },
@@ -488,22 +512,10 @@ export function ClipboardPanel() {
   );
 
   const scheme = useMotionScheme();
-  const targetHighlightY = createMemo(() => {
-    const active = activeEntry();
-    return (
-      computeClipboardHighlightY(sections(), active?.id ?? null) ??
-      CLIPBOARD_LIST_METRICS.paddingTop +
-        CLIPBOARD_LIST_METRICS.headerHeight +
-        CLIPBOARD_LIST_METRICS.rowGap
-    );
-  });
-  const highlightY = createM3Spring(targetHighlightY, "fastSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
-  const highlightOpacity = createM3Spring(() => (activeEntry() !== null ? 1 : 0), "fastEffects", {
-    scheme,
-  });
+  const contentMode = () => {
+    const current = mode();
+    return current === "dropdown" || current === "actions" ? "browse" : current;
+  };
 
   const dropdownPresence = createPresence(() => mode() === "dropdown", {
     scheme,
@@ -556,9 +568,16 @@ export function ClipboardPanel() {
           ? (((curIdx + delta) % list.length) + list.length) % list.length
           : Math.max(0, Math.min(list.length - 1, curIdx + delta));
     const target = list[nextIdx]!;
-    flush(() => virtualFocus.setActive(String(target.id)));
+    selectEntry(target.id);
     const node = virtualFocus.activeNode();
     if (node) scrollIntoView(node, { block: "nearest" });
+  }
+
+  function selectEntry(id: number): void {
+    flush(() => {
+      setSelectionLayoutFor(listRevision());
+      virtualFocus.setActive(String(id));
+    });
   }
 
   async function copyEntry(id: number, transform?: ClipboardCopyTransform): Promise<void> {
@@ -1118,200 +1137,218 @@ export function ClipboardPanel() {
           </box>
         </row>
 
-        <Show when={mode() === "edit" ? subviewTarget() : null}>
-          {(target) => (
-            <EditTextSubView
-              initialText={target().initialText}
-              targetMissing={subviewTargetMissing()}
-              error={subviewError()}
-              onCancel={() => returnToBrowse(true)}
-              onSave={(text) => {
-                if (subviewTargetMissing()) return;
-                const targetId = target().id;
-                void (async () => {
-                  const res = await invokePublic("clipboard.update-text", {
-                    id: targetId,
-                    text,
-                  });
-                  if (res === undefined) {
-                    setSubviewError(lastError() ?? "Failed to update entry");
-                  } else {
-                    detailCache.clear();
-                    showNotice("info", "Updated entry");
-                    returnToBrowse(true);
-                  }
-                })();
-              }}
-            />
-          )}
-        </Show>
+        <Transition
+          class={styles.content}
+          value={contentMode()}
+          layout={false}
+          mode="fade"
+          duration={M3_DURATIONS.short4}
+        >
+          {(view) => (
+            <column class={styles.content}>
+              <Show when={view === "edit" ? subviewTarget() : null}>
+                {(target) => (
+                  <EditTextSubView
+                    initialText={target().initialText}
+                    targetMissing={subviewTargetMissing()}
+                    error={subviewError()}
+                    onCancel={() => returnToBrowse(true)}
+                    onSave={(text) => {
+                      if (subviewTargetMissing()) return;
+                      const targetId = target().id;
+                      void (async () => {
+                        const res = await invokePublic("clipboard.update-text", {
+                          id: targetId,
+                          text,
+                        });
+                        if (res === undefined) {
+                          setSubviewError(lastError() ?? "Failed to update entry");
+                        } else {
+                          detailCache.clear();
+                          showNotice("info", "Updated entry");
+                          returnToBrowse(true);
+                        }
+                      })();
+                    }}
+                  />
+                )}
+              </Show>
 
-        <Show when={mode() === "rename" ? subviewTarget() : null}>
-          {(target) => (
-            <RenameTitleSubView
-              initialTitle={target().initialTitle}
-              targetMissing={subviewTargetMissing()}
-              error={subviewError()}
-              onCancel={() => returnToBrowse(true)}
-              onSave={(title) => {
-                if (subviewTargetMissing()) return;
-                const targetId = target().id;
-                void (async () => {
-                  const res = await invokePublic("clipboard.set-title", {
-                    id: targetId,
-                    title,
-                  });
-                  if (res === undefined) {
-                    setSubviewError(lastError() ?? "Failed to update title");
-                  } else {
-                    detailCache.clear();
-                    showNotice("info", title ? "Title saved" : "Title cleared");
-                    returnToBrowse(true);
-                  }
-                })();
-              }}
-            />
-          )}
-        </Show>
+              <Show when={view === "rename" ? subviewTarget() : null}>
+                {(target) => (
+                  <RenameTitleSubView
+                    initialTitle={target().initialTitle}
+                    targetMissing={subviewTargetMissing()}
+                    error={subviewError()}
+                    onCancel={() => returnToBrowse(true)}
+                    onSave={(title) => {
+                      if (subviewTargetMissing()) return;
+                      const targetId = target().id;
+                      void (async () => {
+                        const res = await invokePublic("clipboard.set-title", {
+                          id: targetId,
+                          title,
+                        });
+                        if (res === undefined) {
+                          setSubviewError(lastError() ?? "Failed to update title");
+                        } else {
+                          detailCache.clear();
+                          showNotice("info", title ? "Title saved" : "Title cleared");
+                          returnToBrowse(true);
+                        }
+                      })();
+                    }}
+                  />
+                )}
+              </Show>
 
-        <Show when={mode() === "qr" ? subviewTarget() : null}>
-          {(target) => (
-            <QrCodeSubView text={target().initialText} onBack={() => returnToBrowse(true)} />
-          )}
-        </Show>
+              <Show when={view === "qr" ? subviewTarget() : null}>
+                {(target) => (
+                  <QrCodeSubView text={target().initialText} onBack={() => returnToBrowse(true)} />
+                )}
+              </Show>
 
-        <Show when={mode() === "browse" || mode() === "dropdown" || mode() === "actions"}>
-          <Show
-            when={orderedEntries().length > 0}
-            fallback={
-              <column
-                testId={listStatus() ? "clipboard-list-status" : "clipboard-empty"}
-                class={styles.emptyState}
-              >
+              <Show when={view === "browse"}>
                 <Show
-                  when={listStatus()}
+                  when={orderedEntries().length > 0}
                   fallback={
-                    <>
-                      <ShellIcon
-                        name={filtered() ? "search" : "copy"}
-                        size={20}
-                        color="var(--color-on-surface-variant)"
-                      />
-                      <text role="status" class={styles.emptyTitle}>
-                        {filtered() ? "No matching entries" : "Clipboard is empty"}
-                      </text>
-                      <text class={styles.emptyHint}>
-                        {filtered()
-                          ? "Try a different search or type filter."
-                          : "Copy something to start your history."}
-                      </text>
-                      <Show when={filtered()}>
-                        <M3Button
-                          testId="clipboard-reset-filters"
-                          variant="neutral-tonal"
-                          size="sm"
-                          onClick={() => {
-                            setQuery("");
-                            setFilter("all");
-                            returnToBrowse();
-                          }}
-                        >
-                          <text>Reset filters</text>
-                        </M3Button>
+                    <column
+                      testId={listStatus() ? "clipboard-list-status" : "clipboard-empty"}
+                      class={styles.emptyState}
+                    >
+                      <Show
+                        when={listStatus()}
+                        fallback={
+                          <>
+                            <ShellIcon
+                              name={filtered() ? "search" : "copy"}
+                              size={20}
+                              color="var(--color-on-surface-variant)"
+                            />
+                            <text role="status" class={styles.emptyTitle}>
+                              {filtered() ? "No matching entries" : "Clipboard is empty"}
+                            </text>
+                            <text class={styles.emptyHint}>
+                              {filtered()
+                                ? "Try a different search or type filter."
+                                : "Copy something to start your history."}
+                            </text>
+                            <Show when={filtered()}>
+                              <M3Button
+                                testId="clipboard-reset-filters"
+                                variant="neutral-tonal"
+                                size="sm"
+                                onClick={() => {
+                                  setQuery("");
+                                  setFilter("all");
+                                  returnToBrowse();
+                                }}
+                              >
+                                <text>Reset filters</text>
+                              </M3Button>
+                            </Show>
+                          </>
+                        }
+                      >
+                        {(status) => (
+                          <text role="status" class={styles.emptyTitle}>
+                            {status()}
+                          </text>
+                        )}
                       </Show>
-                    </>
+                    </column>
                   }
                 >
-                  {(status) => (
-                    <text role="status" class={styles.emptyTitle}>
-                      {status()}
-                    </text>
-                  )}
-                </Show>
-              </column>
-            }
-          >
-            <row class={styles.splitBody}>
-              <column testId="clipboard-list-pane" class={styles.leftPane}>
-                <scroll testId="clipboard-list-scroll" class={styles.listScroll}>
-                  <column class={styles.listCol}>
-                    <box
-                      testId="clipboard-highlight"
-                      ariaHidden
-                      class={styles.highlight}
-                      style={{
-                        opacity: Math.max(0, Math.min(1, highlightOpacity())),
-                        transform: `translateY(${highlightY().toFixed(2)}px)`,
+                  <row class={styles.splitBody}>
+                    <column testId="clipboard-list-pane" class={styles.leftPane}>
+                      <scroll testId="clipboard-list-scroll" class={styles.listScroll}>
+                        <M3Motion role="fastSpatial">
+                          <MotionConfig
+                            reducedMotion={
+                              selectionLayoutFor() === listRevision() ? undefined : true
+                            }
+                          >
+                            <LayoutGroup>
+                              <column class={styles.listCol}>
+                                <For each={sections()} keyed={(section) => section.id}>
+                                  {(section) => (
+                                    <column class={styles.section}>
+                                      <row
+                                        testId={`clipboard-section-${section().id}`}
+                                        class={styles.sectionHeader}
+                                      >
+                                        <text class={styles.sectionTitle}>{section().title}</text>
+                                        <text data-tabular="true" class={styles.sectionCount}>
+                                          {section().items.length}
+                                        </text>
+                                      </row>
+                                      <For each={section().items} keyed={(entry) => entry.id}>
+                                        {(entry) => (
+                                          <ClipboardListRow
+                                            entry={entry}
+                                            selected={activeEntry()?.id === entry().id}
+                                            ordinal={ordinalById().get(entry().id) ?? null}
+                                            registerNode={(node) =>
+                                              virtualFocus.register(String(entry().id), node)
+                                            }
+                                            onActivate={() => {
+                                              void copyEntry(entry().id);
+                                            }}
+                                            onContextAction={() => {
+                                              selectEntry(entry().id);
+                                              openActions();
+                                            }}
+                                          />
+                                        )}
+                                      </For>
+                                    </column>
+                                  )}
+                                </For>
+                                <Show when={hasMore()}>
+                                  <row class={styles.loadMoreRow}>
+                                    <M3Button
+                                      testId="clipboard-load-more"
+                                      variant="neutral-tonal"
+                                      size="sm"
+                                      disabled={loadingMore()}
+                                      onClick={() => {
+                                        const current = visibleEntries();
+                                        void fetchServerList(
+                                          current.length,
+                                          current,
+                                          query(),
+                                          filter(),
+                                        );
+                                      }}
+                                    >
+                                      <text>{loadingMore() ? "Loading…" : "Load more"}</text>
+                                    </M3Button>
+                                  </row>
+                                </Show>
+                              </column>
+                            </LayoutGroup>
+                          </MotionConfig>
+                        </M3Motion>
+                      </scroll>
+                    </column>
+
+                    <box ariaHidden class={styles.paneDivider} />
+
+                    <ClipboardPreviewPane
+                      entry={activeEntry}
+                      detail={activeDetail}
+                      nowMs={nowMs}
+                      onCopyTransform={(transform) => {
+                        const entry = activeEntry();
+                        if (entry) void copyEntry(entry.id, transform);
                       }}
                     />
-                    <For each={sections()} keyed={(section) => section.id}>
-                      {(section) => (
-                        <column class={styles.section}>
-                          <row
-                            testId={`clipboard-section-${section().id}`}
-                            class={styles.sectionHeader}
-                          >
-                            <text class={styles.sectionTitle}>{section().title}</text>
-                            <text data-tabular="true" class={styles.sectionCount}>
-                              {section().items.length}
-                            </text>
-                          </row>
-                          <For each={section().items} keyed={(entry) => entry.id}>
-                            {(entry) => (
-                              <ClipboardListRow
-                                entry={entry}
-                                selected={activeEntry()?.id === entry().id}
-                                ordinal={ordinalById().get(entry().id) ?? null}
-                                registerNode={(node) => {
-                                  virtualFocus.register(String(entry().id), node);
-                                }}
-                                onActivate={() => {
-                                  void copyEntry(entry().id);
-                                }}
-                                onContextAction={() => {
-                                  flush(() => virtualFocus.setActive(String(entry().id)));
-                                  openActions();
-                                }}
-                              />
-                            )}
-                          </For>
-                        </column>
-                      )}
-                    </For>
-                    <Show when={hasMore()}>
-                      <row class={styles.loadMoreRow}>
-                        <M3Button
-                          testId="clipboard-load-more"
-                          variant="neutral-tonal"
-                          size="sm"
-                          disabled={loadingMore()}
-                          onClick={() => {
-                            const current = visibleEntries();
-                            void fetchServerList(current.length, current, query(), filter());
-                          }}
-                        >
-                          <text>{loadingMore() ? "Loading…" : "Load more"}</text>
-                        </M3Button>
-                      </row>
-                    </Show>
-                  </column>
-                </scroll>
-              </column>
-
-              <box ariaHidden class={styles.paneDivider} />
-
-              <ClipboardPreviewPane
-                entry={activeEntry}
-                detail={activeDetail}
-                nowMs={nowMs}
-                onCopyTransform={(transform) => {
-                  const entry = activeEntry();
-                  if (entry) void copyEntry(entry.id, transform);
-                }}
-              />
-            </row>
-          </Show>
-        </Show>
+                  </row>
+                </Show>
+              </Show>
+            </column>
+          )}
+        </Transition>
 
         <row testId="clipboard-footer" class={styles.footer}>
           <row class={styles.footerLeft}>

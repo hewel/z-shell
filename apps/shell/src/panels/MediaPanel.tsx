@@ -3,6 +3,7 @@ import {
   For,
   Image,
   Show,
+  Transition,
   createDelay,
   createEffect,
   createMemo,
@@ -12,11 +13,11 @@ import {
   type Accessor,
   type NativeWheelEvent,
 } from "@hewel/zgui";
-import { M3Collapsible } from "@z-shell/sdk/primitives";
+import { M3Motion } from "@z-shell/sdk/primitives";
 import { registerFrameTicker, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { WavyProgressTrack } from "../components/WavyProgressTrack.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
-import { SPRING_EPSILON, createM3Spring, useMotionScheme } from "../motion.ts";
+import { M3_DURATIONS, SPRING_EPSILON, createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import {
   estimateMediaPositionUs,
@@ -135,7 +136,7 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
 
   return (
     <>
-      <row class={styles.trackHeader}>
+      <row layout="position" class={styles.trackHeader}>
         <Show
           when={src()}
           fallback={
@@ -163,7 +164,7 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
         </column>
       </row>
 
-      <column class={styles.progressCol}>
+      <column layout="position" class={styles.progressCol}>
         <WavyProgressTrack
           testId="media-progress"
           fraction={fraction()}
@@ -182,7 +183,7 @@ function TrackControls(props: { player: Accessor<MediaPlayer> }) {
         </row>
       </column>
 
-      <row class={styles.transportRow}>
+      <row layout="position" class={styles.transportRow}>
         <Button
           testId="media-seek-back"
           ariaLabel="Seek back 10 seconds"
@@ -264,10 +265,157 @@ function DrawerChevron(props: { readonly open: boolean; readonly color: string }
   );
 }
 
+function SinksDrawer() {
+  const { audio, invokePublic, openQuickSettingsSubpage } = useShellStore();
+  return (
+    <column testId="media-sink-drawer" class={styles.drawer}>
+      <row class={styles.drawerHeader}>
+        <text class={styles.drawerHeading}>Audio output</text>
+        <Button
+          testId="media-sound-settings"
+          onClick={() => openQuickSettingsSubpage("sound")}
+          class={styles.soundSettingsBtn}
+        >
+          <text>Sound settings →</text>
+        </Button>
+      </row>
+      <scroll class={styles.drawerScroll}>
+        <column class={styles.drawerList}>
+          <For
+            each={audio.data()?.sinks}
+            keyed={(device) => device.index}
+            fallback={<text class={styles.drawerEmpty}>No audio output devices</text>}
+          >
+            {(device) => {
+              const isDefault = () => device().name === audio.data()?.default_sink;
+              const label = () => device().description || device().name;
+              return (
+                <Button
+                  testId={`media-sink-${device().index}`}
+                  layout="position"
+                  selected={isDefault()}
+                  data-selected={isDefault() ? "true" : "false"}
+                  ariaLabel={`Use audio output ${label()}`}
+                  onClick={() => {
+                    void invokePublic("audio.set-default", {
+                      kind: "sink",
+                      index: device().index,
+                    });
+                  }}
+                  class={styles.sinkItem}
+                >
+                  <ShellIcon
+                    name={isDefault() ? "check" : "volumeHigh"}
+                    size={14}
+                    color={isDefault() ? onPrimaryContainer : muted}
+                  />
+                  <text
+                    class={cx(styles.truncate, styles.sinkItemName)}
+                    data-selected={isDefault() ? "true" : "false"}
+                  >
+                    {label()}
+                  </text>
+                  <text
+                    data-tabular="true"
+                    class={styles.sinkItemVol}
+                    data-selected={isDefault() ? "true" : "false"}
+                  >
+                    {`${Math.round(device().volume * 100)}%`}
+                  </text>
+                </Button>
+              );
+            }}
+          </For>
+        </column>
+      </scroll>
+    </column>
+  );
+}
+
+function SourcesDrawer(props: {
+  players: readonly MediaPlayer[];
+  activePlayerId: string | null;
+  selectPlayer: (playerId: string) => void;
+}) {
+  const { audio } = useShellStore();
+  return (
+    <column testId="media-sources-drawer" class={styles.drawer}>
+      <row class={styles.drawerHeader}>
+        <text class={styles.drawerHeading}>Playback sources</text>
+        <text class={styles.drawerHint}>Scroll pill to cycle</text>
+      </row>
+      <scroll class={styles.drawerScroll}>
+        <column class={styles.drawerList}>
+          <For each={props.players} keyed={(player) => player.id}>
+            {(player) => {
+              const isActive = () => player().id === props.activePlayerId;
+              const status = () => formatPlaybackStatus(player().playback_status);
+              const preview = () => formatSourcePreview(player());
+              const audible = () => isMediaPlayerAudible(player(), audio.data());
+              return (
+                <Button
+                  testId={`media-source-${player().id}`}
+                  layout
+                  selected={isActive()}
+                  data-active={isActive() ? "true" : "false"}
+                  ariaLabel={`Switch playback source to ${player().identity}, ${status()}`}
+                  onClick={() => props.selectPlayer(player().id)}
+                  class={styles.sourceItem}
+                >
+                  <Show
+                    when={isActive() || player().playback_status === "playing"}
+                    fallback={
+                      <ShellIcon
+                        name="musicNote"
+                        size={14}
+                        color={isActive() ? onPrimaryContainer : muted}
+                      />
+                    }
+                  >
+                    <MediaEqIcon
+                      active={audible()}
+                      size={14}
+                      color={isActive() ? onPrimaryContainer : primary}
+                    />
+                  </Show>
+                  <column class={styles.sourceItemMeta}>
+                    <text
+                      class={cx(styles.truncate, styles.sourceItemName)}
+                      data-active={isActive() ? "true" : "false"}
+                    >
+                      {player().identity}
+                    </text>
+                    <text
+                      class={cx(styles.truncate, styles.sourceItemTrack)}
+                      data-active={isActive() ? "true" : "false"}
+                    >
+                      {preview()}
+                    </text>
+                  </column>
+                  <row class={styles.sourceItemTrailing}>
+                    <text
+                      class={styles.sourceItemStatus}
+                      data-active={isActive() ? "true" : "false"}
+                    >
+                      {status()}
+                    </text>
+                    <Show when={isActive()}>
+                      <ShellIcon name="check" size={14} color="currentColor" />
+                    </Show>
+                  </row>
+                </Button>
+              );
+            }}
+          </For>
+        </column>
+      </scroll>
+    </column>
+  );
+}
+
 export function MediaPanel() {
-  const { media, audio, invokePublic, openQuickSettingsSubpage } = useShellStore();
+  const { media, audio, invokePublic } = useShellStore();
   const [drawer, setDrawer] = createSignal<MediaDrawer | null>(null);
-  const [renderedDrawer, setRenderedDrawer] = createSignal<MediaDrawer>("sinks");
   const [pendingPlayerId, setPendingPlayerId] = createSignal<string | null>(null);
 
   const players = () => media.data()?.players ?? [];
@@ -310,8 +458,6 @@ export function MediaPanel() {
     }
   });
 
-  const sinks = () => audio.data()?.sinks ?? [];
-  const defaultSinkName = () => audio.data()?.default_sink ?? null;
   const sink = createMemo(() => {
     const snapshot = audio.data();
     return (
@@ -321,11 +467,7 @@ export function MediaPanel() {
   });
 
   const toggleDrawer = (target: MediaDrawer) => {
-    setDrawer((current) => {
-      if (current === target) return null;
-      setRenderedDrawer(target);
-      return target;
-    });
+    setDrawer((current) => (current === target ? null : target));
   };
 
   const selectPlayer = (playerId: string) => {
@@ -385,259 +527,143 @@ export function MediaPanel() {
     }
   };
 
-  const activeDrawer = () => drawer() ?? renderedDrawer();
   const sourcePillAccent = () => drawer() !== "sinks";
 
   return (
     <column testId="panel-media" class={styles.panel}>
       <column class={styles.card}>
-        <row class={styles.topBar}>
+        <M3Motion role="fastSpatial">
+          <column>
+            <row class={styles.topBar}>
+              <Show
+                when={activePlayer()}
+                fallback={
+                  <text testId="media-idle-title" class={styles.mediaFallbackTitle}>
+                    Media
+                  </text>
+                }
+              >
+                {(active) => (
+                  <Show
+                    when={players().length >= 2}
+                    fallback={
+                      <row
+                        testId={`media-player-${active().id}`}
+                        ariaLabel={`Active media source: ${active().identity}`}
+                        class={cx(styles.pill, styles.singleSourcePill)}
+                      >
+                        <MediaEqIcon
+                          active={isMediaPlayerAudible(active(), audio.data())}
+                          size={12}
+                          color={onPrimaryContainer}
+                          testId={`media-player-eq-${active().id}`}
+                        />
+                        <text class={cx(styles.truncate, styles.sourceLabel)}>
+                          {active().identity}
+                        </text>
+                      </row>
+                    }
+                  >
+                    <Button
+                      testId="media-source-toggle"
+                      ariaLabel={`Playback source: ${active().identity}, ${players().length} sources`}
+                      expanded={drawer() === "sources"}
+                      selected={drawer() === "sources"}
+                      data-accent={sourcePillAccent() ? "true" : "false"}
+                      data-open={drawer() === "sources" ? "true" : "false"}
+                      onClick={() => toggleDrawer("sources")}
+                      onWheel={handleSourceWheel}
+                      class={cx(styles.pill, styles.sourceToggle)}
+                    >
+                      <MediaEqIcon
+                        active={isMediaPlayerAudible(active(), audio.data())}
+                        size={12}
+                        color={sourcePillAccent() ? onPrimaryContainer : muted}
+                        testId={`media-player-eq-${active().id}`}
+                      />
+                      <text class={cx(styles.truncate, styles.sourceLabel)}>
+                        {active().identity}
+                      </text>
+                      <row
+                        testId="media-source-count"
+                        class={styles.sourceCountBadge}
+                        data-accent={sourcePillAccent() ? "true" : "false"}
+                      >
+                        <text
+                          data-tabular="true"
+                          class={styles.sourceCountText}
+                          data-accent={sourcePillAccent() ? "true" : "false"}
+                        >
+                          {players().length}
+                        </text>
+                      </row>
+                      <DrawerChevron
+                        open={drawer() === "sources"}
+                        color={sourcePillAccent() ? onPrimaryContainer : muted}
+                      />
+                    </Button>
+                  </Show>
+                )}
+              </Show>
+
+              <Button
+                testId="media-sink-toggle"
+                ariaLabel={`Audio output: ${sink()}`}
+                expanded={drawer() === "sinks"}
+                selected={drawer() === "sinks"}
+                data-open={drawer() === "sinks" ? "true" : "false"}
+                onClick={() => toggleDrawer("sinks")}
+                class={cx(styles.pill, styles.sinkToggle)}
+              >
+                <ShellIcon
+                  name="headphones"
+                  size={14}
+                  color={drawer() === "sinks" ? onPrimaryContainer : primary}
+                />
+                <text class={cx(styles.truncate, styles.sinkLabel)}>{sink()}</text>
+                <DrawerChevron
+                  open={drawer() === "sinks"}
+                  color={drawer() === "sinks" ? onPrimaryContainer : muted}
+                />
+              </Button>
+            </row>
+
+            <Transition
+              value={drawer()}
+              mode="fade-through"
+              duration={M3_DURATIONS.short4}
+              layout="size"
+              class={styles.drawerSlot}
+            >
+              {(current) => {
+                if (current === null) return null;
+                if (current === "sinks") return <SinksDrawer />;
+                return (
+                  <SourcesDrawer
+                    players={players()}
+                    activePlayerId={activePlayerId()}
+                    selectPlayer={selectPlayer}
+                  />
+                );
+              }}
+            </Transition>
+          </column>
+
           <Show
             when={activePlayer()}
             fallback={
-              <text testId="media-idle-title" class={styles.mediaFallbackTitle}>
-                Media
-              </text>
-            }
-          >
-            {(active) => (
-              <Show
-                when={players().length >= 2}
-                fallback={
-                  <row
-                    testId={`media-player-${active().id}`}
-                    ariaLabel={`Active media source: ${active().identity}`}
-                    class={cx(styles.pill, styles.singleSourcePill)}
-                  >
-                    <MediaEqIcon
-                      active={isMediaPlayerAudible(active(), audio.data())}
-                      size={12}
-                      color={onPrimaryContainer}
-                      testId={`media-player-eq-${active().id}`}
-                    />
-                    <text class={cx(styles.truncate, styles.sourceLabel)}>{active().identity}</text>
-                  </row>
-                }
-              >
-                <Button
-                  testId="media-source-toggle"
-                  ariaLabel={`Playback source: ${active().identity}, ${players().length} sources`}
-                  expanded={drawer() === "sources"}
-                  selected={drawer() === "sources"}
-                  data-accent={sourcePillAccent() ? "true" : "false"}
-                  data-open={drawer() === "sources" ? "true" : "false"}
-                  onClick={() => toggleDrawer("sources")}
-                  onWheel={handleSourceWheel}
-                  class={cx(styles.pill, styles.sourceToggle)}
-                >
-                  <MediaEqIcon
-                    active={isMediaPlayerAudible(active(), audio.data())}
-                    size={12}
-                    color={sourcePillAccent() ? onPrimaryContainer : muted}
-                    testId={`media-player-eq-${active().id}`}
-                  />
-                  <text class={cx(styles.truncate, styles.sourceLabel)}>{active().identity}</text>
-                  <row
-                    testId="media-source-count"
-                    class={styles.sourceCountBadge}
-                    data-accent={sourcePillAccent() ? "true" : "false"}
-                  >
-                    <text
-                      data-tabular="true"
-                      class={styles.sourceCountText}
-                      data-accent={sourcePillAccent() ? "true" : "false"}
-                    >
-                      {players().length}
-                    </text>
-                  </row>
-                  <DrawerChevron
-                    open={drawer() === "sources"}
-                    color={sourcePillAccent() ? onPrimaryContainer : muted}
-                  />
-                </Button>
-              </Show>
-            )}
-          </Show>
-
-          <Button
-            testId="media-sink-toggle"
-            ariaLabel={`Audio output: ${sink()}`}
-            expanded={drawer() === "sinks"}
-            selected={drawer() === "sinks"}
-            data-open={drawer() === "sinks" ? "true" : "false"}
-            onClick={() => toggleDrawer("sinks")}
-            class={cx(styles.pill, styles.sinkToggle)}
-          >
-            <ShellIcon
-              name="headphones"
-              size={14}
-              color={drawer() === "sinks" ? onPrimaryContainer : primary}
-            />
-            <text class={cx(styles.truncate, styles.sinkLabel)}>{sink()}</text>
-            <DrawerChevron
-              open={drawer() === "sinks"}
-              color={drawer() === "sinks" ? onPrimaryContainer : muted}
-            />
-          </Button>
-        </row>
-
-        <M3Collapsible open={drawer() !== null} estimatedHeight={176}>
-          <Show
-            when={activeDrawer() === "sources"}
-            fallback={
-              <column testId="media-sink-drawer" class={styles.drawer}>
-                <row class={styles.drawerHeader}>
-                  <text class={styles.drawerHeading}>Audio output</text>
-                  <Button
-                    testId="media-sound-settings"
-                    onClick={() => openQuickSettingsSubpage("sound")}
-                    class={styles.soundSettingsBtn}
-                  >
-                    <text>Sound settings →</text>
-                  </Button>
-                </row>
-                <scroll class={styles.drawerScroll}>
-                  <column class={styles.drawerList}>
-                    <For
-                      each={sinks()}
-                      keyed={(device) => device.index}
-                      fallback={<text class={styles.drawerEmpty}>No audio output devices</text>}
-                    >
-                      {(device) => {
-                        const isDefault = () => device().name === defaultSinkName();
-                        const label = () => device().description || device().name;
-                        return (
-                          <Button
-                            testId={`media-sink-${device().index}`}
-                            selected={isDefault()}
-                            data-selected={isDefault() ? "true" : "false"}
-                            ariaLabel={`Use audio output ${label()}`}
-                            onClick={() => {
-                              void invokePublic("audio.set-default", {
-                                kind: "sink",
-                                index: device().index,
-                              });
-                            }}
-                            class={styles.sinkItem}
-                          >
-                            <ShellIcon
-                              name={isDefault() ? "check" : "volumeHigh"}
-                              size={14}
-                              color={isDefault() ? onPrimaryContainer : muted}
-                            />
-                            <text
-                              class={cx(styles.truncate, styles.sinkItemName)}
-                              data-selected={isDefault() ? "true" : "false"}
-                            >
-                              {label()}
-                            </text>
-                            <text
-                              data-tabular="true"
-                              class={styles.sinkItemVol}
-                              data-selected={isDefault() ? "true" : "false"}
-                            >
-                              {`${Math.round(device().volume * 100)}%`}
-                            </text>
-                          </Button>
-                        );
-                      }}
-                    </For>
-                  </column>
-                </scroll>
+              <column testId="media-idle-empty" layout="position" class={styles.emptyCard}>
+                <box ariaHidden class={styles.emptyIconWell}>
+                  <ShellIcon name="musicNote" size={20} color={primary} />
+                </box>
+                <text class={styles.emptyTitle}>Nothing playing</text>
+                <text class={styles.emptySubtitle}>Start music or video in any MPRIS app</text>
               </column>
             }
           >
-            <column testId="media-sources-drawer" class={styles.drawer}>
-              <row class={styles.drawerHeader}>
-                <text class={styles.drawerHeading}>Playback sources</text>
-                <text class={styles.drawerHint}>Scroll pill to cycle</text>
-              </row>
-              <scroll class={styles.drawerScroll}>
-                <column class={styles.drawerList}>
-                  <For each={players()} keyed={(player) => player.id}>
-                    {(player) => {
-                      const isActive = () => player().id === activePlayer()?.id;
-                      const status = () => formatPlaybackStatus(player().playback_status);
-                      const preview = () => formatSourcePreview(player());
-                      const audible = () => isMediaPlayerAudible(player(), audio.data());
-                      return (
-                        <Button
-                          testId={`media-source-${player().id}`}
-                          selected={isActive()}
-                          data-active={isActive() ? "true" : "false"}
-                          ariaLabel={`Switch playback source to ${player().identity}, ${status()}`}
-                          onClick={() => selectPlayer(player().id)}
-                          class={styles.sourceItem}
-                        >
-                          <Show
-                            when={isActive() || player().playback_status === "playing"}
-                            fallback={
-                              <ShellIcon
-                                name="musicNote"
-                                size={14}
-                                color={isActive() ? onPrimaryContainer : muted}
-                              />
-                            }
-                          >
-                            <MediaEqIcon
-                              active={audible()}
-                              size={14}
-                              color={isActive() ? onPrimaryContainer : primary}
-                            />
-                          </Show>
-                          <column class={styles.sourceItemMeta}>
-                            <text
-                              class={cx(styles.truncate, styles.sourceItemName)}
-                              data-active={isActive() ? "true" : "false"}
-                            >
-                              {player().identity}
-                            </text>
-                            <text
-                              class={cx(styles.truncate, styles.sourceItemTrack)}
-                              data-active={isActive() ? "true" : "false"}
-                            >
-                              {preview()}
-                            </text>
-                          </column>
-                          <row class={styles.sourceItemTrailing}>
-                            <text
-                              class={styles.sourceItemStatus}
-                              data-active={isActive() ? "true" : "false"}
-                            >
-                              {status()}
-                            </text>
-                            <Show when={isActive()}>
-                              <ShellIcon
-                                name="check"
-                                size={14}
-                                color={isActive() ? onPrimaryContainer : muted}
-                              />
-                            </Show>
-                          </row>
-                        </Button>
-                      );
-                    }}
-                  </For>
-                </column>
-              </scroll>
-            </column>
+            {(player) => <TrackControls player={player} />}
           </Show>
-        </M3Collapsible>
-
-        <Show
-          when={activePlayer()}
-          fallback={
-            <column testId="media-idle-empty" class={styles.emptyCard}>
-              <box ariaHidden class={styles.emptyIconWell}>
-                <ShellIcon name="musicNote" size={20} color={primary} />
-              </box>
-              <text class={styles.emptyTitle}>Nothing playing</text>
-              <text class={styles.emptySubtitle}>Start music or video in any MPRIS app</text>
-            </column>
-          }
-        >
-          {(player) => <TrackControls player={player} />}
-        </Show>
+        </M3Motion>
       </column>
     </column>
   );

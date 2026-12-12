@@ -240,7 +240,7 @@ export function SystemMonitorPanel(): NativeChild {
         </row>
 
         {/* CPU Telemetry Band */}
-        <column testId="sysmon-cpu-card" class={styles.band}>
+        <column layout="size" testId="sysmon-cpu-card" class={styles.band}>
           <row class={styles.bandHeaderRow}>
             <row class={styles.specGroup}>
               <row
@@ -302,7 +302,7 @@ export function SystemMonitorPanel(): NativeChild {
         </column>
 
         {/* Memory Telemetry Band */}
-        <column testId="sysmon-memory-card" class={styles.band}>
+        <column layout testId="sysmon-memory-card" class={styles.band}>
           <row class={styles.bandHeaderRow}>
             <row
               testId="sysmon-memory-ratio"
@@ -374,7 +374,7 @@ export function SystemMonitorPanel(): NativeChild {
         </column>
 
         {/* Stable 2x2 Hardware Matrix */}
-        <column testId="sysmon-hardware-grid" class={styles.matrix}>
+        <column layout testId="sysmon-hardware-grid" class={styles.matrix}>
           <row class={cx(styles.matrixRow, styles.matrixRowTop)}>
             <column
               testId="sysmon-tile-gpu"

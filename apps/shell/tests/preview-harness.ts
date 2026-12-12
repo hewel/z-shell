@@ -531,11 +531,12 @@ interface PreviewStep {
   readonly id: string;
   readonly result?: {
     readonly surfaces?: readonly string[];
+    readonly inputRegionAccepted?: boolean;
     readonly readiness?: { readonly sessionLock?: SessionLockSnapshot };
   };
 }
 
-function previewStep(out: string, stepId: string): PreviewStep {
+export function previewStep(out: string, stepId: string): PreviewStep {
   const steps = readFileSync(join(out, "steps.jsonl"), "utf8")
     .trim()
     .split("\n")

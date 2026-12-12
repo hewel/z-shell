@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { tokenizeCodeLine } from "../src/panels/clipboard/code-tokens.ts";
 import {
   buildClipboardActions,
-  computeClipboardHighlightY,
   filterClipboardEntriesClient,
   formatByteSize,
   formatCopiedTime,
@@ -35,7 +34,7 @@ function makeEntry(
 }
 
 describe("Raycast clipboard model, tokenizer, and QR encoder", () => {
-  test("groups entries into Pinned, Today, Yesterday, and Earlier with deterministic highlight Y", () => {
+  test("groups entries into Pinned, Today, Yesterday, and Earlier", () => {
     const now = new Date(2026, 11, 12, 10, 30, 0).getTime();
     const todayMs = new Date(2026, 11, 12, 9, 0, 0).getTime();
     const yesterdayMs = new Date(2026, 11, 11, 15, 0, 0).getTime();
@@ -55,14 +54,6 @@ describe("Raycast clipboard model, tokenizer, and QR encoder", () => {
     expect(sections[1]!.items.map((e) => e.id)).toEqual([2]);
     expect(sections[2]!.items.map((e) => e.id)).toEqual([3]);
     expect(sections[3]!.items.map((e) => e.id)).toEqual([4, 5]);
-
-    const y1 = computeClipboardHighlightY(sections, 1);
-    const y2 = computeClipboardHighlightY(sections, 2);
-    const y5 = computeClipboardHighlightY(sections, 5);
-    expect(y1).not.toBeNull();
-    expect(y2!).toBeGreaterThan(y1!);
-    expect(y5!).toBeGreaterThan(y2!);
-    expect(computeClipboardHighlightY(sections, 999)).toBeNull();
   });
 
   test("filters by content type, tag, title, source_app_id, and hex color", () => {

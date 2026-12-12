@@ -1,6 +1,7 @@
 import {
   Button,
   For,
+  LayoutGroup,
   Show,
   createMemo,
   createSignal,
@@ -65,6 +66,7 @@ function WorkspaceCard(props: {
 
   return (
     <M3InteractiveCard
+      layoutId={`workspace:${ws().workspaceId}`}
       actionTestId={`niri-ws-${ws().workspaceId}`}
       ariaLabel={`Focus ${workspaceName() || `workspace ${ws().index}`}`}
       selected={active()}
@@ -133,6 +135,8 @@ function WorkspaceCard(props: {
               };
               return (
                 <M3CardAction
+                  motionLayout
+                  layoutId={`window:${win().id}`}
                   class={styles.wsWindowSlot}
                   style={{
                     position: "absolute",
@@ -303,6 +307,7 @@ function OverviewCard(props: {
       }}
     >
       <column
+        layout
         testId="niri-workspace-card"
         role="dialog"
         ariaLabel="Workspace overview"
@@ -416,26 +421,28 @@ function OverviewCard(props: {
           }
         >
           <scroll class={styles.wsScroll}>
-            <column class={styles.wsGridCol}>
-              <For each={workspaceRows()} keyed={(row) => row.key}>
-                {(row) => (
-                  <row class={styles.wsGridRow}>
-                    <For each={row().items} keyed={(ws) => ws.workspaceId}>
-                      {(ws) => (
-                        <WorkspaceCard
-                          workspace={ws()}
-                          workspaces={workspaces()}
-                          action={(action) => void invoke("action", action)}
-                        />
-                      )}
-                    </For>
-                    <Show when={row().items.length === 1}>
-                      <box ariaHidden class={styles.wsSpacer} />
-                    </Show>
-                  </row>
-                )}
-              </For>
-            </column>
+            <LayoutGroup>
+              <column class={styles.wsGridCol}>
+                <For each={workspaceRows()} keyed={(row) => row.key}>
+                  {(row) => (
+                    <row layout="position" class={styles.wsGridRow}>
+                      <For each={row().items} keyed={(ws) => ws.workspaceId}>
+                        {(ws) => (
+                          <WorkspaceCard
+                            workspace={ws()}
+                            workspaces={workspaces()}
+                            action={(action) => void invoke("action", action)}
+                          />
+                        )}
+                      </For>
+                      <Show when={row().items.length === 1}>
+                        <box ariaHidden class={styles.wsSpacer} />
+                      </Show>
+                    </row>
+                  )}
+                </For>
+              </column>
+            </LayoutGroup>
           </scroll>
         </Show>
       </column>

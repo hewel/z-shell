@@ -261,7 +261,6 @@
 }
 
 .wsTrack {
-  position: relative;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -273,28 +272,26 @@
   }
 }
 
+.wsSlot {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+}
+
 .wsIndicator {
   position: absolute;
   pointer-events: none;
   left: 0px;
   top: 0px;
-  height: 24px;
+  right: 0px;
+  bottom: 0px;
   border-radius: 999px;
   --zgui-corner-shape: none;
   background-color: var(--color-primary);
 
-  &[data-vertical="true"] {
-    width: 28px;
-    height: auto;
-  }
-
   &[data-docked="true"] {
     border-radius: 6px;
     --zgui-corner-shape: superellipse(2.83);
-
-    &[data-vertical="true"] {
-      width: 24px;
-    }
   }
 
   &[data-urgent="true"] {

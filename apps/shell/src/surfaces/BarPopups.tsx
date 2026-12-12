@@ -144,6 +144,7 @@ function PopupContent(props: {
     <MenuRootPrimitive open onDismiss={props.onDismiss}>
       <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
         <box
+          layout="size"
           ref={props.cardRef}
           testId={props.cardTestId ?? null}
           data-theme-rev={String(theme.revision())}
@@ -209,6 +210,7 @@ function MenuButton(props: {
   };
   return (
     <MenuItemPrimitive
+      layout="position"
       ariaLabel={props.label}
       testId={props.testId}
       role={
@@ -701,7 +703,7 @@ export function BarPopups(): NativeChild {
                   {(row) => (
                     <Show
                       when={!row().node.separator}
-                      fallback={<box ariaHidden class={styles.separator} />}
+                      fallback={<box layout="position" ariaHidden class={styles.separator} />}
                     >
                       <MenuButton
                         testId={`tray-menu-item-${row().node.id}`}

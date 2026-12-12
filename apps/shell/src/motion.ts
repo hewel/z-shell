@@ -17,15 +17,14 @@ import {
   createM3Spring,
   createPhaseLoop,
   createPresence,
-  isHostReducedMotion,
   resolveMotionScheme,
+  useGlobalMotionScheme,
   type M3Spring,
   type MotionScheme,
   type PresenceOptions,
   type PresenceState,
   type SpringRole,
 } from "@z-shell/sdk/zgui";
-import { useShellStore } from "./store.ts";
 import type { BarPosition } from "./topics.ts";
 
 export {
@@ -38,6 +37,7 @@ export {
   createPhaseLoop,
   createPresence,
   resolveMotionScheme,
+  useGlobalMotionScheme as useMotionScheme,
   type M3Spring,
   type MotionScheme,
   type PresenceOptions,
@@ -49,12 +49,6 @@ export interface MotionStyle {
   readonly opacity: number;
   readonly transform: string;
   readonly transformOrigin: string;
-}
-
-/** Reads `[theme].motion_scheme` from daemon settings, overridden by host reduced-motion preference. */
-export function useMotionScheme(): Accessor<MotionScheme> {
-  const { settings } = useShellStore();
-  return () => resolveMotionScheme(settings.data()?.theme.motion_scheme, isHostReducedMotion());
 }
 
 export const SHELL_MOTION_CSS = `
@@ -79,11 +73,6 @@ export const SHELL_MOTION_CSS = `
 }
 [data-dock-trigger]:active {
   background-color: var(--color-primary-container);
-}
-[data-ws-pill] {
-  transition-property: width, height, background-color, opacity;
-  transition-duration: var(--motion-duration-short4);
-  transition-timing-function: var(--motion-easing-emphasized-decelerate);
 }
 [data-qs-tile] {
   transition-property: background-color, border-color;
@@ -310,27 +299,5 @@ export function createRetainedPresence<T>(
       retained.ref(node);
     },
     onEnd: retained.onEnd,
-  };
-}
-
-/**
- * M3 Shared Axis X style (`±24px` horizontal slide + 30% delayed opacity ramp).
- * Used for Control Center parent <-> sub-panel drill-down while keeping `PopupSurface height="auto"`.
- */
-export function sharedAxisXStyle(
-  spatialProgress: number,
-  direction: 1 | -1,
-  reduced = false,
-): { readonly opacity: number; readonly transform: string } {
-  const clamped = Math.max(0, Math.min(1, spatialProgress));
-  // Opacity ramps in over the latter 70% of the incoming transition.
-  const opacity = reduced ? clamped : Math.max(0, Math.min(1, (clamped - 0.15) / 0.7));
-  if (reduced) {
-    return { opacity, transform: "none" };
-  }
-  const offsetX = (1 - spatialProgress) * 24 * direction;
-  return {
-    opacity,
-    transform: `translateX(${offsetX.toFixed(2)}px)`,
   };
 }

@@ -2,28 +2,50 @@ import {
   Button,
   For,
   Match,
+  MotionConfig,
   Show,
   Switch,
+  Transition,
   createEffect,
   createMemo,
   createSignal,
   cx,
   focus,
   getWindowRect,
-  observeGeometry,
-  untrack,
   type NativeChild,
+  type NativeElementProps,
   type NativeEvent,
   type NativeKeyEvent,
   type NativeNode,
   type NativeStyle,
 } from "@hewel/zgui";
 import { RadioGroupPrimitive, RadioItemPrimitive } from "@hewel/zgui/primitives";
-import { SPRING_EPSILON } from "./motion.ts";
-import { createM3Spring, createPresence, useGlobalMotionScheme } from "./zgui-motion.ts";
+import {
+  M3_DURATIONS,
+  SPRING_EPSILON,
+  resolveSpringSpec,
+  createSpringPhysics,
+  type SpringRole,
+} from "./motion.ts";
+import { createM3Spring, useGlobalMotionScheme } from "./zgui-motion.ts";
 import styles from "./zgui-primitives.module.css";
 
 const CHECK_ICON_PATH = "M5 12l5 5l10 -10";
+
+/** Sets layout physics without introducing a box or overriding a host request to reduce motion. */
+export function M3Motion(props: {
+  readonly role: Extract<SpringRole, `${string}Spatial`>;
+  readonly children?: NativeChild;
+}): NativeChild {
+  const scheme = useGlobalMotionScheme();
+  const spec = createMemo(() => resolveSpringSpec(scheme(), props.role));
+  const physics = createSpringPhysics(spec, SPRING_EPSILON.px);
+  return (
+    <MotionConfig spring={physics} reducedMotion={scheme() === "reduced" ? true : undefined}>
+      {props.children}
+    </MotionConfig>
+  );
+}
 
 export type M3ButtonVariant =
   | "filled"
@@ -35,6 +57,7 @@ export type M3ButtonVariant =
 export type M3ButtonSize = "md" | "sm";
 
 export interface M3ButtonProps {
+  readonly motionLayout?: NativeElementProps["layout"];
   readonly variant?: M3ButtonVariant;
   readonly size?: M3ButtonSize;
   readonly neutral?: boolean;
@@ -52,22 +75,25 @@ export interface M3ButtonProps {
 
 export function M3Button(props: M3ButtonProps): NativeChild {
   return (
-    <Button
-      testId={props.testId ?? null}
-      ariaLabel={props.ariaLabel ?? null}
-      selected={props.selected ?? null}
-      disabled={props.disabled ?? false}
-      {...(props.ref ? { ref: props.ref } : {})}
-      {...(props.onClick ? { onClick: props.onClick } : {})}
-      class={cx(styles.button, props.class)}
-      data-variant={props.variant ?? "accent-tonal"}
-      data-size={props.size ?? "md"}
-      data-neutral={props.neutral ? "true" : null}
-      data-danger={props.danger ? "true" : null}
-      {...(props.style !== undefined ? { style: props.style } : {})}
-    >
-      <row class={styles.pressInner}>{props.children}</row>
-    </Button>
+    <M3Motion role="fastSpatial">
+      <Button
+        layout={props.motionLayout ?? true}
+        testId={props.testId ?? null}
+        ariaLabel={props.ariaLabel ?? null}
+        selected={props.selected ?? null}
+        disabled={props.disabled ?? false}
+        {...(props.ref ? { ref: props.ref } : {})}
+        {...(props.onClick ? { onClick: props.onClick } : {})}
+        class={cx(styles.button, props.class)}
+        data-variant={props.variant ?? "accent-tonal"}
+        data-size={props.size ?? "md"}
+        data-neutral={props.neutral ? "true" : null}
+        data-danger={props.danger ? "true" : null}
+        {...(props.style !== undefined ? { style: props.style } : {})}
+      >
+        <row class={styles.pressInner}>{props.children}</row>
+      </Button>
+    </M3Motion>
   );
 }
 
@@ -476,12 +502,10 @@ export interface M3SegmentedControlProps<T extends string = string> {
 export function M3SegmentedControl<T extends string = string>(
   props: M3SegmentedControlProps<T>,
 ): NativeChild {
-  const scheme = useGlobalMotionScheme();
   const activeIndex = createMemo(() => {
     const idx = props.options.findIndex((opt) => opt.id === props.value);
     return idx >= 0 ? idx : 0;
   });
-  const animatedIndex = createM3Spring(activeIndex, "fastSpatial", { scheme, epsilon: 0.005 });
   const segmentWidthPct = () => (props.options.length > 0 ? 100 / props.options.length : 100);
 
   return (
@@ -495,16 +519,19 @@ export function M3SegmentedControl<T extends string = string>(
       data-recessed={props.recessed ?? "container"}
       {...(props.style !== undefined ? { style: props.style } : {})}
     >
-      <box ariaHidden class={styles.segmentedRail}>
-        <box
-          ariaHidden
-          class={styles.segmentedIndicator}
-          style={{
-            width: `${segmentWidthPct().toFixed(4)}%`,
-            transform: `translateX(${(animatedIndex() * 100).toFixed(3)}%)`,
-          }}
-        />
-      </box>
+      <M3Motion role="fastSpatial">
+        <box ariaHidden class={styles.segmentedRail}>
+          <box
+            layout
+            ariaHidden
+            class={styles.segmentedIndicator}
+            style={{
+              width: `${segmentWidthPct()}%`,
+              left: `${activeIndex() * segmentWidthPct()}%`,
+            }}
+          />
+        </box>
+      </M3Motion>
       <For each={props.options} keyed={(option) => option.id}>
         {(option) => {
           const selected = () => option().id === props.value;
@@ -542,107 +569,64 @@ export function M3FilterChip(props: M3FilterChipProps): NativeChild {
   const checkPop = createM3Spring(() => (props.selected ? 1 : 0), "fastSpatial", { scheme });
 
   return (
-    <Button
-      testId={props.testId ?? null}
-      selected={props.selected}
-      disabled={props.disabled ?? false}
-      onClick={props.onClick}
-      class={styles.filterChip}
-      data-selected={props.selected ? "true" : null}
-    >
-      <row class={styles.pressInner}>
-        <Show when={props.selected}>
-          <vector
-            ariaHidden
-            viewBox="0 0 24 24"
-            d={CHECK_ICON_PATH}
-            class={styles.filterChipCheck}
-            style={{
-              transform:
-                scheme() === "reduced"
-                  ? "none"
-                  : `scale(${(0.75 + Math.max(0, Math.min(1.12, checkPop())) * 0.25).toFixed(4)})`,
-            }}
-          />
-        </Show>
-        <text>{props.label}</text>
-        <Show when={props.count !== undefined}>
-          <text data-tabular="true" class={styles.filterChipCount}>
-            {props.count}
-          </text>
-        </Show>
-      </row>
-    </Button>
+    <M3Motion role="fastSpatial">
+      <Button
+        layout
+        testId={props.testId ?? null}
+        selected={props.selected}
+        disabled={props.disabled ?? false}
+        onClick={props.onClick}
+        class={styles.filterChip}
+        data-selected={props.selected ? "true" : null}
+      >
+        <row class={styles.pressInner}>
+          <Show when={props.selected}>
+            <vector
+              ariaHidden
+              viewBox="0 0 24 24"
+              d={CHECK_ICON_PATH}
+              class={styles.filterChipCheck}
+              style={{
+                transform:
+                  scheme() === "reduced"
+                    ? "none"
+                    : `scale(${(0.75 + Math.max(0, Math.min(1.12, checkPop())) * 0.25).toFixed(4)})`,
+              }}
+            />
+          </Show>
+          <text>{props.label}</text>
+          <Show when={props.count !== undefined}>
+            <text data-tabular="true" class={styles.filterChipCount}>
+              {props.count}
+            </text>
+          </Show>
+        </row>
+      </Button>
+    </M3Motion>
   );
 }
 
 export interface M3CollapsibleProps {
   readonly open: boolean;
-  readonly estimatedHeight?: number;
+  /** Row gap of the containing column, in px. A closed slot consumes no extra gap. */
+  readonly gap?: number;
   readonly children: NativeChild;
 }
 
-/**
- * Clip-Height Spring Expansion primitive (`DESIGN.md`):
- * animates outer clip height `0 <-> measuredHeight` via `fastSpatial` with `createPresence` exit
- * retention, inner `-4px -> 0` glide + delayed opacity ramp, and zero displacement in `reduced` mode.
- */
 export function M3Collapsible(props: M3CollapsibleProps): NativeChild {
-  const scheme = useGlobalMotionScheme();
-  const presence = createPresence(() => props.open, {
-    scheme,
-    enterRole: "fastSpatial",
-    enterOpacityRole: "fastEffects",
-    exitRole: "fastEffects",
-  });
-  const [innerNode, setInnerNode] = createSignal<NativeNode | null>(null);
-  const [measuredHeight, setMeasuredHeight] = createSignal(
-    untrack(() => props.estimatedHeight ?? 64),
-  );
-
-  createEffect(
-    () => [presence.mounted(), innerNode()] as const,
-    ([mounted, node]) => {
-      if (!mounted || !node) return;
-      const rect = getWindowRect(node);
-      if (rect && rect.height > 1) setMeasuredHeight(Math.ceil(rect.height));
-      return observeGeometry(node, "borderSize", (size) => {
-        if (size.height > 1) setMeasuredHeight(Math.ceil(size.height));
-      });
-    },
-  );
-
-  const clipStyle = (): NativeStyle => {
-    const p = Math.max(0, Math.min(1, presence.progress()));
-    const reduced = scheme() === "reduced";
-    const settledOpen = props.open && presence.progress.settled() && p >= 0.99;
-    return {
-      width: "100%",
-      overflow: "hidden",
-      ...(settledOpen || reduced ? {} : { height: `${(p * measuredHeight()).toFixed(2)}px` }),
-    };
-  };
-
-  const innerStyle = (): NativeStyle => {
-    const p = Math.max(0, Math.min(1.04, presence.progress()));
-    const rawOpacity = Math.max(0, Math.min(1, presence.opacity()));
-    const reduced = scheme() === "reduced";
-    const opacity = reduced ? rawOpacity : Math.max(0, Math.min(1, (rawOpacity - 0.14) / 0.86));
-    return {
-      width: "100%",
-      opacity,
-      transform: reduced ? "none" : `translateY(${((1 - p) * -4).toFixed(2)}px)`,
-    };
-  };
-
   return (
-    <Show when={presence.mounted()} fallback={<box class={styles.collapsibleHidden} />}>
-      <box inert={!props.open} style={clipStyle()}>
-        <box ref={setInnerNode} style={innerStyle()}>
-          {props.children}
-        </box>
-      </box>
-    </Show>
+    <M3Motion role="fastSpatial">
+      <Transition
+        value={props.open}
+        layout="size"
+        mode="fade"
+        duration={M3_DURATIONS.short2}
+        class={styles.collapsible}
+        style={{ marginBottom: `${props.open ? 0 : -(props.gap ?? 0)}px` }}
+      >
+        {(open) => (open ? props.children : null)}
+      </Transition>
+    </M3Motion>
   );
 }
 
@@ -713,6 +697,7 @@ export interface M3DialogShellProps {
 export function M3DialogShell(props: M3DialogShellProps): NativeChild {
   return (
     <column
+      layout
       testId={props.testId}
       role="dialog"
       ariaLabel={props.ariaLabel}
@@ -740,6 +725,8 @@ export function M3DialogShell(props: M3DialogShellProps): NativeChild {
 
 export interface M3InteractiveCardProps {
   readonly layout?: "row" | "column";
+  readonly motionLayout?: NativeElementProps["layout"];
+  readonly layoutId?: string;
   readonly testId?: string | null;
   readonly actionTestId?: string | null;
   readonly ariaLabel?: string | null;
@@ -767,6 +754,7 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
   const renderHitLayer = () => (
     <Show when={props.onClick !== undefined}>
       <Button
+        layout={props.motionLayout === false ? false : "size"}
         testId={props.actionTestId ?? null}
         ariaLabel={props.ariaLabel ?? null}
         selected={props.selected ?? null}
@@ -779,10 +767,28 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
   );
 
   return (
-    <Show
-      when={props.layout === "row"}
-      fallback={
-        <column
+    <M3Motion role="fastSpatial">
+      <Show
+        when={props.layout === "row"}
+        fallback={
+          <column
+            layout={props.motionLayout ?? true}
+            layoutId={props.layoutId}
+            testId={props.testId ?? null}
+            data-interactive={interactive()}
+            {...(props.inert !== undefined ? { inert: props.inert } : {})}
+            {...(props.ref ? { ref: props.ref } : {})}
+            class={className()}
+            {...(props.style !== undefined ? { style: props.style } : {})}
+          >
+            {renderHitLayer()}
+            {props.children}
+          </column>
+        }
+      >
+        <row
+          layout={props.motionLayout ?? true}
+          layoutId={props.layoutId}
           testId={props.testId ?? null}
           data-interactive={interactive()}
           {...(props.inert !== undefined ? { inert: props.inert } : {})}
@@ -792,26 +798,16 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
         >
           {renderHitLayer()}
           {props.children}
-        </column>
-      }
-    >
-      <row
-        testId={props.testId ?? null}
-        data-interactive={interactive()}
-        {...(props.inert !== undefined ? { inert: props.inert } : {})}
-        {...(props.ref ? { ref: props.ref } : {})}
-        class={className()}
-        {...(props.style !== undefined ? { style: props.style } : {})}
-      >
-        {renderHitLayer()}
-        {props.children}
-      </row>
-    </Show>
+        </row>
+      </Show>
+    </M3Motion>
   );
 }
 
 export interface M3CardActionProps {
   readonly layout?: "box" | "row" | "column";
+  readonly motionLayout?: NativeElementProps["layout"];
+  readonly layoutId?: string;
   readonly class?: string;
   readonly style?: NativeStyle;
   readonly children?: NativeChild;
@@ -823,18 +819,33 @@ export function M3CardAction(props: M3CardActionProps): NativeChild {
   return (
     <Switch
       fallback={
-        <box class={className()} {...(props.style !== undefined ? { style: props.style } : {})}>
+        <box
+          layout={props.motionLayout}
+          layoutId={props.layoutId}
+          class={className()}
+          {...(props.style !== undefined ? { style: props.style } : {})}
+        >
           {props.children}
         </box>
       }
     >
       <Match when={props.layout === "row"}>
-        <row class={className()} {...(props.style !== undefined ? { style: props.style } : {})}>
+        <row
+          layout={props.motionLayout}
+          layoutId={props.layoutId}
+          class={className()}
+          {...(props.style !== undefined ? { style: props.style } : {})}
+        >
           {props.children}
         </row>
       </Match>
       <Match when={props.layout === "column"}>
-        <column class={className()} {...(props.style !== undefined ? { style: props.style } : {})}>
+        <column
+          layout={props.motionLayout}
+          layoutId={props.layoutId}
+          class={className()}
+          {...(props.style !== undefined ? { style: props.style } : {})}
+        >
           {props.children}
         </column>
       </Match>

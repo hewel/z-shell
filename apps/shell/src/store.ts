@@ -152,6 +152,8 @@ function isSystemMonitorTab(value: unknown): value is SystemMonitorTab {
 
 export type PanelTarget = {
   readonly id: PanelId;
+  /** The native popup keeps its original name across navigation at the same anchor. */
+  readonly popup?: { readonly name: string };
   readonly parentSurface: string;
   readonly anchorRect: NativeWindowRect;
   readonly monitorId?: string;
@@ -348,9 +350,7 @@ export interface ShellStore extends ShellTopics {
   readonly quickSettingsPage: Accessor<QuickSettingsPageId>;
   setQuickSettingsPage(page: QuickSettingsPageId): void;
   toggleQuickSettingsPage(page: QuickSettingsPageId, target?: PanelAnchor): void;
-  readonly pendingQuickSettingsSubpage: Accessor<Exclude<QuickSettingsPageId, "main"> | null>;
   openQuickSettingsSubpage(page: Exclude<QuickSettingsPageId, "main">): void;
-  consumeQuickSettingsSubpage(): Exclude<QuickSettingsPageId, "main"> | null;
   closePanels(): void;
   dismissOverlay(): void;
   readonly activePluginPanelId: Accessor<string | null>;
@@ -408,6 +408,19 @@ function isBarPopupOverlay(active: BarOverlay | null): boolean {
   );
 }
 
+interface CompositorDismiss {
+  readonly overlay: BarOverlay;
+  readonly quickSettingsPage: QuickSettingsPageId;
+  readonly atMs: number;
+  fromBarPress: boolean;
+}
+
+interface OverlayTransition {
+  readonly current: BarOverlay | null;
+  readonly recent: CompositorDismiss | null;
+  readonly effective: BarOverlay | null;
+}
+
 const COMPOSITOR_DISMISS_PRESS_WINDOW_MS = 80;
 
 export function createShellStore(): ShellStore {
@@ -426,17 +439,8 @@ export function createShellStore(): ShellStore {
   const [editSession, setEditSession] = createSignal<LayoutEditSession | null>(null);
   const [barPopupGrab, setBarPopupGrab] = createSignal(true);
   let lastBarPointerDownAtMs: number | null = null;
-  let lastCompositorDismiss: {
-    readonly overlay: BarOverlay;
-    readonly quickSettingsPage: QuickSettingsPageId;
-    readonly atMs: number;
-    fromBarPress: boolean;
-  } | null = null;
+  let lastCompositorDismiss: CompositorDismiss | null = null;
   const [quickSettingsPage, setQuickSettingsPage] = createSignal<QuickSettingsPageId>("main");
-  const [pendingQuickSettingsSubpage, setPendingQuickSettingsSubpage] = createSignal<Exclude<
-    QuickSettingsPageId,
-    "main"
-  > | null>(null);
   const recordActiveMonitor = (monitorId: string) => {
     if (monitorId.length > 0) setLastMonitorId(monitorId);
   };
@@ -574,7 +578,7 @@ export function createShellStore(): ShellStore {
       ? record
       : null;
   };
-  const readOverlayTransition = () => {
+  const readOverlayTransition = (): OverlayTransition => {
     const current = overlay();
     const recent =
       current === null ? consumeBarCompositorDismiss() : ((lastCompositorDismiss = null), null);
@@ -589,7 +593,7 @@ export function createShellStore(): ShellStore {
   const commitBarOverlay = (
     next: BarOverlay,
     inPlace: boolean,
-    recent: NonNullable<ReturnType<typeof consumeBarCompositorDismiss>> | null,
+    recent: CompositorDismiss | null,
     current: BarOverlay | null,
   ) => {
     // Switching directly between bar popups skips seat grab on the replacement popup so
@@ -621,6 +625,31 @@ export function createShellStore(): ShellStore {
       currentOutputs,
       explicitMonitorId ?? overlayMonitorId(fallbackOverlay, currentOutputs),
     );
+  }
+  function commitPanel(
+    id: PanelId,
+    anchor: Omit<PanelTarget, "id">,
+    { current, recent }: OverlayTransition,
+  ) {
+    const previous = current?.kind === "panel" ? current.target : null;
+    const rect = anchor.anchorRect;
+    // Quick Settings shortcuts navigate within the open page stack, even when
+    // the bar button clicked is not the one that originally anchored it.
+    const inPlace =
+      previous?.popup !== undefined &&
+      previous.parentSurface === anchor.parentSurface &&
+      previous.monitorId === anchor.monitorId &&
+      previous.id !== "calendar" &&
+      id !== "calendar" &&
+      (previous.id === id ||
+        (previous.anchorRect.x === rect.x &&
+          previous.anchorRect.y === rect.y &&
+          previous.anchorRect.width === rect.width &&
+          previous.anchorRect.height === rect.height));
+    const target = inPlace
+      ? { ...previous, id }
+      : { ...anchor, id, popup: { name: `panel-${id}` } };
+    commitBarOverlay({ kind: "panel", target }, inPlace, recent, current);
   }
   const isLocked = () => isSessionLockActive(topics?.sessionLock.data());
   const togglePanel = (id: PanelId, target?: PanelAnchor) => {
@@ -655,7 +684,8 @@ export function createShellStore(): ShellStore {
       });
       return;
     }
-    const { current, recent, effective } = readOverlayTransition();
+    const transition = readOverlayTransition();
+    const { effective } = transition;
     const resolved = resolveAnchor(target, id, effective);
     if (
       effective?.kind === "panel" &&
@@ -665,15 +695,13 @@ export function createShellStore(): ShellStore {
       clearOverlayWithGrab();
       return;
     }
-    const inPlace =
-      current?.kind === "panel" &&
-      current.target.id === id &&
-      current.target.parentSurface === resolved.parentSurface;
-    commitBarOverlay({ kind: "panel", target: { ...resolved, id } }, inPlace, recent, current);
+    if (id === "quick-settings") setQuickSettingsPage("main");
+    commitPanel(id, resolved, transition);
   };
   const toggleQuickSettingsPage = (page: QuickSettingsPageId, target?: PanelAnchor) => {
     if (isLocked()) return;
-    const { current, recent, effective } = readOverlayTransition();
+    const transition = readOverlayTransition();
+    const { current, recent, effective } = transition;
     const resolved = resolveAnchor(target, "quick-settings", effective);
     const effectiveQsPage = current
       ? quickSettingsPage()
@@ -686,18 +714,8 @@ export function createShellStore(): ShellStore {
       clearOverlayWithGrab();
       return;
     }
-    const inPlace =
-      current?.kind === "panel" &&
-      current.target.id === "quick-settings" &&
-      current.target.parentSurface === resolved.parentSurface;
     setQuickSettingsPage(page);
-    setPendingQuickSettingsSubpage(page === "main" ? null : page);
-    commitBarOverlay(
-      { kind: "panel", target: { ...resolved, id: "quick-settings" } },
-      inPlace,
-      recent,
-      current,
-    );
+    commitPanel("quick-settings", resolved, transition);
   };
   const closeOverlay = (kind: BarOverlay["kind"]) => {
     if (overlay()?.kind !== kind) return;
@@ -1582,28 +1600,16 @@ export function createShellStore(): ShellStore {
     quickSettingsPage,
     setQuickSettingsPage,
     toggleQuickSettingsPage,
-    pendingQuickSettingsSubpage,
     openQuickSettingsSubpage: (page) => {
       if (isLocked()) return;
-      const { current, recent, effective } = readOverlayTransition();
-      const resolved = resolveAnchor(undefined, "quick-settings", effective);
-      const inPlace =
-        current?.kind === "panel" &&
-        current.target.id === "quick-settings" &&
-        current.target.parentSurface === resolved.parentSurface;
+      const transition = readOverlayTransition();
+      const { current, effective } = transition;
+      const anchor =
+        current?.kind === "panel" && current.target.id === "media"
+          ? current.target
+          : resolveAnchor(undefined, "quick-settings", effective);
       setQuickSettingsPage(page);
-      setPendingQuickSettingsSubpage(page);
-      commitBarOverlay(
-        { kind: "panel", target: { ...resolved, id: "quick-settings" } },
-        inPlace,
-        recent,
-        current,
-      );
-    },
-    consumeQuickSettingsSubpage: () => {
-      const next = pendingQuickSettingsSubpage();
-      if (next !== null) setPendingQuickSettingsSubpage(null);
-      return next;
+      commitPanel("quick-settings", anchor, transition);
     },
     closePanels: () => {
       const kind = overlay()?.kind;

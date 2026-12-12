@@ -1,19 +1,19 @@
 import {
   Button,
   For,
-  Match,
+  LayoutGroup,
   Show,
-  Switch,
+  Transition,
   createMemo,
   createSignal,
   cx,
-  untrack,
   type Accessor,
   type NativeChild,
 } from "@hewel/zgui";
 import { M3SegmentedControl, type M3SegmentedOption } from "@z-shell/sdk/primitives";
 import { AreaLineChart, DualLineChart, PerCoreBarChart } from "../charts/TelemetryCharts.tsx";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
+import { M3_DURATIONS } from "../motion.ts";
 import { useShellStore, type SystemMonitorTab } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
@@ -35,7 +35,7 @@ import {
   type TelemetryRangeKey,
 } from "../topics.ts";
 import styles from "./SystemMonitorWindow.module.css";
-import { FadeThroughPane, SingleInstanceWindowSurface, SlidingNavPill } from "./window-chrome.tsx";
+import { SingleInstanceWindowSurface, WindowNavItem } from "./window-chrome.tsx";
 
 const RANGE_OPTIONS: readonly M3SegmentedOption<TelemetryRangeKey>[] = [
   { id: "60s", label: "60s", testId: "sysmon-range-60s" },
@@ -876,6 +876,14 @@ function DiskNetworkPane(props: PaneChartProps): NativeChild {
   );
 }
 
+const MONITOR_PANES = {
+  overview: OverviewPane,
+  cpu: CpuThermalPane,
+  memory: MemoryPane,
+  gpu: GpuPane,
+  storage: DiskNetworkPane,
+} satisfies Record<SystemMonitorTab, (props: PaneChartProps) => NativeChild>;
+
 function SystemMonitorWindowContent(): NativeChild {
   const {
     theme,
@@ -940,18 +948,8 @@ function SystemMonitorWindowContent(): NativeChild {
     if (id === "gpu") return percentText(primaryGpu()?.utilization_percent);
   }
 
-  const initialTab = untrack(effectiveTab);
-  let hasSwitchedTab = false;
-  const animatePane = createMemo(() => {
-    if (effectiveTab() !== initialTab) hasSwitchedTab = true;
-    return hasSwitchedTab;
-  });
-
-  const activeNavIndex = createMemo(() =>
-    navItems().findIndex((item) => item.id === effectiveTab()),
-  );
   const activeNavItem = createMemo(
-    () => navItems()[Math.max(0, activeNavIndex())] ?? navItems()[0]!,
+    () => navItems().find((item) => item.id === effectiveTab()) ?? navItems()[0]!,
   );
 
   const statusPillLabel = createMemo(() => {
@@ -978,42 +976,45 @@ function SystemMonitorWindowContent(): NativeChild {
             <box class={styles.navSectionHeader}>
               <text class={styles.navSectionTitle}>HARDWARE</text>
             </box>
-            <column class={styles.navTrack}>
-              <SlidingNavPill activeIndex={activeNavIndex} itemCount={() => navItems().length} />
-              <For each={navItems()} keyed={(item) => item.id}>
-                {(item) => {
-                  const active = () => effectiveTab() === item().id;
-                  return (
-                    <Button
-                      testId={`sysmon-nav-${item().id}`}
-                      data-qs-tile="true"
-                      data-active={active() ? "true" : "false"}
-                      selected={active()}
-                      class={styles.navItem}
-                      onClick={() => openSystemMonitorWindow(item().id)}
-                    >
-                      <ShellIcon
-                        name={item().icon}
-                        size={15}
-                        color={
-                          active()
-                            ? "var(--color-on-primary-container)"
-                            : "var(--color-on-surface-variant)"
-                        }
-                      />
-                      <text class={cx(styles.grow, styles.clipped)}>{item().label}</text>
-                      <Show when={navReadout(item().id)}>
-                        {(val) => (
-                          <text data-tabular="true" class={styles.navReadout}>
-                            {val()}
-                          </text>
-                        )}
-                      </Show>
-                    </Button>
-                  );
-                }}
-              </For>
-            </column>
+            <LayoutGroup>
+              <column class={styles.navTrack}>
+                <For each={navItems()} keyed={(item) => item.id}>
+                  {(item) => {
+                    const active = () => effectiveTab() === item().id;
+                    return (
+                      <WindowNavItem active={active()}>
+                        <Button
+                          testId={`sysmon-nav-${item().id}`}
+                          data-qs-tile="true"
+                          data-active={active() ? "true" : "false"}
+                          selected={active()}
+                          class={styles.navItem}
+                          onClick={() => openSystemMonitorWindow(item().id)}
+                        >
+                          <ShellIcon
+                            name={item().icon}
+                            size={15}
+                            color={
+                              active()
+                                ? "var(--color-on-primary-container)"
+                                : "var(--color-on-surface-variant)"
+                            }
+                          />
+                          <text class={cx(styles.grow, styles.clipped)}>{item().label}</text>
+                          <Show when={navReadout(item().id)}>
+                            {(val) => (
+                              <text data-tabular="true" class={styles.navReadout}>
+                                {val()}
+                              </text>
+                            )}
+                          </Show>
+                        </Button>
+                      </WindowNavItem>
+                    );
+                  }}
+                </For>
+              </column>
+            </LayoutGroup>
           </column>
         </column>
 
@@ -1064,75 +1065,26 @@ function SystemMonitorWindowContent(): NativeChild {
         </row>
 
         <scroll testId="sysmon-content-scroll" class={styles.contentScroll}>
-          <Switch
-            fallback={
-              <FadeThroughPane animate={animatePane()}>
-                <OverviewPane
-                  snap={snap}
-                  history={activeHistory}
-                  timeRange={timeRange}
-                  sourceBaseline={telemetry.sourceBaseline}
-                  revision={telemetry.revision}
-                />
-              </FadeThroughPane>
-            }
+          <Transition
+            value={effectiveTab()}
+            mode="fade-through"
+            duration={M3_DURATIONS.short4}
+            layout={false}
+            class={styles.paneStack}
           >
-            <Match when={effectiveTab() === "overview"}>
-              <FadeThroughPane animate={animatePane()}>
-                <OverviewPane
+            {(tab) => {
+              const Pane = MONITOR_PANES[tab];
+              return (
+                <Pane
                   snap={snap}
                   history={activeHistory}
                   timeRange={timeRange}
                   sourceBaseline={telemetry.sourceBaseline}
                   revision={telemetry.revision}
                 />
-              </FadeThroughPane>
-            </Match>
-            <Match when={effectiveTab() === "cpu"}>
-              <FadeThroughPane animate={animatePane()}>
-                <CpuThermalPane
-                  snap={snap}
-                  history={activeHistory}
-                  timeRange={timeRange}
-                  sourceBaseline={telemetry.sourceBaseline}
-                  revision={telemetry.revision}
-                />
-              </FadeThroughPane>
-            </Match>
-            <Match when={effectiveTab() === "memory"}>
-              <FadeThroughPane animate={animatePane()}>
-                <MemoryPane
-                  snap={snap}
-                  history={activeHistory}
-                  timeRange={timeRange}
-                  sourceBaseline={telemetry.sourceBaseline}
-                  revision={telemetry.revision}
-                />
-              </FadeThroughPane>
-            </Match>
-            <Match when={effectiveTab() === "gpu"}>
-              <FadeThroughPane animate={animatePane()}>
-                <GpuPane
-                  snap={snap}
-                  history={activeHistory}
-                  timeRange={timeRange}
-                  sourceBaseline={telemetry.sourceBaseline}
-                  revision={telemetry.revision}
-                />
-              </FadeThroughPane>
-            </Match>
-            <Match when={effectiveTab() === "storage"}>
-              <FadeThroughPane animate={animatePane()}>
-                <DiskNetworkPane
-                  snap={snap}
-                  history={activeHistory}
-                  timeRange={timeRange}
-                  sourceBaseline={telemetry.sourceBaseline}
-                  revision={telemetry.revision}
-                />
-              </FadeThroughPane>
-            </Match>
-          </Switch>
+              );
+            }}
+          </Transition>
         </scroll>
       </column>
     </row>

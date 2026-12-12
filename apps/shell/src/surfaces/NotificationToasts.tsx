@@ -2,6 +2,7 @@ import {
   Button,
   For,
   Image,
+  LayoutGroup,
   Show,
   createEffect,
   createMemo,
@@ -14,12 +15,11 @@ import {
   type NativeChild,
   type NativeNode,
 } from "@hewel/zgui";
-import { M3CardAction, M3Collapsible, M3InteractiveCard } from "@z-shell/sdk/primitives";
+import { M3CardAction, M3Collapsible, M3InteractiveCard, M3Motion } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { invokeNotificationAction } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
 import {
-  createEnterProgress,
   createOpacityEnter,
   createRetainedPresence,
   useMotionScheme,
@@ -163,6 +163,7 @@ function ToastCard(props: {
   return (
     <M3InteractiveCard
       layout="column"
+      layoutId={`toast-${props.toast().id}`}
       ref={(node) => {
         inputRef(node);
         blurRef(node);
@@ -257,7 +258,7 @@ function ToastCard(props: {
         </box>
       </Show>
       <Show when={actions().buttonActions.length > 0}>
-        <row class={styles.actionsRow}>
+        <row layout="position" class={styles.actionsRow}>
           <For each={actions().buttonActions} keyed={(action) => action.key}>
             {(action, actionIndex) => (
               <M3CardAction class={styles.actionSlot}>
@@ -299,6 +300,7 @@ function ToastDeckPeekHit(props: {
     <box
       ref={inputRef}
       testId={`toast-deck-peek-${props.headId}`}
+      layout
       data-depth={props.count >= 3 ? "2" : "1"}
       onClick={() => props.onExpand()}
       class={styles.deckPeekHit}
@@ -308,10 +310,8 @@ function ToastDeckPeekHit(props: {
 
 function ToastGroupAssembly(props: {
   group: Accessor<NotificationPopupGroup>;
-  groupIndex: Accessor<number>;
   expanded: Accessor<boolean>;
   bottom: Accessor<boolean>;
-  promoted: Accessor<boolean>;
   stackSpatial: M3Spring;
   stackOpacity: M3Spring;
   track: TrackNode;
@@ -321,20 +321,18 @@ function ToastGroupAssembly(props: {
   onActionDispatch: (pending: Promise<void>) => void;
 }): NativeChild {
   const scheme = useMotionScheme();
-  const groupReflow = createEnterProgress("defaultSpatial", { scheme });
   const groupFade = createOpacityEnter("fastEffects", scheme);
   const head = () => props.group().items[0]!;
-  const rest = () => props.group().items.slice(1);
+  const rest = createMemo(() => props.group().items.slice(1));
   const count = () => props.group().items.length;
   const isMulti = () => count() > 1;
   const showDeck = () => isMulti() && !props.expanded();
   const combinedOpacity = () => Math.max(0, Math.min(1, groupFade() * props.stackOpacity()));
-  const flipDeltaY = () =>
-    (props.bottom() ? -1 : 1) * (props.promoted() ? 44 : 14 + Math.min(props.groupIndex(), 4) * 10);
 
   return (
     <column
       testId={`toast-group-${head().id}`}
+      layout
       data-expanded={props.expanded() ? "true" : "false"}
       class={styles.toastGroup}
       style={{
@@ -342,32 +340,42 @@ function ToastGroupAssembly(props: {
         transform:
           scheme() === "reduced"
             ? "none"
-            : `translateX(${((1 - props.stackSpatial()) * 24).toFixed(2)}px) translateY(${((1 - groupReflow()) * flipDeltaY()).toFixed(2)}px) scale(${(0.96 + props.stackSpatial() * 0.04).toFixed(4)})`,
+            : `translateX(${((1 - props.stackSpatial()) * 24).toFixed(2)}px) scale(${(0.96 + props.stackSpatial() * 0.04).toFixed(4)})`,
       }}
     >
       <column class={styles.deckStage}>
         <Show when={showDeck() && count() >= 3}>
-          <box ariaHidden testId={`toast-deck-layer-2-${head().id}`} class={styles.deckCardBack} />
+          <box
+            ariaHidden
+            layout="size"
+            testId={`toast-deck-layer-2-${head().id}`}
+            class={styles.deckCardBack}
+          />
         </Show>
         <Show when={showDeck()}>
           <box
             ariaHidden
+            layout="size"
             testId={`toast-deck-layer-1-${head().id}`}
             class={styles.deckCardMiddle}
           />
         </Show>
-        <ToastCard
-          toast={head}
-          track={props.track}
-          trackBlur={props.trackBlur}
-          bottom={props.bottom()}
-          expandedPos={props.expanded() ? "start" : "standalone"}
-          groupCount={count}
-          groupExpanded={props.expanded}
-          onToggleGroup={props.onToggleGroup}
-          onDismissGroup={props.onDismissGroup}
-          onActionDispatch={props.onActionDispatch}
-        />
+        <For each={[head()]} keyed={(item) => item.id}>
+          {(item) => (
+            <ToastCard
+              toast={item}
+              track={props.track}
+              trackBlur={props.trackBlur}
+              bottom={props.bottom()}
+              expandedPos={props.expanded() ? "start" : "standalone"}
+              groupCount={count}
+              groupExpanded={props.expanded}
+              onToggleGroup={props.onToggleGroup}
+              onDismissGroup={props.onDismissGroup}
+              onActionDispatch={props.onActionDispatch}
+            />
+          )}
+        </For>
       </column>
       <Show when={showDeck()}>
         <ToastDeckPeekHit
@@ -377,7 +385,7 @@ function ToastGroupAssembly(props: {
           onExpand={props.onToggleGroup}
         />
       </Show>
-      <M3Collapsible open={props.expanded()} estimatedHeight={Math.max(84, rest().length * 96)}>
+      <M3Collapsible open={props.expanded()}>
         <column class={styles.expandedRest}>
           <For each={rest()} keyed={(item) => item.id}>
             {(item, itemIndex) => (
@@ -415,21 +423,9 @@ function ToastSurface(props: {
   const { publicClient, invokePublic, backdropBlurEnabled } = useShellStore();
   const [trackedNodes, setTrackedNodes] = createSignal<readonly NativeNode[]>([]);
   const [blurNodes, setBlurNodes] = createSignal<readonly NativeNode[]>([]);
-  const [promoted, setPromoted] = createSignal(false);
   const [expandedKeys, setExpandedKeys] = createSignal<readonly string[]>([]);
   const [hovered, setHovered] = createSignal(false);
   const bottom = createMemo(() => props.placement.vertical === "bottom");
-
-  let lastHeadId: number | undefined;
-  createEffect(
-    () => props.groups[0]?.items[0]?.id,
-    (headId) => {
-      if (lastHeadId !== undefined && headId !== undefined && headId !== lastHeadId) {
-        setPromoted(true);
-      }
-      lastHeadId = headId;
-    },
-  );
 
   createEffect(
     () => props.groups.filter((group) => group.items.length > 1).map((group) => group.appKey),
@@ -583,32 +579,34 @@ function ToastSurface(props: {
           class={styles.scrollArea}
           style={{ maxHeight: `${scrollMaxHeight()}px` }}
         >
-          <column class={cx(styles.toastList, props.placement.preset && styles.presetList)}>
-            <For each={props.groups} keyed={(group) => group.appKey}>
-              {(group, groupIndex) => {
-                const isExpanded = () =>
-                  group().items.length > 1 && expandedKeys().includes(group().appKey);
-                return (
-                  <ToastGroupAssembly
-                    group={group}
-                    groupIndex={groupIndex}
-                    expanded={isExpanded}
-                    bottom={bottom}
-                    promoted={() => groupIndex() === 0 && promoted()}
-                    stackSpatial={props.spatial}
-                    stackOpacity={props.opacity}
-                    track={track}
-                    trackBlur={trackBlur}
-                    onToggleGroup={() => toggleGroup(group().appKey)}
-                    onDismissGroup={() => {
-                      void dismissGroup(group().items);
-                    }}
-                    onActionDispatch={props.trackActionDispatch}
-                  />
-                );
-              }}
-            </For>
-          </column>
+          <M3Motion role="fastSpatial">
+            <LayoutGroup>
+              <column class={cx(styles.toastList, props.placement.preset && styles.presetList)}>
+                <For each={props.groups} keyed={(group) => group.appKey}>
+                  {(group) => {
+                    const isExpanded = () =>
+                      group().items.length > 1 && expandedKeys().includes(group().appKey);
+                    return (
+                      <ToastGroupAssembly
+                        group={group}
+                        expanded={isExpanded}
+                        bottom={bottom}
+                        stackSpatial={props.spatial}
+                        stackOpacity={props.opacity}
+                        track={track}
+                        trackBlur={trackBlur}
+                        onToggleGroup={() => toggleGroup(group().appKey)}
+                        onDismissGroup={() => {
+                          void dismissGroup(group().items);
+                        }}
+                        onActionDispatch={props.trackActionDispatch}
+                      />
+                    );
+                  }}
+                </For>
+              </column>
+            </LayoutGroup>
+          </M3Motion>
         </scroll>
       </column>
     </ShellLayerSurface>

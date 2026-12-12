@@ -98,6 +98,21 @@ export function resolveSpringSpec(
   return M3_SPRINGS[activeScheme][role];
 }
 
+/** Share M3 physics between native layout projection and imperative springs. */
+export function createSpringPhysics(spec: () => SpringSpec, precision: number) {
+  return {
+    stiffness: () => spec().stiffness,
+    damping: () => {
+      // M3 specifies a damping ratio, but zgui takes the unit-mass coefficient.
+      const { stiffness, dampingRatio } = spec();
+      return 2 * dampingRatio * Math.sqrt(stiffness);
+    },
+    mass: 1,
+    precision,
+    velocityPrecision: precision * 10,
+  };
+}
+
 /**
  * Exact closed-form analytical solution for a unit-mass damped harmonic oscillator (`m = 1`).
  * Numerically stable for arbitrary stiffness (including M3 `fast.effects` `k = 3800, ζ = 1.0`)

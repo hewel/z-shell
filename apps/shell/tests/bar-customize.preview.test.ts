@@ -95,7 +95,7 @@ previewTest(
           atMs: t.after(),
           data: makeSettings({ bar: { layout, position } }),
         });
-        t.capture(bar, position, 80);
+        t.capture(bar, position, 650);
       }
       const { fixture, scenario } = writePreviewScenario(
         workspace,
@@ -312,7 +312,7 @@ previewTest(
 
       // Switch to Left zone, remove clock, verify it appears in available modules, and add blank spacer.
       t.click(settingsSurface, "bar-layout-zone-left");
-      t.advance("zone-left", 60);
+      t.advance("zone-left", 260);
       t.click(settingsSurface, "bar-layout-remove-5");
       save({ ...layout, left: layout.left.slice(0, -1) });
       t.capture(bar, "clock-removed");

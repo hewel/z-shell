@@ -52,6 +52,14 @@
   margin-left: auto;
 }
 
+.notifContent {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0px;
+  min-height: 0px;
+  width: 100%;
+}
+
 .notifScroll {
   flex-grow: 1;
   flex-basis: 0px;

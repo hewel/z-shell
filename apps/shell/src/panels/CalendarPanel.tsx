@@ -1,5 +1,6 @@
-import { Button, For, createDelay, createMemo, createSignal, cx } from "@hewel/zgui";
+import { Button, For, Transition, createDelay, createMemo, createSignal, cx } from "@hewel/zgui";
 import { ShellIcon } from "../icons.tsx";
+import { M3_DURATIONS } from "../motion.ts";
 import {
   buildMonthCalendarGrid,
   formatBarClock,
@@ -15,18 +16,11 @@ export function CalendarPanel() {
   const initialNow = Date.now();
   const [nowMs, setNowMs] = createSignal(initialNow);
   const initialDate = new Date(initialNow);
-  const [viewYear, setViewYear] = createSignal(initialDate.getFullYear());
-  const [viewMonth, setViewMonth] = createSignal(initialDate.getMonth());
+  const [month, setMonth] = createSignal(initialDate.getFullYear() * 12 + initialDate.getMonth());
+  const [direction, setDirection] = createSignal<"left" | "right">("left");
   const clock = createMemo(() => formatBarClock(nowMs(), { clock24h: true, clockSeconds: true }));
   const midnight = createMemo(() => new Date(nowMs()).setHours(0, 0, 0, 0));
   const today = createMemo(() => new Date(midnight()));
-  const grid = createMemo(() =>
-    buildMonthCalendarGrid(viewYear(), viewMonth(), {
-      year: today().getFullYear(),
-      month: today().getMonth() + 1,
-      day: today().getDate(),
-    }),
-  );
 
   const clockDelay = createDelay();
   const tick = () => {
@@ -36,10 +30,9 @@ export function CalendarPanel() {
   };
   clockDelay.schedule(1_000 - (initialNow % 1_000), tick);
 
-  function moveMonth(offset: number) {
-    const date = new Date(viewYear(), viewMonth() + offset, 1);
-    setViewYear(date.getFullYear());
-    setViewMonth(date.getMonth());
+  function goToMonth(next: number) {
+    setDirection(next < month() ? "right" : "left");
+    setMonth(next);
   }
 
   return (
@@ -59,15 +52,12 @@ export function CalendarPanel() {
         <column class={styles.calendarCard}>
           <row class={styles.monthHeaderRow}>
             <text testId="cal-month-title" class={styles.monthTitle}>
-              {formatMonthYear(viewYear(), viewMonth())}
+              {formatMonthYear(Math.floor(month() / 12), month() % 12)}
             </text>
             <Button
               testId="cal-today"
               class={cx(styles.pill, styles.todayBtn)}
-              onClick={() => {
-                setViewYear(today().getFullYear());
-                setViewMonth(today().getMonth());
-              }}
+              onClick={() => goToMonth(today().getFullYear() * 12 + today().getMonth())}
             >
               <text>Today</text>
             </Button>
@@ -75,7 +65,7 @@ export function CalendarPanel() {
               testId="cal-prev-month"
               ariaLabel="Previous month"
               class={cx(styles.pill, styles.iconBtn)}
-              onClick={() => moveMonth(-1)}
+              onClick={() => goToMonth(month() - 1)}
             >
               <ShellIcon name="chevronLeft" size={14} />
             </Button>
@@ -83,7 +73,7 @@ export function CalendarPanel() {
               testId="cal-next-month"
               ariaLabel="Next month"
               class={cx(styles.pill, styles.iconBtn)}
-              onClick={() => moveMonth(1)}
+              onClick={() => goToMonth(month() + 1)}
             >
               <ShellIcon name="chevronRight" size={14} />
             </Button>
@@ -98,31 +88,53 @@ export function CalendarPanel() {
                 )}
               </For>
             </row>
-            <For each={rowStarts} keyed={false}>
-              {(start) => (
-                <row>
-                  <For each={weekdays} keyed={false}>
-                    {(_, index) => {
-                      const cell = () => grid()[start() + index]!;
-                      return (
-                        <box
-                          testId={cell().isToday ? "cal-today-cell" : null}
-                          class={styles.gridCell}
-                          data-muted={!cell().inMonth ? "true" : "false"}
-                        >
-                          <box
-                            class={styles.dayBadge}
-                            data-today={cell().isToday ? "true" : "false"}
-                          >
-                            <text>{cell().day}</text>
-                          </box>
-                        </box>
-                      );
-                    }}
-                  </For>
-                </row>
-              )}
-            </For>
+            <Transition
+              value={month()}
+              mode="slide"
+              direction={direction()}
+              duration={M3_DURATIONS.short3}
+              layout={false}
+              class={styles.monthSlot}
+            >
+              {(value) => {
+                const grid = createMemo(() =>
+                  buildMonthCalendarGrid(Math.floor(value / 12), value % 12, {
+                    year: today().getFullYear(),
+                    month: today().getMonth() + 1,
+                    day: today().getDate(),
+                  }),
+                );
+                return (
+                  <column class={styles.calendarGrid}>
+                    <For each={rowStarts} keyed={false}>
+                      {(start) => (
+                        <row>
+                          <For each={weekdays} keyed={false}>
+                            {(_, index) => {
+                              const cell = () => grid()[start() + index]!;
+                              return (
+                                <box
+                                  testId={cell().isToday ? "cal-today-cell" : null}
+                                  class={styles.gridCell}
+                                  data-muted={!cell().inMonth ? "true" : "false"}
+                                >
+                                  <box
+                                    class={styles.dayBadge}
+                                    data-today={cell().isToday ? "true" : "false"}
+                                  >
+                                    <text>{cell().day}</text>
+                                  </box>
+                                </box>
+                              );
+                            }}
+                          </For>
+                        </row>
+                      )}
+                    </For>
+                  </column>
+                );
+              }}
+            </Transition>
           </column>
         </column>
       </column>

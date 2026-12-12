@@ -334,9 +334,9 @@ export function BarLayoutEditorView(props: {
         </row>
       </column>
 
-      <scroll class={styles.scrollArea}>
+      <scroll layout class={styles.scrollArea}>
         <column class={styles.scrollContent}>
-          <column testId="bar-layout-zone-items" class={styles.card}>
+          <column testId="bar-layout-zone-items" layout="size" class={styles.card}>
             <row class={styles.cardHeader}>
               <text class={styles.sectionTitle}>{zoneLabel(activeZone(), vertical())} zone</text>
               <text data-tabular="true" class={styles.countText}>
@@ -370,7 +370,7 @@ export function BarLayoutEditorView(props: {
             </column>
           </column>
 
-          <column testId="bar-layout-add-card" class={styles.card}>
+          <column testId="bar-layout-add-card" layout class={styles.card}>
             <row class={styles.cardHeader}>
               <text class={styles.sectionTitle}>Add to {zoneLabel(activeZone(), vertical())}</text>
               <text class={styles.countText}>Click to append</text>

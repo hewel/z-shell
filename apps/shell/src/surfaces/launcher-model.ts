@@ -3,14 +3,6 @@ import type { LauncherItem } from "../topics.ts";
 
 export const LAUNCHER_QUERY_LIMIT = 48;
 
-export const LAUNCHER_LIST_METRICS = {
-  paddingTop: 8,
-  sectionGap: 8,
-  headerHeight: 24,
-  rowGap: 2,
-  rowHeight: 42,
-} as const;
-
 export type LauncherQueryMode = "all" | "commands" | "hotkeys";
 
 export interface LauncherModeInfo {
@@ -287,26 +279,6 @@ export function buildLauncherActions(
   }
 
   return actions;
-}
-
-export function computeHighlightFallbackY(
-  sections: readonly LauncherSection[],
-  activeKey: string,
-): number | null {
-  let y = LAUNCHER_LIST_METRICS.paddingTop;
-  for (let s = 0; s < sections.length; s++) {
-    if (s > 0) y += LAUNCHER_LIST_METRICS.sectionGap;
-    y += LAUNCHER_LIST_METRICS.headerHeight;
-    const section = sections[s]!;
-    for (let r = 0; r < section.items.length; r++) {
-      y += LAUNCHER_LIST_METRICS.rowGap;
-      if (launcherItemKey(section.items[r]!) === activeKey) {
-        return y;
-      }
-      y += LAUNCHER_LIST_METRICS.rowHeight;
-    }
-  }
-  return null;
 }
 
 export function formatLauncherFooterCount(count: number, query: string): string {

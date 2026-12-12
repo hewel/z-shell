@@ -61,6 +61,7 @@ function TasksContent(props: {
             <For each={props.list().items} keyed={(task) => task.id}>
               {(task) => (
                 <control
+                  layout
                   role="checkBox"
                   checked={task().done}
                   tabIndex={0}
@@ -92,6 +93,7 @@ function TasksContent(props: {
         </column>
       </scroll>
       <row
+        layout="position"
         class={cx(styles.inline, styles.entry)}
         data-composite-input="true"
         data-focused={focused() ? "true" : null}

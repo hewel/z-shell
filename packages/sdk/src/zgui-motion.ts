@@ -18,6 +18,7 @@ import {
   registerFrameTicker,
   resolveMotionScheme,
   resolveSpringSpec,
+  createSpringPhysics,
   type MotionScheme,
   type SpringRole,
 } from "./motion.ts";
@@ -136,15 +137,7 @@ export function createM3Spring(
       : initialTarget;
 
   const spring = createSpring(safeTarget, {
-    stiffness: () => activeSpec().stiffness,
-    // M3 tokens specify unit-mass damping ratio ζ; zgui's createSpring takes damping c = 2ζ√k.
-    damping: () => {
-      const spec = activeSpec();
-      return 2 * spec.dampingRatio * Math.sqrt(spec.stiffness);
-    },
-    mass: 1,
-    precision: epsilon,
-    velocityPrecision: epsilon * 10,
+    ...createSpringPhysics(activeSpec, epsilon),
     initial: initialPos,
   });
 

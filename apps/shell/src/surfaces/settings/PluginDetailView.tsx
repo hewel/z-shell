@@ -326,7 +326,7 @@ export function PluginDetailView(props: {
         </Show>
 
         <Show when={runtimeErrors().length > 0}>
-          <column testId="plugin-detail-runtime-error" class={styles.runtimeErrorsCard}>
+          <column testId="plugin-detail-runtime-error" layout class={styles.runtimeErrorsCard}>
             <For each={runtimeErrors()} keyed={(item) => item.instanceId ?? item.entryId}>
               {(err) => (
                 <row class={styles.runtimeErrorRow}>
@@ -341,7 +341,7 @@ export function PluginDetailView(props: {
         </Show>
 
         <Show when={hasMultipleOfferings()}>
-          <column class={styles.sectionCardCompact}>
+          <column layout="position" class={styles.sectionCardCompact}>
             <text class={styles.sectionLabel}>Select catalog source</text>
             <M3SegmentedControl
               ariaLabel="Catalog source offering"
@@ -354,7 +354,7 @@ export function PluginDetailView(props: {
         </Show>
 
         <Show when={activeOffering()?.screenshots.length}>
-          <row testId="plugin-detail-screenshots" class={styles.screenshotsRow}>
+          <row testId="plugin-detail-screenshots" layout class={styles.screenshotsRow}>
             <For
               each={activeOffering()?.screenshots ?? []}
               keyed={(s) => (s.media.kind === "blob_handle" ? s.media.token : s.media.path)}
@@ -376,7 +376,7 @@ export function PluginDetailView(props: {
           </row>
         </Show>
 
-        <column class={styles.sectionCard}>
+        <column layout class={styles.sectionCard}>
           <text class={styles.sectionTitle}>Details & provenance</text>
           <Show when={activeOffering()?.summary}>
             {(sum) => <text class={styles.summaryText}>{sum()}</text>}
@@ -401,7 +401,7 @@ export function PluginDetailView(props: {
 
         <Show when={audit()}>
           {(a) => (
-            <column class={styles.auditCard}>
+            <column layout class={styles.auditCard}>
               <text class={styles.sectionTitle}>Capabilities & audit</text>
               <text class={styles.auditMono} data-error={!a().digest_matches ? "true" : "false"}>
                 {a().digest_matches

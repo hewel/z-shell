@@ -9,82 +9,22 @@ import {
   type Accessor,
   type NativeChild,
 } from "@hewel/zgui";
-import {
-  SPRING_EPSILON,
-  createEnterProgress,
-  createM3Spring,
-  createOpacityEnter,
-  useMotionScheme,
-} from "../motion.ts";
+import { M3Motion } from "@z-shell/sdk/primitives";
 import styles from "./window-chrome.module.css";
 
-export const NAV_ITEM_PITCH = 37; // 34px item height + 3px column gap
-
-/** M3 Fade Through wrapper for toplevel window detail panes (`opacity 0->1` + `translateY 6px->0`). */
-export function FadeThroughPane(props: {
-  readonly animate: boolean;
+export function WindowNavItem(props: {
+  readonly active: boolean;
   readonly children: NativeChild;
 }): NativeChild {
-  const scheme = useMotionScheme();
-  const shouldAnimate = untrack(() => props.animate);
-  const fade = shouldAnimate ? createOpacityEnter("defaultEffects", scheme) : () => 1;
-  const rise = shouldAnimate ? createEnterProgress("fastSpatial", { scheme }) : () => 1;
   return (
-    <box
-      class={styles.fadeThroughPane}
-      style={{
-        opacity: shouldAnimate ? Math.max(0, Math.min(1, fade())) : 1,
-        transform:
-          !shouldAnimate || scheme() === "reduced"
-            ? "none"
-            : `translateY(${((1 - rise()) * 6).toFixed(2)}px)`,
-      }}
-    >
+    <column class={styles.navRow}>
+      <Show when={props.active}>
+        <M3Motion role="fastSpatial">
+          <box ariaHidden layout="position" layoutId="active-nav-pill" class={styles.navPill} />
+        </M3Motion>
+      </Show>
       {props.children}
-    </box>
-  );
-}
-
-/**
- * Velocity-preserving M3 `fast.spatial` sliding indicator pill for vertical sidebar nav tracks.
- * Supports dynamic nav lists where items may appear/disappear (e.g., optional GPU/plugin sections)
- * without stranding the pill out of range.
- */
-export function SlidingNavPill(props: {
-  readonly activeIndex: Accessor<number>;
-  readonly itemCount?: Accessor<number>;
-  readonly pitch?: number;
-  readonly height?: number;
-}): NativeChild {
-  const scheme = useMotionScheme();
-  const pitch = () => props.pitch ?? NAV_ITEM_PITCH;
-  const height = () => props.height ?? 34;
-  const clampedIndex = () => {
-    const idx = props.activeIndex();
-    if (idx < 0) return -1;
-    const count = props.itemCount?.();
-    if (count !== undefined && count > 0) {
-      return Math.min(idx, count - 1);
-    }
-    return idx;
-  };
-  const pillY = createM3Spring(() => Math.max(0, clampedIndex()) * pitch(), "fastSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
-  const pillOpacity = createM3Spring(() => (clampedIndex() >= 0 ? 1 : 0), "fastEffects", {
-    scheme,
-  });
-  return (
-    <box
-      ariaHidden
-      class={styles.slidingNavPill}
-      style={{
-        height: `${height()}px`,
-        opacity: Math.max(0, Math.min(1, pillOpacity())),
-        transform: `translateY(${pillY().toFixed(2)}px)`,
-      }}
-    />
+    </column>
   );
 }
 

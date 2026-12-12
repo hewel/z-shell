@@ -3,27 +3,22 @@ import {
   For,
   Image,
   Show,
+  Transition,
   createDelay,
   createEffect,
+  createMemo,
   createSignal,
   cx,
-  getWindowRect,
   untrack,
   type NativeChild,
-  type NativeNode,
+  type TransitionMode,
 } from "@hewel/zgui";
-import { M3Collapsible, M3SliderRow } from "@z-shell/sdk/primitives";
+import { M3Collapsible, M3Motion, M3SliderRow } from "@z-shell/sdk/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
-import {
-  SPRING_EPSILON,
-  createEnterProgress,
-  createM3Spring,
-  sharedAxisXStyle,
-  useMotionScheme,
-} from "../motion.ts";
+import { M3_DURATIONS, createM3Spring, useMotionScheme } from "../motion.ts";
 import { SHELL_ROSETTE_CLIP_40, SHELL_ROSETTE_PATH } from "../shapes.ts";
-import { useShellStore } from "../store.ts";
+import { useShellStore, type QuickSettingsPageId } from "../store.ts";
 import {
   formatDurationSeconds,
   formatKeepAwakeRemaining,
@@ -34,9 +29,7 @@ import {
 } from "../topics.ts";
 import { POWER_PROFILE_META } from "./BatteryPanel.tsx";
 import styles from "./QuickSettingsPanel.module.css";
-import { QuickSettingsIconButton, QuickSettingsSubpage } from "./QuickSettingsSubpages.tsx";
-
-export type QuickSettingsPage = "main" | "wifi" | "bluetooth" | "sound" | "battery";
+import { QuickSettingsIconButton, quickSettingsSubpages } from "./QuickSettingsSubpages.tsx";
 
 const primary = "var(--color-primary)";
 const onPrimaryContainer = "var(--color-on-primary-container)";
@@ -126,7 +119,6 @@ function QuickTile(props: {
   checked?: boolean;
   toggle?: boolean;
   disabled?: boolean;
-  outgoing?: boolean | undefined;
   onClick: () => void;
   open?: () => void;
   openMode?: "navigate" | "expand";
@@ -154,14 +146,14 @@ function QuickTile(props: {
   };
   return (
     <row
-      testId={props.outgoing ? null : `qs-tile-card-${props.id}`}
+      testId={`qs-tile-card-${props.id}`}
       data-qs-tile="true"
       data-active={props.active ? "true" : "false"}
       data-expanded={props.expanded ? "true" : "false"}
       class={styles.qsTileCard}
     >
       <Button
-        testId={props.outgoing ? null : `qs-tile-${props.id}`}
+        testId={`qs-tile-${props.id}`}
         ariaLabel={props.label}
         checked={props.toggle ? (props.checked ?? props.active ?? false) : null}
         disabled={props.disabled ?? false}
@@ -208,7 +200,7 @@ function QuickTile(props: {
           when={isExpand()}
           fallback={
             <QuickSettingsIconButton
-              testId={props.outgoing ? undefined : `qs-open-${props.id}`}
+              testId={`qs-open-${props.id}`}
               label={`Open ${props.label}`}
               icon="chevronRight"
               size={26}
@@ -220,7 +212,7 @@ function QuickTile(props: {
           }
         >
           <Button
-            testId={props.outgoing ? null : `qs-open-${props.id}`}
+            testId={`qs-open-${props.id}`}
             ariaLabel={props.expanded ? `Collapse ${props.label}` : `Expand ${props.label}`}
             expanded={props.expanded ?? false}
             disabled={splitDisabled()}
@@ -260,7 +252,7 @@ function Sliders(props: { openSound: () => void }): NativeChild {
     );
   };
   return (
-    <column class={styles.card}>
+    <column layout class={styles.card}>
       <PrecisionSliderRow
         label="Volume"
         icon={sink()?.muted ? "volumeMute" : "volumeHigh"}
@@ -334,6 +326,7 @@ function BatteryCompactRow(props: { openBattery: () => void }): NativeChild {
         return (
           <Button
             testId="qs-battery-row"
+            layout="position"
             ariaLabel="Open battery and power sub-panel"
             onClick={props.openBattery}
             class={styles.batteryRow}
@@ -398,12 +391,9 @@ function PowerActionButton(props: {
   );
 }
 
-function PowerMenuRow(props: {
-  onSelect: (action: PowerConfirmAction) => void;
-  outgoing?: boolean | undefined;
-}): NativeChild {
+function PowerMenuRow(props: { onSelect: (action: PowerConfirmAction) => void }): NativeChild {
   return (
-    <row testId={props.outgoing ? null : "qs-power-menu"} class={styles.powerMenuRow}>
+    <row testId="qs-power-menu" class={styles.powerMenuRow}>
       <For each={safePowerActions} keyed={(entry) => entry.action}>
         {(entry) => (
           <PowerActionButton
@@ -447,12 +437,11 @@ function PowerProfileDrawer(props: {
   readonly profiles: readonly string[];
   readonly activeProfile: string | null;
   readonly onSelect: (profile: string) => void;
-  readonly outgoing?: boolean | undefined;
 }): NativeChild {
   const stacked = () => props.profiles.length > 3;
   return (
     <box
-      testId={props.outgoing ? null : "qs-profile-menu"}
+      testId="qs-profile-menu"
       data-layout={stacked() ? "column" : "row"}
       class={styles.profileMenu}
     >
@@ -468,7 +457,8 @@ function PowerProfileDrawer(props: {
             };
           return (
             <Button
-              testId={props.outgoing ? null : `qs-profile-option-${name()}`}
+              testId={`qs-profile-option-${name()}`}
+              layout
               ariaLabel={meta().label}
               selected={active()}
               data-active={active() ? "true" : "false"}
@@ -502,17 +492,13 @@ function PowerProfileDrawer(props: {
 }
 
 function MainPage(props: {
-  navigate: (page: QuickSettingsPage) => void;
-  fromSubpage: boolean;
+  navigate: (page: QuickSettingsPageId) => void;
   powerMenuOpen: boolean;
   togglePowerMenu: () => void;
   closePowerMenu: () => void;
   profileMenuOpen: boolean;
   toggleProfileMenu: () => void;
-  outgoing?: boolean | undefined;
 }): NativeChild {
-  const scheme = useMotionScheme();
-  const backEnter = createEnterProgress("defaultSpatial", { scheme });
   const {
     user,
     mediaClient,
@@ -606,16 +592,7 @@ function MainPage(props: {
   };
 
   return (
-    <column
-      testId={props.outgoing ? null : "qs-main"}
-      ariaLabel="Quick settings"
-      class={styles.mainPage}
-      style={
-        props.fromSubpage && !props.outgoing
-          ? sharedAxisXStyle(backEnter(), -1, scheme() === "reduced")
-          : undefined
-      }
-    >
+    <column testId="qs-main" ariaLabel="Quick settings" class={styles.mainPage}>
       <row class={cx(styles.row, styles.mainHeader)}>
         <box ariaHidden class={styles.avatarWrap}>
           <vector
@@ -627,11 +604,7 @@ function MainPage(props: {
           <Show
             when={avatar.src()}
             fallback={
-              <box
-                testId={props.outgoing ? null : "qs-avatar-fallback"}
-                ariaHidden
-                class={styles.avatarFallback}
-              >
+              <box testId="qs-avatar-fallback" ariaHidden class={styles.avatarFallback}>
                 <ShellIcon name="person" size={18} color={onPrimaryContainer} />
               </box>
             }
@@ -652,7 +625,7 @@ function MainPage(props: {
         </column>
         <row class={styles.headerBtnGroup}>
           <Button
-            testId={props.outgoing ? null : "qs-open-settings"}
+            testId="qs-open-settings"
             ariaLabel="Open settings"
             onClick={() => openSettingsWindow("appearance")}
             class={styles.headerBtn}
@@ -662,7 +635,7 @@ function MainPage(props: {
             </box>
           </Button>
           <Button
-            testId={props.outgoing ? null : "qs-power-toggle"}
+            testId="qs-power-toggle"
             ariaLabel="Power menu"
             expanded={props.powerMenuOpen}
             data-active={props.powerMenuOpen ? "true" : "false"}
@@ -679,209 +652,130 @@ function MainPage(props: {
           </Button>
         </row>
       </row>
-      <M3Collapsible open={props.powerMenuOpen} estimatedHeight={64}>
-        <PowerMenuRow onSelect={handlePowerSelect} outgoing={props.outgoing} />
-      </M3Collapsible>
-      <column class={styles.tilesGrid}>
-        <row class={styles.tilesRow}>
-          <QuickTile
-            id="wifi"
-            label="Wi-Fi"
-            detail={
-              wifi()?.enabled
-                ? (wifiName() ?? (ethernetConnected() ? "Ethernet · Standby" : "Disconnected"))
-                : "Off"
-            }
-            icon={wifi()?.enabled ? "wifi" : "wifiOff"}
-            active={wifiConnected()}
-            checked={Boolean(wifi()?.enabled)}
-            toggle
-            disabled={!network.data()?.available || !wifi()?.hardware_enabled}
-            outgoing={props.outgoing}
-            onClick={() =>
-              void invokePublic("network.wifi.set-enabled", { enabled: !wifi()?.enabled })
-            }
-            open={() => props.navigate("wifi")}
-          />
-          <QuickTile
-            id="bluetooth"
-            label="Bluetooth"
-            detail={
-              adapter()?.powered
-                ? connectedBluetooth()?.name || connectedBluetooth()?.address || "On"
-                : "Off"
-            }
-            icon={adapter()?.powered ? "bluetooth" : "bluetoothOff"}
-            active={adapter()?.powered ?? false}
-            toggle
-            disabled={!adapter()}
-            outgoing={props.outgoing}
-            onClick={() => {
-              const device = adapter();
-              if (device)
-                void invokePublic("bluetooth.set-power", {
-                  adapter: device.path,
-                  powered: !device.powered,
-                });
-            }}
-            open={() => props.navigate("bluetooth")}
-          />
-        </row>
-        <row class={styles.tilesRow}>
-          <QuickTile
-            id="caffeine"
-            label="Keep awake"
-            detail={keepAwakeDetail()}
-            icon="coffee"
-            active={caffeine()}
-            checked={caffeine()}
-            toggle
-            outgoing={props.outgoing}
-            onClick={() => void invokePublic("idle.caffeine", { enabled: !caffeine() })}
-          />
-          <QuickTile
-            id="profile"
-            label="Power Profile"
-            detail={profileDetail()}
-            icon="gauge"
-            active={profiles()?.active_profile === "performance"}
-            disabled={!hasProfiles()}
-            outgoing={props.outgoing}
-            onClick={cycleProfile}
-            open={props.toggleProfileMenu}
-            openMode="expand"
-            expanded={props.profileMenuOpen}
-            openDisabled={!hasProfiles()}
-          />
-        </row>
-        <M3Collapsible open={props.profileMenuOpen && hasProfiles()} estimatedHeight={44}>
-          <PowerProfileDrawer
-            profiles={profiles()?.profiles ?? []}
-            activeProfile={profiles()?.active_profile ?? null}
-            onSelect={(profile) => {
-              void invokePublic("power.set-profile", { profile });
-            }}
-            outgoing={props.outgoing}
-          />
+      <M3Motion role="fastSpatial">
+        <M3Collapsible open={props.powerMenuOpen} gap={10}>
+          <PowerMenuRow onSelect={handlePowerSelect} />
         </M3Collapsible>
-        <row class={styles.tilesRow}>
-          <QuickTile
-            id="wallpaper"
-            label="Wallpaper"
-            detail={`${wallpaper.data()?.catalog_count ?? 0} wallpapers`}
-            icon="wallpaper"
-            outgoing={props.outgoing}
-            onClick={() => openSettingsWindow("appearance", "wallpaper-library")}
-          />
-          <QuickTile
-            id="clipboard"
-            label="Clipboard"
-            detail={(() => {
-              const snapshot = clipboard.data();
-              if (snapshot?.incognito === true) {
-                return snapshot.locked === "locked"
-                  ? "Paused"
-                  : `Paused · ${snapshot.entry_count} entries`;
+        <column layout="position" class={styles.tilesGrid}>
+          <row class={styles.tilesRow}>
+            <QuickTile
+              id="wifi"
+              label="Wi-Fi"
+              detail={
+                wifi()?.enabled
+                  ? (wifiName() ?? (ethernetConnected() ? "Ethernet · Standby" : "Disconnected"))
+                  : "Off"
               }
-              return `${snapshot?.entry_count ?? 0} entries`;
-            })()}
-            icon={clipboard.data()?.incognito === true ? "visibilityOff" : "copy"}
-            outgoing={props.outgoing}
-            onClick={() => togglePanel("clipboard")}
-          />
-        </row>
-      </column>
-      <Sliders openSound={() => props.navigate("sound")} />
-      <BatteryCompactRow openBattery={() => props.navigate("battery")} />
+              icon={wifi()?.enabled ? "wifi" : "wifiOff"}
+              active={wifiConnected()}
+              checked={Boolean(wifi()?.enabled)}
+              toggle
+              disabled={!network.data()?.available || !wifi()?.hardware_enabled}
+              onClick={() =>
+                void invokePublic("network.wifi.set-enabled", { enabled: !wifi()?.enabled })
+              }
+              open={() => props.navigate("wifi")}
+            />
+            <QuickTile
+              id="bluetooth"
+              label="Bluetooth"
+              detail={
+                adapter()?.powered
+                  ? connectedBluetooth()?.name || connectedBluetooth()?.address || "On"
+                  : "Off"
+              }
+              icon={adapter()?.powered ? "bluetooth" : "bluetoothOff"}
+              active={adapter()?.powered ?? false}
+              toggle
+              disabled={!adapter()}
+              onClick={() => {
+                const device = adapter();
+                if (device)
+                  void invokePublic("bluetooth.set-power", {
+                    adapter: device.path,
+                    powered: !device.powered,
+                  });
+              }}
+              open={() => props.navigate("bluetooth")}
+            />
+          </row>
+          <row class={styles.tilesRow}>
+            <QuickTile
+              id="caffeine"
+              label="Keep awake"
+              detail={keepAwakeDetail()}
+              icon="coffee"
+              active={caffeine()}
+              checked={caffeine()}
+              toggle
+              onClick={() => void invokePublic("idle.caffeine", { enabled: !caffeine() })}
+            />
+            <QuickTile
+              id="profile"
+              label="Power Profile"
+              detail={profileDetail()}
+              icon="gauge"
+              active={profiles()?.active_profile === "performance"}
+              disabled={!hasProfiles()}
+              onClick={cycleProfile}
+              open={props.toggleProfileMenu}
+              openMode="expand"
+              expanded={props.profileMenuOpen}
+              openDisabled={!hasProfiles()}
+            />
+          </row>
+          <M3Collapsible open={props.profileMenuOpen && hasProfiles()} gap={8}>
+            <PowerProfileDrawer
+              profiles={profiles()?.profiles ?? []}
+              activeProfile={profiles()?.active_profile ?? null}
+              onSelect={(profile) => {
+                void invokePublic("power.set-profile", { profile });
+              }}
+            />
+          </M3Collapsible>
+          <row layout="position" class={styles.tilesRow}>
+            <QuickTile
+              id="wallpaper"
+              label="Wallpaper"
+              detail={`${wallpaper.data()?.catalog_count ?? 0} wallpapers`}
+              icon="wallpaper"
+              onClick={() => openSettingsWindow("appearance", "wallpaper-library")}
+            />
+            <QuickTile
+              id="clipboard"
+              label="Clipboard"
+              detail={(() => {
+                const snapshot = clipboard.data();
+                if (snapshot?.incognito === true) {
+                  return snapshot.locked === "locked"
+                    ? "Paused"
+                    : `Paused · ${snapshot.entry_count} entries`;
+                }
+                return `${snapshot?.entry_count ?? 0} entries`;
+              })()}
+              icon={clipboard.data()?.incognito === true ? "visibilityOff" : "copy"}
+              onClick={() => togglePanel("clipboard")}
+            />
+          </row>
+        </column>
+        <Sliders openSound={() => props.navigate("sound")} />
+        <BatteryCompactRow openBattery={() => props.navigate("battery")} />
+      </M3Motion>
     </column>
   );
 }
 
-interface OutgoingQuickSettings {
-  readonly id: number;
-  readonly page: QuickSettingsPage;
-  readonly direction: 1 | -1;
-}
-
-function OutgoingQuickSettingsLayer(props: {
-  readonly entry: OutgoingQuickSettings;
-  readonly powerMenuOpen: boolean;
-  readonly profileMenuOpen: boolean;
-  readonly onDone: () => void;
-}): NativeChild {
-  const scheme = useMotionScheme();
-  const fade = createM3Spring(() => 0, "fastEffects", { initial: 1, scheme });
-  createEffect(
-    () => fade.settled() && fade() <= SPRING_EPSILON.unit,
-    (done) => {
-      if (done) props.onDone();
-    },
-  );
-  const noop = () => {};
-  const progress = () => Math.max(0, Math.min(1, fade()));
-  return (
-    <box
-      ariaHidden
-      inert
-      class={styles.outgoingLayer}
-      style={{
-        opacity: progress(),
-        transform:
-          scheme() === "reduced"
-            ? "none"
-            : `translateX(${((1 - progress()) * -14 * props.entry.direction).toFixed(2)}px)`,
-      }}
-    >
-      <Show
-        when={props.entry.page !== "main"}
-        fallback={
-          <MainPage
-            navigate={noop}
-            fromSubpage={false}
-            powerMenuOpen={props.powerMenuOpen}
-            togglePowerMenu={noop}
-            closePowerMenu={noop}
-            profileMenuOpen={props.profileMenuOpen}
-            toggleProfileMenu={noop}
-            outgoing
-          />
-        }
-      >
-        <QuickSettingsSubpage
-          page={props.entry.page as Exclude<QuickSettingsPage, "main">}
-          onBack={noop}
-          outgoing
-        />
-      </Show>
-    </box>
-  );
-}
-
 export function QuickSettingsPanel(): NativeChild {
-  const {
-    power,
-    quickSettingsPage,
-    setQuickSettingsPage,
-    pendingQuickSettingsSubpage,
-    consumeQuickSettingsSubpage,
-  } = useShellStore();
-  const scheme = useMotionScheme();
-  const [page, setPage] = createSignal<QuickSettingsPage>(
-    consumeQuickSettingsSubpage() ?? quickSettingsPage(),
-  );
-  const [returnedFromSubpage, setReturnedFromSubpage] = createSignal(false);
+  const { power, quickSettingsPage, setQuickSettingsPage } = useShellStore();
+  const navigation = createMemo<{ page: QuickSettingsPageId; mode: TransitionMode }>((previous) => {
+    const page = quickSettingsPage();
+    return {
+      page,
+      mode: page === "main" || previous?.page === "main" ? "slide" : "fade-through",
+    };
+  });
   const [powerMenuOpen, setPowerMenuOpen] = createSignal(false);
   const [profileMenuOpen, setProfileMenuOpen] = createSignal(false);
-  const [outgoing, setOutgoing] = createSignal<OutgoingQuickSettings | null>(null);
-  const [targetHeight, setTargetHeight] = createSignal<number | null>(null);
-  let activeWrapper: NativeNode | undefined;
-  let transitionSeq = 0;
-
-  createEffect(pendingQuickSettingsSubpage, (requested) => {
-    if (!requested) return;
-    const consumed = consumeQuickSettingsSubpage();
-    if (consumed) setPage(consumed);
-  });
 
   createEffect(
     () => Boolean(power.data()?.profiles.available && power.data()?.profiles.profiles.length),
@@ -906,103 +800,32 @@ export function QuickSettingsPanel(): NativeChild {
     });
   };
 
-  const animatedHeight = createM3Spring(() => targetHeight() ?? 0, "defaultSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
-
-  createEffect(
-    () => targetHeight() !== null && animatedHeight.settled(),
-    (settled) => {
-      if (settled) setTargetHeight(null);
-    },
-  );
-
-  const transitionTo = (next: QuickSettingsPage) => {
-    const current = page();
-    if (current === next) return;
-    setQuickSettingsPage(next);
-    const isReduced = scheme() === "reduced";
-    const prevHeight = activeWrapper ? (getWindowRect(activeWrapper)?.height ?? 0) : 0;
-    const direction: 1 | -1 = next === "main" ? -1 : 1;
-    if (!isReduced) {
-      setOutgoing({ id: ++transitionSeq, page: current, direction });
-      if (prevHeight > 1) {
-        animatedHeight.jump(prevHeight);
-        setTargetHeight(prevHeight);
-      }
-    } else {
-      setOutgoing(null);
-      setTargetHeight(null);
-    }
-    setReturnedFromSubpage(next === "main");
-    setPage(next);
-    if (!isReduced && prevHeight > 1) {
-      queueMicrotask(() => {
-        const nextHeight = activeWrapper ? (getWindowRect(activeWrapper)?.height ?? 0) : 0;
-        if (nextHeight > 1 && Math.abs(nextHeight - prevHeight) > 1) {
-          setTargetHeight(nextHeight);
-        } else {
-          setTargetHeight(null);
-        }
-      });
-    }
-  };
-
-  createEffect(quickSettingsPage, (requested) => {
-    if (requested !== page()) transitionTo(requested);
-  });
-
-  const subpage = () => {
-    const current = page();
-    return current === "main" ? undefined : current;
-  };
   return (
-    <box
-      class={styles.panelRoot}
-      style={
-        targetHeight() !== null && scheme() !== "reduced"
-          ? { height: `${Math.max(80, animatedHeight()).toFixed(2)}px` }
-          : undefined
-      }
+    <Transition
+      value={navigation().page}
+      mode={navigation().mode}
+      direction={navigation().page === "main" ? "right" : "left"}
+      distance={24}
+      duration={M3_DURATIONS.short4}
+      layout="size"
+      class={styles.pageSlot}
     >
-      <box
-        ref={(node) => {
-          activeWrapper = node;
-        }}
-        class={styles.activeWrapper}
-      >
-        <Show
-          when={subpage()}
-          fallback={
-            <MainPage
-              navigate={transitionTo}
-              fromSubpage={returnedFromSubpage()}
-              powerMenuOpen={powerMenuOpen()}
-              togglePowerMenu={togglePowerMenu}
-              closePowerMenu={() => setPowerMenuOpen(false)}
-              profileMenuOpen={profileMenuOpen()}
-              toggleProfileMenu={toggleProfileMenu}
-            />
-          }
-        >
-          {(current) => (
-            <QuickSettingsSubpage page={current()} onBack={() => transitionTo("main")} />
-          )}
-        </Show>
-      </box>
-      <Show when={outgoing()} keyed>
-        {(entry) => (
-          <OutgoingQuickSettingsLayer
-            entry={entry}
+      {(page) => {
+        if (page !== "main") {
+          const Subpage = quickSettingsSubpages[page];
+          return <Subpage onBack={() => setQuickSettingsPage("main")} />;
+        }
+        return (
+          <MainPage
+            navigate={setQuickSettingsPage}
             powerMenuOpen={powerMenuOpen()}
+            togglePowerMenu={togglePowerMenu}
+            closePowerMenu={() => setPowerMenuOpen(false)}
             profileMenuOpen={profileMenuOpen()}
-            onDone={() => {
-              if (outgoing()?.id === entry.id) setOutgoing(null);
-            }}
+            toggleProfileMenu={toggleProfileMenu}
           />
-        )}
-      </Show>
-    </box>
+        );
+      }}
+    </Transition>
   );
 }

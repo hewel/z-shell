@@ -2,6 +2,8 @@ import {
   Button,
   For,
   Image,
+  LayoutGroup,
+  MotionConfig,
   Show,
   createDelay,
   createEffect,
@@ -20,6 +22,7 @@ import {
   type NativeWheelEvent,
   type NativeWindowRect,
 } from "@hewel/zgui";
+import { M3Motion } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { activateTrayItemWithFallback } from "../activation.ts";
 import {
@@ -33,7 +36,7 @@ import {
 } from "../bar-items.ts";
 import { MiniSparkline, SplitDualArcGauge } from "../charts/TelemetryCharts.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
-import { SPRING_EPSILON, createEnterProgress, createM3Spring, useMotionScheme } from "../motion.ts";
+import { createEnterProgress, createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore, type PluginBarWidgetSlot } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
@@ -84,9 +87,10 @@ function useBlurRef(track: TrackBlurNode): (node: NativeNode) => void {
   };
 }
 
-function Divider(props: { vertical: boolean; short?: boolean }) {
+function Divider(props: { vertical: boolean; short?: boolean; layout?: "position" }) {
   return (
     <box
+      layout={props.layout}
       ariaHidden
       data-vertical={props.vertical ? "true" : "false"}
       data-short={props.short ? "true" : "false"}
@@ -127,9 +131,6 @@ function secondaryAction(
   };
 }
 
-const WS_SLOT_WIDTH_H = 24;
-const WS_SLOT_GAP = 2;
-
 function WorkspaceButton(props: {
   workspace: WaylandWorkspace;
   ordinalIndex: number;
@@ -137,71 +138,83 @@ function WorkspaceButton(props: {
   docked: boolean;
   workspaceNumbers: boolean;
   activate: () => void;
-  registerNode: (id: number, node: NativeNode) => void;
+  active: boolean;
 }) {
   const scheme = useMotionScheme();
-  const activeFade = createM3Spring(() => (props.workspace.active ? 1 : 0), "fastEffects", {
+  const activeFade = createM3Spring(() => (props.active ? 1 : 0), "fastEffects", {
     scheme,
   });
   const label = () =>
     resolveWorkspaceLabel(props.workspace, props.workspaceNumbers, props.ordinalIndex);
   const compact = () => props.docked || props.vertical;
   return (
-    <Button
-      ref={(node) => props.registerNode(props.workspace.workspace_id, node)}
-      testId={`ws-${props.workspace.workspace_id}`}
-      ariaLabel={label() ? `Workspace ${label()}` : `Workspace ${props.ordinalIndex + 1}`}
-      onClick={props.activate}
-      data-vertical={props.vertical ? "true" : "false"}
-      data-docked={props.docked ? "true" : "false"}
-      data-wide-active={
-        !props.vertical && props.workspace.active && label().length > 1 ? "true" : "false"
-      }
-      class={styles.wsButton}
-    >
-      <box data-press-visual="compact" ariaHidden class={styles.wsButtonInner}>
-        <Show
-          when={props.workspace.active}
-          fallback={
-            <box
-              testId={`ws-dot-${props.workspace.workspace_id}`}
-              ariaHidden
-              data-compact={compact() ? "true" : "false"}
-              data-urgent={props.workspace.urgent ? "true" : "false"}
-              class={styles.wsDot}
-              style={{
-                opacity: props.workspace.urgent ? 1 : Math.max(0.15, (1 - activeFade()) * 0.55),
-                transform:
-                  scheme() === "reduced" ? "none" : `scale(${(1 - activeFade() * 0.3).toFixed(4)})`,
-              }}
-            />
-          }
-        >
+    <box layout="position" class={styles.wsSlot}>
+      <Show when={props.active}>
+        <box
+          layoutId="active-workspace"
+          testId="bar-workspace-indicator"
+          data-active-indicator="true"
+          ariaHidden
+          data-docked={props.docked ? "true" : "false"}
+          data-urgent={props.workspace.urgent ? "true" : "false"}
+          class={styles.wsIndicator}
+        />
+      </Show>
+      <Button
+        testId={`ws-${props.workspace.workspace_id}`}
+        ariaLabel={label() ? `Workspace ${label()}` : `Workspace ${props.ordinalIndex + 1}`}
+        onClick={props.activate}
+        data-vertical={props.vertical ? "true" : "false"}
+        data-docked={props.docked ? "true" : "false"}
+        data-wide-active={!props.vertical && props.active && label().length > 1 ? "true" : "false"}
+        class={styles.wsButton}
+      >
+        <box data-press-visual="compact" ariaHidden class={styles.wsButtonInner}>
           <Show
-            when={label().length > 0}
+            when={props.active}
             fallback={
               <box
-                testId={`ws-cutout-${props.workspace.workspace_id}`}
+                testId={`ws-dot-${props.workspace.workspace_id}`}
                 ariaHidden
                 data-compact={compact() ? "true" : "false"}
-                data-docked={props.docked ? "true" : "false"}
-                class={styles.wsCutout}
-                style={{ opacity: Math.max(0, Math.min(1, activeFade())) }}
+                data-urgent={props.workspace.urgent ? "true" : "false"}
+                class={styles.wsDot}
+                style={{
+                  opacity: props.workspace.urgent ? 1 : Math.max(0.15, (1 - activeFade()) * 0.55),
+                  transform:
+                    scheme() === "reduced"
+                      ? "none"
+                      : `scale(${(1 - activeFade() * 0.3).toFixed(4)})`,
+                }}
               />
             }
           >
-            <text
-              data-vertical={props.vertical ? "true" : "false"}
-              data-urgent={props.workspace.urgent ? "true" : "false"}
-              class={styles.wsActiveLabel}
-              style={{ opacity: Math.max(0, Math.min(1, activeFade())) }}
+            <Show
+              when={label().length > 0}
+              fallback={
+                <box
+                  testId={`ws-cutout-${props.workspace.workspace_id}`}
+                  ariaHidden
+                  data-compact={compact() ? "true" : "false"}
+                  data-docked={props.docked ? "true" : "false"}
+                  class={styles.wsCutout}
+                  style={{ opacity: Math.max(0, Math.min(1, activeFade())) }}
+                />
+              }
             >
-              {label()}
-            </text>
+              <text
+                data-vertical={props.vertical ? "true" : "false"}
+                data-urgent={props.workspace.urgent ? "true" : "false"}
+                class={styles.wsActiveLabel}
+                style={{ opacity: Math.max(0, Math.min(1, activeFade())) }}
+              >
+                {label()}
+              </text>
+            </Show>
           </Show>
-        </Show>
-      </box>
-    </Button>
+        </box>
+      </Button>
+    </box>
   );
 }
 
@@ -212,132 +225,29 @@ function WorkspaceTrack(props: {
   workspaceNumbers: boolean;
   activate: (id: number) => void;
 }) {
-  const scheme = useMotionScheme();
-  const indexedWorkspaces = createMemo(() =>
-    props.workspaces().map((workspace, ordinalIndex) => ({ workspace, ordinalIndex })),
+  const activeId = createMemo(
+    () => props.workspaces().find((workspace) => workspace.active)?.workspace_id,
   );
-  const activeIndex = createMemo(() => props.workspaces().findIndex((ws) => ws.active));
-  const activeWorkspace = createMemo(() => {
-    const idx = activeIndex();
-    return idx >= 0 ? props.workspaces()[idx] : undefined;
-  });
-  let trackNode: NativeNode | undefined;
-  const buttonNodes = new Map<number, NativeNode>();
-  const registerNode = (id: number, node: NativeNode) => {
-    buttonNodes.set(id, node);
-  };
-
-  const fallbackRect = (): { readonly offset: number; readonly size: number } => {
-    const idx = Math.max(0, activeIndex());
-    const ws = activeWorkspace();
-    if (props.vertical) {
-      const btnSize = props.docked ? 24 : 28;
-      return { offset: idx * (btnSize + WS_SLOT_GAP), size: btnSize };
-    }
-    const minSlot = WS_SLOT_WIDTH_H;
-    const label = ws ? resolveWorkspaceLabel(ws, props.workspaceNumbers, idx) : "";
-    const estWidth = label.length > 1 ? Math.max(minSlot, label.length * 7 + 12) : minSlot;
-    return { offset: idx * (minSlot + WS_SLOT_GAP), size: estWidth };
-  };
-
-  const measureActiveRect = (): { readonly offset: number; readonly size: number } | null => {
-    const ws = activeWorkspace();
-    if (!ws || !trackNode) return null;
-    const btn = buttonNodes.get(ws.workspace_id);
-    if (!btn) return null;
-    const trackRect = getWindowRect(trackNode);
-    const btnRect = getWindowRect(btn);
-    if (!trackRect || !btnRect || btnRect.width <= 1 || btnRect.height <= 1) return null;
-    if (props.vertical) {
-      return { offset: btnRect.y - trackRect.y, size: btnRect.height };
-    }
-    return { offset: btnRect.x - trackRect.x, size: Math.max(WS_SLOT_WIDTH_H, btnRect.width) };
-  };
-
-  const [targetOffset, setTargetOffset] = createSignal(fallbackRect().offset);
-  const [targetSize, setTargetSize] = createSignal(fallbackRect().size);
-  const slideOffset = createM3Spring(targetOffset, "fastSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
-  const slideSize = createM3Spring(targetSize, "fastSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
-  const pillOpacity = createM3Spring(() => (activeIndex() >= 0 ? 1 : 0), "fastEffects", { scheme });
-
-  let initialized = false;
-  createEffect(
-    () =>
-      [
-        activeWorkspace()?.workspace_id,
-        props.workspaces().length,
-        props.vertical,
-        props.docked,
-        props.workspaceNumbers,
-      ] as const,
-    ([activeId]) => {
-      if (activeId === undefined) return;
-      const shouldJump = !initialized;
-      initialized = true;
-      const apply = (snap: boolean) => {
-        const next = measureActiveRect() ?? fallbackRect();
-        if (snap) {
-          slideOffset.jump(next.offset);
-          slideSize.jump(next.size);
-          pillOpacity.jump(1);
-        }
-        setTargetOffset(next.offset);
-        setTargetSize(next.size);
-      };
-      apply(shouldJump);
-      queueMicrotask(() => apply(shouldJump));
-    },
-  );
-
   return (
-    <box
-      ref={(node) => {
-        trackNode = node;
-      }}
-      data-vertical={props.vertical ? "true" : "false"}
-      class={styles.wsTrack}
-    >
-      <box
-        data-active-indicator="true"
-        ariaHidden
-        data-vertical={props.vertical ? "true" : "false"}
-        data-docked={props.docked ? "true" : "false"}
-        data-urgent={activeWorkspace()?.urgent ? "true" : "false"}
-        class={styles.wsIndicator}
-        style={
-          props.vertical
-            ? {
-                height: `${Math.max(props.docked ? 24 : 28, slideSize()).toFixed(2)}px`,
-                opacity: Math.max(0, Math.min(1, pillOpacity())),
-                transform: `translateY(${slideOffset().toFixed(2)}px)`,
-              }
-            : {
-                width: `${Math.max(WS_SLOT_WIDTH_H, slideSize()).toFixed(2)}px`,
-                opacity: Math.max(0, Math.min(1, pillOpacity())),
-                transform: `translateX(${slideOffset().toFixed(2)}px)`,
-              }
-        }
-      />
-      <For each={indexedWorkspaces()} keyed={(entry) => entry.workspace.workspace_id}>
-        {(entry) => (
-          <WorkspaceButton
-            workspace={entry().workspace}
-            ordinalIndex={entry().ordinalIndex}
-            vertical={props.vertical}
-            docked={props.docked}
-            workspaceNumbers={props.workspaceNumbers}
-            activate={() => props.activate(entry().workspace.workspace_id)}
-            registerNode={registerNode}
-          />
-        )}
-      </For>
-    </box>
+    <M3Motion role="fastSpatial">
+      <LayoutGroup>
+        <box data-vertical={props.vertical ? "true" : "false"} class={styles.wsTrack}>
+          <For each={props.workspaces()} keyed={(workspace) => workspace.workspace_id}>
+            {(workspace, index) => (
+              <WorkspaceButton
+                workspace={workspace()}
+                active={workspace().workspace_id === activeId()}
+                ordinalIndex={index()}
+                vertical={props.vertical}
+                docked={props.docked}
+                workspaceNumbers={props.workspaceNumbers}
+                activate={() => props.activate(workspace().workspace_id)}
+              />
+            )}
+          </For>
+        </box>
+      </LayoutGroup>
+    </M3Motion>
   );
 }
 
@@ -356,6 +266,7 @@ function ActiveWindowPill(props: {
   return (
     <box
       ref={blurRef}
+      layout
       testId="bar-active-window"
       ariaLabel={props.window().title}
       data-vertical={props.vertical ? "true" : "false"}
@@ -414,6 +325,7 @@ function TrayButton(props: {
   const large = () => props.vertical && !props.docked;
   return (
     <Button
+      layout="position"
       testId={`tray-item-${props.item.id}`}
       ariaLabel={props.item.title || props.item.id}
       data-vertical={props.vertical ? "true" : "false"}
@@ -494,6 +406,7 @@ function NotificationBadgePill(props: {
   const pop = createEnterProgress("fastSpatial", { scheme });
   return (
     <box
+      layout
       testId="bar-notifications-badge"
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
@@ -547,6 +460,7 @@ function ClockPill(props: {
   return (
     <Button
       ref={blurRef}
+      layout
       testId="bar-clock"
       ariaLabel={props.clock().horizontal}
       data-bar-segment={props.docked ? "docked" : "floating"}
@@ -624,6 +538,7 @@ function SystemMonitorTrigger(props: {
   return (
     <Button
       ref={blurRef}
+      layout="position"
       testId="bar-sysmon"
       ariaLabel={`System monitor · CPU ${cpuLabel()} · RAM ${ramLabel()}`}
       data-bar-segment={props.docked ? "docked" : "floating"}
@@ -714,6 +629,7 @@ function ImeIndicator(props: BarModuleProps) {
   const docked = () => String(props.docked);
   return (
     <Button
+      layout="position"
       testId="bar-ime"
       ariaLabel="Input method"
       ariaHasPopup="menu"
@@ -745,6 +661,7 @@ function SystemIndicator(props: BarModuleProps & { id: "keep_awake" | "privacy" 
   const awake = () => props.id === "keep_awake";
   return (
     <Button
+      layout="position"
       testId={awake() ? "bar-keep-awake" : "bar-privacy"}
       ariaLabel={awake() ? "Keep awake active" : "Microphone in use"}
       data-vertical={String(props.vertical)}
@@ -838,6 +755,7 @@ function SystemPill(props: BarModuleProps) {
       ref={(node) => {
         systemNode = node;
       }}
+      layout="position"
       testId="bar-system"
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
@@ -996,6 +914,7 @@ function SystemPill(props: BarModuleProps) {
         )}
       </Show>
       <Button
+        layout="position"
         testId="bar-quick-settings"
         ariaLabel="Quick settings"
         data-vertical={props.vertical ? "true" : "false"}
@@ -1044,6 +963,7 @@ function PluginSlotIsland(props: {
   return (
     <box
       ref={blurRef}
+      layout
       testId={`bar-plugin-slot-${props.slot.id}`}
       data-active={active() ? "true" : null}
       data-vertical={props.vertical ? "true" : "false"}
@@ -1070,6 +990,15 @@ function BarContent(props: {
   useShellTheme(store.theme.data, store.backdropBlurEnabled);
   const vertical = createMemo(() => props.layout.isVertical);
   const docked = createMemo(() => props.layout.style === "docked");
+  // Wait for the first configured layout on this edge, without remounting live plugins.
+  const [root, setRoot] = createSignal<NativeNode>();
+  const [placedEdge, setPlacedEdge] = createSignal<ResolvedBarLayout["position"]>();
+  const placed = () => placedEdge() === props.layout.position;
+  observeGeometry(
+    () => (!placed() && store.settings.data() ? root() : undefined),
+    "borderSize",
+    () => setPlacedEdge(props.layout.position),
+  );
   const surfaceName = () => formatSurfaceName("bar", props.monitor.id);
   const workspaces = createMemo(() =>
     filterWorkspacesForMonitor(store.workspaces.data(), store.outputs.data(), props.monitor.name),
@@ -1244,6 +1173,7 @@ function BarContent(props: {
         return (
           <Button
             ref={launcherRef}
+            layout="position"
             testId={`bar-${panel}`}
             ariaLabel={
               launcher ? "Launcher" : capturePaused() ? "Clipboard (capture paused)" : "Clipboard"
@@ -1273,6 +1203,7 @@ function BarContent(props: {
         return (
           <box
             ref={workspacesRef}
+            layout
             testId="bar-workspaces"
             data-vertical={vertical() ? "true" : "false"}
             data-docked={docked() ? "true" : "false"}
@@ -1301,9 +1232,10 @@ function BarContent(props: {
               activate={activateWorkspace}
             />
             <Show when={workspaces().length > 0}>
-              <Divider vertical={vertical()} short />
+              <Divider vertical={vertical()} short layout="position" />
             </Show>
             <Button
+              layout="position"
               testId="bar-overview"
               ariaLabel="Overview"
               selected={activePanel() === "overview"}
@@ -1373,6 +1305,7 @@ function BarContent(props: {
               return (
                 <Button
                   ref={mediaRef}
+                  layout
                   testId="bar-media"
                   ariaLabel={mediaLabel()}
                   data-bar-segment={docked() ? "docked" : "floating"}
@@ -1452,6 +1385,7 @@ function BarContent(props: {
         return (
           <box
             ref={trayRef}
+            layout
             testId="bar-tray"
             data-vertical={vertical() ? "true" : "false"}
             data-docked={docked() ? "true" : "false"}
@@ -1528,6 +1462,7 @@ function BarContent(props: {
 
   return (
     <box
+      ref={setRoot}
       testId={`bar-root-${props.monitor.id}`}
       data-theme-rev={String(store.theme.revision())}
       data-position={props.layout.position}
@@ -1543,34 +1478,36 @@ function BarContent(props: {
       class={styles.barRoot}
       style={rootStyle()}
     >
-      <For each={BAR_ZONES} keyed={(zone) => zone}>
-        {(zone) => {
-          const groups = createMemo(() => groupsFor(zone()));
-          return (
-            <BarZoneTrack
-              zone={zone()}
-              vertical={vertical()}
-              groups={groups()}
-              centerFills={groups().some(({ items }) =>
-                items.some(({ item }) => item.kind === "flex_spacer"),
-              )}
-              isLive={isLive}
-              render={renderItem}
-              renderSystem={(items, hasIme) => (
-                <SystemCapsule
-                  vertical={vertical()}
-                  docked={docked()}
-                  hasIme={hasIme()}
-                  trackBlur={props.trackBlur}
-                >
-                  {items}
-                </SystemCapsule>
-              )}
-              renderLegacyDivider={() => <Divider vertical={vertical()} />}
-            />
-          );
-        }}
-      </For>
+      <MotionConfig reducedMotion={placed() ? undefined : true}>
+        <For each={BAR_ZONES} keyed={(zone) => zone}>
+          {(zone) => {
+            const groups = createMemo(() => groupsFor(zone()));
+            return (
+              <BarZoneTrack
+                zone={zone()}
+                vertical={vertical()}
+                groups={groups()}
+                centerFills={groups().some(({ items }) =>
+                  items.some(({ item }) => item.kind === "flex_spacer"),
+                )}
+                isLive={isLive}
+                render={renderItem}
+                renderSystem={(items, hasIme) => (
+                  <SystemCapsule
+                    vertical={vertical()}
+                    docked={docked()}
+                    hasIme={hasIme()}
+                    trackBlur={props.trackBlur}
+                  >
+                    {items}
+                  </SystemCapsule>
+                )}
+                renderLegacyDivider={() => <Divider vertical={vertical()} />}
+              />
+            );
+          }}
+        </For>
+      </MotionConfig>
     </box>
   );
 }
@@ -1586,6 +1523,7 @@ function SystemCapsule(props: {
   return (
     <box
       ref={ref}
+      layout
       testId="bar-system-capsule"
       data-vertical={String(props.vertical)}
       data-docked={String(props.docked)}

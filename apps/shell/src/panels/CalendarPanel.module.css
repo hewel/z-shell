@@ -88,6 +88,10 @@
   gap: 2px;
 }
 
+.monthSlot {
+  overflow: hidden;
+}
+
 .gridCell {
   display: flex;
   flex-basis: 0px;

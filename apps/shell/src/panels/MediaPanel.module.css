@@ -146,8 +146,13 @@
   flex-shrink: 0;
 }
 
+.drawerSlot {
+  overflow: hidden;
+}
+
 .drawer {
   width: 100%;
+  margin-top: 14px;
   border-radius: 14px;
   background-color: var(--color-surface-container);
   padding: 10px;

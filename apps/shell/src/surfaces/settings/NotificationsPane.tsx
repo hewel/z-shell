@@ -113,7 +113,7 @@ function PopupDisplayPicker(props: {
           Using the active display until it reconnects
         </text>
       </Show>
-      <M3Collapsible open={open()} estimatedHeight={42}>
+      <M3Collapsible open={open()} gap={6}>
         <row class={cx(styles.displayChoices)}>
           <For each={props.choices} keyed={(choice) => choice.id}>
             {(choice) => (
@@ -220,9 +220,9 @@ function NotificationPopupSettings(props: {
         </column>
       </row>
 
-      <box ariaHidden class={cx(historyStyles.divider)} />
+      <box ariaHidden layout="position" class={cx(historyStyles.divider)} />
 
-      <row class={cx(styles.placementRow)}>
+      <row layout="position" class={cx(styles.placementRow)}>
         <column class={cx(styles.positionSection)}>
           <row class={cx(styles.positionHeader)}>
             <text class={cx(historyStyles.fieldLabel)}>Popup position</text>
@@ -318,7 +318,7 @@ export function NotificationsPane(): NativeChild {
 
   return (
     <column testId="settings-notifications-pane" class={cx(historyStyles.pane)}>
-      <column class={cx(historyStyles.card)}>
+      <column layout="size" class={cx(historyStyles.card)}>
         <NotificationPopupSettings
           output={notificationSettings()?.output ?? ACTIVE_DISPLAY.id}
           position={notificationSettings()?.position ?? "clock"}
@@ -329,7 +329,11 @@ export function NotificationsPane(): NativeChild {
         />
       </column>
 
-      <column testId="settings-privacy-notifications-card" class={cx(historyStyles.card)}>
+      <column
+        testId="settings-privacy-notifications-card"
+        layout="position"
+        class={cx(historyStyles.card)}
+      >
         <HistoryHeader
           domain="notifications"
           title="Notification history"

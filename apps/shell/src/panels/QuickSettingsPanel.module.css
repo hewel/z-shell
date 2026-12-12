@@ -438,20 +438,7 @@
   gap: 8px;
 }
 
-.outgoingLayer {
-  position: absolute;
-  top: 0px;
-  left: 0px;
-  right: 0px;
-  pointer-events: none;
-}
-
-.panelRoot {
-  position: relative;
+.pageSlot {
   width: 100%;
   overflow: hidden;
-}
-
-.activeWrapper {
-  width: 100%;
 }

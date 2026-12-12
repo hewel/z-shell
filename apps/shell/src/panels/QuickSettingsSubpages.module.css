@@ -136,15 +136,15 @@
   background-color: var(--color-primary);
 }
 
-.batteryPageBody {
-  width: 100%;
-}
-
 .itemCard {
   border-radius: 14px;
   background-color: var(--color-surface-container-highest);
   padding: 10px;
   gap: 6px;
+}
+
+.passwordCard {
+  margin-top: 8px;
 }
 
 .passwordInput {

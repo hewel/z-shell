@@ -1,6 +1,7 @@
 import {
   PopupSurface,
   Show,
+  Transition,
   createMemo,
   createSignal,
   focus,
@@ -10,13 +11,14 @@ import {
   type PopupSurfacePlacement,
 } from "@hewel/zgui";
 import {
+  M3_DURATIONS,
   createRetainedPresence,
   panelMotionStyle,
   popoverContentMotionStyle,
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
-import { useShellStore, type PanelId } from "../store.ts";
+import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
   PANEL_MAX_HEIGHTS,
@@ -51,6 +53,10 @@ const panels = {
     Component: SystemMonitorPanel,
   },
 };
+
+type PopupPanelId = keyof typeof panels;
+// Keep the surface ceiling stable while a taller outgoing card is still being painted.
+const popupMaxHeight = Math.max(...Object.values(panels).map((panel) => panel.maxHeight));
 
 /** Outer drawable shadow bleed for Level 2 popovers (`--shadow-level-2`: `0 10px 24px`). */
 export const POPOVER_SHADOW_INSETS = { top: 20, right: 28, bottom: 38, left: 28 } as const;
@@ -135,8 +141,7 @@ function clockPanelLayout(
 }
 
 function PanelContent(props: {
-  id: PanelId;
-  maxHeight: number;
+  id: PopupPanelId;
   position: BarPosition;
   centered: boolean;
   inert: boolean;
@@ -145,7 +150,6 @@ function PanelContent(props: {
   layout: ClockPanelLayout | null;
   cardRef: (node: NativeNode) => void;
   notificationsRef: (node: NativeNode) => void;
-  children: NativeChild;
 }) {
   const { theme, backdropBlurEnabled, closePanels } = useShellStore();
   useShellTheme(theme.data, backdropBlurEnabled);
@@ -160,33 +164,38 @@ function PanelContent(props: {
     popoverContentMotionStyle(props.spatial(), props.opacity(), scheme() === "reduced"),
   );
 
-  function Card(card: {
-    id: PanelId | "notifications";
-    cardRef: (node: NativeNode) => void;
-    children: NativeChild;
-  }) {
+  function Card(card: { id: PopupPanelId | "notifications"; cardRef: (node: NativeNode) => void }) {
     const dimensions = createMemo(() => {
       const layout = props.layout;
-      if (!layout) return { maxHeight: `${props.maxHeight}px` };
+      if (!layout) return { maxHeight: `${panels[props.id].maxHeight}px` };
       const height =
         card.id === "notifications" ? layout.notificationsHeight : layout.calendarHeight;
       return { width: `${layout.cardWidth}px`, height: `${height}px` };
     });
     return (
       <box
+        layout={props.layout ? "both" : "size"}
         ref={card.cardRef}
         testId={`panel-root-${card.id}`}
         data-theme-rev={String(theme.revision())}
         class={styles.popoverFrame}
         style={{ ...dimensions(), ...motion() }}
       >
-        <box
+        <Transition
+          value={card.id}
+          mode="fade-through"
+          duration={M3_DURATIONS.short4}
+          layout="size"
           class={styles.popoverContent}
           data-paired={props.layout ? "true" : null}
           style={contentMotion()}
         >
-          {card.children}
-        </box>
+          {(id) => {
+            if (id === "notifications") return <NotificationsPanel />;
+            const Page = panels[id].Component;
+            return <Page />;
+          }}
+        </Transition>
       </box>
     );
   }
@@ -209,13 +218,9 @@ function PanelContent(props: {
         }
       }}
     >
-      <Card id={props.id} cardRef={props.cardRef}>
-        {props.children}
-      </Card>
+      <Card id={props.id} cardRef={props.cardRef} />
       <Show when={props.layout}>
-        <Card id="notifications" cardRef={props.notificationsRef}>
-          <NotificationsPanel />
-        </Card>
+        <Card id="notifications" cardRef={props.notificationsRef} />
       </Show>
     </box>
   );
@@ -240,12 +245,13 @@ export function ShellPanels(): NativeChild {
     const target = activePanelTarget();
     if (
       !target?.parentSurface ||
+      !target.popup ||
       target.id === "launcher" ||
       target.id === "overview" ||
       target.id === "clipboard"
     )
       return null;
-    return { target, panel: panels[target.id] };
+    return { target, id: target.id, surface: target.popup };
   });
   const presence = createRetainedPresence(popup, {
     scheme,
@@ -254,20 +260,13 @@ export function ShellPanels(): NativeChild {
     exitRole: "fastEffects",
     instantExit: () => lockActive() || (overlayKind() !== null && popup() === null),
   });
-  const mountedKey = createMemo(() => {
-    const entry = presence.value();
-    return entry ? `${entry.target.id}:${entry.target.parentSurface}` : null;
-  });
-
   return (
-    <Show when={mountedKey()} keyed>
-      {(_key) => {
+    <Show when={presence.value()?.surface} keyed>
+      {(surface) => {
         const entry = untrack(() => presence.value()!);
         const initialGrab = untrack(barPopupGrab);
-        const {
-          target,
-          panel: { width, maxHeight, Component },
-        } = entry;
+        const { target } = entry;
+        const panelId = () => presence.value()?.id ?? entry.id;
         const centered = target.id === "calendar";
         const position = (): BarPosition => settings.data()?.bar.position ?? "top";
         const barStyle = (): BarStyle => settings.data()?.bar.style ?? "docked";
@@ -296,13 +295,13 @@ export function ShellPanels(): NativeChild {
         });
         return (
           <PopupSurface
-            name={`panel-${target.id}`}
+            name={surface.name}
             parent={target.parentSurface}
             anchorRect={target.anchorRect}
-            width={layout()?.width ?? width}
+            width={layout()?.width ?? panels[panelId()].width}
             height="auto"
             minHeight={80}
-            maxHeight={maxHeight}
+            maxHeight={popupMaxHeight}
             geometryInsets={POPOVER_SHADOW_INSETS}
             inputRegion={cards()}
             placement={geometry().placement}
@@ -312,8 +311,7 @@ export function ShellPanels(): NativeChild {
             onDismiss={handleDismiss}
           >
             <PanelContent
-              id={target.id}
-              maxHeight={maxHeight}
+              id={panelId()}
               position={position()}
               centered={centered}
               inert={!presence.present()}
@@ -322,9 +320,7 @@ export function ShellPanels(): NativeChild {
               layout={layout()}
               cardRef={setCardNode}
               notificationsRef={setNotificationsNode}
-            >
-              <Component />
-            </PanelContent>
+            />
           </PopupSurface>
         );
       }}

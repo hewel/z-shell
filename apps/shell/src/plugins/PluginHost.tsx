@@ -163,6 +163,7 @@ function PluginPanelFrame(props: {
   return (
     <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
       <box
+        layout="size"
         ref={props.cardRef}
         testId="plugin-panel-root"
         data-theme-rev={String(props.theme.revision())}

@@ -36,7 +36,11 @@ function PluginWidgetRow(props: {
     if (action) editor.apply(action);
   }
   return (
-    <column testId={`bar-plugins-row-${props.widget.key}`} class={styles.widgetRow}>
+    <column
+      testId={`bar-plugins-row-${props.widget.key}`}
+      layout="position"
+      class={styles.widgetRow}
+    >
       <row class={styles.rowTop}>
         <box ariaHidden class={styles.widgetIcon}>
           <ShellIcon name="extension" size={16} />
@@ -185,12 +189,12 @@ export function PluginWidgetsView(props: {
         )}
       </Show>
 
-      <scroll class={styles.scrollArea}>
+      <scroll layout class={styles.scrollArea}>
         <Show
           when={store.settings.data() !== undefined}
           fallback={<text class={styles.hint}>Loading…</text>}
         >
-          <column class={styles.rulesCard}>
+          <column layout="size" class={styles.rulesCard}>
             <For
               each={rows()}
               keyed={(widget) => widget.key}

@@ -265,7 +265,14 @@ Motion tokens and the shared frame scheduler live in `packages/sdk/src/motion.ts
 - **Spatial compared to effects springs:** `*.spatial` springs animate position, scale, size, and rotation. `*.effects` springs animate opacity and color and are always critically damped (`dampingRatio = 1.0`) so opacity and color never overshoot.
 - **Motion schemes (`[theme].motion_scheme`):** `standard` (default, crisp `0.9` spatial damping), `expressive` (lower spatial damping `0.6` to `0.8`), and `reduced` (WCAG 2.2 SC 2.3.3: zero spatial displacement, opacity fades of at most `120ms`, flat static media wave). Host reduced-motion (`isHostReducedMotion()`) overrides the configured scheme to `reduced`. Even under `standard`, Lock Screen password shape entry and auth failure shake use `expressive.fastSpatial`.
 - **Zero idle CPU:** Every animation loop unregisters when settled (`activeMotionTickerCount() === 0`). The bar media waveform runs on a throttled `42ms` timer only while audible and stops when paused, muted, or in `reduced` mode.
-- **Non-blocking input:** Pointer and keyboard events remain active during enter and exit transitions.
+- **Non-blocking input:** Only the current view owns controls, keyboard focus and accessibility. Outgoing pixels cannot receive input. Hit regions, blur, clipping and shadow follow the visible card, not its final bounds.
+
+### Container transitions
+
+- **Keep the box; replace its contents.** Apply native `layout` to the visible surface, card or control whose position and size change. Use `layout="size"` on anchored shells and `layout="position"` for displaced siblings. Text wraps at destination width; never stretch text or icons to fill a morph. Interruptions resume at the current presentation.
+- **Distinguish navigation from reflow.** Keep a stable `Transition` keyed by page identity. Peer pages fade through; drill-down travels left `24px` and Back travels right. An inline `M3Collapsible` clips to measured content and fades. Expanding one item moves its neighbors without replaying their entrances.
+- **Preserve identity.** Keep persistent rows keyed by stable domain ID. For a visual that changes parents, match a single live `layoutId` inside a `LayoutGroup` on one native surface. Never pair unrelated cards or match across outputs. Native popups with the same parent and anchor can keep the existing frame and seat grab. A change of parent, output, anchor or placement family requires a separate popup.
+- **Respect direct control.** Drag, resize, scroll, filtering, media progress and telemetry follow input or data immediately. Animate the resulting discrete placement or selection, not the stream of samples. `M3Motion` supplies standard or expressive spring physics; reduced motion commits native geometry and content immediately, including when enabled mid-flight.
 
 ### Spring tokens (`m = 1.0`)
 
@@ -286,8 +293,8 @@ Motion tokens and the shared frame scheduler live in `packages/sdk/src/motion.ts
 ### Surface choreography
 
 - **Bar popovers:** Enter with scale from `0.94` to `1.0` and an `8px` directional slide (`defaultSpatial`), opacity (`fastEffects`), and a `20ms` to `30ms` inner content settle. Programmatic dismisses (`Esc`, trigger toggle, adjacent handoff) run an asymmetric exit (scale from `1.0` to `0.96`, `4px` reverse slide, `fastEffects`). Reserve `dismissInstant()` strictly for compositor-forced `<PopupSurface onDismiss>` callbacks and session lock suppression.
-- **Control Center sub-panels:** Shared Axis X (`+-24px`, `defaultSpatial`) retaining the outgoing view briefly while interpolating container height.
-- **Settings window:** Fade Through on the right content pane (`short2` out, `defaultEffects` and `6px` `fastSpatial` in) with a vertical sliding `fastSpatial` sidebar pill.
+- **Control Center sub-panels:** Shared Axis X on drill-down and Back, fade-through between sibling pages. Media’s Sound action keeps the Media anchor and opens Sound directly.
+- **Settings and System Monitor:** Fade through the content pane on tab changes, keeping the navigation rail and its sliding `fastSpatial` indicator mounted.
 - **Centered modals and dialogs:** Scrim uses `defaultEffects`. Cards enter with scale from `0.95` to `1.0` and vertical translation from `10px` to `0`. Auth failures in `PolkitDialog` and `SessionLockOverlay` run a horizontal `expressive.fastSpatial` shake.
 - **OSD and notifications:** Repeating volume or brightness keys reset the `1500ms` timer and retarget the bar without replaying entrance. Live notification toasts cap at 3 distinct app groups (`app_key`), enter from the right edge (`24px`), and expand grouped cards in place with `M3Collapsible`.
 

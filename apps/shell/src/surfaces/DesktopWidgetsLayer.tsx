@@ -1,13 +1,14 @@
 import {
   For,
   Match,
+  MotionConfig,
   Show,
   Switch,
   createMemo,
   createSignal,
   getBackgroundBlurSupported,
+  getWindowRect,
   onCleanup,
-  setTransformOverride,
   untrack,
   type Accessor,
   type Monitor,
@@ -114,6 +115,8 @@ function WidgetTile(props: {
   readonly track: (node: NativeNode) => () => void;
   readonly children: NativeChild;
 }) {
+  const [dragRect, setDragRect] = createSignal<BarAnchorBox>();
+  const rect = () => dragRect() ?? props.rect;
   let tileNode: NativeNode | undefined;
   let untrackRegion: (() => void) | undefined;
   let pointer: {
@@ -124,19 +127,13 @@ function WidgetTile(props: {
     dragging: boolean;
   } | null = null;
 
-  const resetTransform = () => {
-    if (tileNode) setTransformOverride(tileNode, null);
-  };
-
-  const cancelLocal = () => {
-    const wasDragging = pointer?.dragging ?? false;
+  const cancelDrag = () => {
     pointer = null;
-    resetTransform();
-    if (wasDragging) props.onDragEnd?.(false);
+    setDragRect(undefined);
   };
 
   onCleanup(() => {
-    cancelLocal();
+    if (pointer?.dragging) props.onDragEnd?.(false);
     untrackRegion?.();
   });
 
@@ -146,7 +143,7 @@ function WidgetTile(props: {
       pointerId: event.pointerId,
       startX: event.position.x,
       startY: event.position.y,
-      originRect: props.rect,
+      originRect: (tileNode && getWindowRect(tileNode)) || props.rect,
       dragging: false,
     };
     event.capturePointer();
@@ -160,53 +157,54 @@ function WidgetTile(props: {
       if (Math.hypot(dx, dy) < WIDGET_DRAG_THRESHOLD_PX) return;
       pointer.dragging = true;
     }
-    if (tileNode) setTransformOverride(tileNode, { x: dx, y: dy, scale: 1.02 });
-    const center = {
-      x: pointer.originRect.x + dx + pointer.originRect.width / 2,
-      y: pointer.originRect.y + dy + pointer.originRect.height / 2,
-    };
-    props.onDragMove?.(props.placement, center, () => {
-      pointer = null;
-      resetTransform();
-    });
+    const { x, y, width, height } = pointer.originRect;
+    setDragRect({ x: x + dx, y: y + dy, width, height });
+    props.onDragMove?.(
+      props.placement,
+      { x: x + dx + width / 2, y: y + dy + height / 2 },
+      cancelDrag,
+    );
   };
 
   const finishPointer = (event: NativePointerEvent, commit: boolean) => {
     if (!pointer || pointer.pointerId !== event.pointerId) return;
     const wasDragging = pointer.dragging;
-    pointer = null;
     event.releasePointer();
-    resetTransform();
+    cancelDrag();
     if (wasDragging) props.onDragEnd?.(commit);
   };
 
   return (
-    <box
-      ref={(node) => {
-        tileNode = node;
-        untrackRegion = props.track(node);
-      }}
-      role="group"
-      ariaLabel={WIDGETS[props.placement.id].label}
-      testId={`widget-${props.placement.id}`}
-      class={styles.tile}
-      data-material={props.material}
-      data-active={props.active ? "true" : null}
-      data-editing={props.editing ? "true" : null}
-      data-dragging={props.dragging ? "true" : null}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={(event) => finishPointer(event, true)}
-      onPointerCancel={(event) => finishPointer(event, false)}
-      style={{
-        left: `${props.rect.x}px`,
-        top: `${props.rect.y}px`,
-        width: `${props.rect.width}px`,
-        height: `${props.rect.height}px`,
-      }}
-    >
-      {props.children}
-    </box>
+    // Keep recording the placed frame during drag, but do not spring until release.
+    <MotionConfig reducedMotion={dragRect() ? true : undefined}>
+      <box
+        ref={(node) => {
+          tileNode = node;
+          untrackRegion = props.track(node);
+        }}
+        layout="position"
+        role="group"
+        ariaLabel={WIDGETS[props.placement.id].label}
+        testId={`widget-${props.placement.id}`}
+        class={styles.tile}
+        data-material={props.material}
+        data-active={props.active ? "true" : null}
+        data-editing={props.editing ? "true" : null}
+        data-dragging={props.dragging ? "true" : null}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(event) => finishPointer(event, true)}
+        onPointerCancel={(event) => finishPointer(event, false)}
+        style={{
+          left: `${rect().x}px`,
+          top: `${rect().y}px`,
+          width: `${rect().width}px`,
+          height: `${rect().height}px`,
+        }}
+      >
+        {props.children}
+      </box>
+    </MotionConfig>
   );
 }
 

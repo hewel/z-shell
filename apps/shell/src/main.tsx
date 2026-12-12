@@ -1,4 +1,5 @@
 import { renderShell } from "@hewel/zgui";
+import { M3Motion } from "@z-shell/sdk/primitives";
 import { ShellPanels } from "./panels/ShellPanels.tsx";
 import { PluginHost } from "./plugins/PluginHost.tsx";
 import { createShellStore, ShellProvider } from "./store.ts";
@@ -26,25 +27,27 @@ function ShellApp() {
   useShellTheme(store.theme.data, store.backdropBlurEnabled);
   return (
     <ShellProvider value={store}>
-      <PluginHost />
-      <WallpaperLayer />
-      <DesktopWidgetsLayer />
-      <BarPopoverBackdrop />
-      <StatusBar />
-      <DockSurface />
-      <BarPopups />
-      <ShellPanels />
-      <NotificationToasts />
-      <OsdOverlay />
-      <KimpanelPopup />
-      <LauncherOverlay />
-      <ClipboardOverlay />
-      <OverviewOverlay />
-      <PowerDialog />
-      <PolkitDialog />
-      <SettingsWindow />
-      <SystemMonitorWindow />
-      <SessionLockOverlay />
+      <M3Motion role="defaultSpatial">
+        <PluginHost />
+        <WallpaperLayer />
+        <DesktopWidgetsLayer />
+        <BarPopoverBackdrop />
+        <StatusBar />
+        <DockSurface />
+        <BarPopups />
+        <ShellPanels />
+        <NotificationToasts />
+        <OsdOverlay />
+        <KimpanelPopup />
+        <LauncherOverlay />
+        <ClipboardOverlay />
+        <OverviewOverlay />
+        <PowerDialog />
+        <PolkitDialog />
+        <SettingsWindow />
+        <SystemMonitorWindow />
+        <SessionLockOverlay />
+      </M3Motion>
     </ShellProvider>
   );
 }

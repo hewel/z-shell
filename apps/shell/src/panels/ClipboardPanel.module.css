@@ -161,6 +161,14 @@
   color: var(--color-on-surface-variant);
 }
 
+.content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0px;
+  min-height: 0px;
+  width: 100%;
+}
+
 .splitBody {
   flex-grow: 1;
   flex-basis: 0px;
@@ -193,18 +201,19 @@
 }
 
 .listCol {
-  position: relative;
   width: 100%;
   padding: 6px 8px 8px;
   gap: 8px;
 }
 
+.rowFrame {
+  position: relative;
+  width: 100%;
+}
+
 .highlight {
   position: absolute;
-  top: 0px;
-  left: 8px;
-  right: 8px;
-  height: 38px;
+  inset: 0px;
   border-radius: 10px;
   background-color: var(--color-primary-container);
   border: 1px solid color-mix(in srgb, var(--color-primary) 32%, transparent);
@@ -212,13 +221,13 @@
 }
 
 .section {
-  position: relative;
-  z-index: 1;
   width: 100%;
   gap: 2px;
 }
 
 .sectionHeader {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 24px;
   padding: 0 10px;

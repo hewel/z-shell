@@ -160,7 +160,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
 
   return (
     <column testId="settings-appearance-pane" class={cx(styles.pane)}>
-      <column class={cx(styles.card)}>
+      <column layout="size" class={cx(styles.card)}>
         <row class={cx(styles.cardHeaderRow)}>
           <row class={cx(styles.wallpaperTitleRow)}>
             <text class={cx(styles.sectionTitle)}>Wallpaper</text>
@@ -274,7 +274,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
         </Show>
       </column>
 
-      <row class={cx(styles.splitRow)}>
+      <row layout="position" class={cx(styles.splitRow)}>
         <column class={cx(styles.growCard)}>
           <row class={cx(styles.cardHeaderRow)}>
             <text class={cx(styles.sectionTitle)}>Color seed</text>
@@ -362,7 +362,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
         </column>
       </row>
 
-      <row class={cx(styles.compactCard)}>
+      <row layout="position" class={cx(styles.compactCard)}>
         <column class={cx(styles.cardMeta)}>
           <text class={cx(styles.sectionTitle)}>Motion physics scheme</text>
           <text class={cx(styles.cardSubtitle)}>M3 spring physics · Reduced honors WCAG</text>
@@ -377,7 +377,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
         </box>
       </row>
 
-      <row class={cx(styles.bridgesCard)}>
+      <row layout="position" class={cx(styles.bridgesCard)}>
         <column class={cx(styles.cardMeta)}>
           <text class={cx(styles.sectionTitle)}>App color bridges</text>
           <text class={cx(styles.cardSubtitle)}>Changes persist to settings.toml</text>
@@ -416,7 +416,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
         </row>
       </row>
 
-      <row class={cx(styles.compactCard)}>
+      <row layout="position" class={cx(styles.compactCard)}>
         <column class={cx(styles.cardMeta)}>
           <row class={cx(styles.blurTitleRow)}>
             <text class={cx(styles.sectionTitle)}>Backdrop blur</text>

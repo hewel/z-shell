@@ -2,6 +2,7 @@ import {
   Button,
   For,
   Image,
+  LayoutGroup,
   Show,
   createMemo,
   focus,
@@ -57,6 +58,7 @@ function MiniWindowTile(props: {
 
   return (
     <Button
+      layout="position"
       testId={`overview-window-${props.window.window_id}`}
       ariaLabel={`Focus ${props.window.title?.trim() || label()}`}
       onClick={(event) => {
@@ -119,6 +121,8 @@ function WorkspacePreviewCard(props: {
 
   return (
     <Button
+      layout
+      layoutId={`workspace:${ws().workspace_id}`}
       testId={`overview-ws-${ws().workspace_id}`}
       selected={active()}
       ariaLabel={`Switch to ${workspaceName() || defaultTitle()}`}
@@ -296,6 +300,7 @@ function OverviewContent(props: {
       style={{ backgroundColor: scrimBackdrop(48, props.opacity(), dark()) }}
     >
       <column
+        layout
         testId="overview-card"
         role="dialog"
         ariaLabel="Workspace overview"
@@ -345,32 +350,34 @@ function OverviewContent(props: {
           }
         >
           <scroll class={styles.gridScroll}>
-            <column class={styles.gridRows}>
-              <For each={workspaceRows()} keyed={(row) => row.key}>
-                {(row) => (
-                  <row class={styles.gridRow}>
-                    <For each={row().items} keyed={(entry) => entry.workspace.workspace_id}>
-                      {(entry) => (
-                        <WorkspacePreviewCard
-                          workspace={entry().workspace}
-                          index={entry().index}
-                          windows={monitorWindows()}
-                          catalog={apps.data()?.apps}
-                          wallpaperSrc={wallpaperSrc()}
-                          onActivateWorkspace={() =>
-                            activateWorkspace(entry().workspace.workspace_id)
-                          }
-                          onActivateWindow={activateWindow}
-                        />
-                      )}
-                    </For>
-                    <Show when={row().items.length === 1}>
-                      <box ariaHidden class={styles.rowSpacer} />
-                    </Show>
-                  </row>
-                )}
-              </For>
-            </column>
+            <LayoutGroup>
+              <column class={styles.gridRows}>
+                <For each={workspaceRows()} keyed={(row) => row.key}>
+                  {(row) => (
+                    <row layout="position" class={styles.gridRow}>
+                      <For each={row().items} keyed={(entry) => entry.workspace.workspace_id}>
+                        {(entry) => (
+                          <WorkspacePreviewCard
+                            workspace={entry().workspace}
+                            index={entry().index}
+                            windows={monitorWindows()}
+                            catalog={apps.data()?.apps}
+                            wallpaperSrc={wallpaperSrc()}
+                            onActivateWorkspace={() =>
+                              activateWorkspace(entry().workspace.workspace_id)
+                            }
+                            onActivateWindow={activateWindow}
+                          />
+                        )}
+                      </For>
+                      <Show when={row().items.length === 1}>
+                        <box ariaHidden class={styles.rowSpacer} />
+                      </Show>
+                    </row>
+                  )}
+                </For>
+              </column>
+            </LayoutGroup>
           </scroll>
         </Show>
       </column>

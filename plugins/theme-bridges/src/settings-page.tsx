@@ -50,7 +50,7 @@ function BridgeTargetCard(props: {
   const iconSpec = () => TABLER_ICON_PATHS[props.icon];
 
   return (
-    <column testId={props.cardTestId} class={styles.targetCard}>
+    <column layout testId={props.cardTestId} class={styles.targetCard}>
       <row class={styles.targetHeader}>
         <box ariaHidden class={styles.targetIconWell} data-tone={props.tone}>
           <vector

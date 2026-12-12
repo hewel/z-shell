@@ -68,7 +68,7 @@ export function DesktopWidgetsPane(): NativeChild {
 
   return (
     <column testId="settings-widgets-pane" class={styles.pane}>
-      <column class={styles.card}>
+      <column layout="size" class={styles.card}>
         <SettingsSwitch
           testId="settings-widgets-enabled"
           label="Show desktop widgets"
@@ -108,7 +108,7 @@ export function DesktopWidgetsPane(): NativeChild {
         </row>
       </column>
 
-      <column class={styles.card}>
+      <column layout class={styles.card}>
         <row class={styles.sectionHeader}>
           <text class={styles.sectionTitle}>Surface material</text>
           <Show when={widgetSettings().material === "frosted" && !blurAvailable()}>
@@ -123,7 +123,7 @@ export function DesktopWidgetsPane(): NativeChild {
         />
       </column>
 
-      <column class={styles.card}>
+      <column layout="position" class={styles.card}>
         <row class={styles.sectionHeader}>
           <text class={styles.sectionTitle}>Widgets {connector() ? `on ${connector()}` : ""}</text>
           <text data-tabular="true" class={styles.countBadge}>

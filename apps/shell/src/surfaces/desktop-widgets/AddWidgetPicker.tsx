@@ -28,20 +28,22 @@ export function AddWidgetPicker(props: {
       >
         <For each={available()}>
           {(id) => (
-            <M3Button
-              size="sm"
-              variant="neutral-tonal"
-              class={styles.pickerItem}
-              testId={`widget-picker-${id}`}
-              disabled={props.saving}
-              onClick={() => props.onAdd(id)}
-            >
-              <ShellIcon name={WIDGETS[id].icon} size={16} />
-              <text>{WIDGETS[id].label}</text>
-              <text data-tabular="true" class={styles.note}>
-                {widgetColumnSpan(id)}×1
-              </text>
-            </M3Button>
+            <column layout="position">
+              <M3Button
+                size="sm"
+                variant="neutral-tonal"
+                class={styles.pickerItem}
+                testId={`widget-picker-${id}`}
+                disabled={props.saving}
+                onClick={() => props.onAdd(id)}
+              >
+                <ShellIcon name={WIDGETS[id].icon} size={16} />
+                <text>{WIDGETS[id].label}</text>
+                <text data-tabular="true" class={styles.note}>
+                  {widgetColumnSpan(id)}×1
+                </text>
+              </M3Button>
+            </column>
           )}
         </For>
       </Show>

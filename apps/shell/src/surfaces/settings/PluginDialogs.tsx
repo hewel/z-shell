@@ -19,13 +19,7 @@ import {
   M3Switch,
 } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
-import {
-  createEnterProgress,
-  dialogMotionStyle,
-  popoverContentMotionStyle,
-  scrimBackdrop,
-  useMotionScheme,
-} from "../../motion.ts";
+import { scrimBackdrop } from "../../motion.ts";
 import { useShellStore } from "../../store.ts";
 import { describePluginBusPermissions, describePluginHostCapabilities } from "../../topics.ts";
 import type {
@@ -55,9 +49,6 @@ function PluginDialogModal(props: {
 }): NativeChild {
   const { theme } = useShellStore();
   const dark = () => theme.data()?.dark ?? true;
-  const scheme = useMotionScheme();
-  const enterSpatial = createEnterProgress("defaultSpatial", { scheme });
-  const enterOpacity = createEnterProgress("defaultEffects", { scheme });
   const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
 
   const requestClose = () => {
@@ -82,7 +73,7 @@ function PluginDialogModal(props: {
     <box
       testId={`${props.testId}-backdrop`}
       class={styles.backdrop}
-      style={{ backgroundColor: scrimBackdrop(52, enterOpacity(), dark()) }}
+      style={{ backgroundColor: scrimBackdrop(52, 1, dark()) }}
       onClick={requestClose}
     >
       <M3DialogShell
@@ -90,22 +81,9 @@ function PluginDialogModal(props: {
         ariaLabel={props.ariaLabel}
         error={Boolean(props.error)}
         ref={setCardNode}
-        style={{
-          width: `${props.width}px`,
-          ...dialogMotionStyle(enterSpatial(), {
-            opacity: enterOpacity(),
-            reduced: scheme() === "reduced",
-            fromScale: 0.95,
-            fromY: 10,
-          }),
-        }}
+        style={{ width: `${props.width}px` }}
       >
-        <column
-          class={styles.dialogInner}
-          style={popoverContentMotionStyle(enterSpatial(), enterOpacity(), scheme() === "reduced")}
-        >
-          {props.children}
-        </column>
+        <column class={styles.dialogInner}>{props.children}</column>
       </M3DialogShell>
     </box>
   );
@@ -360,7 +338,7 @@ export function ApprovalReviewDialog(props: {
         )}
       </Show>
 
-      <row class={styles.dialogActions}>
+      <row layout="position" class={styles.dialogActions}>
         <M3Button
           testId="plugin-approval-cancel"
           variant="neutral-tonal"
@@ -554,7 +532,7 @@ export function InstallCustomDialog(props: {
         )}
       </Show>
 
-      <row class={styles.dialogActions}>
+      <row layout="position" class={styles.dialogActions}>
         <M3Button
           testId="plugin-install-custom-cancel"
           variant="neutral-tonal"
@@ -706,7 +684,7 @@ export function SourcesDialog(props: {
         </M3Button>
       </row>
 
-      <M3Collapsible open={adding()} estimatedHeight={176}>
+      <M3Collapsible open={adding()} gap={12}>
         <column class={styles.addSourceForm}>
           <M3SegmentedControl
             ariaLabel="Source kind"
@@ -767,7 +745,7 @@ export function SourcesDialog(props: {
         </column>
       </M3Collapsible>
 
-      <scroll class={styles.sourcesScroll}>
+      <scroll layout="position" class={styles.sourcesScroll}>
         <column class={styles.sourcesList}>
           <For
             each={items()}
@@ -779,7 +757,11 @@ export function SourcesDialog(props: {
             }
           >
             {(entry) => (
-              <row testId={`plugin-source-row-${entry().source.id}`} class={styles.sourceRow}>
+              <row
+                testId={`plugin-source-row-${entry().source.id}`}
+                layout="position"
+                class={styles.sourceRow}
+              >
                 <column class={styles.sourceInfo}>
                   <row class={styles.sourceTitleRow}>
                     <text class={styles.sourceName}>{entry().source.name}</text>
@@ -823,7 +805,7 @@ export function SourcesDialog(props: {
         )}
       </Show>
 
-      <row class={styles.sourcesFooter}>
+      <row layout="position" class={styles.sourcesFooter}>
         <text data-tabular="true" class={styles.sourcesSummary}>
           {`${enabledCount()} enabled · ${disabledCount()} disabled`}
         </text>

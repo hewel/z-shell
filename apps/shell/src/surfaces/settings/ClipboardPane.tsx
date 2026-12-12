@@ -212,7 +212,11 @@ export function ClipboardPane(): NativeChild {
         </row>
       </column>
 
-      <column testId="settings-privacy-clipboard-capture-card" class={cx(historyStyles.card)}>
+      <column
+        testId="settings-privacy-clipboard-capture-card"
+        layout="size"
+        class={cx(historyStyles.card)}
+      >
         <text role="heading" class={cx(historyStyles.sectionTitle)}>
           Privacy &amp; Capture
         </text>
@@ -314,7 +318,7 @@ export function ClipboardPane(): NativeChild {
             <row class={cx(styles.excludedAppChips)}>
               <For each={excludedApps()} keyed={(app) => app}>
                 {(app) => (
-                  <row class={cx(styles.excludedAppChip)}>
+                  <row layout="position" class={cx(styles.excludedAppChip)}>
                     <text class={cx(styles.excludedAppId)}>{app()}</text>
                     <M3IconButton
                       testId={`settings-privacy-clipboard-excluded-remove-${app()}`}
@@ -335,7 +339,7 @@ export function ClipboardPane(): NativeChild {
               </For>
             </row>
           </Show>
-          <row class={cx(styles.excludedAppInputRow)}>
+          <row layout="position" class={cx(styles.excludedAppInputRow)}>
             <box>
               <TextField
                 testId="settings-privacy-clipboard-excluded-input"

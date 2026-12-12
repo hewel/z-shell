@@ -752,8 +752,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.collapsibleHidden {
-  display: none;
+.collapsible {
+  width: 100%;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .linearProgress {

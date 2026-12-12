@@ -54,9 +54,11 @@ import {
   pixel,
   previewAvailable,
   previewSessionLock,
+  previewStep,
   previewSurfaces,
   previewTest,
   readCapture,
+  readCaptureFrame,
   repoRoot,
   runPreview as runPreviewBundle,
   sessionLockTrace,
@@ -311,6 +313,7 @@ describe("apps/shell preview", () => {
         t.click("bar-dp-1", "bar-quick-settings");
         t.capture("panel-quick-settings", "qs", 10);
         t.click("panel-quick-settings", "qs-open-wifi");
+        t.advance("enter-wifi", 180);
         t.click("panel-quick-settings", "wifi-ap-Shoji-Lab");
         t.advance("expand-wifi-pw", 250);
         t.click("panel-quick-settings", "wifi-password-input");
@@ -325,9 +328,12 @@ describe("apps/shell preview", () => {
         t.click("panel-quick-settings", "wifi-password-connect");
         t.advance("wifi-reply", 10);
         t.click("panel-quick-settings", "qs-back");
+        t.advance("leave-wifi", 180);
         t.click("panel-quick-settings", "qs-open-sound");
         t.assert("panel-quick-settings", "qs-page-sound", { property: "exists", equals: true });
+        t.advance("enter-sound", 180);
         t.click("panel-quick-settings", "qs-back");
+        t.advance("leave-sound", 180);
         commands.push(
           {
             name: "wallpaper.list",
@@ -2122,6 +2128,199 @@ describe("apps/shell preview", () => {
         expect(treeNode(readCapture(outHot, "osd-overlay", "osd").tree, "osd-value").text).toBe(
           "80%",
         );
+      } finally {
+        cleanup();
+      }
+    },
+  );
+
+  previewTest(
+    "Quick Settings reflows the visible popup, interrupts navigation and settles immediately on reduced motion",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-motion-quick-settings-");
+      try {
+        const t = createVirtualTimeline();
+        const surface = "panel-quick-settings";
+        t.boot([makeMonitor()]);
+        t.step({ id: "enable-blur", op: "setBackgroundBlurSupported", supported: true });
+        t.click("bar-dp-1", "bar-quick-settings");
+        t.capture(surface, "collapsed", 500);
+        t.click(surface, "qs-power-toggle");
+        t.capture(surface, "opening");
+        t.capture(surface, "expanding", 48);
+        t.capture(surface, "expanded", 500);
+        t.click(surface, "qs-power-toggle");
+        t.capture(surface, "collapsing", 48);
+        t.capture(surface, "closed", 500);
+
+        // Interrupt a drill-down twice, before either the spatial or content effect finishes.
+        t.click("bar-dp-1", "bar-network");
+        t.capture(surface, "network", 55);
+        t.click("bar-dp-1", "bar-quick-settings");
+        t.capture(surface, "reverse");
+        t.click("bar-dp-1", "bar-audio");
+        t.capture(surface, "sound", 40);
+        const reduceAt = t.after(5);
+        t.capture(surface, "reduced", 15);
+        t.capture(surface, "settled", 600);
+        t.click(surface, "qs-back");
+        t.capture(surface, "instant");
+        t.capture(surface, "rest", 400);
+
+        const theme = { backdrop_blur: true, motion_scheme: "expressive" };
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-motion-qs",
+          {
+            initialTopics: {
+              settings: makeSettings({ theme }),
+              "system.network": makeNetworkTopic(),
+              "system.audio": makeAudioTopic(0.6),
+            },
+            topicUpdates: [
+              {
+                topic: "settings",
+                revision: 2,
+                atMs: reduceAt,
+                data: makeSettings({ theme: { ...theme, motion_scheme: "reduced" } }),
+              },
+            ],
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(fixture, scenario, out), 13, 0);
+        const cap = (name: string) => readCapture(out, surface, name);
+        const height = (name: string) =>
+          readCaptureFrame(out, surface, name).windowGeometry!.height;
+        const short = height("collapsed");
+        const tall = height("expanded");
+        expect(height("opening")).toBe(short);
+        expect(height("closed")).toBe(short);
+        for (const name of ["expanding", "collapsing"]) {
+          const { frame, tree } = cap(name);
+          const bounds = frame.windowGeometry!;
+          expect(bounds.height).toBeGreaterThan(short);
+          expect(bounds.height).toBeLessThan(tall);
+          expect(hasNode(tree, "qs-power-menu")).toBe(name === "expanding");
+          expect(Array.isArray(frame.blurRegion)).toBe(true);
+          if (Array.isArray(frame.blurRegion)) {
+            const bottom = Math.max(...frame.blurRegion.map((rect) => rect.y + rect.height));
+            expect(Math.abs(bottom - bounds.y - bounds.height)).toBeLessThanOrEqual(1);
+          }
+        }
+        expect(height("reverse")).toBe(height("network"));
+        expect(hasNode(cap("network").tree, "qs-main")).toBe(false);
+        expect(hasNode(cap("reverse").tree, "qs-main")).toBe(true);
+        const sound = cap("sound").tree;
+        expectNodes(sound, ["qs-page-sound"]);
+        expect(hasNode(sound, "qs-page-wifi") || hasNode(sound, "qs-main")).toBe(false);
+        expect(height("reduced")).toBe(height("settled"));
+        expect(height("instant")).toBe(height("rest"));
+        expect(height("instant")).toBe(short);
+        expectNodes(cap("instant").tree, ["qs-main"]);
+      } finally {
+        cleanup();
+      }
+    },
+  );
+
+  previewTest(
+    "Media opens Sound on its live popup and drops the old controls before compositor dismissal",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-motion-media-");
+      try {
+        const t = createVirtualTimeline();
+        const monitors = [makeMonitor()];
+        const surface = "panel-media";
+        t.boot(monitors);
+        t.control(["panel", "media"], '{"activePanel":"media"}');
+        t.advance("open-media", 400);
+        t.click(surface, "media-sink-toggle");
+        t.capture(surface, "drawer", 450);
+        t.click(surface, "media-sound-settings");
+        t.capture(surface, "handoff");
+        t.capture(surface, "sound", 450);
+        t.click(surface, "qs-back");
+        t.capture(surface, "main", 400);
+        t.control(["panel", "battery"], '{"activePanel":"battery"}');
+        t.capture(surface, "battery", 50);
+        t.step({ id: "dismiss", op: "popupDone", surface });
+        t.monitors(monitors, "after-dismiss");
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-motion-media",
+          {
+            initialTopics: { "system.audio": makeAudioTopic(0.5) },
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(fixture, scenario, out), 5, 0);
+        const before = readCapture(out, surface, "drawer");
+        const start = readCapture(out, surface, "handoff");
+        expect(start.frame.windowGeometry).toEqual(before.frame.windowGeometry);
+        expect(hasNode(start.tree, "media-sink-drawer")).toBe(false);
+        expectNodes(readCapture(out, surface, "sound").tree, ["qs-page-sound", "qs-back"]);
+        expectNodes(readCapture(out, surface, "main").tree, ["qs-main"]);
+        expect(hasNode(readCapture(out, surface, "battery").tree, "qs-main")).toBe(false);
+        expect(previewSurfaces(out, "after-dismiss")).not.toContain(surface);
+      } finally {
+        cleanup();
+      }
+    },
+  );
+
+  previewTest(
+    "Dock input and blur grow from the center rather than jumping to the new app count",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-motion-dock-");
+      try {
+        const t = createVirtualTimeline();
+        const surface = "dock-dp-1";
+        t.boot([makeMonitor("dp-1", "DP-1", 1000, 800)]);
+        t.step({ id: "enable-blur", op: "setBackgroundBlurSupported", supported: true });
+        t.capture(surface, "small", 300);
+        const expandAt = t.after(10);
+        t.capture(surface, "growing", 48);
+        for (const [id, x] of [
+          ["outside", 640],
+          ["inside", 550],
+        ] as const) {
+          t.step({ id, op: "pointer.click", surface, position: { x, y: 80 }, button: "primary" });
+        }
+        const launchAt = t.after(5);
+        t.capture(surface, "large", 650);
+        const apps = (count: number) => ({
+          available: true,
+          count,
+          pinned_apps: Array.from({ length: count }, (_, i) => `app${i}.desktop`),
+        });
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-motion-dock",
+          {
+            initialTopics: {
+              settings: makeSettings({ theme: { backdrop_blur: true } }),
+              "desktop.apps": apps(1),
+            },
+            topicUpdates: [{ topic: "desktop.apps", revision: 2, atMs: expandAt, data: apps(6) }],
+            commands: [{ name: "apps.launch", payload: { id: "app1.desktop" }, atMs: launchAt }],
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(fixture, scenario, out), 3, 0);
+        const width = (id: string) => {
+          const { blurRegion } = readCaptureFrame(out, surface, id);
+          if (!Array.isArray(blurRegion)) throw new Error(`Missing dock blur in ${id}`);
+          const left = Math.min(...blurRegion.map((rect) => rect.x));
+          const right = Math.max(...blurRegion.map((rect) => rect.x + rect.width));
+          expect(Math.abs((left + right) / 2 - 500), id).toBeLessThanOrEqual(1);
+          return right - left;
+        };
+        const moving = width("growing");
+        expect(moving).toBeGreaterThan(width("small"));
+        expect(moving).toBeLessThan(width("large"));
+        expect(previewStep(out, "outside").result?.inputRegionAccepted).toBe(false);
+        expect(previewStep(out, "inside").result?.inputRegionAccepted).toBe(true);
       } finally {
         cleanup();
       }

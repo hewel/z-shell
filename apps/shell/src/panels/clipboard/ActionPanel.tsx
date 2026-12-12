@@ -141,6 +141,7 @@ export function ClipboardActionPanel(props: {
       />
       <column
         testId="clipboard-actions-panel"
+        layout
         role="menu"
         ariaLabel={`Actions for ${props.headerTitle()}`}
         inert={!props.open()}
@@ -183,6 +184,7 @@ export function ClipboardActionPanel(props: {
                       <box ariaHidden class={styles.menuDivider} />
                     </Show>
                     <box
+                      layout="position"
                       class={styles.menuRowWrap}
                       ref={(node) => {
                         rowNodes.set(action().id, node);

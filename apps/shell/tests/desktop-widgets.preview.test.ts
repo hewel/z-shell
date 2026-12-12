@@ -81,11 +81,12 @@ beforeAll(async () => {
       include: ["src/main.tsx", "src/*.d.ts"],
     }),
   );
-  // Production mounting belongs to Wave 3. Exercise the actual store, SDK and native surface here.
+  // Use the shell's motion policy even in this isolated layer preview.
   writeFileSync(
     join(staged, "src/main.tsx"),
     `
 import { Button, LayerSurface, renderShell } from "@hewel/zgui";
+import { M3Motion } from "@z-shell/sdk/primitives";
 import { createShellStore, ShellProvider } from "./store.ts";
 import { DesktopWidgetsLayer } from "./surfaces/DesktopWidgetsLayer.tsx";
 import { useShellTheme } from "./theme.ts";
@@ -93,7 +94,7 @@ function Preview() {
   const store = createShellStore();
   useShellTheme(store.theme.data, store.backdropBlurEnabled);
   return <ShellProvider value={store}>
-    <DesktopWidgetsLayer />
+    <M3Motion role="defaultSpatial"><DesktopWidgetsLayer /></M3Motion>
     <LayerSurface name="widget-preview-controls" output="dp-1" layer="overlay" width={120} height={40} anchor={["bottom", "right"]} exclusiveZone={-1}>
       <Button testId="open-editor" onClick={() => store.openLayoutEditor({ kind: "widgets", monitorId: "dp-1" })}><text>Edit widgets</text></Button>
     </LayerSurface>
@@ -197,7 +198,7 @@ previewTest(
           atMs: t.after(),
           data: snapshot(enabled, { style: "docked", position }),
         });
-        t.capture(surface, position, 50);
+        t.capture(surface, position, 650);
       }
       const widened = makeMonitor("dp-2", "DP-2", 1250, 1562, { scale: 1.25 });
       topicUpdates.push({
@@ -210,7 +211,7 @@ previewTest(
         },
       });
       t.monitors([displays[0]!, widened]);
-      t.capture(narrow, "restored", 60);
+      t.capture(narrow, "restored", 650);
       const { fixture, scenario } = writePreviewScenario(
         workspace,
         "desktop-widgets-grid",
@@ -647,7 +648,8 @@ previewTest(
       });
       t.click(editSurface, "widget-material-frosted");
       save({ material: "frosted" });
-      t.capture(editSurface, "frosted");
+      t.capture(editSurface, "moving");
+      t.capture(editSurface, "frosted", 650);
       t.click(editSurface, "widget-material-minimal");
       save({ material: "minimal" });
       t.click(editSurface, "widget-editor-done");
@@ -710,7 +712,7 @@ previewTest(
           },
         }),
       );
-      expectCleanPreview(runPreview(dist, fixture, scenario, out, { profile }), 8, 0);
+      expectCleanPreview(runPreview(dist, fixture, scenario, out, { profile }), 9, 0);
       const before = readCapture(out, surface, "before");
       expect(pixel(before.image, 30, 90)[3]).toBe(0);
       const editor = readCapture(out, editSurface, "empty");
@@ -719,6 +721,14 @@ previewTest(
       expect(toolbar.x + toolbar.width / 2).toBe(720);
       expect(hasText(editor.tree, "16px snap")).toBe(true);
       expect(hasNode(editor.tree, "widget-editor-enabled")).toBe(true);
+      const moving = readCapture(out, editSurface, "moving");
+      const tile = treeNode(moving.tree, "widget-clock-weather").boundsLogical!;
+      expect(tile.x).toBeGreaterThan(14);
+      expect(tile.x).toBeLessThan(1070);
+      expect(blurRegionCoversPoint(moving.frame.blurRegion, tile.x + tile.width / 2, 100)).toBe(
+        true,
+      );
+      expect(blurRegionCoversPoint(moving.frame.blurRegion, 120, 100)).toBe(false);
       const frosted = readCapture(out, editSurface, "frosted");
       expect(blurRegionCoversPoint(frosted.frame.blurRegion, 1200, 100)).toBe(true);
       expect(blurRegionCoversPoint(frosted.frame.blurRegion, 720, 860)).toBe(false);

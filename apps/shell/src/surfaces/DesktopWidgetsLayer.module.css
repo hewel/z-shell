@@ -55,6 +55,7 @@
 
 .tile[data-dragging="true"] {
   z-index: 20;
+  transform: scale(1.02);
   cursor: grabbing;
   border-style: solid;
   border-color: var(--color-primary);

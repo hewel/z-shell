@@ -152,7 +152,7 @@ function ProviderQuotaSection(props: {
   });
 
   return (
-    <column class={styles.providerSection}>
+    <column layout class={styles.providerSection}>
       <Show
         when={extraEntries().length > 0}
         fallback={
@@ -183,10 +183,7 @@ function ProviderQuotaSection(props: {
 
       <Show when={primaryEntry()}>{(entry) => <MetricBar quota={entry()} />}</Show>
 
-      <M3Collapsible
-        open={windowsExpanded() && extraEntries().length > 0}
-        estimatedHeight={Math.max(54, extraEntries().length * 64)}
-      >
+      <M3Collapsible open={windowsExpanded() && extraEntries().length > 0} gap={10}>
         <column class={styles.extraEntries}>
           <For each={extraEntries()} keyed={(item) => `${item.provider}:${item.label}`}>
             {(entry) => <MetricBar quota={entry()} />}
@@ -197,11 +194,11 @@ function ProviderQuotaSection(props: {
       <Show when={props.resetCredits}>
         {(resets) => (
           <>
-            <box ariaHidden class={styles.sectionHairline} />
+            <box layout="position" ariaHidden class={styles.sectionHairline} />
             <Show
               when={creditCount() > 0}
               fallback={
-                <row class={styles.creditsHeaderStatic}>
+                <row layout="position" class={styles.creditsHeaderStatic}>
                   <row class={styles.creditsLabelRow}>
                     <vector ariaHidden d={TICKET} viewBox="0 0 24 24" class={styles.detailIcon} />
                     <text class={styles.creditsLabel}>Reset credits</text>
@@ -217,7 +214,7 @@ function ProviderQuotaSection(props: {
                 </row>
               }
             >
-              <column class={styles.creditsSection}>
+              <column layout="position" class={styles.creditsSection}>
                 <Button
                   testId={`reset-credits-toggle-${props.provider}`}
                   ariaLabel={`${props.provider} reset credits: ${resets().available} available`}
@@ -250,10 +247,7 @@ function ProviderQuotaSection(props: {
                   </row>
                 </Button>
 
-                <M3Collapsible
-                  open={creditsExpanded()}
-                  estimatedHeight={Math.max(28, creditCount() * 26)}
-                >
+                <M3Collapsible open={creditsExpanded()} gap={6}>
                   <column testId={`reset-credit-list-${props.provider}`} class={styles.creditList}>
                     <For each={resets().credits}>
                       {(credit) => (
@@ -408,8 +402,8 @@ export default function Panel(props: {
       <Show when={snapshot()?.codexResets}>
         {(resets) => (
           <>
-            <box ariaHidden class={styles.divider} />
-            <column testId="ai-usage-codex-resets" class={styles.resetsSection}>
+            <box layout="position" ariaHidden class={styles.divider} />
+            <column layout testId="ai-usage-codex-resets" class={styles.resetsSection}>
               <row class={styles.resetsHeader}>
                 <text role="heading" class={styles.resetsTitle}>
                   Codex resets

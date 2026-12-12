@@ -4,6 +4,7 @@ import {
   Image,
   Show,
   TextField,
+  Transition,
   createEffect,
   createMemo,
   createSignal,
@@ -15,6 +16,7 @@ import { M3CardAction, M3InteractiveCard, M3SegmentedControl } from "@z-shell/sd
 import { useDaemonMedia, useTopic } from "@z-shell/sdk/zgui";
 import type { MediaRef } from "@z-shell/sdk";
 import { ShellIcon } from "../../icons.tsx";
+import { M3_DURATIONS } from "../../motion.ts";
 import { useShellStore } from "../../store.ts";
 import type {
   CatalogListItem,
@@ -217,191 +219,199 @@ export function PluginsPane(props: {
     return rows;
   });
 
-  const selectedTopicEntry = createMemo(() => {
-    const id = props.selectedPluginId();
-    return id ? (installedById().get(id) ?? null) : null;
-  });
+  const renderList = () => (
+    <column testId="settings-plugins-pane" class={styles.pane}>
+      <row class={styles.toolbar}>
+        <M3SegmentedControl
+          ariaLabel="Plugin store view"
+          compact
+          options={VIEW_MODES}
+          value={viewMode()}
+          onChange={setViewMode}
+        />
+        <row class={styles.toolbarActions}>
+          <Button
+            testId="plugins-refresh-btn"
+            ariaLabel="Refresh catalogs"
+            disabled={refreshing() || offlineMode()}
+            onClick={() => void refreshCatalog()}
+            class={styles.toolbarButton}
+          >
+            <ShellIcon name="refresh" size={14} color="var(--color-on-surface-variant)" />
+            <text>{refreshing() ? "Refreshing…" : "Refresh"}</text>
+          </Button>
+          <Button
+            testId="plugins-sources-btn"
+            ariaLabel="Configure catalog sources"
+            onClick={(ev) => props.onOpenSources(ev.currentTarget)}
+            class={styles.toolbarButton}
+          >
+            <ShellIcon name="tune" size={14} color="var(--color-on-surface-variant)" />
+            <text>Sources</text>
+          </Button>
+          <Button
+            testId="plugins-install-custom-btn"
+            ariaLabel="Install from local path or Git"
+            onClick={(ev) => props.onOpenInstallCustom(ev.currentTarget)}
+            class={styles.toolbarButtonPrimary}
+          >
+            <ShellIcon name="add" size={14} color="var(--color-on-primary-container)" />
+            <text>Local / Git</text>
+          </Button>
+        </row>
+      </row>
 
-  return (
-    <box testId="settings-plugins-root" class={styles.root}>
-      <Show
-        when={props.selectedPluginId()}
-        fallback={
-          <column testId="settings-plugins-pane" class={styles.pane}>
-            <row class={styles.toolbar}>
-              <M3SegmentedControl
-                ariaLabel="Plugin store view"
-                compact
-                options={VIEW_MODES}
-                value={viewMode()}
-                onChange={setViewMode}
-              />
-              <row class={styles.toolbarActions}>
-                <Button
-                  testId="plugins-refresh-btn"
-                  ariaLabel="Refresh catalogs"
-                  disabled={refreshing() || offlineMode()}
-                  onClick={() => void refreshCatalog()}
-                  class={styles.toolbarButton}
-                >
-                  <ShellIcon name="refresh" size={14} color="var(--color-on-surface-variant)" />
-                  <text>{refreshing() ? "Refreshing…" : "Refresh"}</text>
-                </Button>
-                <Button
-                  testId="plugins-sources-btn"
-                  ariaLabel="Configure catalog sources"
-                  onClick={(ev) => props.onOpenSources(ev.currentTarget)}
-                  class={styles.toolbarButton}
-                >
-                  <ShellIcon name="tune" size={14} color="var(--color-on-surface-variant)" />
-                  <text>Sources</text>
-                </Button>
-                <Button
-                  testId="plugins-install-custom-btn"
-                  ariaLabel="Install from local path or Git"
-                  onClick={(ev) => props.onOpenInstallCustom(ev.currentTarget)}
-                  class={styles.toolbarButtonPrimary}
-                >
-                  <ShellIcon name="add" size={14} color="var(--color-on-primary-container)" />
-                  <text>Local / Git</text>
-                </Button>
-              </row>
-            </row>
+      <row class={styles.searchRow}>
+        <TextField
+          testId="plugins-search-input"
+          ariaLabel="Search plugins"
+          placeholder="Search plugins by name or id…"
+          value={query()}
+          onInput={(ev) => setQuery(ev.value)}
+          class={styles.searchInput}
+        />
+      </row>
 
-            <row class={styles.searchRow}>
-              <TextField
-                testId="plugins-search-input"
-                ariaLabel="Search plugins"
-                placeholder="Search plugins by name or id…"
-                value={query()}
-                onInput={(ev) => setQuery(ev.value)}
-                class={styles.searchInput}
-              />
-            </row>
+      <Show when={viewMode() === "discover"}>
+        <row class={styles.categoryRow}>
+          <For each={CATEGORIES} keyed={(c) => c.id}>
+            {(cat) => {
+              const active = () => category() === cat().id;
+              return (
+                <Button
+                  testId={`plugins-cat-${cat().id}`}
+                  selected={active()}
+                  data-active={active() ? "true" : "false"}
+                  onClick={() => setCategory(cat().id)}
+                  class={styles.categoryButton}
+                >
+                  <text>{cat().label}</text>
+                </Button>
+              );
+            }}
+          </For>
+        </row>
+      </Show>
 
-            <Show when={viewMode() === "discover"}>
-              <row class={styles.categoryRow}>
-                <For each={CATEGORIES} keyed={(c) => c.id}>
-                  {(cat) => {
-                    const active = () => category() === cat().id;
-                    return (
-                      <Button
-                        testId={`plugins-cat-${cat().id}`}
-                        selected={active()}
-                        data-active={active() ? "true" : "false"}
-                        onClick={() => setCategory(cat().id)}
-                        class={styles.categoryButton}
-                      >
-                        <text>{cat().label}</text>
-                      </Button>
-                    );
-                  }}
-                </For>
-              </row>
+      <Show when={pluginsTopic.data()}>
+        {(snap) => (
+          <row testId="plugins-runtime-banner" layout="position" class={styles.runtimeBanner}>
+            <text class={styles.runtimeBannerText}>
+              {!snap().runtime_overlay_supported
+                ? `Pending apply · Desired rev ${snap().desired_revision} · Run \`bun run build:shell\` to compose/apply plugin code`
+                : `Desired rev ${snap().desired_revision} · Applied rev ${snap().applied_desired_revision ?? "—"}`}
+            </text>
+            <Show when={snap().offline_mode}>
+              <box class={styles.offlineBadge}>
+                <text class={styles.offlineBadgeText}>Offline</text>
+              </box>
             </Show>
+          </row>
+        )}
+      </Show>
 
-            <Show when={pluginsTopic.data()}>
-              {(snap) => (
-                <row testId="plugins-runtime-banner" class={styles.runtimeBanner}>
-                  <text class={styles.runtimeBannerText}>
-                    {!snap().runtime_overlay_supported
-                      ? `Pending apply · Desired rev ${snap().desired_revision} · Run \`bun run build:shell\` to compose/apply plugin code`
-                      : `Desired rev ${snap().desired_revision} · Applied rev ${snap().applied_desired_revision ?? "—"}`}
+      <Show when={statusError()}>{(err) => <text class={styles.errorText}>{err()}</text>}</Show>
+
+      <Show when={runtimeErrorsList().length > 0}>
+        <column testId="plugins-runtime-errors" layout class={styles.runtimeErrorsCard}>
+          <For each={runtimeErrorsList()} keyed={(item) => item.instanceId ?? item.entryId}>
+            {(err) => (
+              <row
+                testId={`plugin-runtime-error-${err().instanceId ?? err().entryId}`}
+                class={styles.runtimeErrorRow}
+              >
+                <ShellIcon name="warning" size={14} color="var(--color-on-error-container)" />
+                <text class={styles.runtimeErrorText}>{`${err().entryId}: ${err().message}`}</text>
+              </row>
+            )}
+          </For>
+        </column>
+      </Show>
+
+      <Transition
+        value={viewMode()}
+        mode="fade-through"
+        duration={M3_DURATIONS.short3}
+        layout="position"
+      >
+        {(mode) => (
+          <column class={styles.cardList}>
+            <For
+              each={cardRows()}
+              keyed={(row) => row.map((c) => c.id).join("|")}
+              fallback={
+                <column class={styles.emptyCard}>
+                  <ShellIcon name="extension" size={24} color="var(--color-on-surface-variant)" />
+                  <text class={styles.emptyTitle}>
+                    {mode === "installed" ? "No plugins installed" : "No catalog plugins match"}
                   </text>
-                  <Show when={snap().offline_mode}>
-                    <box class={styles.offlineBadge}>
-                      <text class={styles.offlineBadgeText}>Offline</text>
-                    </box>
+                  <text class={styles.emptySubtitle}>
+                    {mode === "installed"
+                      ? "Switch to Discover or add a local / Git plugin."
+                      : "Try refreshing catalog sources or clearing filters."}
+                  </text>
+                </column>
+              }
+            >
+              {(row) => (
+                <row class={styles.cardRow}>
+                  <For each={row()} keyed={(card) => card.id}>
+                    {(card) => (
+                      <M3InteractiveCard
+                        layout="row"
+                        motionLayout={false}
+                        testId={`plugin-card-${card().id}`}
+                        actionTestId={`plugin-card-action-${card().id}`}
+                        ariaLabel={`Inspect ${card().name}`}
+                        onClick={() => props.onSelectPlugin(card().id)}
+                        class={styles.pluginCard}
+                      >
+                        <PluginCardIcon media={() => card().icon} />
+                        <column class={styles.cardTextGroup}>
+                          <text class={styles.cardTitle}>{card().name}</text>
+                          <text class={styles.cardSubtitle}>{card().subtitle}</text>
+                        </column>
+                        <M3CardAction class={styles.cardAction}>
+                          <box
+                            class={styles.statusBadge}
+                            data-accent={card().accentStatus ? "true" : "false"}
+                            data-error={card().errorStatus ? "true" : "false"}
+                          >
+                            <text class={styles.statusBadgeText}>{card().statusLabel}</text>
+                          </box>
+                        </M3CardAction>
+                      </M3InteractiveCard>
+                    )}
+                  </For>
+                  <Show when={row().length === 1}>
+                    <box ariaHidden class={styles.spacer} />
                   </Show>
                 </row>
               )}
-            </Show>
-
-            <Show when={statusError()}>
-              {(err) => <text class={styles.errorText}>{err()}</text>}
-            </Show>
-
-            <Show when={runtimeErrorsList().length > 0}>
-              <column testId="plugins-runtime-errors" class={styles.runtimeErrorsCard}>
-                <For each={runtimeErrorsList()} keyed={(item) => item.instanceId ?? item.entryId}>
-                  {(err) => (
-                    <row
-                      testId={`plugin-runtime-error-${err().instanceId ?? err().entryId}`}
-                      class={styles.runtimeErrorRow}
-                    >
-                      <ShellIcon name="warning" size={14} color="var(--color-on-error-container)" />
-                      <text class={styles.runtimeErrorText}>
-                        {`${err().entryId}: ${err().message}`}
-                      </text>
-                    </row>
-                  )}
-                </For>
-              </column>
-            </Show>
-
-            <column class={styles.cardList}>
-              <For
-                each={cardRows()}
-                keyed={(row) => row.map((c) => c.id).join("|")}
-                fallback={
-                  <column class={styles.emptyCard}>
-                    <ShellIcon name="extension" size={24} color="var(--color-on-surface-variant)" />
-                    <text class={styles.emptyTitle}>
-                      {viewMode() === "installed"
-                        ? "No plugins installed"
-                        : "No catalog plugins match"}
-                    </text>
-                    <text class={styles.emptySubtitle}>
-                      {viewMode() === "installed"
-                        ? "Switch to Discover or add a local / Git plugin."
-                        : "Try refreshing catalog sources or clearing filters."}
-                    </text>
-                  </column>
-                }
-              >
-                {(row) => (
-                  <row class={styles.cardRow}>
-                    <For each={row()} keyed={(card) => card.id}>
-                      {(card) => (
-                        <M3InteractiveCard
-                          layout="row"
-                          testId={`plugin-card-${card().id}`}
-                          actionTestId={`plugin-card-action-${card().id}`}
-                          ariaLabel={`Inspect ${card().name}`}
-                          onClick={() => props.onSelectPlugin(card().id)}
-                          class={styles.pluginCard}
-                        >
-                          <PluginCardIcon media={() => card().icon} />
-                          <column class={styles.cardTextGroup}>
-                            <text class={styles.cardTitle}>{card().name}</text>
-                            <text class={styles.cardSubtitle}>{card().subtitle}</text>
-                          </column>
-                          <M3CardAction class={styles.cardAction}>
-                            <box
-                              class={styles.statusBadge}
-                              data-accent={card().accentStatus ? "true" : "false"}
-                              data-error={card().errorStatus ? "true" : "false"}
-                            >
-                              <text class={styles.statusBadgeText}>{card().statusLabel}</text>
-                            </box>
-                          </M3CardAction>
-                        </M3InteractiveCard>
-                      )}
-                    </For>
-                    <Show when={row().length === 1}>
-                      <box ariaHidden class={styles.spacer} />
-                    </Show>
-                  </row>
-                )}
-              </For>
-            </column>
+            </For>
           </column>
-        }
-      >
-        {(selectedId) => (
+        )}
+      </Transition>
+    </column>
+  );
+
+  return (
+    <Transition
+      testId="settings-plugins-root"
+      value={props.selectedPluginId()}
+      mode="slide"
+      direction={props.selectedPluginId() === null ? "right" : "left"}
+      duration={M3_DURATIONS.short4}
+      layout={false}
+      class={styles.root}
+    >
+      {(selectedId) =>
+        selectedId === null ? (
+          renderList()
+        ) : (
           <PluginDetailView
-            pluginId={selectedId()}
-            topicEntry={selectedTopicEntry()}
+            pluginId={selectedId}
+            topicEntry={installedById().get(selectedId) ?? null}
             runtimeOverlaySupported={pluginsTopic.data()?.runtime_overlay_supported ?? false}
             appliedDesiredRevision={pluginsTopic.data()?.applied_desired_revision ?? null}
             desiredRevision={pluginsTopic.data()?.desired_revision ?? 0}
@@ -409,8 +419,8 @@ export function PluginsPane(props: {
             onRequestApproval={(req) => props.onRequestApproval(req)}
             onRefreshList={() => void loadCatalog()}
           />
-        )}
-      </Show>
-    </box>
+        )
+      }
+    </Transition>
   );
 }

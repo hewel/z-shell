@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-  LAUNCHER_LIST_METRICS,
   buildLauncherActions,
   classifyLauncherItem,
-  computeHighlightFallbackY,
   formatLauncherFooterCount,
   groupLauncherItems,
-  launcherItemKey,
   resolveLauncherMode,
 } from "../src/surfaces/launcher-model.ts";
 import type { LauncherItem } from "../src/topics.ts";
@@ -255,29 +252,7 @@ describe("buildLauncherActions", () => {
   });
 });
 
-describe("computeHighlightFallbackY and formatLauncherFooterCount", () => {
-  test("computes exact pixel Y offsets across multiple sections", () => {
-    const sections = groupLauncherItems(
-      [
-        makeItem({ item_id: "a.desktop", title: "A", pinned: true }),
-        makeItem({ item_id: "b.desktop", title: "B", pinned: true }),
-        makeItem({ item_id: "c.desktop", title: "C", pinned: false }),
-      ],
-      "",
-    );
-    const { paddingTop, headerHeight, rowGap, rowHeight, sectionGap } = LAUNCHER_LIST_METRICS;
-    expect(computeHighlightFallbackY(sections, launcherItemKey(sections[0]!.items[0]!))).toBe(
-      paddingTop + headerHeight + rowGap,
-    );
-    expect(computeHighlightFallbackY(sections, launcherItemKey(sections[0]!.items[1]!))).toBe(
-      paddingTop + headerHeight + rowGap + rowHeight + rowGap,
-    );
-    expect(computeHighlightFallbackY(sections, launcherItemKey(sections[1]!.items[0]!))).toBe(
-      paddingTop + headerHeight + 2 * (rowGap + rowHeight) + sectionGap + headerHeight + rowGap,
-    );
-    expect(computeHighlightFallbackY(sections, "missing")).toBeNull();
-  });
-
+describe("formatLauncherFooterCount", () => {
   test("formats singular and plural counts per mode", () => {
     expect(formatLauncherFooterCount(1, "")).toBe("1 app");
     expect(formatLauncherFooterCount(5, "")).toBe("5 apps");

@@ -169,7 +169,7 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
         </M3IconButton>
       </row>
 
-      <column class={styles.heroCard}>
+      <column layout class={styles.heroCard}>
         <row class={styles.spaceBetweenRow}>
           <row class={styles.heroPercentRow}>
             <text testId="battery-percent" data-tabular="true" class={styles.heroPercent}>
@@ -211,7 +211,7 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
         </row>
       </column>
 
-      <column class={styles.card}>
+      <column layout class={styles.card}>
         <text role="heading" class={styles.sectionTitle}>
           Power profile
         </text>
@@ -230,6 +230,7 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
                 };
               return (
                 <Button
+                  layout="position"
                   testId={`battery-profile-${name()}`}
                   selected={active()}
                   disabled={!profiles()?.available}
@@ -274,7 +275,7 @@ export function BatteryPowerContent(props: { onBack?: () => void }): NativeChild
         </column>
       </column>
 
-      <row class={styles.healthRow}>
+      <row layout="position" class={styles.healthRow}>
         <text class={styles.healthLabel}>Battery health</text>
         <text data-tabular="true" class={styles.healthValue}>
           {healthSummary()}

@@ -2,6 +2,7 @@ import {
   Button,
   For,
   Image,
+  LayoutGroup,
   Show,
   createDelay,
   createEffect,
@@ -12,12 +13,12 @@ import {
   type Monitor,
   type NativeChild,
   type NativeNode,
-  type NativeWindowRect,
 } from "@hewel/zgui";
+import { M3Motion } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { mintActivationToken, withActivationToken } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
-import { SPRING_EPSILON, createM3Spring, useMotionScheme, type M3Spring } from "../motion.ts";
+import { createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
@@ -28,18 +29,14 @@ import {
 } from "../topics.ts";
 import styles from "./DockSurface.module.css";
 
-const tileSize = 46;
-const dockGap = 8;
-const dockPadding = 10;
 const dockHeight = 60;
 const dockBottomMargin = 10;
 const dockLayerHeight = 112;
-const triggerStripHeight = 8;
 const autoHideDelayMs = 500;
 const hiddenSlideOffset = dockHeight + dockBottomMargin + 18;
 const tints = ["primary", "secondary", "tertiary"] as const;
 
-function DockApp(props: { entry: Accessor<DockEntry> }) {
+function DockApp(props: { entry: Accessor<DockEntry>; focused: boolean }) {
   const { mediaClient, invokePublic, invokeHost } = useShellStore();
   const { src } = useDaemonMedia(mediaClient, () => props.entry().icon, {
     fetchCommand: "launcher.fetch-blob",
@@ -73,7 +70,7 @@ function DockApp(props: { entry: Accessor<DockEntry> }) {
     void invokeHost("apps.pin", { id: appId, pinned: !pinned });
   }
   return (
-    <column class={styles.tileStack}>
+    <column layout="position" class={styles.tileStack}>
       <Button
         testId={`dock-${props.entry().pinned ? "app" : "running"}-${props.entry().appId}`}
         ariaLabel={props.entry().title}
@@ -102,8 +99,11 @@ function DockApp(props: { entry: Accessor<DockEntry> }) {
           </Show>
         </box>
       </Button>
+      <Show when={props.focused}>
+        <box layoutId="focus" testId="dock-focus-indicator" ariaHidden class={styles.focusPill} />
+      </Show>
       <row ariaHidden class={styles.dotsRow}>
-        <Show when={!props.entry().focused}>
+        <Show when={!props.focused}>
           <Show
             when={props.entry().pinned}
             fallback={<box class={cx(styles.dot, styles.dotUnpinned)} />}
@@ -118,68 +118,36 @@ function DockApp(props: { entry: Accessor<DockEntry> }) {
   );
 }
 
-type DockSlot =
-  | { readonly key: string; readonly kind: "app"; readonly entry: DockEntry }
-  | { readonly key: string; readonly kind: "divider" };
-
 function DockCapsule(props: {
   monitorId: string;
-  slideProgress: M3Spring;
-  animatedWidth: M3Spring;
-  capsuleRef?: (node: NativeNode) => void;
+  capsuleRef: (node: NativeNode) => void;
   pinned: readonly DockEntry[];
   runningOnly: readonly DockEntry[];
 }) {
   const { theme, backdropBlurEnabled, togglePanel, dismissOverlay } = useShellStore();
   useShellTheme(theme.data, backdropBlurEnabled);
-  const scheme = useMotionScheme();
-  const slots = createMemo<readonly DockSlot[]>(() => {
-    const result: DockSlot[] = props.pinned.map((entry) => ({
-      key: `pinned:${entry.appId}`,
-      kind: "app",
-      entry,
-    }));
-    if (props.pinned.length > 0 && props.runningOnly.length > 0) {
-      result.push({ key: "divider", kind: "divider" });
-    }
-    for (const entry of props.runningOnly) {
-      result.push({ key: `running:${entry.appId}`, kind: "app", entry });
-    }
-    return result;
-  });
-  const focusedOffset = createMemo(() => {
-    let x = 0;
-    for (const slot of slots()) {
-      if (slot.kind === "divider") {
-        x += 1 + dockGap;
-      } else {
-        if (slot.entry.focused) return x + (tileSize - 16) / 2;
-        x += tileSize + dockGap;
-      }
-    }
-    return null;
-  });
-  const focusBarX = createM3Spring(() => focusedOffset() ?? 0, "fastSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
-  const focusBarOpacity = createM3Spring(() => (focusedOffset() !== null ? 1 : 0), "fastEffects", {
-    scheme,
-  });
+  const slots = createMemo<readonly (DockEntry | null)[]>(() =>
+    props.pinned.length && props.runningOnly.length
+      ? [...props.pinned, null, ...props.runningOnly]
+      : props.pinned.length
+        ? props.pinned
+        : props.runningOnly,
+  );
+  const focused = createMemo(
+    () =>
+      props.pinned.find((entry) => entry.focused) ??
+      props.runningOnly.find((entry) => entry.focused),
+  );
 
   return (
     <row
       ref={props.capsuleRef}
+      layout
       testId={`dock-root-${props.monitorId}`}
       role="toolbar"
       ariaLabel="Dock"
       onClick={() => dismissOverlay()}
       class={styles.capsule}
-      style={{
-        width: `${Math.round(props.animatedWidth())}px`,
-        transform: `translateY(${(props.slideProgress() * hiddenSlideOffset).toFixed(2)}px)`,
-        opacity: Math.max(0, Math.min(1, 1 - props.slideProgress() * 0.45)),
-      }}
     >
       <column class={styles.tileStack}>
         <Button
@@ -199,26 +167,20 @@ function DockCapsule(props: {
       </column>
       <scroll class={styles.itemsScroll}>
         <row class={styles.itemsRow}>
-          <box
-            ariaHidden
-            class={styles.focusPill}
-            style={{
-              opacity: Math.max(0, Math.min(1, focusBarOpacity())),
-              transform: `translateX(${focusBarX().toFixed(2)}px)`,
-            }}
-          />
-          <For each={slots()} keyed={(slot) => slot.key}>
-            {(slot) => (
-              <Show
-                when={slot().kind === "app"}
-                fallback={<box ariaHidden class={styles.divider} />}
-              >
-                <DockApp
-                  entry={() => (slot() as Extract<DockSlot, { readonly kind: "app" }>).entry}
-                />
-              </Show>
-            )}
-          </For>
+          <M3Motion role="fastSpatial">
+            <LayoutGroup>
+              <For each={slots()} keyed={(slot) => (slot ? `app:${slot.appId}` : "divider")}>
+                {(slot) => (
+                  <Show
+                    when={slot()}
+                    fallback={<box layout="position" ariaHidden class={styles.divider} />}
+                  >
+                    {(entry) => <DockApp entry={entry} focused={entry() === focused()} />}
+                  </Show>
+                )}
+              </For>
+            </LayoutGroup>
+          </M3Motion>
         </row>
       </scroll>
     </row>
@@ -229,7 +191,6 @@ function MonitorDock(props: {
   monitor: Accessor<Monitor>;
   pinned: Accessor<readonly DockEntry[]>;
   runningOnly: Accessor<readonly DockEntry[]>;
-  idealWidth: Accessor<number>;
 }): NativeChild {
   const { outputs, backdropBlurEnabled } = useShellStore();
   const [hovered, setHovered] = createSignal(false);
@@ -249,33 +210,12 @@ function MonitorDock(props: {
 
   const size = createMemo(() => resolveMonitorLogicalSize(props.monitor(), outputs.data()));
   const layerWidth = createMemo(() => Math.max(1, Math.round(size().width)));
-  const capsuleWidth = createMemo(() =>
-    Math.max(1, Math.min(props.idealWidth(), layerWidth() - 32)),
-  );
-  // Keep a full-width bottom-edge trigger strip active even while hidden; expand to the
-  // dock capsule + bottom bridge only while revealed so windows behind remain click-through.
-  const inputRegion = createMemo<readonly NativeWindowRect[]>(() => {
-    const width = layerWidth();
-    const edge: NativeWindowRect = {
-      x: 0,
-      y: dockLayerHeight - triggerStripHeight,
-      width,
-      height: triggerStripHeight,
-    };
-    if (!revealed()) return [edge];
-    const capsuleRegionWidth = Math.min(width, Math.ceil(capsuleWidth()) + 16);
-    const left = Math.max(0, Math.floor((width - capsuleRegionWidth) / 2));
-    const top = Math.max(0, dockLayerHeight - dockHeight - dockBottomMargin - 12);
-    return [{ x: left, y: top, width: capsuleRegionWidth, height: dockLayerHeight - top }, edge];
-  });
-
   const scheme = useMotionScheme();
   const slideProgress = createM3Spring(() => (revealed() ? 0 : 1), "defaultSpatial", { scheme });
-  const animatedWidth = createM3Spring(capsuleWidth, "defaultSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
   const [capsuleNode, setCapsuleNode] = createSignal<NativeNode | null>(null);
+  const [hitArea, setHitArea] = createSignal<NativeNode | null>(null);
+  const [edge, setEdge] = createSignal<NativeNode | null>(null);
+  const inputRegion = createMemo(() => [hitArea(), edge()].filter((node) => node !== null));
 
   return (
     <ShellLayerSurface
@@ -298,14 +238,23 @@ function MonitorDock(props: {
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
       >
-        <DockCapsule
-          monitorId={props.monitor().id}
-          slideProgress={slideProgress}
-          animatedWidth={animatedWidth}
-          capsuleRef={setCapsuleNode}
-          pinned={props.pinned()}
-          runningOnly={props.runningOnly()}
-        />
+        <column
+          class={styles.dockFrame}
+          style={{
+            transform: `translateY(${(slideProgress() * hiddenSlideOffset).toFixed(2)}px)`,
+            opacity: Math.max(0, Math.min(1, 1 - slideProgress() * 0.45)),
+          }}
+        >
+          {/* Keep the generous hit margins outside the capsule's rounded projection clip. */}
+          <box layout ariaHidden ref={setHitArea} class={styles.hitArea} />
+          <DockCapsule
+            monitorId={props.monitor().id}
+            capsuleRef={setCapsuleNode}
+            pinned={props.pinned()}
+            runningOnly={props.runningOnly()}
+          />
+        </column>
+        <box ariaHidden ref={setEdge} class={styles.triggerStrip} />
       </box>
     </ShellLayerSurface>
   );
@@ -320,12 +269,6 @@ export function DockSurface(): NativeChild {
       apps.data()?.apps,
     ),
   );
-  const idealWidth = createMemo(() => {
-    const { pinned, runningOnly } = dock();
-    const count = pinned.length + runningOnly.length;
-    const divider = pinned.length > 0 && runningOnly.length > 0 ? 1 + dockGap : 0;
-    return tileSize + count * (tileSize + dockGap) + divider + 2 * (dockPadding + 1);
-  });
   return (
     <Show
       when={
@@ -339,7 +282,6 @@ export function DockSurface(): NativeChild {
             monitor={monitor}
             pinned={() => dock().pinned}
             runningOnly={() => dock().runningOnly}
-            idealWidth={idealWidth}
           />
         )}
       </For>

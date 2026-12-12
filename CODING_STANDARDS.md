@@ -14,8 +14,8 @@ Apply these rules during code review. Mechanical checks live in `tools/oxlint-de
 Verify animated controls and frosted glass against [UI design specification](DESIGN.md):
 
 - **Preserve the four-tier material ladder when backdrop blur is enabled.** Keep Dock (`40%` to `42%`) more translucent than floating bar islands (`52%` to `62%`), floating bar islands more translucent than transient popovers (`78%`), and docked bars, `SettingsWindow`, and unmasked scrim dialogs `100%` solid. Pair every translucent panel with an explicit `blurRegion`.
-- **Animate inline expansion with clip height and exit retention.** Expandable sections such as the power menu bar, Wi-Fi password row, and AI usage accordions must animate outer clip height (`overflow: hidden`) with `createPresence` exit retention and `0deg` to `180deg` chevron rotation rather than popping in or snapping shut on unmount.
-- **Overlap drill-down navigation and separate shell from content settle.** Sub-panel drill-down retains the outgoing view briefly while interpolating container height. Popovers and modals delay inner content settle by `20ms` to `30ms` behind outer shell unfold.
+- **Animate the visible box, not every wrapper.** Use native `layout` for changing geometry and `M3Collapsible` for inline expansion. Opt in displaced siblings. Do not drive the same geometry with CSS, estimated heights, manual measurement or a second spring. Keep direct manipulation and live samples immediate.
+- **Keep one live page per slot.** Use a stable `Transition` keyed by page identity, not by changing data. Only paint may outlive an outgoing page. Scope shared `layoutId` values to one `LayoutGroup` and one surface. Keep presence for actual surface entry and dismissal, separate from navigation.
 - **Slide mutually exclusive selection indicators and compress inner children on press.** Workspace pills, `M3SegmentedControl`, `SettingsWindow` navigation, and launcher or clipboard highlights slide continuously with `fast.spatial`. Apply press scale and toggle icon pop strictly to inner visual children so hit targets do not move.
 
 ## Tests and fixtures

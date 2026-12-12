@@ -292,35 +292,6 @@ export function groupClipboardSections(
   return sections;
 }
 
-export const CLIPBOARD_LIST_METRICS = {
-  paddingTop: 6,
-  sectionGap: 8,
-  headerHeight: 24,
-  rowHeight: 38,
-  rowGap: 2,
-} as const;
-
-export function computeClipboardHighlightY(
-  sections: readonly ClipboardSection[],
-  activeEntryId: number | null,
-): number | null {
-  if (activeEntryId === null) return null;
-  let y = CLIPBOARD_LIST_METRICS.paddingTop;
-  for (let s = 0; s < sections.length; s++) {
-    const section = sections[s]!;
-    if (s > 0) y += CLIPBOARD_LIST_METRICS.sectionGap;
-    y += CLIPBOARD_LIST_METRICS.headerHeight;
-    y += CLIPBOARD_LIST_METRICS.rowGap;
-    for (let i = 0; i < section.items.length; i++) {
-      if (section.items[i]!.id === activeEntryId) {
-        return y;
-      }
-      y += CLIPBOARD_LIST_METRICS.rowHeight + CLIPBOARD_LIST_METRICS.rowGap;
-    }
-  }
-  return null;
-}
-
 export function filterClipboardEntriesClient(
   entries: readonly ClipboardEntrySummary[],
   filter: ClipboardFilterKey,

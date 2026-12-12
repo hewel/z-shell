@@ -2,6 +2,8 @@ import {
   Button,
   For,
   Image,
+  LayoutGroup,
+  MotionConfig,
   Show,
   TextField,
   createEffect,
@@ -18,7 +20,7 @@ import {
   type NativeNode,
 } from "@hewel/zgui";
 import { createVirtualFocus } from "@hewel/zgui/primitives";
-import { M3Button } from "@z-shell/sdk/primitives";
+import { M3Button, M3Motion } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface, useBackgroundBlurMode, useDaemonMedia } from "@z-shell/sdk/zgui";
 import {
   launcherActivationAppId,
@@ -27,8 +29,6 @@ import {
 } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
 import {
-  SPRING_EPSILON,
-  createM3Spring,
   createPresence,
   createRetainedPresence,
   dialogMotionStyle,
@@ -45,11 +45,9 @@ import {
   type LauncherQueryResponse,
 } from "../topics.ts";
 import {
-  LAUNCHER_LIST_METRICS,
   LAUNCHER_QUERY_LIMIT,
   buildLauncherActions,
   classifyLauncherItem,
-  computeHighlightFallbackY,
   formatLauncherFooterCount,
   groupLauncherItems,
   launcherItemKey,
@@ -64,7 +62,7 @@ function LauncherRow(props: {
   item: Accessor<LauncherItem>;
   query: Accessor<string>;
   selected: boolean;
-  registerNode: (node: NativeNode) => void;
+  registerNode: (node: NativeNode) => () => void;
   activate: (item: LauncherItem) => void;
 }): NativeChild {
   const { mediaClient } = useShellStore();
@@ -78,92 +76,111 @@ function LauncherRow(props: {
     return code === undefined ? "?" : String.fromCodePoint(code).toUpperCase();
   };
   const tint = () => iconTints[(letter() ?? 0) % iconTints.length];
+  let unregister: (() => void) | undefined;
+  onCleanup(() => unregister?.());
 
   return (
-    <Button
-      ref={props.registerNode}
-      testId={`launcher-item-${props.item().provider_id}-${props.item().item_id}`}
-      tabIndex={-1}
-      selected={props.selected}
-      data-selected={props.selected ? "true" : null}
-      onClick={() => props.activate(props.item())}
-      class={styles.row}
-    >
-      <row data-press-visual="card" class={styles.rowInner}>
-        <Show
-          when={src()}
-          fallback={
+    <box class={styles.rowFrame}>
+      <Show when={props.selected}>
+        <box
+          testId="launcher-highlight"
+          ariaHidden
+          layout="position"
+          layoutId="selection"
+          class={styles.highlight}
+        />
+      </Show>
+      <Button
+        ref={(node) => {
+          unregister = props.registerNode(node);
+        }}
+        testId={`launcher-item-${props.item().provider_id}-${props.item().item_id}`}
+        tabIndex={-1}
+        selected={props.selected}
+        data-selected={props.selected ? "true" : null}
+        onClick={() => props.activate(props.item())}
+        class={styles.row}
+      >
+        <row data-press-visual="card" class={styles.rowInner}>
+          <Show
+            when={src()}
+            fallback={
+              <Show
+                when={meta().fallbackGlyph}
+                fallback={
+                  <box
+                    class={styles.iconFallback}
+                    data-tint={props.selected ? null : tint()}
+                    data-selected={props.selected ? "true" : "false"}
+                  >
+                    <text class={styles.iconInitial}>{initial()}</text>
+                  </box>
+                }
+              >
+                {(glyph) => (
+                  <box class={styles.iconGlyph} data-selected={props.selected ? "true" : "false"}>
+                    <ShellIcon
+                      name={glyph()}
+                      size={15}
+                      color={
+                        props.selected
+                          ? "var(--color-on-surface)"
+                          : "var(--color-on-surface-variant)"
+                      }
+                    />
+                  </box>
+                )}
+              </Show>
+            }
+          >
+            {(image) => <Image src={image()} class={styles.iconImage} />}
+          </Show>
+
+          <row class={styles.rowText}>
+            <text
+              data-selected={props.selected ? "true" : "false"}
+              data-has-subtitle={meta().subtitle ? "true" : "false"}
+              class={styles.rowTitle}
+            >
+              {props.item().title}
+            </text>
+            <Show when={meta().subtitle}>
+              {(subtitle) => (
+                <text data-selected={props.selected ? "true" : "false"} class={styles.rowSubtitle}>
+                  {subtitle()}
+                </text>
+              )}
+            </Show>
+          </row>
+
+          <row class={styles.rowAccessoryGroup}>
+            <Show when={props.item().pinned}>
+              <ShellIcon
+                name="pin"
+                size={12}
+                color={
+                  props.selected ? "var(--color-on-primary-container)" : "var(--color-outline)"
+                }
+              />
+            </Show>
             <Show
-              when={meta().fallbackGlyph}
+              when={meta().shortcutBadge}
               fallback={
-                <box
-                  class={styles.iconFallback}
-                  data-tint={props.selected ? null : tint()}
-                  data-selected={props.selected ? "true" : "false"}
-                >
-                  <text class={styles.iconInitial}>{initial()}</text>
-                </box>
+                <text data-selected={props.selected ? "true" : "false"} class={styles.rowAccessory}>
+                  {meta().accessoryLabel}
+                </text>
               }
             >
-              {(glyph) => (
-                <box class={styles.iconGlyph} data-selected={props.selected ? "true" : "false"}>
-                  <ShellIcon
-                    name={glyph()}
-                    size={15}
-                    color={
-                      props.selected ? "var(--color-on-surface)" : "var(--color-on-surface-variant)"
-                    }
-                  />
+              {(chord) => (
+                <box class={styles.shortcutBadge} data-selected={props.selected ? "true" : "false"}>
+                  <text class={styles.shortcutBadgeText}>{chord()}</text>
                 </box>
               )}
             </Show>
-          }
-        >
-          {(image) => <Image src={image()} class={styles.iconImage} />}
-        </Show>
-
-        <row class={styles.rowText}>
-          <text
-            data-selected={props.selected ? "true" : "false"}
-            data-has-subtitle={meta().subtitle ? "true" : "false"}
-            class={styles.rowTitle}
-          >
-            {props.item().title}
-          </text>
-          <Show when={meta().subtitle}>
-            {(subtitle) => (
-              <text data-selected={props.selected ? "true" : "false"} class={styles.rowSubtitle}>
-                {subtitle()}
-              </text>
-            )}
-          </Show>
+          </row>
         </row>
-
-        <row class={styles.rowAccessoryGroup}>
-          <Show when={props.item().pinned}>
-            <ShellIcon
-              name="pin"
-              size={12}
-              color={props.selected ? "var(--color-on-primary-container)" : "var(--color-outline)"}
-            />
-          </Show>
-          <Show
-            when={meta().shortcutBadge}
-            fallback={
-              <text data-selected={props.selected ? "true" : "false"} class={styles.rowAccessory}>
-                {meta().accessoryLabel}
-              </text>
-            }
-          >
-            {(chord) => (
-              <box class={styles.shortcutBadge} data-selected={props.selected ? "true" : "false"}>
-                <text class={styles.shortcutBadgeText}>{chord()}</text>
-              </box>
-            )}
-          </Show>
-        </row>
-      </row>
-    </Button>
+      </Button>
+    </box>
   );
 }
 
@@ -192,6 +209,7 @@ function ActionMenuRow(props: {
       fallback={
         <Button
           testId={`launcher-action-${props.action.id}`}
+          layout="position"
           tabIndex={-1}
           selected={props.selected}
           data-selected={props.selected ? "true" : null}
@@ -208,6 +226,7 @@ function ActionMenuRow(props: {
     >
       <Button
         testId={`launcher-action-${props.action.id}`}
+        layout="position"
         tabIndex={-1}
         selected={props.selected}
         data-selected={props.selected ? "true" : null}
@@ -256,6 +275,7 @@ function LauncherContent(props: {
   const rawItems = () => results()?.items ?? [];
   const sections = createMemo(() => groupLauncherItems(rawItems(), query()));
   const orderedItems = createMemo(() => sections().flatMap((section) => section.items));
+  const [selectionLayoutFor, setSelectionLayoutFor] = createSignal<readonly LauncherItem[]>();
   const resolvedQueryId = () => results()?.query_id;
 
   function dismiss(): void {
@@ -309,6 +329,7 @@ function LauncherContent(props: {
     textValue: query,
     onActivate: (item) => activateItem(item),
     onReveal: () => {
+      setSelectionLayoutFor(orderedItems());
       const node = virtualFocus.activeNode();
       if (node) scrollIntoView(node, { block: "nearest" });
     },
@@ -417,7 +438,10 @@ function LauncherContent(props: {
         : (current + delta + list.length) % list.length;
     const target = list[next];
     if (!target) return;
-    flush(() => virtualFocus.setActive(launcherItemKey(target)));
+    flush(() => {
+      setSelectionLayoutFor(list);
+      virtualFocus.setActive(launcherItemKey(target));
+    });
     const node = virtualFocus.activeNode();
     if (node) scrollIntoView(node, { block: "nearest" });
   }
@@ -520,31 +544,6 @@ function LauncherContent(props: {
   }
 
   const scheme = useMotionScheme();
-  const hasSelection = () => activeIndex() >= 0;
-  const targetHighlightY = createMemo(() => {
-    const activeId = virtualFocus.activeId();
-    if (activeId === null) {
-      return (
-        LAUNCHER_LIST_METRICS.paddingTop +
-        LAUNCHER_LIST_METRICS.headerHeight +
-        LAUNCHER_LIST_METRICS.rowGap
-      );
-    }
-    return (
-      computeHighlightFallbackY(sections(), activeId) ??
-      LAUNCHER_LIST_METRICS.paddingTop +
-        LAUNCHER_LIST_METRICS.headerHeight +
-        LAUNCHER_LIST_METRICS.rowGap
-    );
-  });
-  const highlightY = createM3Spring(targetHighlightY, "fastSpatial", {
-    scheme,
-    epsilon: SPRING_EPSILON.px,
-  });
-  const highlightOpacity = createM3Spring(() => (hasSelection() ? 1 : 0), "fastEffects", {
-    scheme,
-  });
-
   const actionsPresence = createPresence(actionsOpen, {
     scheme,
     enterRole: "fastSpatial",
@@ -676,42 +675,45 @@ function LauncherContent(props: {
               </column>
             }
           >
-            <column class={styles.list}>
-              <box
-                testId="launcher-highlight"
-                ariaHidden
-                class={styles.highlight}
-                style={{
-                  opacity: Math.max(0, Math.min(1, highlightOpacity())),
-                  transform: `translateY(${highlightY().toFixed(2)}px)`,
-                }}
-              />
-              <For each={sections()} keyed={(section) => section.id}>
-                {(section) => (
-                  <column class={styles.section}>
-                    <row testId={`launcher-section-${section().id}`} class={styles.sectionHeader}>
-                      <text class={styles.sectionTitle}>{section().title}</text>
-                      <text data-tabular="true" class={styles.sectionCount}>
-                        {section().items.length}
-                      </text>
-                    </row>
-                    <For each={section().items} keyed={launcherItemKey}>
-                      {(item) => (
-                        <LauncherRow
-                          item={item}
-                          query={query}
-                          selected={virtualFocus.activeId() === launcherItemKey(item())}
-                          registerNode={(node) => {
-                            virtualFocus.register(launcherItemKey(item()), node);
-                          }}
-                          activate={(target) => activateItem(target)}
-                        />
+            <M3Motion role="fastSpatial">
+              {/* Preserve selection motion within a result set, not between searches. */}
+              <MotionConfig
+                reducedMotion={selectionLayoutFor() === orderedItems() ? undefined : true}
+              >
+                <LayoutGroup>
+                  <column class={styles.list}>
+                    <For each={sections()} keyed={(section) => section.id}>
+                      {(section) => (
+                        <column class={styles.section}>
+                          <row
+                            testId={`launcher-section-${section().id}`}
+                            class={styles.sectionHeader}
+                          >
+                            <text class={styles.sectionTitle}>{section().title}</text>
+                            <text data-tabular="true" class={styles.sectionCount}>
+                              {section().items.length}
+                            </text>
+                          </row>
+                          <For each={section().items} keyed={launcherItemKey}>
+                            {(item) => (
+                              <LauncherRow
+                                item={item}
+                                query={query}
+                                selected={virtualFocus.activeId() === launcherItemKey(item())}
+                                registerNode={(node) =>
+                                  virtualFocus.register(launcherItemKey(item()), node)
+                                }
+                                activate={(target) => activateItem(target)}
+                              />
+                            )}
+                          </For>
+                        </column>
                       )}
                     </For>
                   </column>
-                )}
-              </For>
-            </column>
+                </LayoutGroup>
+              </MotionConfig>
+            </M3Motion>
           </Show>
         </scroll>
 
@@ -787,6 +789,7 @@ function LauncherContent(props: {
               />
               <column
                 testId="launcher-actions-panel"
+                layout
                 role="menu"
                 ariaLabel={`Actions for ${currentItem().title}`}
                 inert={!actionsOpen()}

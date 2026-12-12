@@ -1,4 +1,4 @@
-import { For, Image, Show, createMemo, cx, type Accessor } from "@hewel/zgui";
+import { For, Image, Show, Transition, createMemo, cx, type Accessor } from "@hewel/zgui";
 import {
   M3Button,
   M3CardAction,
@@ -9,6 +9,7 @@ import {
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { invokeNotificationAction } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
+import { M3_DURATIONS } from "../motion.ts";
 import { useShellStore } from "../store.ts";
 import {
   formatNotificationBody,
@@ -139,7 +140,7 @@ function NotificationRow(props: { item: Accessor<NotificationItem> }) {
         </box>
       </Show>
       <Show when={actions().buttonActions.length > 0}>
-        <row class={styles.notifActionsRow}>
+        <row layout="position" class={styles.notifActionsRow}>
           <For each={actions().buttonActions} keyed={(action) => action.key}>
             {(action) => (
               <M3CardAction>
@@ -205,33 +206,40 @@ export function NotificationsPanel() {
           onToggle={() => void invokePublic("notifications.set-dnd", { dnd: !dnd() })}
         />
       </row>
-      <Show
-        when={items().length > 0}
-        fallback={
-          <column testId="cal-notif-empty" class={styles.notifEmpty}>
-            <ShellIcon name={locked() ? "lock" : "bell"} size={28} color={muted} />
-            <text class={styles.notifEmptyTitle}>
-              {locked() ? "Notifications hidden" : "No notifications"}
-            </text>
-            <Show when={locked()}>
-              <text class={styles.notifEmptySubtitle}>Unlock session to view history</text>
-            </Show>
-          </column>
-        }
+      <Transition
+        class={styles.notifContent}
+        value={locked() ? "locked" : items().length > 0 ? "history" : "empty"}
+        layout={false}
+        mode={locked() ? "instant" : "fade-through"}
+        duration={M3_DURATIONS.short4}
       >
-        <scroll
-          testId="cal-notif-scroll"
-          role="scrollView"
-          ariaLabel="Notifications list"
-          class={styles.notifScroll}
-        >
-          <column class={styles.notifList}>
-            <For each={items()} keyed={(item) => item.id}>
-              {(item) => <NotificationRow item={item} />}
-            </For>
-          </column>
-        </scroll>
-      </Show>
+        {(view) =>
+          view === "history" ? (
+            <scroll
+              testId="cal-notif-scroll"
+              role="scrollView"
+              ariaLabel="Notifications list"
+              class={styles.notifScroll}
+            >
+              <column class={styles.notifList}>
+                <For each={items()} keyed={(item) => item.id}>
+                  {(item) => <NotificationRow item={item} />}
+                </For>
+              </column>
+            </scroll>
+          ) : (
+            <column testId="cal-notif-empty" class={styles.notifEmpty}>
+              <ShellIcon name={view === "locked" ? "lock" : "bell"} size={28} color={muted} />
+              <text class={styles.notifEmptyTitle}>
+                {view === "locked" ? "Notifications hidden" : "No notifications"}
+              </text>
+              {view === "locked" && (
+                <text class={styles.notifEmptySubtitle}>Unlock session to view history</text>
+              )}
+            </column>
+          )
+        }
+      </Transition>
     </column>
   );
 }

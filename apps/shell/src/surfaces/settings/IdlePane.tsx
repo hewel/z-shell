@@ -3,9 +3,9 @@ import {
   For,
   Show,
   TextField,
+  Transition,
   createDelay,
   createEffect,
-  createMemo,
   createSignal,
   cx,
   flush,
@@ -19,7 +19,7 @@ import {
   M3SegmentedControl,
   M3Switch,
 } from "@z-shell/sdk/primitives";
-import { createOpacityEnter, useMotionScheme } from "../../motion.ts";
+import { M3_DURATIONS } from "../../motion.ts";
 import { useShellStore } from "../../store.ts";
 import {
   formatKeepAwakeRemaining,
@@ -107,20 +107,14 @@ function formatRuleDuration(seconds: number): string {
 function RuleEditorCard(props: {
   rule: Accessor<EditableIdleRule>;
   dirty: Accessor<boolean>;
-  animate: boolean;
   onSelectAction: (name: string, nextAction: IdleAction) => void;
   onDraftUpdate: (name: string, updater: (rule: EditableIdleRule) => EditableIdleRule) => void;
   onCommitField: () => void;
   onRemove: () => void;
   onApply: () => void;
 }): NativeChild {
-  const scheme = useMotionScheme();
-  const fade = createOpacityEnter("fastEffects", scheme);
   return (
-    <column
-      class={cx(styles.editorCard)}
-      style={{ opacity: props.animate ? Math.max(0, Math.min(1, fade())) : 1 }}
-    >
+    <column class={cx(styles.editorCard)}>
       <row class={cx(styles.editorHeaderRow)}>
         <text class={cx(styles.sectionTitle)}>{`Rule editor · ${props.rule().name}`}</text>
         <M3Button variant="text" danger size="sm" onClick={props.onRemove}>
@@ -168,7 +162,7 @@ function RuleEditorCard(props: {
         </column>
       </Show>
 
-      <row class={cx(styles.fieldsRow)}>
+      <row layout="position" class={cx(styles.fieldsRow)}>
         <column class={cx(styles.fieldCol)}>
           <text class={cx(styles.fieldLabel)}>After (seconds)</text>
           <TextField
@@ -235,7 +229,7 @@ function RuleEditorCard(props: {
         </column>
       </row>
 
-      <column class={cx(styles.commandSection)}>
+      <column layout="position" class={cx(styles.commandSection)}>
         <text class={cx(styles.fieldLabel)}>Resume command (optional argv, space-separated)</text>
         <TextField
           ariaLabel="Resume command"
@@ -335,7 +329,6 @@ export function IdlePane(): NativeChild {
   };
   const [draftRules, setDraftRules] = createSignal<EditableIdleRule[]>([]);
   const [selectedName, setSelectedName] = createSignal<string | null>(null);
-  const [editorAnimated, setEditorAnimated] = createSignal(false);
   const [dirty, setDirty] = createSignal(false);
 
   createEffect(
@@ -350,10 +343,6 @@ export function IdlePane(): NativeChild {
         setSelectedName(cloned[0]!.name);
       }
     },
-  );
-
-  const selectedRule = createMemo(
-    () => draftRules().find((r) => r.name === selectedName()) ?? null,
   );
 
   function isRuleValidForCommit(rule: EditableIdleRule): boolean {
@@ -378,11 +367,6 @@ export function IdlePane(): NativeChild {
     }));
     const res = await invokeHost("settings.patch", { idle: { rules: serialized } });
     if (!res) setDirty(true);
-  }
-
-  function selectRule(name: string): void {
-    if (name !== selectedName()) setEditorAnimated(true);
-    setSelectedName(name);
   }
 
   function updateDraftRule(
@@ -427,7 +411,7 @@ export function IdlePane(): NativeChild {
     };
     const next = [...draftRules(), created];
     setDraftRules(next);
-    selectRule(name);
+    setSelectedName(name);
     void persistRules(next);
   }
 
@@ -512,7 +496,7 @@ export function IdlePane(): NativeChild {
             </row>
           )}
         </Show>
-        <row class={cx(styles.presetRow)}>
+        <row layout="position" class={cx(styles.presetRow)}>
           <text class={cx(styles.presetLabel)}>
             {timedSupported() ? "Auto-expire timer" : "Timed presets require updated z-shelld"}
           </text>
@@ -538,7 +522,7 @@ export function IdlePane(): NativeChild {
         </row>
       </column>
 
-      <column class={cx(styles.rulesCard)}>
+      <column layout="size" class={cx(styles.rulesCard)}>
         <row class={cx(styles.rulesHeader)}>
           <text class={cx(styles.sectionTitle)}>Idle rules</text>
           <row class={cx(styles.rulesHeaderActions)}>
@@ -571,11 +555,12 @@ export function IdlePane(): NativeChild {
             return (
               <M3InteractiveCard
                 layout="row"
+                motionLayout="position"
                 testId={`settings-idle-rule-card-${rule().name}`}
                 actionTestId={`settings-idle-rule-${rule().name}`}
                 ariaLabel={formatRuleTitle(rule().action, rule().name)}
                 selected={selected()}
-                onClick={() => selectRule(rule().name)}
+                onClick={() => setSelectedName(rule().name)}
                 class={cx(styles.ruleCard)}
                 data-selected={selected() ? "true" : null}
               >
@@ -605,27 +590,40 @@ export function IdlePane(): NativeChild {
         </For>
       </column>
 
-      <Show when={selectedName()} keyed>
-        {(_name) => (
-          <Show when={selectedRule()}>
-            {(rule) => (
-              <RuleEditorCard
-                rule={rule}
-                dirty={dirty}
-                animate={editorAnimated()}
-                onSelectAction={selectRuleAction}
-                onDraftUpdate={updateDraftRule}
-                onCommitField={commitFieldOnBlur}
-                onRemove={removeSelected}
-                onApply={() => void applyRules()}
-              />
-            )}
-          </Show>
-        )}
-      </Show>
+      <Transition
+        value={selectedName()}
+        mode="fade-through"
+        duration={M3_DURATIONS.short3}
+        layout
+        layoutKey={dirty() ? "draft" : "saved"}
+        class={styles.editorSlot}
+        data-empty={selectedName() === null ? "true" : null}
+      >
+        {(name) =>
+          name === null ? null : (
+            <Show when={draftRules().find((rule) => rule.name === name)}>
+              {(rule) => (
+                <RuleEditorCard
+                  rule={rule}
+                  dirty={dirty}
+                  onSelectAction={selectRuleAction}
+                  onDraftUpdate={updateDraftRule}
+                  onCommitField={commitFieldOnBlur}
+                  onRemove={removeSelected}
+                  onApply={() => void applyRules()}
+                />
+              )}
+            </Show>
+          )
+        }
+      </Transition>
 
       <Show when={(idle.data()?.active_inhibitors.length ?? 0) > 0}>
-        <column class={cx(styles.inhibitorsCard)}>
+        <column
+          layout="position"
+          layoutKey={dirty() ? "draft" : "saved"}
+          class={cx(styles.inhibitorsCard)}
+        >
           <text class={cx(styles.sectionTitle)}>Active inhibitors</text>
           <For
             each={idle.data()?.active_inhibitors}

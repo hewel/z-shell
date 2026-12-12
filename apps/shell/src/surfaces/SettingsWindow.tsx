@@ -1,21 +1,20 @@
 import {
   Button,
   For,
-  Match,
+  LayoutGroup,
   Show,
-  Switch,
+  Transition,
   createEffect,
   createMemo,
   createSignal,
   focus,
   onCleanup,
-  untrack,
   type NativeChild,
   type NativeNode,
 } from "@hewel/zgui";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
-import { createEnterProgress, sharedAxisXStyle, useMotionScheme } from "../motion.ts";
-import { useShellStore } from "../store.ts";
+import { M3_DURATIONS } from "../motion.ts";
+import { useShellStore, type SettingsSubpage } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import { AppearancePane } from "./settings/AppearancePane.tsx";
 import { BarLayoutEditorView } from "./settings/BarLayoutEditorView.tsx";
@@ -37,7 +36,7 @@ import { SettingsCloseButton } from "./settings/SettingsCloseButton.tsx";
 import { TrayRulesView } from "./settings/TrayRulesView.tsx";
 import { WallpaperLibraryView } from "./settings/WallpaperLibraryView.tsx";
 import styles from "./SettingsWindow.module.css";
-import { FadeThroughPane, SingleInstanceWindowSurface, SlidingNavPill } from "./window-chrome.tsx";
+import { SingleInstanceWindowSurface, WindowNavItem } from "./window-chrome.tsx";
 
 type SettingsPluginDialog =
   | { readonly kind: "none" }
@@ -111,22 +110,7 @@ const SHELL_NAV_TABS: readonly ShellNavTab[] = [
   },
 ];
 
-/** M3 Shared Axis X wrapper for Settings subpage navigation. */
-function SharedAxisXPane(props: {
-  readonly direction: 1 | -1;
-  readonly children: NativeChild;
-}): NativeChild {
-  const scheme = useMotionScheme();
-  const progress = createEnterProgress("defaultSpatial", { scheme });
-  return (
-    <column
-      class={styles.sharedAxisPane}
-      style={sharedAxisXStyle(progress(), props.direction, scheme() === "reduced")}
-    >
-      {props.children}
-    </column>
-  );
-}
+type WindowSubpage = Exclude<SettingsSubpage, "plugin-detail">;
 
 function SettingsWindowContent(): NativeChild {
   const {
@@ -142,23 +126,15 @@ function SettingsWindowContent(): NativeChild {
     invokePublic,
   } = useShellStore();
   useShellTheme(theme.data, backdropBlurEnabled);
-  const activeTab = () => settingsWindowTab();
-  const initialTab = untrack(activeTab);
-  let hasSwitchedTab = false;
-  const animatePane = createMemo(() => {
-    if (activeTab() !== initialTab) hasSwitchedTab = true;
-    return hasSwitchedTab;
-  });
-  const [returnedFromLibrary, setReturnedFromLibrary] = createSignal(false);
-  const [returnedFromBarSubpage, setReturnedFromBarSubpage] = createSignal(false);
+  const activeTab = settingsWindowTab;
   const [selectedPluginId, setSelectedPluginId] = createSignal<string | null>(null);
   const [pluginDialog, setPluginDialog] = createSignal<SettingsPluginDialog>({ kind: "none" });
   const [pluginCatalogRefreshRev, setPluginCatalogRefreshRev] = createSignal(0);
   const dialogOpen = () => pluginDialog().kind !== "none";
-  const approvalRequest = (): ApprovalReviewRequest | null => {
-    const current = pluginDialog();
-    return current.kind === "approval" ? current.request : null;
-  };
+  const approvalRequest = createMemo(() => {
+    const dialog = pluginDialog();
+    return dialog.kind === "approval" ? dialog.request : null;
+  });
 
   let alive = true;
   onCleanup(() => {
@@ -204,36 +180,13 @@ function SettingsWindowContent(): NativeChild {
     });
   });
 
-  let seenInitialTab = false;
-  createEffect(activeTab, () => {
-    if (!seenInitialTab) {
-      seenInitialTab = true;
-      return;
-    }
-    setReturnedFromLibrary(false);
-    setReturnedFromBarSubpage(false);
-    if (activeTab() !== "plugins") {
-      setSelectedPluginId(null);
-    }
+  createEffect(activeTab, (tab) => {
+    if (tab !== "plugins") setSelectedPluginId(null);
   });
 
-  const openWallpaperLibrary = () => {
-    setReturnedFromLibrary(false);
-    setSettingsSubpage("wallpaper-library");
-  };
-  const closeWallpaperLibrary = () => {
-    setReturnedFromLibrary(true);
-    setSettingsSubpage(null);
-  };
-  const openBarSubpage = (subpage: "bar-layout" | "tray-rules" | "bar-plugins") => {
-    setReturnedFromBarSubpage(false);
-    setSettingsSubpage(subpage);
-  };
-  const closeBarSubpage = () => {
-    setReturnedFromBarSubpage(true);
-    setSettingsSubpage(null);
-  };
-  const activeSubpage = createMemo(() => {
+  const openWallpaperLibrary = () => setSettingsSubpage("wallpaper-library");
+  const closeSubpage = () => setSettingsSubpage(null);
+  const activeSubpage = createMemo<WindowSubpage | null>(() => {
     const subpage = settingsSubpage();
     switch (subpage) {
       case "wallpaper-library":
@@ -246,29 +199,148 @@ function SettingsWindowContent(): NativeChild {
         return null;
     }
   });
-  const barLayout = () => (
-    <BarLayoutPane
-      onOpenBarLayout={() => openBarSubpage("bar-layout")}
-      onOpenTrayRules={() => openBarSubpage("tray-rules")}
-      onOpenPluginWidgets={() => openBarSubpage("bar-plugins")}
-    />
-  );
+  const pageRoute = createMemo<{
+    tab: string;
+    subpage: WindowSubpage | null;
+    mode: "slide" | "fade-through";
+  }>((previous) => {
+    const tab = activeTab();
+    const subpage = activeSubpage();
+    if (previous?.tab === tab && previous.subpage === subpage) return previous;
+    const changesDepth = previous?.tab === tab && (previous.subpage === null || subpage === null);
+    return { tab, subpage, mode: changesDepth ? "slide" : "fade-through" };
+  });
 
-  const activeShellIndex = () => SHELL_NAV_TABS.findIndex((tab) => tab.id === activeTab());
-  const activePluginIndex = () =>
-    pluginSettingsPages().findIndex(
-      (page) => page.id === activeTab() || page.pluginId === activeTab(),
-    );
-  const activeShellTab = () =>
-    activeShellIndex() >= 0 ? SHELL_NAV_TABS[activeShellIndex()] : undefined;
-  const activePluginPage = () =>
-    activePluginIndex() >= 0 ? pluginSettingsPages()[activePluginIndex()] : undefined;
+  const activeShellTab = createMemo(() => SHELL_NAV_TABS.find((tab) => tab.id === activeTab()));
+  const activePluginPage = createMemo(() => {
+    const tab = activeTab();
+    const pages = pluginSettingsPages();
+    return pages.find((page) => page.id === tab) ?? pages.find((page) => page.pluginId === tab);
+  });
   const heading = () =>
     activeShellTab()?.label === "Appearance"
       ? "Appearance & wallpaper"
       : (activeShellTab()?.label ?? activePluginPage()?.title ?? "Settings");
   const subtitle = () =>
     activeShellTab()?.subtitle ?? `Plugin settings · ${activePluginPage()?.pluginId ?? ""}`;
+
+  const renderTab = (tab: string) => {
+    switch (tab) {
+      case "appearance":
+        return <AppearancePane onOpenLibrary={openWallpaperLibrary} />;
+      case "bar":
+        return (
+          <BarLayoutPane
+            onOpenBarLayout={() => setSettingsSubpage("bar-layout")}
+            onOpenTrayRules={() => setSettingsSubpage("tray-rules")}
+            onOpenPluginWidgets={() => setSettingsSubpage("bar-plugins")}
+          />
+        );
+      case "widgets":
+        return <DesktopWidgetsPane />;
+      case "idle":
+        return <IdlePane />;
+      case "power":
+        return <PowerPane />;
+      case "notifications":
+        return <NotificationsPane />;
+      case "clipboard":
+        return <ClipboardPane />;
+      case "plugins":
+        return (
+          <PluginsPane
+            selectedPluginId={selectedPluginId}
+            onSelectPlugin={setSelectedPluginId}
+            catalogRefreshRevision={pluginCatalogRefreshRev}
+            onOpenSources={(opener) => openPluginDialog({ kind: "sources" }, opener)}
+            onOpenInstallCustom={(opener) => openPluginDialog({ kind: "install" }, opener)}
+            onRequestApproval={(request, opener) =>
+              openPluginDialog({ kind: "approval", request }, opener)
+            }
+          />
+        );
+      default:
+        return (
+          <Show
+            when={activePluginPage()}
+            fallback={<AppearancePane onOpenLibrary={openWallpaperLibrary} />}
+          >
+            {(page) => () => page().render()}
+          </Show>
+        );
+    }
+  };
+
+  const renderPage = (subpage: WindowSubpage | null) => {
+    switch (subpage) {
+      case "wallpaper-library":
+        return <WallpaperLibraryView onBack={closeSubpage} onCloseSettings={closeSettingsWindow} />;
+      case "bar-layout":
+        return <BarLayoutEditorView onBack={closeSubpage} onClose={closeSettingsWindow} />;
+      case "tray-rules":
+        return <TrayRulesView onBack={closeSubpage} onClose={closeSettingsWindow} />;
+      case "bar-plugins":
+        return (
+          <PluginWidgetsView
+            onBack={closeSubpage}
+            onOpenBarLayout={() => setSettingsSubpage("bar-layout")}
+            onClose={closeSettingsWindow}
+          />
+        );
+      case null:
+        return (
+          <column class={styles.topPage}>
+            <row class={styles.contentHeader}>
+              <column class={styles.headerTextCol}>
+                <text role="heading" class={styles.headerTitle}>
+                  {heading()}
+                </text>
+                <text class={styles.headerSubtitle}>{subtitle()}</text>
+              </column>
+              <SettingsCloseButton onClose={closeSettingsWindow} />
+            </row>
+            <scroll class={styles.contentScroll}>
+              {/* Tab switches share the scroll viewport; drill-downs own their own. */}
+              <Transition
+                value={activeTab()}
+                mode="fade-through"
+                duration={M3_DURATIONS.short4}
+                layout={false}
+                class={styles.tabSlot}
+              >
+                {renderTab}
+              </Transition>
+            </scroll>
+          </column>
+        );
+    }
+  };
+
+  const renderDialog = (kind: SettingsPluginDialog["kind"]) => {
+    if (kind === "none") return null;
+    return (
+      <box testId="settings-modal-host" class={styles.modalHost}>
+        {kind === "sources" ? (
+          <SourcesDialog onClose={closePluginDialog} onUpdated={bumpPluginCatalogRefresh} />
+        ) : kind === "install" ? (
+          <InstallCustomDialog
+            onClose={closePluginDialog}
+            onStaged={(request) => setPluginDialog({ kind: "approval", request })}
+          />
+        ) : (
+          <Show when={approvalRequest()}>
+            {(request) => (
+              <ApprovalReviewDialog
+                request={request()}
+                onClose={closePluginDialog}
+                onCompleted={bumpPluginCatalogRefresh}
+              />
+            )}
+          </Show>
+        )}
+      </box>
+    );
+  };
 
   return (
     <box
@@ -296,98 +368,103 @@ function SettingsWindowContent(): NativeChild {
           </row>
 
           <scroll testId="settings-sidebar-scroll" class={styles.sidebarScroll}>
-            <column class={styles.sidebarNav}>
-              <column class={styles.navSection}>
-                <box class={styles.navSectionHeader}>
-                  <text class={styles.navSectionTitle}>SHELL</text>
-                </box>
-                <column class={styles.navTrack}>
-                  <SlidingNavPill activeIndex={activeShellIndex} />
-                  <For each={SHELL_NAV_TABS} keyed={(tab) => tab.id}>
-                    {(tab) => {
-                      const active = () => activeTab() === tab().id;
-                      return (
-                        <Button
-                          testId={`settings-nav-${tab().id}`}
-                          data-qs-tile="true"
-                          data-active={active() ? "true" : "false"}
-                          selected={active()}
-                          class={styles.navItem}
-                          onClick={() => {
-                            if (tab().id === "plugins") setSelectedPluginId(null);
-                            openSettingsWindow(tab().id);
-                          }}
-                        >
-                          <ShellIcon
-                            name={tab().icon}
-                            size={15}
-                            color={
-                              active()
-                                ? "var(--color-on-primary-container)"
-                                : "var(--color-on-surface-variant)"
-                            }
-                          />
-                          <text class={styles.navLabel}>{tab().label}</text>
-                          <Show when={tab().id === "plugins" && pluginUpdatesCount() > 0}>
-                            <box
-                              class={styles.updatesBadge}
-                              data-active={active() ? "true" : "false"}
-                            >
-                              <text data-tabular="true" class={styles.updatesBadgeText}>
-                                {pluginUpdatesCount()}
-                              </text>
-                            </box>
-                          </Show>
-                        </Button>
-                      );
-                    }}
-                  </For>
-                </column>
-              </column>
-
-              <Show when={pluginSettingsPages().length > 0}>
-                <box ariaHidden class={styles.sidebarDivider} />
+            <LayoutGroup>
+              <column class={styles.sidebarNav}>
                 <column class={styles.navSection}>
                   <box class={styles.navSectionHeader}>
-                    <text class={styles.navSectionTitle}>PLUGINS</text>
+                    <text class={styles.navSectionTitle}>SHELL</text>
                   </box>
                   <column class={styles.navTrack}>
-                    <SlidingNavPill activeIndex={activePluginIndex} />
-                    <For each={pluginSettingsPages()} keyed={(page) => page.id}>
-                      {(page) => {
-                        const active = () => activeTab() === page().id;
+                    <For each={SHELL_NAV_TABS} keyed={(tab) => tab.id}>
+                      {(tab) => {
+                        const active = () => activeTab() === tab().id;
                         return (
-                          <Button
-                            testId={`settings-nav-plugin-${page().id}`}
-                            data-qs-tile="true"
-                            data-active={active() ? "true" : "false"}
-                            selected={active()}
-                            class={styles.navItem}
-                            onClick={() => openSettingsWindow(page().id)}
-                          >
-                            <ShellIcon
-                              name="layers"
-                              size={15}
-                              color={
-                                active()
-                                  ? "var(--color-on-primary-container)"
-                                  : "var(--color-on-surface-variant)"
-                              }
-                            />
-                            <text class={styles.navLabel}>{page().title}</text>
-                            <box
-                              ariaHidden
-                              class={styles.pluginDot}
+                          <WindowNavItem active={active()}>
+                            <Button
+                              testId={`settings-nav-${tab().id}`}
+                              data-qs-tile="true"
                               data-active={active() ? "true" : "false"}
-                            />
-                          </Button>
+                              selected={active()}
+                              class={styles.navItem}
+                              onClick={() => {
+                                if (tab().id === "plugins") setSelectedPluginId(null);
+                                openSettingsWindow(tab().id);
+                              }}
+                            >
+                              <ShellIcon
+                                name={tab().icon}
+                                size={15}
+                                color={
+                                  active()
+                                    ? "var(--color-on-primary-container)"
+                                    : "var(--color-on-surface-variant)"
+                                }
+                              />
+                              <text class={styles.navLabel}>{tab().label}</text>
+                              <Show when={tab().id === "plugins" && pluginUpdatesCount() > 0}>
+                                <box
+                                  class={styles.updatesBadge}
+                                  data-active={active() ? "true" : "false"}
+                                >
+                                  <text data-tabular="true" class={styles.updatesBadgeText}>
+                                    {pluginUpdatesCount()}
+                                  </text>
+                                </box>
+                              </Show>
+                            </Button>
+                          </WindowNavItem>
                         );
                       }}
                     </For>
                   </column>
                 </column>
-              </Show>
-            </column>
+
+                <Show when={pluginSettingsPages().length > 0}>
+                  <box ariaHidden class={styles.sidebarDivider} />
+                  <column class={styles.navSection}>
+                    <box class={styles.navSectionHeader}>
+                      <text class={styles.navSectionTitle}>PLUGINS</text>
+                    </box>
+                    <column class={styles.navTrack}>
+                      <For each={pluginSettingsPages()} keyed={(page) => page.id}>
+                        {(page) => {
+                          const active = () =>
+                            !activeShellTab() && activePluginPage()?.id === page().id;
+                          return (
+                            <WindowNavItem active={active()}>
+                              <Button
+                                testId={`settings-nav-plugin-${page().id}`}
+                                data-qs-tile="true"
+                                data-active={active() ? "true" : "false"}
+                                selected={active()}
+                                class={styles.navItem}
+                                onClick={() => openSettingsWindow(page().id)}
+                              >
+                                <ShellIcon
+                                  name="layers"
+                                  size={15}
+                                  color={
+                                    active()
+                                      ? "var(--color-on-primary-container)"
+                                      : "var(--color-on-surface-variant)"
+                                  }
+                                />
+                                <text class={styles.navLabel}>{page().title}</text>
+                                <box
+                                  ariaHidden
+                                  class={styles.pluginDot}
+                                  data-active={active() ? "true" : "false"}
+                                />
+                              </Button>
+                            </WindowNavItem>
+                          );
+                        }}
+                      </For>
+                    </column>
+                  </column>
+                </Show>
+              </column>
+            </LayoutGroup>
           </scroll>
 
           <Button
@@ -401,151 +478,29 @@ function SettingsWindowContent(): NativeChild {
         </column>
 
         <column testId="settings-content-pane" class={styles.contentPane}>
-          <Show
-            when={activeSubpage() === null}
-            fallback={
-              <SharedAxisXPane direction={1}>
-                <Switch>
-                  <Match when={activeSubpage() === "wallpaper-library"}>
-                    <WallpaperLibraryView
-                      onBack={closeWallpaperLibrary}
-                      onCloseSettings={closeSettingsWindow}
-                    />
-                  </Match>
-                  <Match when={activeSubpage() === "bar-layout"}>
-                    <BarLayoutEditorView onBack={closeBarSubpage} onClose={closeSettingsWindow} />
-                  </Match>
-                  <Match when={activeSubpage() === "tray-rules"}>
-                    <TrayRulesView onBack={closeBarSubpage} onClose={closeSettingsWindow} />
-                  </Match>
-                  <Match when={activeSubpage() === "bar-plugins"}>
-                    <PluginWidgetsView
-                      onBack={closeBarSubpage}
-                      onOpenBarLayout={() => openBarSubpage("bar-layout")}
-                      onClose={closeSettingsWindow}
-                    />
-                  </Match>
-                </Switch>
-              </SharedAxisXPane>
-            }
+          <Transition
+            value={pageRoute().subpage}
+            mode={pageRoute().mode}
+            direction={pageRoute().subpage === null ? "right" : "left"}
+            duration={M3_DURATIONS.short4}
+            layout={false}
+            class={styles.pageSlot}
           >
-            <row class={styles.contentHeader}>
-              <column class={styles.headerTextCol}>
-                <text role="heading" class={styles.headerTitle}>
-                  {heading()}
-                </text>
-                <text class={styles.headerSubtitle}>{subtitle()}</text>
-              </column>
-              <SettingsCloseButton onClose={closeSettingsWindow} />
-            </row>
-            <scroll class={styles.contentScroll}>
-              <Switch
-                fallback={
-                  <FadeThroughPane animate={animatePane()}>
-                    <AppearancePane onOpenLibrary={openWallpaperLibrary} />
-                  </FadeThroughPane>
-                }
-              >
-                <Match when={activeTab() === "appearance"}>
-                  <Show
-                    when={returnedFromLibrary()}
-                    fallback={
-                      <FadeThroughPane animate={animatePane()}>
-                        <AppearancePane onOpenLibrary={openWallpaperLibrary} />
-                      </FadeThroughPane>
-                    }
-                  >
-                    <SharedAxisXPane direction={-1}>
-                      <AppearancePane onOpenLibrary={openWallpaperLibrary} />
-                    </SharedAxisXPane>
-                  </Show>
-                </Match>
-                <Match when={activeTab() === "bar"}>
-                  <Show
-                    when={returnedFromBarSubpage()}
-                    fallback={
-                      <FadeThroughPane animate={animatePane()}>{barLayout()}</FadeThroughPane>
-                    }
-                  >
-                    <SharedAxisXPane direction={-1}>{barLayout()}</SharedAxisXPane>
-                  </Show>
-                </Match>
-                <Match when={activeTab() === "widgets"}>
-                  <FadeThroughPane animate={animatePane()}>
-                    <DesktopWidgetsPane />
-                  </FadeThroughPane>
-                </Match>
-                <Match when={activeTab() === "idle"}>
-                  <FadeThroughPane animate={animatePane()}>
-                    <IdlePane />
-                  </FadeThroughPane>
-                </Match>
-                <Match when={activeTab() === "power"}>
-                  <FadeThroughPane animate={animatePane()}>
-                    <PowerPane />
-                  </FadeThroughPane>
-                </Match>
-                <Match when={activeTab() === "notifications"}>
-                  <FadeThroughPane animate={animatePane()}>
-                    <NotificationsPane />
-                  </FadeThroughPane>
-                </Match>
-                <Match when={activeTab() === "clipboard"}>
-                  <FadeThroughPane animate={animatePane()}>
-                    <ClipboardPane />
-                  </FadeThroughPane>
-                </Match>
-                <Match when={activeTab() === "plugins"}>
-                  <FadeThroughPane animate={animatePane()}>
-                    <PluginsPane
-                      selectedPluginId={selectedPluginId}
-                      onSelectPlugin={setSelectedPluginId}
-                      catalogRefreshRevision={pluginCatalogRefreshRev}
-                      onOpenSources={(opener) => openPluginDialog({ kind: "sources" }, opener)}
-                      onOpenInstallCustom={(opener) =>
-                        openPluginDialog({ kind: "install" }, opener)
-                      }
-                      onRequestApproval={(request, opener) =>
-                        openPluginDialog({ kind: "approval", request }, opener)
-                      }
-                    />
-                  </FadeThroughPane>
-                </Match>
-                <Match when={activePluginPage()}>
-                  {(page) => () => (
-                    <FadeThroughPane animate={animatePane()}>{page().render()}</FadeThroughPane>
-                  )}
-                </Match>
-              </Switch>
-            </scroll>
-          </Show>
+            {renderPage}
+          </Transition>
         </column>
       </row>
 
-      <Show when={dialogOpen()}>
-        <box testId="settings-modal-host" class={styles.modalHost}>
-          <Switch>
-            <Match when={pluginDialog().kind === "sources"}>
-              <SourcesDialog onClose={closePluginDialog} onUpdated={bumpPluginCatalogRefresh} />
-            </Match>
-            <Match when={pluginDialog().kind === "install"}>
-              <InstallCustomDialog
-                onClose={closePluginDialog}
-                onStaged={(request) => setPluginDialog({ kind: "approval", request })}
-              />
-            </Match>
-            <Match when={approvalRequest()}>
-              {(request) => (
-                <ApprovalReviewDialog
-                  request={request()}
-                  onClose={closePluginDialog}
-                  onCompleted={bumpPluginCatalogRefresh}
-                />
-              )}
-            </Match>
-          </Switch>
-        </box>
-      </Show>
+      <Transition
+        value={pluginDialog().kind}
+        mode="fade"
+        duration={M3_DURATIONS.short3}
+        layout={false}
+        class={styles.modalSlot}
+        data-open={dialogOpen() ? "true" : "false"}
+      >
+        {renderDialog}
+      </Transition>
     </box>
   );
 }

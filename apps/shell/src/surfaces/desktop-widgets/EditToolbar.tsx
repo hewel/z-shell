@@ -1,6 +1,7 @@
 import {
   For,
   Show,
+  Transition,
   createSignal,
   focus,
   type NativeNode,
@@ -10,6 +11,7 @@ import {
   M3Button,
   M3Collapsible,
   M3IconButton,
+  M3Motion,
   M3SegmentedControl,
   M3Switch,
 } from "@z-shell/sdk/primitives";
@@ -21,6 +23,7 @@ import {
   type WidgetPlacement,
 } from "../../desktop-widget-layout.ts";
 import { ShellIcon } from "../../icons.tsx";
+import { M3_DURATIONS } from "../../motion.ts";
 import { AddWidgetPicker } from "./AddWidgetPicker.tsx";
 import { WIDGETS } from "./catalog.ts";
 import { nextWidgetSlot, type WidgetMove } from "./geometry.ts";
@@ -54,7 +57,10 @@ export function EditTile(props: {
     if (event.button === "primary") event.stopPropagation();
   };
   return (
-    <column class={props.overflow ? styles.overflowTile : styles.tile}>
+    <column
+      layout={props.overflow ? "position" : false}
+      class={props.overflow ? styles.overflowTile : styles.tile}
+    >
       <row class={styles.tileHeader}>
         <Show when={!props.overflow}>
           <ShellIcon
@@ -172,140 +178,148 @@ export function EditToolbar(props: {
     />
   );
   return (
-    <column
-      class={styles.editor}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !drawerOpen()) return;
-        event.stopPropagation();
-        close();
-      }}
-    >
-      <column ref={props.trackDrawer} class={styles.drawerRegion}>
-        <M3Collapsible
-          open={drawerOpen() || props.failed !== undefined}
-          estimatedHeight={Math.min(320, props.drawerHeight)}
-        >
-          <scroll class={styles.drawer} style={{ maxHeight: `${props.drawerHeight}px` }}>
-            <Show when={props.failed}>
-              {(failed) => (
-                <column class={styles.drawerContent}>
-                  <text role="status" class={styles.warning}>
-                    Couldn’t save widget changes.
-                  </text>
-                  <row class={styles.moveButtons}>
-                    <M3Button
-                      size="sm"
-                      variant="neutral-tonal"
-                      onClick={() => props.onEdit(failed())}
-                    >
-                      <text>Retry</text>
-                    </M3Button>
-                    <M3Button size="sm" variant="neutral-tonal" onClick={props.onDismissError}>
-                      <text>Discard</text>
-                    </M3Button>
-                  </row>
-                </column>
-              )}
-            </Show>
-            <Show when={drawer() === "add" && (drawerOpen() || !props.failed)}>
-              <AddWidgetPicker
-                items={props.items}
-                saving={props.saving}
-                onAdd={(id) => {
-                  props.onAdd(id);
-                  close();
-                }}
-              />
-            </Show>
-            <Show when={drawer() === "overflow" && (drawerOpen() || !props.failed)}>
-              <column class={styles.drawerContent}>
-                <text class={styles.heading} role="heading">
-                  Widgets that don’t fit
-                </text>
-                <Show
-                  when={props.overflow.length > 0}
-                  fallback={<text class={styles.note}>All widgets now fit.</text>}
-                >
-                  <For each={props.overflow} keyed={(item) => item.id}>
-                    {(item) => (
-                      <EditTile
-                        overflow
-                        connector={props.connector}
-                        items={props.items}
-                        item={item()}
-                        saving={props.saving}
-                        onEdit={props.onEdit}
-                      />
-                    )}
-                  </For>
-                </Show>
-              </column>
-            </Show>
-          </scroll>
-        </M3Collapsible>
-      </column>
+    <M3Motion role="fastSpatial">
       <column
-        ref={props.trackToolbar}
-        class={styles.toolbar}
-        testId="widget-edit-toolbar"
-        data-compact={props.compact ? "true" : null}
+        class={styles.editor}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !drawerOpen()) return;
+          event.stopPropagation();
+          close();
+        }}
       >
-        <row class={styles.toolbarRow}>
-          <M3Button
-            size="sm"
-            variant="accent-tonal"
-            testId="widget-editor-add"
-            ref={(node) => {
-              addTrigger = node;
-            }}
-            selected={drawerOpen() && drawer() === "add"}
-            onClick={() => toggle("add")}
-          >
-            <ShellIcon name="add" size={15} color="currentColor" />
-            <text>Add widget</text>
-          </M3Button>
-          <Show when={!props.compact}>{material()}</Show>
-          <row class={styles.visibilityInline}>
-            <text class={styles.snap}>{props.enabled ? "Visible" : "Hidden"}</text>
-            <M3Switch
-              ariaLabel="Show widgets on desktop"
-              testId="widget-editor-enabled"
-              checked={props.enabled}
-              disabled={props.saving}
-              onToggle={() => props.onEdit({ kind: "enabled", enabled: !props.enabled })}
-            />
-          </row>
-          <text class={styles.snap} data-tabular="true">
-            16px snap
-          </text>
-          <Show when={props.overflow.length > 0 || (drawerOpen() && drawer() === "overflow")}>
-            <M3IconButton
+        <column layout="position" ref={props.trackDrawer} class={styles.drawerRegion}>
+          <M3Collapsible open={drawerOpen() || props.failed !== undefined}>
+            <scroll class={styles.drawer} style={{ maxHeight: `${props.drawerHeight}px` }}>
+              <Show when={props.failed}>
+                {(failed) => (
+                  <column class={styles.drawerContent}>
+                    <text role="status" class={styles.warning}>
+                      Couldn’t save widget changes.
+                    </text>
+                    <row class={styles.moveButtons}>
+                      <M3Button
+                        size="sm"
+                        variant="neutral-tonal"
+                        onClick={() => props.onEdit(failed())}
+                      >
+                        <text>Retry</text>
+                      </M3Button>
+                      <M3Button size="sm" variant="neutral-tonal" onClick={props.onDismissError}>
+                        <text>Discard</text>
+                      </M3Button>
+                    </row>
+                  </column>
+                )}
+              </Show>
+              <Transition
+                value={drawerOpen() || !props.failed ? drawer() : null}
+                mode="fade-through"
+                duration={M3_DURATIONS.short4}
+                layout="position"
+              >
+                {(view) =>
+                  view === "add" ? (
+                    <AddWidgetPicker
+                      items={props.items}
+                      saving={props.saving}
+                      onAdd={(id) => {
+                        props.onAdd(id);
+                        close();
+                      }}
+                    />
+                  ) : view === "overflow" ? (
+                    <column class={styles.drawerContent}>
+                      <text class={styles.heading} role="heading">
+                        Widgets that don’t fit
+                      </text>
+                      <Show
+                        when={props.overflow.length > 0}
+                        fallback={<text class={styles.note}>All widgets now fit.</text>}
+                      >
+                        <For each={props.overflow} keyed={(item) => item.id}>
+                          {(item) => (
+                            <EditTile
+                              overflow
+                              connector={props.connector}
+                              items={props.items}
+                              item={item()}
+                              saving={props.saving}
+                              onEdit={props.onEdit}
+                            />
+                          )}
+                        </For>
+                      </Show>
+                    </column>
+                  ) : null
+                }
+              </Transition>
+            </scroll>
+          </M3Collapsible>
+        </column>
+        <column
+          layout
+          ref={props.trackToolbar}
+          class={styles.toolbar}
+          testId="widget-edit-toolbar"
+          data-compact={props.compact ? "true" : null}
+        >
+          <row class={styles.toolbarRow}>
+            <M3Button
               size="sm"
-              variant="standard"
+              variant="accent-tonal"
+              testId="widget-editor-add"
               ref={(node) => {
-                overflowTrigger = node;
+                addTrigger = node;
               }}
-              ariaLabel={`${props.overflow.length} widgets don’t fit`}
-              testId="widget-editor-overflow"
-              selected={drawerOpen() && drawer() === "overflow"}
-              onClick={() => toggle("overflow")}
+              selected={drawerOpen() && drawer() === "add"}
+              onClick={() => toggle("add")}
             >
-              <ShellIcon name="gridView" size={16} />
-            </M3IconButton>
-          </Show>
-          <M3Button
-            size="sm"
-            variant="filled"
-            testId="widget-editor-done"
-            disabled={props.saving || props.failed !== undefined}
-            onClick={props.onDone}
-          >
-            <ShellIcon name="check" size={15} color="currentColor" />
-            <text>Done</text>
-          </M3Button>
-        </row>
-        <Show when={props.compact}>{material()}</Show>
+              <ShellIcon name="add" size={15} color="currentColor" />
+              <text>Add widget</text>
+            </M3Button>
+            <Show when={!props.compact}>{material()}</Show>
+            <row class={styles.visibilityInline}>
+              <text class={styles.snap}>{props.enabled ? "Visible" : "Hidden"}</text>
+              <M3Switch
+                ariaLabel="Show widgets on desktop"
+                testId="widget-editor-enabled"
+                checked={props.enabled}
+                disabled={props.saving}
+                onToggle={() => props.onEdit({ kind: "enabled", enabled: !props.enabled })}
+              />
+            </row>
+            <text class={styles.snap} data-tabular="true">
+              16px snap
+            </text>
+            <Show when={props.overflow.length > 0 || (drawerOpen() && drawer() === "overflow")}>
+              <M3IconButton
+                size="sm"
+                variant="standard"
+                ref={(node) => {
+                  overflowTrigger = node;
+                }}
+                ariaLabel={`${props.overflow.length} widgets don’t fit`}
+                testId="widget-editor-overflow"
+                selected={drawerOpen() && drawer() === "overflow"}
+                onClick={() => toggle("overflow")}
+              >
+                <ShellIcon name="gridView" size={16} />
+              </M3IconButton>
+            </Show>
+            <M3Button
+              size="sm"
+              variant="filled"
+              testId="widget-editor-done"
+              disabled={props.saving || props.failed !== undefined}
+              onClick={props.onDone}
+            >
+              <ShellIcon name="check" size={15} color="currentColor" />
+              <text>Done</text>
+            </M3Button>
+          </row>
+          <Show when={props.compact}>{material()}</Show>
+        </column>
       </column>
-    </column>
+    </M3Motion>
   );
 }

@@ -219,7 +219,7 @@ export function TrayRulesView(props: {
         )}
       </Show>
 
-      <scroll class={cx(styles.scrollArea)}>
+      <scroll layout class={cx(styles.scrollArea)}>
         <column class={cx(styles.scrollContent)}>
           <column class={cx(styles.card)}>
             <row class={cx(styles.cardRow)}>
@@ -241,7 +241,7 @@ export function TrayRulesView(props: {
             </row>
           </column>
 
-          <column class={cx(styles.rulesCard)}>
+          <column layout="size" class={cx(styles.rulesCard)}>
             <row class={cx(styles.rulesHeader)}>
               <text class={cx(styles.sectionTitle)}>Application visibility</text>
               <text data-tabular="true" class={cx(styles.rulesCount)}>
@@ -264,6 +264,7 @@ export function TrayRulesView(props: {
                 return (
                   <row
                     testId={`tray-rule-row-${entry().ruleKey ?? "transient"}`}
+                    layout="position"
                     class={cx(styles.ruleRow)}
                   >
                     <TrayRuleIcon entry={entry()} />

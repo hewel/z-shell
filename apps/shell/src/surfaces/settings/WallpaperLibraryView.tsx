@@ -304,7 +304,7 @@ export function WallpaperLibraryView(props: {
         </row>
       </row>
 
-      <column class={cx(styles.controlsCard)}>
+      <column layout="size" class={cx(styles.controlsCard)}>
         <row class={cx(styles.searchRow)}>
           <row
             data-composite-input="true"
@@ -340,7 +340,7 @@ export function WallpaperLibraryView(props: {
           <row class={cx(styles.foldersWrap)}>
             <For each={directories()} keyed={(dir) => dir}>
               {(dir) => (
-                <row class={cx(styles.folderChip)}>
+                <row layout="position" class={cx(styles.folderChip)}>
                   <ShellIcon name="folder" size={12} color={primary} />
                   <text class={cx(styles.folderText)}>{dir()}</text>
                   <Button
@@ -355,6 +355,7 @@ export function WallpaperLibraryView(props: {
             </For>
             <Button
               testId="wp-library-add-folder"
+              layout="position"
               onClick={() => setAddFolderOpen((open) => !open)}
               class={cx(styles.addFolderButton)}
               data-active={addFolderOpen() ? "true" : null}
@@ -388,7 +389,7 @@ export function WallpaperLibraryView(props: {
           </Button>
         </row>
 
-        <M3Collapsible open={addFolderOpen()} estimatedHeight={40}>
+        <M3Collapsible open={addFolderOpen()} gap={8}>
           <row class={cx(styles.collapsibleRow)}>
             <box class={cx(styles.growBox)}>
               <TextField
@@ -421,7 +422,7 @@ export function WallpaperLibraryView(props: {
           </row>
         </M3Collapsible>
 
-        <M3Collapsible open={slideshowOpen()} estimatedHeight={38}>
+        <M3Collapsible open={slideshowOpen()} gap={8}>
           <row class={cx(styles.slideshowCollapsibleRow)}>
             <text class={cx(styles.slideshowIntervalLabel)}>Auto-advance interval</text>
             <box class={cx(styles.slideshowSegmented)}>
@@ -445,6 +446,7 @@ export function WallpaperLibraryView(props: {
 
       <scroll
         testId="wp-library-grid"
+        layout
         role="scrollView"
         ariaLabel="Wallpaper catalog"
         class={cx(styles.gridScroll)}
