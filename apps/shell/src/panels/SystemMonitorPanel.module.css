@@ -312,11 +312,8 @@
   background-color: var(--color-primary);
 }
 
-.miniBarTertiary {
-  height: 100%;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-tertiary);
+.sensorList {
+  justify-content: space-between;
 }
 
 .matrixDetailRow {

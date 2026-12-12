@@ -118,10 +118,6 @@
   color: var(--color-on-surface-variant);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
-
-  &[data-active="true"] {
-    color: var(--color-on-primary-container);
-  }
 }
 
 .statusPill {
@@ -399,14 +395,6 @@
   border-radius: 10px;
   background-color: var(--color-surface-container-lowest);
   padding: 10px;
-}
-
-.perCoreCount {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
 }
 
 .memoryBar {

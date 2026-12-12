@@ -146,6 +146,58 @@ previewTest(
 );
 
 previewTest(
+  "Settings bar clock preview follows seconds and 12/24-hour format",
+  () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("bar-clock-settings-preview-");
+    try {
+      const t = createVirtualTimeline();
+      t.boot([monitor], 60);
+      t.control(["settings", "bar"], '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}');
+      t.capture(settingsSurface, "24-hour-minutes", 240);
+      const secondsAt = t.after(15);
+      t.capture(settingsSurface, "24-hour-seconds", 50);
+      const twelveHourAt = t.after(15);
+      t.capture(settingsSurface, "12-hour-seconds", 50);
+
+      const { fixture, scenario } = writePreviewScenario(
+        workspace,
+        "bar-clock-settings-preview",
+        {
+          topicUpdates: [
+            {
+              topic: "settings",
+              revision: 2,
+              atMs: secondsAt,
+              data: makeSettings({ bar: { clock_seconds: true } }),
+            },
+            {
+              topic: "settings",
+              revision: 3,
+              atMs: twelveHourAt,
+              data: makeSettings({ bar: { clock_24h: false, clock_seconds: true } }),
+            },
+          ],
+        },
+        t.steps,
+      );
+      expectCleanPreview(runPreview(dist, fixture, scenario, out), 3, 0);
+      for (const [capture, timePattern] of [
+        ["24-hour-minutes", / · \d{2}:\d{2}$/],
+        ["24-hour-seconds", / · \d{2}:\d{2}:\d{2}$/],
+        ["12-hour-seconds", / · \d{1,2}:\d{2}:\d{2} [AP]M$/],
+      ] as const) {
+        const { tree } = readCapture(out, settingsSurface, capture);
+        expect(tree.nodes.some((node) => timePattern.test(node.text ?? ""))).toBe(true);
+        expect(tree.nodes.some((node) => node.text === "Calendar always shows seconds")).toBe(true);
+      }
+    } finally {
+      cleanup();
+    }
+  },
+  30_000,
+);
+
+previewTest(
   "Settings bar layout editor edits items live, recovers from failed saves, and keeps direct bar right-click actions",
   () => {
     const { workspace, out, cleanup } = createPreviewWorkspace("bar-customize-flow-");

@@ -16,6 +16,16 @@ import styles from "./Widgets.module.css";
 export function NowPlaying() {
   const { media, mediaClient, invokePublic } = useShellStore();
   const player = createMemo(() => selectActiveMediaPlayer(media.data()));
+  const title = createMemo(() => {
+    const active = player();
+    return active?.metadata.title?.trim() || active?.identity;
+  });
+  const byline = () => {
+    const active = player();
+    if (!active) return undefined;
+    const artists = active.metadata.artists.join(", ");
+    return artists || (active.identity !== title() ? active.identity : undefined);
+  };
   const sourceCount = () => media.data()?.players.length ?? 0;
   const { src } = useDaemonMedia(mediaClient, () => (player() ? media.data()?.cover : null), {
     fetchCommand: "media.fetch-blob",
@@ -44,7 +54,6 @@ export function NowPlaying() {
         <column class={styles.empty}>
           <ShellIcon name="musicNote" size={28} color="var(--widget-muted)" />
           <text class={styles.title}>Nothing playing</text>
-          <text class={styles.secondary}>Now playing</text>
         </column>
       }
     >
@@ -60,10 +69,10 @@ export function NowPlaying() {
               </Show>
             </box>
             <column class={styles.mediaText}>
-              <text class={styles.title}>{active().metadata.title || active().identity}</text>
-              <text class={styles.ellipsis}>
-                {active().metadata.artists.join(", ") || active().identity}
-              </text>
+              <text class={styles.title}>{title()}</text>
+              <Show when={byline()}>
+                {(label) => <text class={styles.ellipsis}>{label()}</text>}
+              </Show>
             </column>
             <Show when={sourceCount() > 1}>
               <row class={styles.badge} ariaLabel={`${sourceCount()} media sources`}>

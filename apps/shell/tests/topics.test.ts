@@ -47,6 +47,7 @@ import {
   resolveWorkspaceLabel,
   selectActiveMediaPlayer,
   selectHeadlineTempCelsius,
+  selectMonitorSensors,
   selectNetworkDisplay,
   selectPrimaryGpu,
   selectTelemetryHistoryWindow,
@@ -715,7 +716,7 @@ describe("system telemetry, chart hysteresis, and scroll lifecycle", () => {
       reclaimable_bytes: 1 * GiB,
     })!;
     expect(clamped.visualCacheBytes).toBe(2 * GiB);
-    expect(clamped.activePercent + clamped.cachePercent).toBeCloseTo(100, 6);
+    expect(clamped.usedPercent + clamped.cachePercent).toBeCloseTo(100, 6);
 
     const legacy: SystemTelemetrySnapshot = {
       cpu_usage_percent: 22,
@@ -734,6 +735,28 @@ describe("system telemetry, chart hysteresis, and scroll lifecycle", () => {
         ],
       }),
     ).toBe(52);
+  });
+
+  test("the monitor keeps other sensors at the same temperature and GPU readings missing from DRM", () => {
+    const snapshot: SystemTelemetrySnapshot = {
+      cpu_usage_percent: null,
+      memory: null,
+      temperatures: [],
+      sensors: [
+        { label: "CPU", category: "cpu", source: "k10temp", temperature_millicelsius: 42_000 },
+        { label: "GPU", category: "gpu", source: "amdgpu", temperature_millicelsius: 42_000 },
+      ],
+    };
+    const primary = { id: "card0", driver: "amdgpu", temperature_millicelsius: 42_000 };
+    const secondary = { id: "card1", driver: "i915", temperature_millicelsius: 42_000 };
+    const sensors = selectMonitorSensors({ ...snapshot, gpus: [primary, secondary] });
+    expect(sensors.map((sensor) => sensor.label)).toEqual(["CPU"]);
+    expect(selectMonitorSensors({ ...snapshot, gpus: [secondary, primary] })).toEqual(
+      snapshot.sensors,
+    );
+    expect(selectMonitorSensors({ ...snapshot, gpus: [{ id: "card0" }] })).toEqual(
+      snapshot.sensors,
+    );
   });
 
   test("sparklines break on null gaps, keep slot -1 overhang inside viewBox, and build dual arcs", () => {

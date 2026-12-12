@@ -154,7 +154,7 @@ export default composedPlugins;
             {
               workspaceId: 2,
               index: 2,
-              name: "design",
+              name: null,
               output: "DP-1",
               active: false,
               focused: false,
@@ -520,6 +520,14 @@ export default composedPlugins;
           "niri-workspace-refresh",
           "niri-workspace-close",
         ]);
+        const workspaceLabels = niriOverview.nodes
+          .filter((node) => node.kind === "text")
+          .map((node) => node.text);
+        expect(treeNode(niriOverview, "niri-ws-2").name).toBe("Focus workspace 2");
+        expect(workspaceLabels).toContain("main");
+        expect(workspaceLabels).not.toContain("Workspace 2");
+        expect(workspaceLabels).not.toContain("0 windows");
+        expect(workspaceLabels).toContain("Empty workspace");
         const moveBtn = treeNode(niriOverview, "niri-win-move-next-11");
         expect(moveBtn.name).toBe("Move Editor to workspace 2");
         expect(moveBtn.text ?? "").toBe("");
@@ -565,6 +573,14 @@ export default composedPlugins;
           "ai-timeout-5000",
           "ai-settings-save-url",
         ]);
+        const labels = aiSettings.nodes.filter((node) => node.kind === "text");
+        for (const quota of aiUsageData.quotas) {
+          const label = labels.find((node) => node.text === quota.label);
+          const values = labels.filter((node) => node.text?.includes(`${quota.remainingPercent}%`));
+          expect(values).toHaveLength(1);
+          expect(label?.boundsLogical).toBeDefined();
+          expect(values[0]!.boundsLogical!.y).toBeCloseTo(label!.boundsLogical!.y, 0);
+        }
         expect(hasNode(aiSettings, "ai-settings-url-saved")).toBe(false);
         const aiSettingsSaved = readCapture(out, "settings-window", "ai-settings-saved").tree;
         expectNodes(aiSettingsSaved, ["ai-settings-url-saved"]);

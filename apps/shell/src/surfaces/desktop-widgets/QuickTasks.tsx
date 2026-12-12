@@ -27,7 +27,8 @@ function TasksContent(props: {
   const completed = createMemo(() =>
     props.list().items.reduce((count, task) => count + Number(task.done), 0),
   );
-  const full = () => props.list().items.length >= 200;
+  const taskCount = () => props.list().items.length;
+  const full = () => taskCount() >= 200;
   async function add() {
     const text = draft();
     const trimmed = text.trim();
@@ -45,14 +46,16 @@ function TasksContent(props: {
     <>
       <row class={styles.between}>
         <text class={styles.title}>Quick Tasks</text>
-        <text class={styles.secondary} data-tabular="true">
-          {completed()} / {props.list().items.length} completed
-        </text>
+        <Show when={taskCount() > 0}>
+          <text class={styles.secondary} data-tabular="true">
+            {completed()} / {taskCount()} completed
+          </text>
+        </Show>
       </row>
       <scroll class={styles.tasksScroll} role="scrollView" ariaLabel="Tasks">
         <column>
           <Show
-            when={props.list().items.length > 0}
+            when={taskCount() > 0}
             fallback={<text class={styles.secondary}>No tasks yet</text>}
           >
             <For each={props.list().items} keyed={(task) => task.id}>

@@ -321,17 +321,15 @@ function BatteryCompactRow(props: { openBattery: () => void }): NativeChild {
       {(battery) => {
         const charging = () =>
           battery().state === "charging" || battery().state === "pending_charge";
-        const duration = () =>
-          formatDurationSeconds(
+        const detail = () => {
+          const time = formatDurationSeconds(
             charging() ? battery().time_to_full_seconds : battery().time_to_empty_seconds,
           );
-        const detail = () => {
-          const parts: string[] = [];
-          const time = duration();
-          if (time) parts.push(charging() ? `${time} until full` : `${time} remaining`);
-          if (battery().energy_rate_watts != null)
-            parts.push(`${battery().energy_rate_watts!.toFixed(1)} W`);
-          return parts.join(" · ") || batteryLabels[battery().state];
+          const estimate = time ? (charging() ? `${time} until full` : `${time} remaining`) : "";
+          const rate = battery().energy_rate_watts;
+          if (rate == null) return estimate;
+          const watts = `${rate.toFixed(1)} W`;
+          return estimate ? `${estimate} · ${watts}` : watts;
         };
         return (
           <Button
@@ -356,7 +354,13 @@ function BatteryCompactRow(props: { openBattery: () => void }): NativeChild {
                   {batteryLabels[battery().state]}
                 </text>
               </row>
-              <text class={cx(styles.clipped, styles.batteryDetail)}>{detail()}</text>
+              <Show when={detail()}>
+                {(text) => (
+                  <text testId="qs-battery-detail" class={cx(styles.clipped, styles.batteryDetail)}>
+                    {text()}
+                  </text>
+                )}
+              </Show>
             </column>
             <box ariaHidden class={styles.batteryChevronWell}>
               <ShellIcon name="chevronRight" size={16} color={muted} />
@@ -767,7 +771,7 @@ function MainPage(props: {
             detail={`${wallpaper.data()?.catalog_count ?? 0} wallpapers`}
             icon="wallpaper"
             outgoing={props.outgoing}
-            onClick={() => openSettingsWindow("appearance")}
+            onClick={() => openSettingsWindow("appearance", "wallpaper-library")}
           />
           <QuickTile
             id="clipboard"

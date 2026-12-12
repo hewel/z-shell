@@ -550,6 +550,8 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
         t.click("bar-dp-1", "bar-sysmon");
         t.capture("panel-system-monitor", "sysmon-full", 240);
 
+        const noCpuAt = t.after(20);
+        t.capture("panel-system-monitor", "sysmon-no-cpu", 160);
         const missingSensorsAt = t.after(20);
         t.capture("panel-system-monitor", "sysmon-missing", 160);
 
@@ -564,9 +566,25 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
             },
             topicUpdates: [
               {
-                atMs: missingSensorsAt,
+                atMs: noCpuAt,
                 topic: "system.telemetry",
                 revision: 2,
+                data: {
+                  ...missingSensorsTelemetry,
+                  sensors: [
+                    {
+                      label: "NVMe",
+                      category: "nvme",
+                      source: "nvme",
+                      temperature_millicelsius: 38_000,
+                    },
+                  ],
+                },
+              },
+              {
+                atMs: missingSensorsAt,
+                topic: "system.telemetry",
+                revision: 3,
                 data: missingSensorsTelemetry,
               },
             ],
@@ -574,14 +592,13 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
           t.steps,
         );
 
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 2, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 3, 0);
 
         const full = readCapture(out, "panel-system-monitor", "sysmon-full");
         assertPopupChrome(full, "panel-root-system-monitor", "sysmon-full", { width: 396 });
         expectNodes(full.tree, [
           "sysmon-header-load",
           "sysmon-header-uptime",
-          "sysmon-header-temp",
           "sysmon-poll-pill",
           "sysmon-popout",
           "sysmon-cpu-cores",
@@ -617,6 +634,15 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
           expect(disk.y).toBeGreaterThan(thermal.y);
         };
         assert2x2Grid(full.tree);
+        const readings = full.tree.nodes.filter((node) => node.kind === "text");
+        for (const reading of ["52°", "46°", "11.4"]) {
+          expect(readings.filter((node) => node.text?.includes(reading))).toHaveLength(1);
+        }
+        expect(hasText(full.tree, "NVMe") && hasText(full.tree, "Battery")).toBe(true);
+
+        const noCpu = readCapture(out, "panel-system-monitor", "sysmon-no-cpu");
+        expect(treeNode(noCpu.tree, "sysmon-cpu-temp").name).toBe("CPU temperature —");
+        expect(treeNode(noCpu.tree, "sysmon-thermal-value").text).toBe("38°C");
 
         // Missing sensors: no poll pill, tiles stay in fixed 2x2 slots, unavailable values show "—"
         const missing = readCapture(out, "panel-system-monitor", "sysmon-missing");
@@ -627,6 +653,86 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
         expect(treeNode(missing.tree, "sysmon-net-rx").text).toBe("—");
         expect(treeNode(missing.tree, "sysmon-disk-read").text).toBe("—");
         expect(hasText(missing.tree, "4.0 / 16.0 GiB")).toBe(true);
+      } finally {
+        cleanup();
+      }
+    },
+    30_000,
+  );
+
+  previewTest(
+    "Quick Settings keeps distinct battery and Bluetooth information without repeating labels",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-qs-detail-");
+      try {
+        const surface = "panel-quick-settings";
+        const adapter = "/org/bluez/hci0";
+        const devices = [
+          { name: "Headphones", paired: true, connected: true, battery: 70 },
+          { name: "Speaker", paired: true, connected: false, battery: null },
+          { name: "Keyboard", paired: false, connected: false, battery: null },
+        ].map((device, index) => ({
+          ...device,
+          path: `${adapter}/dev_${index}`,
+          adapter,
+          address: `00:11:22:33:44:0${index}`,
+          icon: null,
+          trusted: device.paired,
+        }));
+        const power = makePowerTopic();
+        const t = createVirtualTimeline();
+        t.boot([makeMonitor("dp-1", "DP-1", 1440, 900)]);
+        t.click("bar-dp-1", "bar-quick-settings");
+        t.capture(surface, "battery-with-details", 260);
+        const noEstimateAt = t.after(15);
+        t.capture(surface, "battery-without-details", 100);
+        t.click(surface, "qs-open-bluetooth");
+        t.capture(surface, "bluetooth-devices", 260);
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-qs-detail",
+          {
+            initialTopics: {
+              "system.power": power,
+              "system.bluetooth": {
+                available: true,
+                adapters: [{ path: adapter, powered: true, discovering: false }],
+                devices,
+              },
+            },
+            topicUpdates: [
+              {
+                topic: "system.power",
+                atMs: noEstimateAt,
+                revision: 2,
+                data: makePowerTopic({
+                  battery: {
+                    ...power.battery,
+                    time_to_empty_seconds: null,
+                    energy_rate_watts: null,
+                  },
+                }),
+              },
+            ],
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 3, 0);
+        const batteryDetail = readCapture(out, surface, "battery-with-details").tree;
+        expect(treeNode(batteryDetail, "qs-battery-detail").text).toBe("4h 10m remaining · 12.0 W");
+        const batteryOnly = readCapture(out, surface, "battery-without-details").tree;
+        expect(hasText(batteryOnly, "Discharging")).toBe(true);
+        expect(hasNode(batteryOnly, "qs-battery-detail")).toBe(false);
+
+        const bluetooth = readCapture(out, surface, "bluetooth-devices").tree;
+        for (const device of devices) expectNodes(bluetooth, [`bt-dev-${device.address}`]);
+        for (const text of ["Connected", "70%", "Connect", "Pair", "Remove"]) {
+          expect(hasText(bluetooth, text)).toBe(true);
+        }
+        expect(bluetooth.nodes.some((node) => node.name === "Disconnect")).toBe(true);
+        for (const text of ["Click to connect", "Click to pair"]) {
+          expect(hasText(bluetooth, text)).toBe(false);
+        }
       } finally {
         cleanup();
       }

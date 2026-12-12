@@ -11,7 +11,7 @@ import {
   formatPollInterval,
   formatRateBytesPerSec,
   formatUptimeCompact,
-  selectHeadlineTempCelsius,
+  selectMonitorSensors,
   selectNetworkDisplay,
   selectPrimaryGpu,
   selectTelemetryHistoryWindow,
@@ -23,12 +23,6 @@ const primary = "var(--color-primary)";
 const onPrimaryContainer = "var(--color-on-primary-container)";
 const onSurface = "var(--color-on-surface)";
 const muted = "var(--color-on-surface-variant)";
-
-interface ThermalDetailItem {
-  readonly label: string;
-  readonly tempC: number;
-  readonly icon: ShellIconName;
-}
 
 function sensorCategoryIcon(category: TelemetryThermalSensor["category"]): ShellIconName {
   switch (category) {
@@ -79,7 +73,7 @@ export function SystemMonitorPanel(): NativeChild {
   const cpuPctLabel = () => (cpuPct() === null ? "—" : `${Math.round(cpuPct()!)}%`);
   const mem = createMemo(() => computeMemoryBreakdown(snap()?.memory));
   const primaryGpu = createMemo(() => selectPrimaryGpu(snap()?.gpus));
-  const headlineTemp = createMemo(() => selectHeadlineTempCelsius(snap()));
+  const sensors = createMemo(() => selectMonitorSensors(snap()));
   const pollLabel = createMemo(() => formatPollInterval(snap()?.poll_interval_ms));
   const history60s = createMemo(() => selectTelemetryHistoryWindow(snap(), "60s"));
   const cpuHistory = createMemo(() => {
@@ -94,11 +88,6 @@ export function SystemMonitorPanel(): NativeChild {
 
   const uptimeLabel = createMemo(() => formatUptimeCompact(snap()?.cpu?.uptime_seconds) || "—");
 
-  const headlineTempCompact = createMemo(() => {
-    const temp = headlineTemp();
-    return temp !== null ? `${temp}°` : "—";
-  });
-
   const cpuCoresLabel = createMemo(() => {
     const cores = snap()?.cpu?.core_count;
     return cores != null && cores > 0 ? `${cores}c` : "—";
@@ -106,15 +95,10 @@ export function SystemMonitorPanel(): NativeChild {
 
   const cpuFreqLabel = createMemo(() => formatFrequencyMhz(snap()?.cpu?.frequency_mhz, 1) || "—");
 
-  const cpuTempCelsius = createMemo(() => {
-    const cpuSensor = snap()?.sensors?.find((sensor) => sensor.category === "cpu");
-    if (cpuSensor) return Math.round(cpuSensor.temperature_millicelsius / 1000);
-    return headlineTemp();
-  });
-
+  const cpuSensor = createMemo(() => sensors().find((sensor) => sensor.category === "cpu"));
   const cpuTempLabel = createMemo(() => {
-    const temp = cpuTempCelsius();
-    return temp !== null ? `${temp}°` : "—";
+    const sensor = cpuSensor();
+    return sensor ? `${Math.round(sensor.temperature_millicelsius / 1000)}°` : "—";
   });
 
   const memoryRatioLabel = createMemo(() => {
@@ -126,11 +110,6 @@ export function SystemMonitorPanel(): NativeChild {
   const memoryPercentLabel = createMemo(() => {
     const breakdown = mem();
     return breakdown ? `${Math.round(breakdown.usedPercent)}%` : "—";
-  });
-
-  const memoryActiveLabel = createMemo(() => {
-    const breakdown = mem();
-    return breakdown ? formatBytesGiB(breakdown.usedBytes) : "—";
   });
 
   const memoryCacheLabel = createMemo(() => {
@@ -161,26 +140,9 @@ export function SystemMonitorPanel(): NativeChild {
     return temp != null && Number.isFinite(temp) ? `${Math.round(temp / 1000)}°` : "—";
   });
 
-  const thermalBarPercent = createMemo(() => {
-    const temp = headlineTemp();
-    return temp !== null ? Math.max(0, Math.min(100, temp)) : 0;
-  });
-
-  const thermalDetails = createMemo((): readonly ThermalDetailItem[] => {
-    const sensors = snap()?.sensors ?? [];
-    if (sensors.length > 0) {
-      return sensors.slice(0, 2).map((sensor) => ({
-        label: sensor.label,
-        tempC: Math.round(sensor.temperature_millicelsius / 1000),
-        icon: sensorCategoryIcon(sensor.category),
-      }));
-    }
-    const zones = snap()?.temperatures ?? [];
-    return zones.slice(0, 2).map((zone) => ({
-      label: zone.kind,
-      tempC: Math.round(zone.temperature_millicelsius / 1000),
-      icon: "thermometer",
-    }));
+  const otherSensors = createMemo(() => {
+    const cpu = cpuSensor();
+    return cpu ? sensors().filter((sensor) => sensor !== cpu) : sensors();
   });
 
   const netDisplay = createMemo(() => selectNetworkDisplay(snap()?.network, history60s()));
@@ -214,8 +176,7 @@ export function SystemMonitorPanel(): NativeChild {
     return `${Math.round((rootMount.used_bytes / rootMount.total_bytes) * 100)}%`;
   });
 
-  const sensorPrimary = () => thermalDetails()[0] ?? null;
-  const sensorSecondary = () => thermalDetails()[1] ?? null;
+  const sensorPrimary = () => otherSensors()[0];
 
   return (
     <scroll
@@ -248,16 +209,6 @@ export function SystemMonitorPanel(): NativeChild {
               <ShellIcon name="clock" size={13} color={muted} />
               <text data-tabular="true" class={cx(styles.clipped, styles.headerMetaText)}>
                 {uptimeLabel()}
-              </text>
-            </row>
-            <row
-              testId="sysmon-header-temp"
-              ariaLabel={`Headline temperature ${headlineTempCompact()}`}
-              class={styles.metricChip}
-            >
-              <ShellIcon name="thermometer" size={13} color={muted} />
-              <text data-tabular="true" class={styles.headerMetaText}>
-                {headlineTempCompact()}
               </text>
             </row>
           </row>
@@ -374,12 +325,12 @@ export function SystemMonitorPanel(): NativeChild {
           </row>
 
           <row ariaLabel="Memory usage breakdown" class={styles.memoryBarTrack}>
-            <Show when={(mem()?.activePercent ?? 0) > 0.5}>
+            <Show when={(mem()?.usedPercent ?? 0) > 0.5}>
               <box
                 data-percent-fill="true"
                 ariaHidden
                 class={styles.memoryBarActive}
-                style={{ width: `${(mem()?.activePercent ?? 0).toFixed(2)}%` }}
+                style={{ width: `${(mem()?.usedPercent ?? 0).toFixed(2)}%` }}
               />
             </Show>
             <Show when={(mem()?.cachePercent ?? 0) > 0.5}>
@@ -394,15 +345,9 @@ export function SystemMonitorPanel(): NativeChild {
 
           <row class={styles.bandHeaderRow}>
             <row class={styles.legendGroup}>
-              <row
-                testId="sysmon-memory-active"
-                ariaLabel={`Active memory ${memoryActiveLabel()}`}
-                class={styles.legendItem}
-              >
+              <row class={styles.legendItem}>
                 <box ariaHidden class={styles.activeDot} />
-                <text data-tabular="true" class={styles.specMetaText}>
-                  {memoryActiveLabel()}
-                </text>
+                <text class={styles.specMetaText}>Used</text>
               </row>
               <row
                 testId="sysmon-memory-cache"
@@ -411,7 +356,7 @@ export function SystemMonitorPanel(): NativeChild {
               >
                 <box ariaHidden class={styles.cacheDot} />
                 <text data-tabular="true" class={styles.specMetaText}>
-                  {memoryCacheLabel()}
+                  {`Cache ${memoryCacheLabel()}`}
                 </text>
               </row>
             </row>
@@ -482,54 +427,43 @@ export function SystemMonitorPanel(): NativeChild {
 
             <column
               testId="sysmon-tile-thermal"
-              ariaLabel={`Thermal ${headlineTemp() !== null ? `${headlineTemp()}°C` : "unavailable"}`}
-              class={cx(styles.matrixCell, styles.matrixCellRight)}
+              ariaLabel="Other thermal sensors"
+              class={cx(styles.matrixCell, styles.matrixCellRight, styles.sensorList)}
             >
               <row class={styles.bandHeaderRow}>
-                <ShellIcon name="thermometer" size={16} color={primary} />
+                <row class={styles.detailChip}>
+                  <ShellIcon
+                    name={sensorCategoryIcon(sensorPrimary()?.category ?? "other")}
+                    size={16}
+                    color={primary}
+                  />
+                  <text class={cx(styles.clipped, styles.specMetaText)}>
+                    {sensorPrimary()?.label ?? "Other sensors"}
+                  </text>
+                </row>
                 <text testId="sysmon-thermal-value" data-tabular="true" class={styles.matrixValue}>
-                  {headlineTemp() !== null ? `${headlineTemp()}°C` : "—"}
+                  {sensorPrimary()
+                    ? `${Math.round(sensorPrimary()!.temperature_millicelsius / 1000)}°C`
+                    : "—"}
                 </text>
               </row>
-              <row ariaHidden class={styles.miniBarTrack}>
-                <Show when={thermalBarPercent() > 0.5}>
-                  <box
-                    data-percent-fill="true"
-                    class={styles.miniBarTertiary}
-                    style={{ width: `${thermalBarPercent().toFixed(1)}%` }}
-                  />
-                </Show>
-              </row>
-              <row class={styles.matrixDetailRow}>
-                <row
-                  testId="sysmon-thermal-sensor-1"
-                  ariaLabel={
-                    sensorPrimary()
-                      ? `${sensorPrimary()!.label} temperature ${sensorPrimary()!.tempC}°`
-                      : "Primary thermal sensor unavailable"
-                  }
-                  class={styles.detailChip}
-                >
-                  <ShellIcon name={sensorPrimary()?.icon ?? "cpu"} size={12} color={muted} />
-                  <text data-tabular="true" class={styles.detailText}>
-                    {sensorPrimary() ? `${sensorPrimary()!.tempC}°` : "—"}
-                  </text>
-                </row>
-                <row
-                  testId="sysmon-thermal-sensor-2"
-                  ariaLabel={
-                    sensorSecondary()
-                      ? `${sensorSecondary()!.label} temperature ${sensorSecondary()!.tempC}°`
-                      : "Secondary thermal sensor unavailable"
-                  }
-                  class={styles.detailChipEnd}
-                >
-                  <ShellIcon name={sensorSecondary()?.icon ?? "storage"} size={12} color={muted} />
-                  <text data-tabular="true" class={styles.detailText}>
-                    {sensorSecondary() ? `${sensorSecondary()!.tempC}°` : "—"}
-                  </text>
-                </row>
-              </row>
+              <Show when={otherSensors()[1]}>
+                {(sensor) => (
+                  <row class={styles.matrixDetailRow}>
+                    <row class={styles.detailChip}>
+                      <ShellIcon
+                        name={sensorCategoryIcon(sensor().category)}
+                        size={12}
+                        color={muted}
+                      />
+                      <text class={cx(styles.clipped, styles.detailText)}>{sensor().label}</text>
+                    </row>
+                    <text data-tabular="true" class={styles.detailText}>
+                      {`${Math.round(sensor().temperature_millicelsius / 1000)}°C`}
+                    </text>
+                  </row>
+                )}
+              </Show>
             </column>
           </row>
 

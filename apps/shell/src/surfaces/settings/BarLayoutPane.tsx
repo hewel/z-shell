@@ -185,8 +185,10 @@ export function BarLayoutPane(props: {
     return m ? `${m.name} · ${m.width}×${m.height}` : "No outputs detected";
   });
   const sampleClock = () =>
-    formatBarClock(Date.now(), { clock24h: bar()?.clock_24h !== false, clockSeconds: false })
-      .horizontal;
+    formatBarClock(Date.now(), {
+      clock24h: bar()?.clock_24h !== false,
+      clockSeconds: bar()?.clock_seconds === true,
+    }).horizontal;
   const imeEnabled = () => imeSettings()?.mode !== "disabled";
 
   return (
@@ -328,7 +330,7 @@ export function BarLayoutPane(props: {
             compact
             testId="settings-bar-seconds"
             label="Show seconds"
-            detail="Off in bar · On in Calendar"
+            detail="Calendar always shows seconds"
             checked={bar()?.clock_seconds === true}
             onToggle={() => patchBar({ clock_seconds: !(bar()?.clock_seconds === true) })}
           />

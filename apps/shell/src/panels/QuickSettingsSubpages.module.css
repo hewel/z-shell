@@ -280,16 +280,6 @@
   }
 }
 
-.btSub {
-  font-size: 11px;
-  color: var(--color-on-surface-variant);
-
-  &[data-connected="true"] {
-    color: var(--color-on-primary-container);
-    opacity: 0.78;
-  }
-}
-
 .btActions {
   align-items: center;
   gap: 6px;

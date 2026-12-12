@@ -22,7 +22,6 @@ export function HistoryHeader(props: {
   readonly badge: PersistenceBadgeCopy;
   readonly count: number;
   readonly max: number;
-  readonly countSuffix?: string | undefined;
 }): NativeChild {
   const heading = () =>
     props.title ?? (props.domain === "clipboard" ? "Encrypted storage" : "Notification history");
@@ -56,22 +55,13 @@ export function HistoryHeader(props: {
             </row>
           </Show>
         </row>
-        <row class={cx(styles.countGroup)}>
-          <text
-            testId={`settings-privacy-${props.domain}-count`}
-            data-tabular="true"
-            class={cx(styles.countBadge)}
-          >
-            {`${props.count} / ${props.max} kept`}
-          </text>
-          <Show when={props.countSuffix}>
-            {(suffix) => (
-              <text data-tabular="true" class={cx(styles.countSuffix)}>
-                {`· ${suffix()}`}
-              </text>
-            )}
-          </Show>
-        </row>
+        <text
+          testId={`settings-privacy-${props.domain}-count`}
+          data-tabular="true"
+          class={cx(styles.countBadge)}
+        >
+          {`${props.count} / ${props.max} kept`}
+        </text>
       </row>
       <text testId={`settings-privacy-${props.domain}-detail`} class={cx(styles.cardSubtitle)}>
         {props.badge.detail}

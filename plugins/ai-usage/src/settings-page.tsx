@@ -255,7 +255,7 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
         <row class={styles.sectionHeader}>
           <row class={styles.titleRow}>
             <text role="heading" class={styles.sectionTitle}>
-              Active quota providers
+              Remaining quota
             </text>
             <box
               class={styles.countBadge}
@@ -287,28 +287,21 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
             keyed={(group) => group.provider}
             fallback={<text class={styles.sectionDesc}>Waiting for quota telemetry</text>}
           >
-            {(group) => {
-              const primary = () => group().entries[0];
-              const summary = () =>
-                group()
-                  .entries.map(
-                    (entry) => `${entry.label}: ${formatPercent(entry.remainingPercent)}`,
-                  )
-                  .join(" · ");
-              return (
-                <column class={styles.quotaTile}>
-                  <row class={styles.quotaTileHeader}>
-                    <text class={styles.quotaProvider}>{group().provider}</text>
-                    <text data-tabular="true" class={styles.quotaValue}>
-                      {formatPercent(primary()?.remainingPercent ?? null)}
-                    </text>
-                  </row>
-                  <text data-tabular="true" class={styles.quotaMeta}>
-                    {summary()}
-                  </text>
-                </column>
-              );
-            }}
+            {(group) => (
+              <column class={styles.quotaTile}>
+                <text class={styles.quotaProvider}>{group().provider}</text>
+                <For each={group().entries} keyed={(entry) => entry.label}>
+                  {(entry) => (
+                    <row class={styles.quotaRow}>
+                      <text class={styles.quotaLabel}>{entry().label}</text>
+                      <text data-tabular="true" class={styles.quotaValue}>
+                        {formatPercent(entry().remainingPercent)}
+                      </text>
+                    </row>
+                  )}
+                </For>
+              </column>
+            )}
           </For>
         </row>
 
@@ -318,9 +311,7 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
           <column class={styles.growCol}>
             <text class={styles.settingLabel}>Usage refresh interval</text>
             <text data-tabular="true" class={styles.settingMeta}>
-              {isCustomRefresh()
-                ? `refresh_seconds · custom (${formatRefreshDuration(refreshSeconds())})`
-                : "refresh_seconds · 30s – 1h"}
+              {isCustomRefresh() ? "refresh_seconds · custom" : "refresh_seconds · 30s – 1h"}
             </text>
           </column>
           <M3SegmentedControl
@@ -336,9 +327,7 @@ export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeC
           <column class={styles.growCol}>
             <text class={styles.settingLabel}>Command timeout</text>
             <text data-tabular="true" class={styles.settingMeta}>
-              {isCustomTimeout()
-                ? `timeout_ms · custom (${formatTimeoutDuration(timeoutMs())})`
-                : "timeout_ms · ai-usagebar CLI"}
+              {isCustomTimeout() ? "timeout_ms · custom" : "timeout_ms · ai-usagebar CLI"}
             </text>
           </column>
           <M3SegmentedControl

@@ -184,10 +184,8 @@ export function contentTypeLabel(
       const fmt = detail?.image_info?.format ?? entry.mime.replace("image/", "").toUpperCase();
       return fmt ? `Image (${fmt})` : "Image";
     }
-    case "files": {
-      const count = detail?.files?.count ?? entry.file_count ?? 1;
-      return count === 1 ? "File" : `Files (${count})`;
-    }
+    case "files":
+      return "Files";
     case "code": {
       const lang = detail?.code?.language_hint ?? entry.language_hint;
       return lang ? `Code (${lang})` : "Code";

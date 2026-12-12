@@ -313,20 +313,22 @@ export function CalendarPanel() {
         <box ariaHidden class={styles.divider} />
         <row class={styles.notifHeaderRow}>
           <text class={styles.notifHeading}>Notifications</text>
-          <text testId="cal-notif-count" data-tabular="true" class={styles.notifCount}>
-            {historyCount()}
-          </text>
-          <M3Button
-            testId="cal-clear-all"
-            variant="text"
-            size="sm"
-            class={styles.clearAllBtn}
-            onClick={() => {
-              void invokePublic("notifications.clear", {});
-            }}
-          >
-            <text>Clear all</text>
-          </M3Button>
+          <Show when={historyCount() > 0}>
+            <text testId="cal-notif-count" data-tabular="true" class={styles.notifCount}>
+              {historyCount()}
+            </text>
+            <M3Button
+              testId="cal-clear-all"
+              variant="text"
+              size="sm"
+              class={styles.clearAllBtn}
+              onClick={() => {
+                void invokePublic("notifications.clear", {});
+              }}
+            >
+              <text>Clear all</text>
+            </M3Button>
+          </Show>
         </row>
       </column>
       <scroll
@@ -342,11 +344,11 @@ export function CalendarPanel() {
               <column testId="cal-notif-empty" class={styles.notifEmpty}>
                 <ShellIcon name={notifLocked() ? "lock" : "bell"} size={22} color={muted} />
                 <text class={styles.notifEmptyTitle}>
-                  {notifLocked() ? "Notifications hidden" : "All caught up"}
+                  {notifLocked() ? "Notifications hidden" : "No notifications"}
                 </text>
-                <text class={styles.notifEmptySubtitle}>
-                  {notifLocked() ? "Unlock session to view history" : "No unread notifications"}
-                </text>
+                <Show when={notifLocked()}>
+                  <text class={styles.notifEmptySubtitle}>Unlock session to view history</text>
+                </Show>
               </column>
             }
           >

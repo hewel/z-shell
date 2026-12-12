@@ -33,17 +33,7 @@ import {
 } from "../topics.ts";
 import styles from "./OverviewOverlay.module.css";
 
-function workspaceIndexLabel(workspace: WaylandWorkspace, index: number): string {
-  const coord = workspace.coordinates[0];
-  return coord !== undefined ? String(coord) : String(index + 1);
-}
-
-function workspaceTitle(workspace: WaylandWorkspace, index: number): string {
-  const idx = workspaceIndexLabel(workspace, index);
-  const raw = workspace.name?.trim();
-  if (raw && raw.length > 0 && raw !== idx) return raw;
-  return `Workspace ${idx}`;
-}
+const maxPreviewWindows = 3;
 
 function formatWindowLabel(win: WaylandWindow, app: DesktopAppSummary | undefined): string {
   if (app?.title) return app.title;
@@ -107,29 +97,31 @@ function WorkspacePreviewCard(props: {
   const ws = () => props.workspace;
   const active = () => ws().active;
   const urgent = () => ws().urgent;
-  const idxLabel = () => workspaceIndexLabel(ws(), props.index);
-  const title = () => workspaceTitle(ws(), props.index);
+  const idxLabel = () => String(ws().coordinates[0] ?? props.index + 1);
+  const defaultTitle = () => `Workspace ${idxLabel()}`;
+  const workspaceName = () => {
+    const name = ws().name?.trim();
+    return name === idxLabel() || name === defaultTitle() ? undefined : name;
+  };
   // Standard Wayland ext-workspace-v1 + wlr-foreign-toplevel do not expose per-workspace
-  // membership for inactive workspaces, so show live tiled windows on the active workspace.
-  const cardWindows = () => (active() ? props.windows : []);
-  const visibleTiles = () => cardWindows().slice(0, 3);
-  const overflowCount = () => Math.max(0, cardWindows().length - visibleTiles().length);
-  const isEmpty = () => cardWindows().length === 0;
+  // membership for inactive workspaces, so only the active workspace has a window preview.
+  const windowCount = () => (active() ? props.windows.length : 0);
+  const overflowCount = () => windowCount() - maxPreviewWindows;
+  const visibleTiles = () =>
+    overflowCount() > 0 ? props.windows.slice(0, maxPreviewWindows) : props.windows;
   const state = () => (urgent() ? "urgent" : active() ? "active" : "idle");
   const statusText = () => {
-    if (active()) {
-      const count = cardWindows().length;
-      return `${count} ${count === 1 ? "window" : "windows"}`;
-    }
-    if (urgent()) return "Urgent";
-    return "Switch";
+    const count = windowCount();
+    if (count === 0) return urgent() ? "Urgent" : undefined;
+    const label = `${count} ${count === 1 ? "window" : "windows"}`;
+    return urgent() ? `Urgent · ${label}` : label;
   };
 
   return (
     <Button
       testId={`overview-ws-${ws().workspace_id}`}
       selected={active()}
-      ariaLabel={`Switch to ${title()}`}
+      ariaLabel={`Switch to ${workspaceName() || defaultTitle()}`}
       onClick={props.onActivateWorkspace}
       data-active={active() ? "true" : "false"}
       data-urgent={urgent() ? "true" : "false"}
@@ -142,38 +134,42 @@ function WorkspacePreviewCard(props: {
               {idxLabel()}
             </text>
           </box>
-          <text
-            data-emphasized={active() || urgent() ? "true" : "false"}
-            class={styles.workspaceTitle}
-          >
-            {title()}
-          </text>
-        </row>
-        <row class={styles.workspaceStatusRow}>
-          <Show when={urgent()}>
-            <box ariaHidden class={styles.urgentDot} />
+          <Show when={workspaceName()}>
+            {(name) => (
+              <text
+                data-emphasized={active() || urgent() ? "true" : "false"}
+                class={styles.workspaceTitle}
+              >
+                {name()}
+              </text>
+            )}
           </Show>
-          <text data-tabular="true" data-state={state()} class={styles.workspaceStatusText}>
-            {statusText()}
-          </text>
         </row>
+        <Show when={statusText()}>
+          {(status) => (
+            <row class={styles.workspaceStatusRow}>
+              <Show when={urgent()}>
+                <box ariaHidden class={styles.urgentDot} />
+              </Show>
+              <text data-tabular="true" data-state={state()} class={styles.workspaceStatusText}>
+                {status()}
+              </text>
+            </row>
+          )}
+        </Show>
       </row>
 
-      <box data-empty={isEmpty() ? "true" : "false"} class={styles.previewCanvas}>
+      <box data-empty={windowCount() === 0 ? "true" : "false"} class={styles.previewCanvas}>
         <Show when={props.wallpaperSrc}>
           {(src) => <Image ariaHidden src={src()} class={styles.previewWallpaper} />}
         </Show>
         <Show
-          when={!isEmpty()}
+          when={windowCount() > 0}
           fallback={
             <column class={styles.emptyWorkspace}>
-              <ShellIcon
-                name="add"
-                size={24}
-                color={urgent() ? "var(--color-error)" : "var(--color-outline)"}
-              />
-              <text data-urgent={urgent() ? "true" : "false"} class={styles.emptyWorkspaceText}>
-                {active() ? "Empty workspace" : urgent() ? "Attention requested" : "Open workspace"}
+              <ShellIcon name="desktop" size={24} color="var(--color-outline)" />
+              <text class={styles.emptyWorkspaceText}>
+                {active() ? "Empty workspace" : "Window preview unavailable"}
               </text>
             </column>
           }

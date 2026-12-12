@@ -273,11 +273,8 @@
 .emptyWorkspaceText {
   font-size: 12px;
   line-height: 16px;
-  color: var(--color-outline);
-
-  &[data-urgent="true"] {
-    color: var(--color-error);
-  }
+  color: var(--color-on-surface-variant);
+  text-align: center;
 }
 
 .miniWindowTile {

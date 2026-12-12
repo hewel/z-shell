@@ -115,25 +115,6 @@ function Action(props: {
   );
 }
 
-function Toggle(props: {
-  label: string;
-  checked: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}): NativeChild {
-  return (
-    <row class={cx(styles.row, styles.toggleRow)}>
-      <text class={styles.toggleLabel}>{props.label}</text>
-      <M3Switch
-        checked={props.checked}
-        ariaLabel={props.label}
-        {...(props.disabled !== undefined ? { disabled: props.disabled } : {})}
-        onToggle={props.onClick}
-      />
-    </row>
-  );
-}
-
 function Section(props: { title: string; children: NativeChild }): NativeChild {
   return (
     <column class={styles.card}>
@@ -290,15 +271,18 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
       scanning={wifi()?.scanning ?? false}
       controls={
         <>
-          <Toggle
-            label="Wi-Fi"
-            checked={enabled()}
-            disabled={!network.data()?.available || !wifi()?.hardware_enabled}
-            onClick={() => {
-              setSelectedAp(undefined);
-              void invokePublic("network.wifi.set-enabled", { enabled: !enabled() });
-            }}
-          />
+          <row class={cx(styles.row, styles.toggleRow)}>
+            <text class={styles.toggleLabel}>Wi-Fi</text>
+            <M3Switch
+              ariaLabel="Wi-Fi"
+              checked={enabled()}
+              disabled={!network.data()?.available || !wifi()?.hardware_enabled}
+              onToggle={() => {
+                setSelectedAp(undefined);
+                void invokePublic("network.wifi.set-enabled", { enabled: !enabled() });
+              }}
+            />
+          </row>
           <Action
             testId="wifi-scan"
             label={wifi()?.scanning ? "Scanning…" : "Scan"}
@@ -488,7 +472,16 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                         <text class={cx(styles.clipped, styles.connectedTitle)}>
                           {active()?.ssid || device().active_connection?.name || "Hidden network"}
                         </text>
-                        <text class={cx(styles.clipped, styles.connectedSub)}>Connected</text>
+                        <Show when={active()}>
+                          {(ap) => (
+                            <text
+                              data-tabular="true"
+                              class={cx(styles.clipped, styles.connectedSub)}
+                            >
+                              {`Signal ${ap().strength}%`}
+                            </text>
+                          )}
+                        </Show>
                       </column>
                       <QuickSettingsIconButton
                         label="Disconnect"
@@ -566,7 +559,7 @@ function WifiPage(props: { onBack: () => void; outgoing?: boolean | undefined })
                               <text class={cx(styles.clipped, styles.detail)}>
                                 {requiresProfile() && !savedProfile()
                                   ? `${ap().security} · Saved profile required`
-                                  : `Click to connect · ${ap().security}`}
+                                  : ap().security}
                               </text>
                             </column>
                             <text
@@ -631,16 +624,9 @@ function BluetoothDeviceRow(props: { dev: Accessor<BluetoothDevice> }): NativeCh
           <text class={cx(styles.clipped, styles.connectedTitle)}>
             {props.dev().name || props.dev().address}
           </text>
-          <text
-            class={cx(styles.clipped, styles.btSub)}
-            data-connected={props.dev().connected ? "true" : "false"}
-          >
-            {props.dev().connected
-              ? "Connected"
-              : props.dev().paired
-                ? "Click to connect"
-                : "Click to pair"}
-          </text>
+          <Show when={props.dev().connected}>
+            <text class={cx(styles.clipped, styles.connectedSub)}>Connected</text>
+          </Show>
         </column>
         <Show when={props.dev().battery != null}>
           <text data-tabular="true" class={styles.monoPercent}>
@@ -691,11 +677,11 @@ function BluetoothPage(props: { onBack: () => void; outgoing?: boolean | undefin
       scanning={adapter()?.discovering ?? false}
       controls={
         <>
-          <Toggle
-            label="Bluetooth"
+          <M3Switch
+            ariaLabel="Bluetooth"
             checked={adapter()?.powered ?? false}
             disabled={!adapter()}
-            onClick={() => {
+            onToggle={() => {
               const device = adapter();
               if (device)
                 void invokePublic("bluetooth.set-power", {

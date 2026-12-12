@@ -331,7 +331,7 @@ describe("apps/shell preview", () => {
         commands.push(
           {
             name: "wallpaper.list",
-            payload: { offset: 0, limit: 16 },
+            payload: {},
             atMs: t.after(5),
             result: {
               data: {
@@ -354,13 +354,13 @@ describe("apps/shell preview", () => {
           }),
         );
         t.click("panel-quick-settings", "qs-tile-wallpaper");
-        t.capture("settings-window", "settings", 20);
+        t.capture("settings-window", "settings", 400);
         commands.push({
           name: "wallpaper.set",
           payload: { path: "/wallpapers/aurora.png", output: null, fit: "cover" },
           atMs: t.after(5),
         });
-        t.click("settings-window", "settings-wp-aurora");
+        t.click("settings-window", "wp-lib-item-aurora");
         t.advance("wallpaper-set-reply", 10);
         t.click("settings-window", "settings-window-close");
         t.settle();
@@ -494,8 +494,9 @@ describe("apps/shell preview", () => {
         expect([qs.frame.windowGeometry?.width, qs.image.width]).toEqual([396, 396 + 56]);
         expect(pixel(qs.image, 0, 0)).toEqual([0, 0, 0, 0]);
         expect(hasText(qs.tree, "hewel") && hasText(qs.tree, "84%")).toBe(true);
+        expectNodes(settings.tree, ["settings-wallpaper-library", "wp-lib-item-aurora"]);
         expect(
-          centerPixel(settings.image, treeNode(settings.tree, "settings-wp-aurora").boundsDevice),
+          centerPixel(settings.image, treeNode(settings.tree, "wp-lib-item-aurora").boundsDevice),
         ).toEqual([0x7c, 0xd4, 0xff, 255]);
         for (const c of [cal, media, battery]) {
           expect(c.frame.renderer.alphaMode).toBe("PreMultiplied");

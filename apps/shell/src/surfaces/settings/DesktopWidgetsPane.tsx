@@ -72,11 +72,7 @@ export function DesktopWidgetsPane(): NativeChild {
         <SettingsSwitch
           testId="settings-widgets-enabled"
           label="Show desktop widgets"
-          detail={
-            widgetSettings().enabled
-              ? `${items().length} active on ${connector() || "active display"} · Bottom Wayland layer`
-              : "Hidden on all displays · Toggle on or customize directly on the desktop"
-          }
+          detail={widgetSettings().enabled ? "Shown behind windows" : "Hidden on all displays"}
           checked={widgetSettings().enabled}
           disabled={!hostReady()}
           onToggle={() => applyEdit({ kind: "enabled", enabled: !widgetSettings().enabled })}

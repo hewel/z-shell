@@ -2733,14 +2733,13 @@ export interface MemoryBreakdown {
   readonly cacheBytes: number | null;
   readonly visualCacheBytes: number;
   readonly usedPercent: number;
-  readonly activePercent: number;
   readonly cachePercent: number;
 }
 
 /**
  * Computes non-overlapping Memory bar percentages from `used_bytes = total - available`
  * while clamping optional kernel cache (`cached + buffers + reclaimable`) strictly to the
- * remaining available headroom so `activePercent + cachePercent <= 100`.
+ * remaining available headroom so `usedPercent + cachePercent <= 100`.
  */
 export function computeMemoryBreakdown(
   memory: TelemetryMemory | null | undefined,
@@ -2761,19 +2760,15 @@ export function computeMemoryBreakdown(
     : null;
   const remainingHeadroom = Math.max(0, totalBytes - usedBytes);
   const visualCacheBytes = cacheBytes === null ? 0 : Math.min(cacheBytes, remainingHeadroom);
-  const activePercent = Math.min(100, Math.max(0, (usedBytes / totalBytes) * 100));
-  const cachePercent = Math.min(
-    100 - activePercent,
-    Math.max(0, (visualCacheBytes / totalBytes) * 100),
-  );
+  const usedPercent = (usedBytes / totalBytes) * 100;
+  const cachePercent = Math.min(100 - usedPercent, (visualCacheBytes / totalBytes) * 100);
   return {
     totalBytes,
     availableBytes,
     usedBytes,
     cacheBytes,
     visualCacheBytes,
-    usedPercent: activePercent,
-    activePercent,
+    usedPercent,
     cachePercent,
   };
 }
@@ -2782,6 +2777,26 @@ export function selectPrimaryGpu(
   gpus: readonly TelemetryGpuInfo[] | null | undefined,
 ): TelemetryGpuInfo | null {
   return gpus && gpus.length > 0 ? gpus[0]! : null;
+}
+
+/** The monitor already shows the primary GPU's own temperature in its GPU card. */
+export function selectMonitorSensors(
+  snapshot: SystemTelemetrySnapshot | undefined,
+): readonly Pick<TelemetryThermalSensor, "label" | "category" | "temperature_millicelsius">[] {
+  const sensors = snapshot?.sensors;
+  if (!sensors?.length) {
+    return (snapshot?.temperatures ?? []).map((zone) => ({
+      label: zone.kind,
+      category: "other",
+      temperature_millicelsius: zone.temperature_millicelsius,
+    }));
+  }
+  const gpus = snapshot?.gpus;
+  const gpu = selectPrimaryGpu(gpus);
+  if (!gpus || gpu?.temperature_millicelsius == null) return sensors;
+  return sensors.filter(
+    (sensor) => sensor.category !== "gpu" || (gpus.length > 1 && sensor.source !== gpu.driver),
+  );
 }
 
 export function selectHeadlineTempCelsius(

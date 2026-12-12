@@ -278,21 +278,25 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
         <column class={cx(styles.growCard)}>
           <row class={cx(styles.cardHeaderRow)}>
             <text class={cx(styles.sectionTitle)}>Color seed</text>
-            <Button
-              onClick={() => {
-                if (settings.data()?.theme.seed_color) patchTheme({ seed_color: null });
-                else void invokePublic("theme.retry", {});
-              }}
-              class={cx(styles.accentActionButton)}
+            <Show
+              when={settings.data()?.theme.seed_color}
+              fallback={
+                <Show when={wallpaper.data()}>
+                  {(snapshot) => (
+                    <text class={cx(styles.cardSubtitle)}>
+                      {snapshot().sync_theme ? "Wallpaper sync on" : "Wallpaper sync off"}
+                    </text>
+                  )}
+                </Show>
+              }
             >
-              <text>
-                {settings.data()?.theme.seed_color
-                  ? "Use wallpaper"
-                  : wallpaper.data()?.sync_theme
-                    ? "Sync wallpaper"
-                    : "Manual seed"}
-              </text>
-            </Button>
+              <Button
+                onClick={() => patchTheme({ seed_color: null })}
+                class={cx(styles.accentActionButton)}
+              >
+                <text>Use wallpaper</text>
+              </Button>
+            </Show>
           </row>
           <row class={cx(styles.swatchRow)}>
             <For each={THEME_SEED_SWATCHES} keyed={(seed) => seed}>
@@ -376,9 +380,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
       <row class={cx(styles.bridgesCard)}>
         <column class={cx(styles.cardMeta)}>
           <text class={cx(styles.sectionTitle)}>App color bridges</text>
-          <text class={cx(styles.cardSubtitle)}>
-            {`Backend: ${settings.data()?.theme.backend ?? "builtin"} · Changes persist to settings.toml`}
-          </text>
+          <text class={cx(styles.cardSubtitle)}>Changes persist to settings.toml</text>
         </column>
         <row class={cx(styles.actionRow)}>
           <Button

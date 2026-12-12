@@ -86,8 +86,6 @@ export function ClipboardPane(): NativeChild {
     );
   });
   const unpinnedCount = () => Math.max(0, entryCount() - pinnedCount());
-  const pinnedSuffix = () =>
-    !locked() && pinnedCount() > 0 ? `${pinnedCount()} pinned` : undefined;
   const maintenanceSummary = () => {
     if (locked()) {
       return `${entryCount()} ${entryCount() === 1 ? "item" : "items"} stored · Hidden while locked`;
@@ -135,7 +133,6 @@ export function ClipboardPane(): NativeChild {
           badge={badge()}
           count={entryCount()}
           max={historySettings().max_entries}
-          countSuffix={pinnedSuffix()}
         />
 
         <row class={cx(historyStyles.switchRow)}>

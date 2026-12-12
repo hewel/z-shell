@@ -299,6 +299,8 @@ previewTest(
       ]) {
         expect(hasText(wide.tree, text), text).toBe(true);
       }
+      expect(hasText(wide.tree, "Now playing")).toBe(false);
+      expect(hasText(wide.tree, "0 / 0 completed")).toBe(false);
       const narrowTree = readCapture(out, narrow, "reflow").tree;
       const bounds = treeNode(narrowTree, "widget-system-telemetry").boundsLogical!;
       expect([bounds.x, bounds.y, bounds.width, bounds.height].map(Math.round)).toEqual([
@@ -342,6 +344,10 @@ previewTest(
       });
       const privateTask = { id: 1, text: "Review private plans", done: false };
       const added = { id: 2, text: "Build grid", done: false };
+      const radio = makeMediaPlayer("radio", {
+        metadata: { title: "Selected station", artists: [], length_us: null },
+        capabilities: { can_go_previous: false },
+      });
       const freshRead = (atMs: number, items: Parameters<typeof file>[0]) =>
         commands.push({
           socket: "host",
@@ -468,6 +474,12 @@ previewTest(
         data: makeIdleTopic({ caffeine_extend_supported: true }),
         atMs: t.after(),
       });
+      topicUpdates.push({
+        topic: "desktop.media",
+        revision: 2,
+        data: makeMediaTopic([{ ...radio, metadata: { ...radio.metadata, title: null } }]),
+        atMs: t.after(),
+      });
       t.capture(surface, "inactive", 50);
       topicUpdates.push({
         topic: "settings",
@@ -505,16 +517,7 @@ previewTest(
               caffeine_expires_at_ms: epoch + 1800_000,
               sleep_block_status: { status: "held" },
             }),
-            "desktop.media": makeMediaTopic(
-              [
-                makeMediaPlayer("podcast"),
-                makeMediaPlayer("radio", {
-                  metadata: { title: "Selected station", length_us: null },
-                  capabilities: { can_go_previous: false },
-                }),
-              ],
-              "radio",
-            ),
+            "desktop.media": makeMediaTopic([makeMediaPlayer("podcast"), radio], "radio"),
           },
           publicTopicSubscriptions: [
             { topic: quotaTopic, id: firstPublicId, atMs: 45, data: quota },
@@ -537,6 +540,7 @@ previewTest(
         false,
       );
       expect(hasText(live, "Selected station")).toBe(true);
+      expect(hasText(live, radio.identity)).toBe(true);
       expect(hasText(live, "0%")).toBe(true);
       expect(treeNode(live, "widget-media-previous").state?.enabled).toBe(false);
       expect(hasNode(live, "widget-media-progress-thumb")).toBe(false);
@@ -569,6 +573,10 @@ previewTest(
         "Unsaved secret",
       );
       const inactive = read("inactive");
+      expect(
+        inactive.nodes.filter((node) => node.kind === "text" && node.text === radio.identity),
+      ).toHaveLength(1);
+      expect(treeNode(inactive, "widget-media-play-pause").state?.enabled).not.toBe(false);
       expect(hasText(inactive, "Start a timed lease")).toBe(true);
       expect(treeNode(inactive, "widget-keep-awake-extend").state?.enabled).toBe(false);
     } finally {

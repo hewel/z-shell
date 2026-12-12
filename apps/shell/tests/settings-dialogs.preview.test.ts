@@ -13,6 +13,7 @@ import {
   makeSamplePluginsTopicSnapshot,
   makeSettings,
   makeSolidPngBytes,
+  makeWallpaperCatalog,
   makeWallpaperTopic,
   writePreviewScenario,
 } from "./fixture-builder.ts";
@@ -1031,6 +1032,143 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
           expect(closeBtn.boundsLogical!.x).toBeGreaterThan(750);
           assertMinHitTargets(captured.tree, captureId);
         }
+      } finally {
+        cleanup();
+      }
+    },
+    30_000,
+  );
+
+  previewTest(
+    "Quick Settings routes to the wallpaper library or Appearance and preserves custom slideshow state",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-wp-route-");
+      try {
+        const surface = "settings-window";
+        const quickSettings = "panel-quick-settings";
+        const bar = "bar-dp-1";
+        const items = makeWallpaperCatalog(["Aurora.png", "Evening.png"]);
+        const t = createVirtualTimeline();
+        t.boot([makeMonitor("dp-1", "DP-1", 1440, 900)]);
+
+        t.click(bar, "bar-quick-settings");
+        t.advance("quick-settings-ready", 240);
+        t.click(quickSettings, "qs-tile-wallpaper");
+        const listAt = t.after(15);
+        t.capture(surface, "direct-library", 240);
+        t.click(surface, "wp-library-slideshow");
+        t.advance("custom-options-ready", 220);
+        t.key(surface, "Tab");
+        t.capture(surface, "custom-interval");
+        t.click(surface, "wp-lib-slide-0");
+        const disableAt = t.after(15);
+        const disabledAt = t.after(25);
+        t.advance("slideshow-disabled", 220);
+        t.click(surface, "wp-library-slideshow");
+        t.advance("preset-options-ready", 220);
+        t.key(surface, "Tab");
+        t.capture(surface, "off-interval");
+
+        t.click(surface, "wp-library-filter");
+        t.text(surface, "Aurora");
+        t.capture(surface, "filtered-library", 120);
+        t.click(surface, "wp-library-back");
+        t.capture(surface, "back-to-appearance", 240);
+        t.click(surface, "settings-nav-bar");
+        t.advance("bar-pane-ready", 240);
+
+        t.click(bar, "bar-quick-settings");
+        t.advance("quick-settings-ready-again", 240);
+        t.click(quickSettings, "qs-tile-wallpaper");
+        t.capture(surface, "retargeted-library", 240);
+
+        t.click(bar, "bar-quick-settings");
+        t.advance("quick-settings-ready-for-gear", 240);
+        t.click(quickSettings, "qs-open-settings");
+        t.capture(surface, "gear-retargeted-appearance", 240);
+
+        t.click(surface, "settings-wp-browse");
+        t.advance("library-before-close", 240);
+        t.click(surface, "settings-window-close");
+        t.settle();
+        const fixedSeedAt = t.after(15);
+        t.click(bar, "bar-quick-settings");
+        t.advance("quick-settings-ready-after-close", 240);
+        t.click(quickSettings, "qs-open-settings");
+        t.capture(surface, "gear-reopened-appearance", 240);
+
+        const config = (slideshow_seconds: number, seed_color: string | null = null) =>
+          makeSettings({ theme: { seed_color }, wallpaper: { slideshow_seconds } });
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-wallpaper-route",
+          {
+            initialTopics: {
+              settings: config(300),
+              wallpaper: makeWallpaperTopic(null, items.length),
+            },
+            topicUpdates: [
+              { topic: "settings", data: config(0), atMs: disabledAt, revision: 2 },
+              { topic: "settings", data: config(0, "#1976D2"), atMs: fixedSeedAt, revision: 3 },
+            ],
+            commands: [
+              {
+                name: "wallpaper.list",
+                payload: {},
+                atMs: listAt,
+                result: { data: { items, total: items.length } },
+              },
+              {
+                socket: "host",
+                name: "settings.patch",
+                payload: { wallpaper: { slideshow_seconds: 0 } },
+                atMs: disableAt,
+              },
+            ],
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 8, 0);
+        const tree = (id: string) => readCapture(out, surface, id).tree;
+        for (const id of ["direct-library", "retargeted-library"]) {
+          const library = tree(id);
+          expectNodes(library, [
+            "settings-wallpaper-library",
+            "wp-lib-item-wp-1",
+            "wp-library-clear",
+          ]);
+          expect(hasNode(library, "settings-appearance-pane")).toBe(false);
+          expect(hasText(library, "Showing 2 of 2")).toBe(false);
+        }
+        const custom = tree("custom-interval");
+        const customOption = treeNode(custom, "wp-lib-slide-custom");
+        expect(customOption.state?.focused).toBe(true);
+        expect(customOption.text).toBe("5m");
+        const off = tree("off-interval");
+        expect(hasNode(off, "wp-lib-slide-custom")).toBe(false);
+        expect(treeNode(off, "wp-lib-slide-0").state?.focused).toBe(true);
+
+        const filtered = tree("filtered-library");
+        expect(hasText(filtered, "Showing 1 of 2")).toBe(true);
+        expect(hasNode(filtered, "wp-lib-item-wp-2")).toBe(false);
+
+        for (const id of [
+          "back-to-appearance",
+          "gear-retargeted-appearance",
+          "gear-reopened-appearance",
+        ]) {
+          const appearance = tree(id);
+          expectNodes(appearance, ["settings-appearance-pane", "settings-backend-toggle"]);
+          expect(hasNode(appearance, "settings-wallpaper-library")).toBe(false);
+          expect(
+            appearance.nodes.filter((node) => node.role === "button" && node.text === "Reapply"),
+          ).toHaveLength(1);
+          expect(appearance.nodes.some((node) => node.text?.startsWith("Backend:"))).toBe(false);
+        }
+        const noFixedSeed = tree("back-to-appearance");
+        expect(hasText(noFixedSeed, "Wallpaper sync on")).toBe(true);
+        expect(hasText(noFixedSeed, "Use wallpaper")).toBe(false);
+        expect(hasText(tree("gear-reopened-appearance"), "Use wallpaper")).toBe(true);
       } finally {
         cleanup();
       }

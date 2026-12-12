@@ -18,6 +18,7 @@ import {
   createVirtualTimeline,
   expectCleanPreview,
   expectNodes,
+  hasNode,
   hasText,
   previewTest,
   readCapture,
@@ -128,7 +129,7 @@ describe("Raycast ClipboardOverlay headless preview", () => {
                 size_bytes: 2048,
               },
               {
-                path: "/home/hewel/docs/removed.txt",
+                path: "/home/hewel/docs/archive/removed.txt",
                 name: "removed.txt",
                 exists: false,
                 is_dir: false,
@@ -286,11 +287,30 @@ describe("Raycast ClipboardOverlay headless preview", () => {
           "clipboard-color-copy-oklch",
         ]);
         expect(hasText(capColor.tree, "oklch(61.5% 0.197 259.2)")).toBe(true);
+        const swatch = treeNode(capColor.tree, "clipboard-preview-color-swatch");
+        expect(capColor.tree.nodes.some((node) => node.parent === swatch.token && node.text)).toBe(
+          false,
+        );
+        expect(treeNode(capColor.tree, "clip-copy-202").name).toBe(colorEntry.preview);
+        expect(treeNode(capColor.tree, "clipboard-color-copy-hex").name).toBe("Copy HEX color");
 
         const capFiles = readCapture(out, "clipboard-overlay", "raycast-files");
         expectNodes(capFiles.tree, ["clipboard-preview-files"]);
         expect(hasText(capFiles.tree, "notes.md")).toBe(true);
+        expect(hasText(capFiles.tree, "archive")).toBe(true);
+        const visiblePaths = capFiles.tree.nodes.filter(
+          (node) => node.kind === "text" && node.text?.includes("/home/hewel/docs"),
+        );
+        expect(visiblePaths).toHaveLength(1);
         expect(hasText(capFiles.tree, "Missing")).toBe(true);
+        expect(treeNode(capFiles.tree, "clip-copy-203").name).toBe(filesEntry.preview);
+        expect(hasText(capFiles.tree, "Files")).toBe(true);
+        expect(hasText(capFiles.tree, "Files (2)")).toBe(false);
+        const items = capFiles.tree.nodes.find((node) => node.text === "Items");
+        expect(items?.parent).toBeDefined();
+        expect(
+          capFiles.tree.nodes.find((node) => node.parent === items?.parent && node.text === "2"),
+        ).toBeDefined();
 
         const capActions = readCapture(out, "clipboard-overlay", "raycast-actions");
         expectNodes(capActions.tree, [
@@ -465,7 +485,7 @@ describe("Raycast ClipboardOverlay headless preview", () => {
   );
 
   previewTest(
-    "opens cleanly with empty clipboard and zero-result filters without infinite virtual-focus loop",
+    "uses one full-width empty state and restores selection after resetting search and type filters",
     () => {
       const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-raycast-empty-");
       try {
@@ -523,6 +543,14 @@ describe("Raycast ClipboardOverlay headless preview", () => {
         t.click("clipboard-overlay", "clipboard-type-trigger");
         t.advance("dropdown-open", 180);
         t.click("clipboard-overlay", "clipboard-filter-images");
+        t.text("clipboard-overlay", "unmatched");
+        commands.push({
+          name: "clipboard.list",
+          payload: { offset: 0, limit: 50, query: "unmatched", content_type: "image" },
+          atMs: t.after(150),
+          result: { data: { offset: 0, limit: 50, total: 0, entries: [] } },
+        });
+        t.capture("clipboard-overlay", "raycast-search-pending", 100);
         t.capture("clipboard-overlay", "raycast-zero-filter", 120);
         t.click("clipboard-overlay", "clipboard-reset-filters");
         t.capture("clipboard-overlay", "raycast-restored", 120);
@@ -552,21 +580,34 @@ describe("Raycast ClipboardOverlay headless preview", () => {
           t.steps,
         );
 
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 3, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 4, 0);
 
         const capEmpty = readCapture(out, "clipboard-overlay", "raycast-empty");
-        expectNodes(capEmpty.tree, ["clipboard-empty", "clipboard-preview-empty"]);
-
         const capZero = readCapture(out, "clipboard-overlay", "raycast-zero-filter");
-        expectNodes(capZero.tree, [
-          "clipboard-empty",
-          "clipboard-reset-filters",
-          "clipboard-preview-empty",
-        ]);
+        for (const { tree } of [capEmpty, capZero]) {
+          expect(treeNode(tree, "clipboard-empty").boundsLogical?.width).toBe(
+            treeNode(tree, "panel-clipboard").boundsLogical?.width,
+          );
+          expect(hasNode(tree, "clipboard-list-pane")).toBe(false);
+          expect(hasNode(tree, "clipboard-preview-pane")).toBe(false);
+          expect(hasText(tree, "Nothing selected")).toBe(false);
+          expect(hasNode(tree, "clipboard-count")).toBe(false);
+          expect(hasNode(tree, "clipboard-primary-action")).toBe(false);
+        }
+        expect(hasText(capEmpty.tree, "Clipboard is empty")).toBe(true);
+        expect(hasNode(capEmpty.tree, "clipboard-reset-filters")).toBe(false);
+
+        const capPending = readCapture(out, "clipboard-overlay", "raycast-search-pending");
+        expectNodes(capPending.tree, ["clipboard-list-status"]);
+        expect(hasText(capPending.tree, "No matching entries")).toBe(false);
+        expect(hasNode(capPending.tree, "clipboard-reset-filters")).toBe(false);
+        expect(hasText(capZero.tree, "No matching entries")).toBe(true);
+        expectNodes(capZero.tree, ["clipboard-reset-filters"]);
 
         const capRestored = readCapture(out, "clipboard-overlay", "raycast-restored");
         expectNodes(capRestored.tree, ["clip-entry-401", "clipboard-preview-pane"]);
-        expect(hasText(capRestored.tree, "arrived later")).toBe(true);
+        expect(treeNode(capRestored.tree, "clipboard-preview-text").text).toBe("arrived later");
+        expect(treeNode(capRestored.tree, "clipboard-search").state?.focused).toBe(true);
       } finally {
         cleanup();
       }

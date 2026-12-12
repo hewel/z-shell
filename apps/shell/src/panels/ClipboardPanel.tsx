@@ -192,6 +192,7 @@ export function ClipboardPanel() {
     readonly total: number;
   } | null>(null);
   const [loadingMore, setLoadingMore] = createSignal(false);
+  const [refreshingList, setRefreshingList] = createSignal(false);
 
   // On-demand detail cache keyed by `${id}:${revision}`.
   const detailCache = new Map<string, ClipboardEntryDetail>();
@@ -211,6 +212,14 @@ export function ClipboardPanel() {
 
   const locked = () => clipboard.data()?.locked === "locked";
   const incognito = () => clipboard.data()?.incognito === true;
+  const filtered = () => query().trim().length > 0 || filter() !== "all";
+  const listStatus = () => {
+    if (clipboard.status() === "error") return "Clipboard history is unavailable";
+    if (clipboard.status() === "loading") return "Loading clipboard history…";
+    if (refreshingList()) {
+      return filtered() ? "Searching clipboard history…" : "Loading clipboard history…";
+    }
+  };
   const supportsV2 = () => clipboard.data()?.revision !== undefined;
   const revision = () => clipboard.data()?.revision ?? 0;
   const snapshotEntries = () => (locked() ? [] : (clipboard.data()?.entries ?? []));
@@ -280,7 +289,10 @@ export function ClipboardPanel() {
       setServerList({ entries: res.data.entries, total: res.data.total });
       return null;
     } finally {
-      if (seq === listFetchSeq) setLoadingMore(false);
+      if (seq === listFetchSeq) {
+        setLoadingMore(false);
+        setRefreshingList(false);
+      }
     }
   }
 
@@ -305,6 +317,7 @@ export function ClipboardPanel() {
       const trimmedQuery = q.trim();
       const needsRemote =
         !isLocked && (totalCount > loadedCount || (hasV2 && trimmedQuery.length > 0));
+      setRefreshingList(needsRemote);
       if (!needsRemote) {
         setServerList(null);
         return;
@@ -1168,40 +1181,58 @@ export function ClipboardPanel() {
         </Show>
 
         <Show when={mode() === "browse" || mode() === "dropdown" || mode() === "actions"}>
-          <row class={styles.splitBody}>
-            <column testId="clipboard-list-pane" class={styles.leftPane}>
-              <Show
-                when={orderedEntries().length > 0}
-                fallback={
-                  <column testId="clipboard-empty" class={styles.emptyList}>
-                    <ShellIcon name="search" size={20} color="var(--color-on-surface-variant)" />
-                    <text class={styles.emptyListTitle}>
-                      {query().trim().length > 0 || filter() !== "all"
-                        ? "No matching entries"
-                        : "Clipboard is empty"}
-                    </text>
-                    <text class={styles.emptyListHint}>
-                      {query().trim().length > 0 || filter() !== "all"
-                        ? "Try a different query or switch the type filter"
-                        : "Copy text, images, colors, or files to populate history"}
-                    </text>
-                    <Show when={query().trim().length > 0 || filter() !== "all"}>
-                      <M3Button
-                        testId="clipboard-reset-filters"
-                        variant="neutral-tonal"
-                        size="sm"
-                        onClick={() => {
-                          setQuery("");
-                          setFilter("all");
-                          if (searchNode) focus(searchNode);
-                        }}
-                      >
-                        <text>Reset filters</text>
-                      </M3Button>
-                    </Show>
-                  </column>
-                }
+          <Show
+            when={orderedEntries().length > 0}
+            fallback={
+              <column
+                testId={listStatus() ? "clipboard-list-status" : "clipboard-empty"}
+                class={styles.emptyState}
               >
+                <Show
+                  when={listStatus()}
+                  fallback={
+                    <>
+                      <ShellIcon
+                        name={filtered() ? "search" : "copy"}
+                        size={20}
+                        color="var(--color-on-surface-variant)"
+                      />
+                      <text role="status" class={styles.emptyTitle}>
+                        {filtered() ? "No matching entries" : "Clipboard is empty"}
+                      </text>
+                      <text class={styles.emptyHint}>
+                        {filtered()
+                          ? "Try a different search or type filter."
+                          : "Copy something to start your history."}
+                      </text>
+                      <Show when={filtered()}>
+                        <M3Button
+                          testId="clipboard-reset-filters"
+                          variant="neutral-tonal"
+                          size="sm"
+                          onClick={() => {
+                            setQuery("");
+                            setFilter("all");
+                            returnToBrowse();
+                          }}
+                        >
+                          <text>Reset filters</text>
+                        </M3Button>
+                      </Show>
+                    </>
+                  }
+                >
+                  {(status) => (
+                    <text role="status" class={styles.emptyTitle}>
+                      {status()}
+                    </text>
+                  )}
+                </Show>
+              </column>
+            }
+          >
+            <row class={styles.splitBody}>
+              <column testId="clipboard-list-pane" class={styles.leftPane}>
                 <scroll testId="clipboard-list-scroll" class={styles.listScroll}>
                   <column class={styles.listCol}>
                     <box
@@ -1265,75 +1296,79 @@ export function ClipboardPanel() {
                     </Show>
                   </column>
                 </scroll>
-              </Show>
-            </column>
+              </column>
 
-            <box ariaHidden class={styles.paneDivider} />
+              <box ariaHidden class={styles.paneDivider} />
 
-            <ClipboardPreviewPane
-              entry={activeEntry}
-              detail={activeDetail}
-              nowMs={nowMs}
-              onCopyTransform={(transform) => {
-                const entry = activeEntry();
-                if (entry) void copyEntry(entry.id, transform);
-              }}
-            />
-          </row>
+              <ClipboardPreviewPane
+                entry={activeEntry}
+                detail={activeDetail}
+                nowMs={nowMs}
+                onCopyTransform={(transform) => {
+                  const entry = activeEntry();
+                  if (entry) void copyEntry(entry.id, transform);
+                }}
+              />
+            </row>
+          </Show>
         </Show>
 
         <row testId="clipboard-footer" class={styles.footer}>
           <row class={styles.footerLeft}>
-            <ShellIcon
-              name={incognito() ? "visibilityOff" : "copy"}
-              size={14}
-              color={
-                statusNotice()?.kind === "error"
-                  ? "var(--color-error)"
-                  : "var(--color-on-surface-variant)"
-              }
-            />
-            <Show
-              when={statusNotice()}
-              fallback={
-                <text testId="clipboard-count" data-tabular="true" class={styles.footerCount}>
-                  {formatFooterCount(totalEntryCount(), pinnedCount(), query())}
-                </text>
-              }
-            >
-              {(notice) => (
-                <text
-                  testId="clipboard-status-notice"
-                  class={
-                    notice().kind === "error" ? styles.footerStatusError : styles.footerStatusInfo
-                  }
-                >
-                  {notice().text}
-                </text>
-              )}
+            <Show when={statusNotice() || orderedEntries().length > 0 || incognito()}>
+              <ShellIcon
+                name={incognito() ? "visibilityOff" : "copy"}
+                size={14}
+                color={
+                  statusNotice()?.kind === "error"
+                    ? "var(--color-error)"
+                    : "var(--color-on-surface-variant)"
+                }
+              />
+              <Show
+                when={statusNotice()}
+                fallback={
+                  <text testId="clipboard-count" data-tabular="true" class={styles.footerCount}>
+                    {formatFooterCount(totalEntryCount(), pinnedCount(), query())}
+                  </text>
+                }
+              >
+                {(notice) => (
+                  <text
+                    testId="clipboard-status-notice"
+                    class={
+                      notice().kind === "error" ? styles.footerStatusError : styles.footerStatusInfo
+                    }
+                  >
+                    {notice().text}
+                  </text>
+                )}
+              </Show>
             </Show>
           </row>
           <row class={styles.footerRight}>
-            <Button
-              testId="clipboard-primary-action"
-              tabIndex={-1}
-              disabled={
-                !activeEntry() || mode() === "edit" || mode() === "rename" || mode() === "qr"
-              }
-              onClick={() => {
-                const current = activeEntry();
-                if (current) void copyEntry(current.id);
-              }}
-              class={styles.footerAction}
-            >
-              <row data-press-visual="compact" class={styles.footerActionInner}>
-                <text class={styles.footerActionLabel}>Copy to Clipboard</text>
-                <box ariaHidden class={styles.keycap}>
-                  <text class={styles.keycapText}>Enter</text>
-                </box>
-              </row>
-            </Button>
-            <box ariaHidden class={styles.footerDivider} />
+            <Show when={activeEntry()}>
+              <Button
+                testId="clipboard-primary-action"
+                tabIndex={-1}
+                disabled={
+                  !activeEntry() || mode() === "edit" || mode() === "rename" || mode() === "qr"
+                }
+                onClick={() => {
+                  const current = activeEntry();
+                  if (current) void copyEntry(current.id);
+                }}
+                class={styles.footerAction}
+              >
+                <row data-press-visual="compact" class={styles.footerActionInner}>
+                  <text class={styles.footerActionLabel}>Copy to Clipboard</text>
+                  <box ariaHidden class={styles.keycap}>
+                    <text class={styles.keycapText}>Enter</text>
+                  </box>
+                </row>
+              </Button>
+              <box ariaHidden class={styles.footerDivider} />
+            </Show>
             <Button
               testId="clipboard-actions-toggle"
               tabIndex={-1}

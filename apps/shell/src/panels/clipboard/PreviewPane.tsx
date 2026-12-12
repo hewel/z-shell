@@ -51,6 +51,15 @@ function packCodeTokensForRender(tokens: readonly CodeToken[]): readonly CodeTok
   return out;
 }
 
+function fileLocation(path: string, name: string, commonDir: string | undefined): string {
+  if (!path.endsWith(`/${name}`)) return path;
+  const parent = path.slice(0, -name.length - 1) || "/";
+  if (!commonDir) return parent;
+  if (parent === commonDir) return "";
+  const prefix = commonDir === "/" ? "/" : `${commonDir}/`;
+  return parent.startsWith(prefix) ? parent.slice(prefix.length) : parent;
+}
+
 function tokenClass(kind: CodeTokenKind): string {
   switch (kind) {
     case "keyword":
@@ -74,8 +83,7 @@ export function ClipboardPreviewPane(props: {
   readonly nowMs: Accessor<number>;
   readonly onCopyTransform: (transform: ClipboardCopyTransform) => void;
 }): NativeChild {
-  const { mediaClient, theme } = useShellStore();
-  const dark = () => theme.data()?.dark ?? true;
+  const { mediaClient } = useShellStore();
 
   const previewMediaRef = createMemo(() => {
     const current = props.entry();
@@ -121,30 +129,9 @@ export function ClipboardPreviewPane(props: {
     return hex ? [{ key: "HEX", value: hex, transform: "hex" as const }] : [];
   });
 
-  const swatchTextColor = () => {
-    const isLight = props.detail()?.color?.is_light ?? false;
-    if (isLight) {
-      return dark() ? "var(--color-inverse-on-surface)" : "var(--color-on-surface)";
-    }
-    return dark() ? "var(--color-on-surface)" : "var(--color-inverse-on-surface)";
-  };
-
   return (
     <column testId="clipboard-preview-pane" class={styles.pane}>
-      <Show
-        when={props.entry()}
-        fallback={
-          <column testId="clipboard-preview-empty" class={styles.emptyPane}>
-            <box class={styles.emptyIconWell}>
-              <ShellIcon name="copy" size={18} color="var(--color-on-surface-variant)" />
-            </box>
-            <text class={styles.emptyTitle}>Nothing selected</text>
-            <text class={styles.emptyHint}>
-              Copy text, images, colors, or files to see them here
-            </text>
-          </column>
-        }
-      >
+      <Show when={props.entry()}>
         {(current) => {
           const copiedLabel = () => formatCopiedTime(current().copied_at_ms, props.nowMs());
           const metricsRow = () => {
@@ -182,7 +169,7 @@ export function ClipboardPreviewPane(props: {
                               size={28}
                               color="var(--color-on-surface-variant)"
                             />
-                            <text class={styles.emptyHint}>Loading preview…</text>
+                            <text class={styles.imageFallbackHint}>Loading preview…</text>
                           </column>
                         }
                       >
@@ -196,8 +183,9 @@ export function ClipboardPreviewPane(props: {
                   </Show>
 
                   <Show when={contentType() === "color"}>
-                    <column
+                    <box
                       testId="clipboard-preview-color-swatch"
+                      ariaHidden
                       class={styles.colorSwatch}
                       style={{
                         backgroundColor:
@@ -205,11 +193,7 @@ export function ClipboardPreviewPane(props: {
                           current().color_hex ??
                           "var(--color-surface-container-highest)",
                       }}
-                    >
-                      <text class={styles.colorSwatchLabel} style={{ color: swatchTextColor() }}>
-                        {props.detail()?.color?.hex ?? current().color_hex ?? current().preview}
-                      </text>
-                    </column>
+                    />
                     <column class={styles.colorFormatList}>
                       <For each={colorFormats()} keyed={(item) => item.key}>
                         {(item) => (
@@ -290,8 +274,18 @@ export function ClipboardPreviewPane(props: {
                               color={file().exists ? "var(--color-primary)" : "var(--color-error)"}
                             />
                             <column class={styles.fileRowCol}>
-                              <text class={styles.fileRowName}>{file().name}</text>
-                              <text class={styles.fileRowPath}>{file().path}</text>
+                              <text class={styles.fileRowName} ariaLabel={file().path}>
+                                {file().name}
+                              </text>
+                              <Show
+                                when={fileLocation(
+                                  file().path,
+                                  file().name,
+                                  props.detail()?.files?.common_dir,
+                                )}
+                              >
+                                {(location) => <text class={styles.fileRowPath}>{location()}</text>}
+                              </Show>
                             </column>
                             <Show
                               when={file().exists}

@@ -24,7 +24,7 @@ import {
   formatPollInterval,
   formatRateBytesPerSec,
   formatUptimeCompact,
-  selectHeadlineTempCelsius,
+  selectMonitorSensors,
   selectNetworkDisplay,
   selectPrimaryGpu,
   selectTelemetryHistoryWindow,
@@ -48,7 +48,6 @@ interface MonitorNavItem {
   readonly label: string;
   readonly heading: string;
   readonly icon: ShellIconName;
-  readonly readout?: string;
 }
 
 function percentText(value: number | null | undefined): string {
@@ -68,7 +67,7 @@ function formatCompactModel(model: string | null | undefined): string {
 }
 
 function MemorySegmentedBar(props: {
-  readonly activePct: number;
+  readonly usedPct: number;
   readonly cachePct: number;
   readonly height?: number;
 }): NativeChild {
@@ -78,12 +77,12 @@ function MemorySegmentedBar(props: {
       class={styles.memoryBar}
       style={{ height: `${props.height ?? 8}px` }}
     >
-      <Show when={props.activePct > 0.5}>
+      <Show when={props.usedPct > 0.5}>
         <box
           data-percent-fill="true"
           ariaHidden
           class={styles.memoryBarActive}
-          style={{ width: `${props.activePct.toFixed(2)}%` }}
+          style={{ width: `${props.usedPct.toFixed(2)}%` }}
         />
       </Show>
       <Show when={props.cachePct > 0.5}>
@@ -161,7 +160,6 @@ function OverviewPane(props: PaneChartProps): NativeChild {
   const mem = createMemo(() => computeMemoryBreakdown(props.snap()?.memory));
   const gpu = createMemo(() => selectPrimaryGpu(props.snap()?.gpus));
   const netDisplay = createMemo(() => selectNetworkDisplay(props.snap()?.network, props.history()));
-  const headlineTemp = createMemo(() => selectHeadlineTempCelsius(props.snap()));
   const cpuCores = () => props.snap()?.cpu?.per_core_usage_percent ?? [];
   const coreCount = () => props.snap()?.cpu?.core_count ?? cpuCores().length;
 
@@ -173,27 +171,10 @@ function OverviewPane(props: PaneChartProps): NativeChild {
     if (load1 !== undefined && load1 !== null && Number.isFinite(load1)) {
       parts.push(`Load ${load1.toFixed(2)}`);
     }
-    const temp = headlineTemp();
-    if (temp !== null) parts.push(`${temp}°C`);
     return parts.join(" · ");
   });
 
-  const thermalStrip = createMemo(() => {
-    const sensors = props.snap()?.sensors ?? [];
-    if (sensors.length > 0) {
-      return sensors.slice(0, 4).map((s) => ({
-        label: s.label,
-        temp: `${Math.round(s.temperature_millicelsius / 1000)}°C`,
-        highlight: s.category === "cpu",
-      }));
-    }
-    return (props.snap()?.temperatures ?? []).slice(0, 4).map((z, idx) => ({
-      label: z.kind,
-      temp: `${Math.round(z.temperature_millicelsius / 1000)}°C`,
-      highlight: idx === 0,
-    }));
-  });
-
+  const thermalStrip = createMemo(() => selectMonitorSensors(props.snap()).slice(0, 4));
   const mounts = () => (props.snap()?.storage?.mounts ?? []).slice(0, 2);
 
   return (
@@ -255,11 +236,11 @@ function OverviewPane(props: PaneChartProps): NativeChild {
                 </row>
                 <text data-tabular="true" class={cx(styles.clipped, styles.monoBodyMuted)}>
                   {breakdown().cacheBytes !== null
-                    ? `${(breakdown().usedBytes / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(breakdown().totalBytes, 1)} active · ${formatBytesDecimalGB(breakdown().cacheBytes!, 1)} cache`
+                    ? `${(breakdown().usedBytes / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(breakdown().totalBytes, 1)} used · ${formatBytesDecimalGB(breakdown().cacheBytes!, 1)} cache`
                     : `${(breakdown().usedBytes / 1024 ** 3).toFixed(1)} / ${formatBytesDecimalGB(breakdown().totalBytes, 1)} used`}
                 </text>
                 <MemorySegmentedBar
-                  activePct={breakdown().activePercent}
+                  usedPct={breakdown().usedPercent}
                   cachePct={breakdown().cachePercent}
                   height={8}
                 />
@@ -427,9 +408,9 @@ function OverviewPane(props: PaneChartProps): NativeChild {
                   <text
                     data-tabular="true"
                     class={styles.thermalValue}
-                    data-highlight={sensor().highlight ? "true" : "false"}
+                    data-highlight={sensor().category === "cpu" ? "true" : "false"}
                   >
-                    {sensor().temp}
+                    {`${Math.round(sensor().temperature_millicelsius / 1000)}°C`}
                   </text>
                 </row>
               )}
@@ -443,7 +424,8 @@ function OverviewPane(props: PaneChartProps): NativeChild {
 
 function CpuThermalPane(props: PaneChartProps): NativeChild {
   const cpu = () => props.snap()?.cpu;
-  const cores = () => (cpu()?.per_core_usage_percent ?? []).map((val, idx) => ({ idx, val }));
+  const cores = () => cpu()?.per_core_usage_percent ?? [];
+  const coreCount = () => cpu()?.core_count ?? cores().length;
   const sensors = () => props.snap()?.sensors ?? [];
   const zones = () => props.snap()?.temperatures ?? [];
 
@@ -455,7 +437,7 @@ function CpuThermalPane(props: PaneChartProps): NativeChild {
             <text class={styles.detailCardTitle}>{cpu()?.model_name ?? "Processor"}</text>
             <text data-tabular="true" class={styles.detailMetaMono}>
               {[
-                cpu()?.core_count ? `${cpu()!.core_count} logical cores` : "",
+                coreCount() ? `${coreCount()} logical cores` : "",
                 formatFrequencyMhz(cpu()?.frequency_mhz, 2),
                 formatUptimeCompact(cpu()?.uptime_seconds)
                   ? `Up ${formatUptimeCompact(cpu()?.uptime_seconds)}`
@@ -507,14 +489,9 @@ function CpuThermalPane(props: PaneChartProps): NativeChild {
 
       <Show when={cores().length > 0}>
         <column class={styles.card}>
-          <row class={styles.cardHeaderFlush}>
-            <text class={styles.cardTitle}>Per-core utilization</text>
-            <text data-tabular="true" class={styles.perCoreCount}>
-              {`${cores().length} cores`}
-            </text>
-          </row>
+          <text class={styles.cardTitle}>Per-core utilization</text>
           <box class={styles.perCoreDetailWell}>
-            <PerCoreBarChart cores={cpu()?.per_core_usage_percent ?? []} height={72} maxBars={32} />
+            <PerCoreBarChart cores={cores()} height={72} maxBars={32} />
           </box>
         </column>
       </Show>
@@ -606,14 +583,13 @@ function MemoryPane(props: PaneChartProps): NativeChild {
                 revision={props.revision()}
               />
               <MemorySegmentedBar
-                activePct={breakdown().activePercent}
+                usedPct={breakdown().usedPercent}
                 cachePct={breakdown().cachePercent}
                 height={10}
               />
               <row class={styles.statRow}>
                 <For
                   each={[
-                    { label: "Active", value: formatBytesDecimalGB(breakdown().usedBytes, 1) },
                     {
                       label: "Available",
                       value: formatBytesDecimalGB(breakdown().availableBytes, 1),
@@ -915,10 +891,8 @@ function SystemMonitorWindowContent(): NativeChild {
 
   const snap = () => telemetry.data();
   const hasGpu = createMemo(() => (snap()?.gpus?.length ?? 0) > 0);
-  const mem = createMemo(() => computeMemoryBreakdown(snap()?.memory));
   const primaryGpu = createMemo(() => selectPrimaryGpu(snap()?.gpus));
   const activeHistory = createMemo(() => selectTelemetryHistoryWindow(snap(), timeRange()));
-  const pollLabel = createMemo(() => formatPollInterval(snap()?.poll_interval_ms));
 
   const navItems = createMemo((): readonly MonitorNavItem[] => {
     const items: MonitorNavItem[] = [
@@ -928,14 +902,12 @@ function SystemMonitorWindowContent(): NativeChild {
         label: "CPU & Thermal",
         heading: "CPU & thermal",
         icon: "cpu",
-        readout: percentText(snap()?.cpu_usage_percent),
       },
       {
         id: "memory",
         label: "Memory",
         heading: "Memory & swap",
         icon: "memory",
-        readout: mem() ? `${Math.round(mem()!.usedPercent)}%` : "—",
       },
     ];
     if (hasGpu()) {
@@ -944,7 +916,6 @@ function SystemMonitorWindowContent(): NativeChild {
         label: "GPU",
         heading: "GPU telemetry",
         icon: "gpu",
-        readout: percentText(primaryGpu()?.utilization_percent),
       });
     }
     items.push({
@@ -962,6 +933,13 @@ function SystemMonitorWindowContent(): NativeChild {
     return requested;
   });
 
+  function navReadout(id: SystemMonitorTab): string | undefined {
+    if (effectiveTab() === "overview" || effectiveTab() === id) return;
+    if (id === "cpu") return percentText(snap()?.cpu_usage_percent);
+    if (id === "memory") return percentText(computeMemoryBreakdown(snap()?.memory)?.usedPercent);
+    if (id === "gpu") return percentText(primaryGpu()?.utilization_percent);
+  }
+
   const initialTab = untrack(effectiveTab);
   let hasSwitchedTab = false;
   const animatePane = createMemo(() => {
@@ -976,25 +954,9 @@ function SystemMonitorWindowContent(): NativeChild {
     () => navItems()[Math.max(0, activeNavIndex())] ?? navItems()[0]!,
   );
 
-  const hardwareIdentity = createMemo(() => {
-    const parts: string[] = [];
-    const model = formatCompactModel(snap()?.cpu?.model_name);
-    if (model) parts.push(model);
-    const gpuName = primaryGpu()?.name ?? primaryGpu()?.driver;
-    if (gpuName) parts.push(gpuName);
-    const totalRam = snap()?.memory?.total_bytes;
-    if (totalRam && totalRam > 0) {
-      parts.push(`${Math.round(totalRam / 1024 ** 3)} GB RAM`);
-    }
-    return parts.join(" · ") || "System hardware telemetry";
-  });
-
   const statusPillLabel = createMemo(() => {
-    const cadence = pollLabel();
-    const hasHist = Boolean(snap()?.history);
-    if (hasHist && cadence) return `${timeRange()} rolling · ${cadence} live`;
-    if (cadence) return `${cadence} live`;
-    return "Live snapshot";
+    const cadence = formatPollInterval(snap()?.poll_interval_ms);
+    return cadence ? `${cadence} live` : "Live snapshot";
   });
 
   return (
@@ -1040,13 +1002,9 @@ function SystemMonitorWindowContent(): NativeChild {
                         }
                       />
                       <text class={cx(styles.grow, styles.clipped)}>{item().label}</text>
-                      <Show when={item().readout}>
+                      <Show when={navReadout(item().id)}>
                         {(val) => (
-                          <text
-                            data-tabular="true"
-                            class={styles.navReadout}
-                            data-active={active() ? "true" : "false"}
-                          >
+                          <text data-tabular="true" class={styles.navReadout}>
                             {val()}
                           </text>
                         )}
@@ -1075,9 +1033,11 @@ function SystemMonitorWindowContent(): NativeChild {
             <text role="heading" class={styles.headerTitle}>
               {activeNavItem().heading}
             </text>
-            <text testId="sysmon-window-identity" class={styles.headerIdentity}>
-              {hardwareIdentity()}
-            </text>
+            <Show
+              when={effectiveTab() === "overview" && formatCompactModel(snap()?.cpu?.model_name)}
+            >
+              {(model) => <text class={styles.headerIdentity}>{model()}</text>}
+            </Show>
           </column>
           <row class={styles.headerActions}>
             <Show when={Boolean(snap()?.history)}>

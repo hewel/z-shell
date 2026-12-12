@@ -50,16 +50,23 @@ function WorkspaceCard(props: {
   const windows = createMemo(() => ws().windows.filter((win) => win.width > 0 && win.height > 0));
   const percent = (fraction: number) => `${(Math.max(0, Math.min(1, fraction)) * 100).toFixed(2)}%`;
   const active = () => ws().focused || ws().active;
-  const urgent = () => windows().some((win) => win.urgent);
+  const windowCount = () => ws().windows.length;
+  const urgent = createMemo(() => ws().windows.some((win) => win.urgent));
+  const workspaceName = () => {
+    const name = ws().name?.trim();
+    const index = ws().index;
+    return name === String(index) || name === `Workspace ${index}` ? undefined : name;
+  };
   const windowCountLabel = () => {
-    const count = `${windows().length} ${windows().length === 1 ? "window" : "windows"}`;
-    return urgent() ? `Urgent · ${count}` : count;
+    const count = windowCount();
+    const label = `${count} ${count === 1 ? "window" : "windows"}`;
+    return urgent() ? `Urgent · ${label}` : label;
   };
 
   return (
     <M3InteractiveCard
       actionTestId={`niri-ws-${ws().workspaceId}`}
-      ariaLabel={`Focus ${ws().name ?? `workspace ${ws().index}`}`}
+      ariaLabel={`Focus ${workspaceName() || `workspace ${ws().index}`}`}
       selected={active()}
       onClick={() => props.action({ kind: "focus-workspace", id: ws().workspaceId })}
       class={styles.workspaceCard}
@@ -75,19 +82,24 @@ function WorkspaceCard(props: {
               {ws().index}
             </text>
           </box>
-          <text class={styles.wsName} data-active={active() ? "true" : null}>
-            {ws().name ?? `Workspace ${ws().index}`}
-          </text>
+          <Show when={workspaceName()}>
+            {(name) => (
+              <text class={styles.wsName} data-active={active() ? "true" : null}>
+                {name()}
+              </text>
+            )}
+          </Show>
         </row>
-        <text
-          data-tabular="true"
-          class={styles.wsCount}
-          data-active={active() ? "true" : null}
-          data-urgent={urgent() ? "true" : null}
-          data-empty={windows().length === 0 ? "true" : null}
-        >
-          {windowCountLabel()}
-        </text>
+        <Show when={windowCount() > 0}>
+          <text
+            data-tabular="true"
+            class={styles.wsCount}
+            data-active={active() ? "true" : null}
+            data-urgent={urgent() ? "true" : null}
+          >
+            {windowCountLabel()}
+          </text>
+        </Show>
       </row>
 
       <box class={styles.wsCanvas}>
@@ -97,11 +109,13 @@ function WorkspaceCard(props: {
             <column class={styles.wsEmptyCol}>
               <vector
                 ariaHidden
-                viewBox={TABLER_ICON_PATHS.add.viewBox}
-                d={TABLER_ICON_PATHS.add.d}
+                viewBox={TABLER_ICON_PATHS.desktop.viewBox}
+                d={TABLER_ICON_PATHS.desktop.d}
                 class={styles.wsEmptyIcon}
               />
-              <text class={styles.wsEmptyText}>Empty workspace</text>
+              <text class={styles.wsEmptyText}>
+                {windowCount() > 0 ? "No windows in view" : "Empty workspace"}
+              </text>
             </column>
           }
         >

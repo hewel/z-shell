@@ -1,4 +1,4 @@
-import { createSignal } from "@hewel/zgui";
+import { Show, createSignal } from "@hewel/zgui";
 import { M3Button } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
@@ -54,14 +54,12 @@ export function KeepAwake() {
         </M3Button>
       </row>
       <column class={styles.lease}>
-        <text class={styles.leaseValue} data-tabular="true">
-          {active()
-            ? expiry() == null
-              ? "Forever"
-              : formatKeepAwakeRemaining(expiry(), now())
-            : "Inactive"}
-        </text>
-        <text class={styles.secondary}>Keep awake</text>
+        <Show when={active()}>
+          <text class={styles.leaseValue} data-tabular="true">
+            {expiry() == null ? "Forever" : formatKeepAwakeRemaining(expiry(), now())}
+          </text>
+        </Show>
+        <text class={active() ? styles.secondary : styles.title}>Keep awake</text>
       </column>
       <row class={styles.between}>
         <text role="status" class={styles.leaseReason}>

@@ -83,14 +83,11 @@
 }
 
 .wsCount {
+  flex-shrink: 0;
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: var(--color-on-surface-variant);
-
-  &[data-empty="true"] {
-    color: var(--color-outline);
-  }
 
   &[data-active="true"] {
     color: var(--color-primary);
@@ -132,7 +129,7 @@
 .wsEmptyText {
   font-size: 12px;
   line-height: 16px;
-  color: var(--color-outline);
+  color: var(--color-on-surface-variant);
 }
 
 .wsWindowSlot {

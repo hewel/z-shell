@@ -408,6 +408,12 @@ describe("apps/shell design geometry & pixel lint", () => {
         const lEsc = treeNode(launcher.tree, "launcher-esc-badge").boundsLogical!;
         expect(Math.abs(centerY(lEsc) - centerY(lBar))).toBeLessThanOrEqual(1);
         expect(Math.round(treeNode(overview.tree, "overview-card").boundsLogical!.width)).toBe(684);
+        const workspaceLabels = overview.tree.nodes
+          .filter((node) => node.kind === "text")
+          .map((node) => node.text);
+        expect(workspaceLabels).toContain("design");
+        expect(workspaceLabels.filter((label) => label === "4")).toHaveLength(1);
+        expect(workspaceLabels).not.toContain("Workspace 4");
         expect(Math.round(treeNode(power.tree, "power-dialog-card").boundsLogical!.width)).toBe(
           360,
         );
@@ -1592,9 +1598,13 @@ describe("apps/shell design geometry & pixel lint", () => {
         expect(treeNode(mUnk, "media-progress").role).toBe("progressIndicator");
         expect(hasNode(mUnk, "media-progress-thumb")).toBe(false);
         expectNodes(cap("panel-media", "media-idle").tree, ["media-idle-empty"]);
-        expectNodes(cap("panel-calendar", "cal-empty").tree, ["cal-notif-empty"]);
+        const emptyCalendar = cap("panel-calendar", "cal-empty").tree;
+        expectNodes(emptyCalendar, ["cal-notif-empty"]);
+        expect(hasNode(emptyCalendar, "cal-notif-count")).toBe(false);
+        expect(hasNode(emptyCalendar, "cal-clear-all")).toBe(false);
 
         const cal12b = cap("panel-calendar", "cal-notif-media-12b");
+        expectNodes(cal12b.tree, ["cal-notif-count", "cal-clear-all"]);
         const av = treeNode(cal12b.tree, "cal-notif-avatar-201").boundsLogical!;
         expect([Math.round(av.width), Math.round(av.height)]).toEqual([36, 36]);
         expect(hasNode(cal12b.tree, "cal-notif-preview-201")).toBe(false);
@@ -2575,6 +2585,10 @@ describe("apps/shell design geometry & pixel lint", () => {
         expect([win.image.width, win.image.height]).toEqual([820, 600]);
         expect([pixel(win.image, 0, 0)[3], pixel(win.image, 819, 599)[3]]).toEqual([255, 255]);
         assertMinHitTargets(win.tree, "sysmon-window");
+        const readings = win.tree.nodes.filter((node) => node.kind === "text");
+        for (const reading of ["24%", "36%", "18%", "52°C", "46°C"]) {
+          expect(readings.filter((node) => node.text?.includes(reading))).toHaveLength(1);
+        }
         if (treeNode(win.tree, "sysmon-content-scroll").scrollMetrics)
           expect(treeNode(win.tree, "sysmon-content-scroll").scrollMetrics!.overflowY).toBe(false);
         const [win5m, win15m] = [

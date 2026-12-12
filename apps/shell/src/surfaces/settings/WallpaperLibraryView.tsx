@@ -35,10 +35,10 @@ const FIT_OPTIONS: readonly {
 ];
 
 const SLIDESHOW_PRESETS = [
-  { id: "0", seconds: 0, label: "Off", testId: "wp-lib-slide-0" },
-  { id: "900", seconds: 900, label: "15m", testId: "wp-lib-slide-900" },
-  { id: "1800", seconds: 1800, label: "30m", testId: "wp-lib-slide-1800" },
-  { id: "3600", seconds: 3600, label: "1h", testId: "wp-lib-slide-3600" },
+  { id: "0", label: "Off", testId: "wp-lib-slide-0" },
+  { id: "900", label: "15m", testId: "wp-lib-slide-900" },
+  { id: "1800", label: "30m", testId: "wp-lib-slide-1800" },
+  { id: "3600", label: "1h", testId: "wp-lib-slide-3600" },
 ] as const;
 
 function filenameOf(path: string, fallback: string): string {
@@ -52,11 +52,6 @@ function formatSlideshowLabel(seconds: number): string {
   if (seconds % 3600 === 0) return `${seconds / 3600}h`;
   if (seconds % 60 === 0) return `${seconds / 60}m`;
   return `${seconds}s`;
-}
-
-function closestSlideshowPresetId(seconds: number): string {
-  const exact = SLIDESHOW_PRESETS.find((preset) => preset.seconds === seconds);
-  return exact ? exact.id : "0";
 }
 
 function LibraryTile(props: {
@@ -128,6 +123,7 @@ export function WallpaperLibraryView(props: {
   const [addFolderOpen, setAddFolderOpen] = createSignal(false);
   const [folderDraft, setFolderDraft] = createSignal("");
   const [slideshowOpen, setSlideshowOpen] = createSignal(false);
+  let slideshowChoiceCommitted = false;
 
   const outputChoices = createMemo(
     () => [null, ...monitors().map((monitor) => monitor.name)] as const,
@@ -137,6 +133,15 @@ export function WallpaperLibraryView(props: {
     settings.data()?.wallpaper.fit ?? wallpaper.data()?.fit ?? "cover";
   const slideshowSeconds = () =>
     settings.data()?.wallpaper.slideshow_seconds ?? wallpaper.data()?.slideshow_seconds ?? 0;
+  const slideshowValue = createMemo(() => String(slideshowSeconds()));
+  const slideshowOptions = createMemo(() => {
+    const value = slideshowValue();
+    if (SLIDESHOW_PRESETS.some((preset) => preset.id === value)) return SLIDESHOW_PRESETS;
+    return [
+      ...SLIDESHOW_PRESETS,
+      { id: value, label: formatSlideshowLabel(slideshowSeconds()), testId: "wp-lib-slide-custom" },
+    ];
+  });
   const directories = () => settings.data()?.wallpaper.directories ?? [];
 
   const activeWallpaper = () => {
@@ -162,7 +167,7 @@ export function WallpaperLibraryView(props: {
     return chunks;
   });
   const allItems = () => wallpaperCatalog()?.items ?? [];
-  const totalCount = () => wallpaperCatalog()?.total ?? expectedCatalogCount() ?? allItems().length;
+  const totalCount = () => wallpaperCatalog()?.total ?? expectedCatalogCount();
   const filteredItems = createMemo(() => {
     const needle = query().trim().toLowerCase();
     const items = allItems();
@@ -357,24 +362,30 @@ export function WallpaperLibraryView(props: {
               <text>+ Add folder</text>
             </Button>
           </row>
-          <row class={cx(styles.slideshowRow)}>
-            <text class={cx(styles.slideshowLabel)}>Slideshow</text>
-            <Button
-              testId="wp-library-slideshow"
-              ariaLabel="Configure slideshow interval"
-              expanded={slideshowOpen()}
-              onClick={() => setSlideshowOpen((open) => !open)}
-              class={cx(styles.slideshowButton)}
-              data-active={slideshowOpen() ? "true" : null}
-            >
-              <text>{formatSlideshowLabel(slideshowSeconds())}</text>
+          <Button
+            testId="wp-library-slideshow"
+            ariaLabel={`Slideshow interval: ${formatSlideshowLabel(slideshowSeconds())}`}
+            expanded={slideshowOpen()}
+            onClick={() => {
+              slideshowChoiceCommitted = false;
+              setSlideshowOpen((open) => !open);
+            }}
+            class={cx(styles.slideshowButton)}
+            data-active={slideshowOpen() ? "true" : null}
+          >
+            <text>
+              {slideshowOpen()
+                ? "Slideshow"
+                : `Slideshow · ${formatSlideshowLabel(slideshowSeconds())}`}
+            </text>
+            <box ariaHidden class={styles.slideshowChevron}>
               <ShellIcon
                 name="expandMore"
                 size={13}
                 color={slideshowOpen() ? onPrimaryContainer : muted}
               />
-            </Button>
-          </row>
+            </box>
+          </Button>
         </row>
 
         <M3Collapsible open={addFolderOpen()} estimatedHeight={40}>
@@ -417,12 +428,14 @@ export function WallpaperLibraryView(props: {
               <M3SegmentedControl
                 ariaLabel="Slideshow interval"
                 compact
-                options={SLIDESHOW_PRESETS}
-                value={closestSlideshowPresetId(slideshowSeconds())}
+                options={slideshowOptions()}
+                value={slideshowValue()}
                 onChange={(id) => {
-                  const match = SLIDESHOW_PRESETS.find((preset) => preset.id === id);
-                  if (match) patchWallpaper({ slideshow_seconds: match.seconds });
+                  // The radio can select on focus and click before Solid commits the collapse.
+                  if (!slideshowOpen() || slideshowChoiceCommitted) return;
+                  slideshowChoiceCommitted = true;
                   setSlideshowOpen(false);
+                  patchWallpaper({ slideshow_seconds: Number(id) });
                 }}
               />
             </box>
@@ -511,9 +524,11 @@ export function WallpaperLibraryView(props: {
       </scroll>
 
       <row class={cx(styles.footerRow)}>
-        <text data-tabular="true" class={cx(styles.footerCount)}>
-          {`Showing ${filteredItems().length} of ${totalCount()} · Click any thumbnail to apply immediately`}
-        </text>
+        <Show when={!catalogPending() && filteredItems().length !== totalCount()}>
+          <text data-tabular="true" class={cx(styles.footerCount)}>
+            {`Showing ${filteredItems().length} of ${totalCount()}`}
+          </text>
+        </Show>
         <M3Button
           testId="wp-library-clear"
           variant="text"

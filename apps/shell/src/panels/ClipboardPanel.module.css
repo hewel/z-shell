@@ -351,22 +351,25 @@
   justify-content: center;
 }
 
-.emptyList {
+.emptyState {
+  width: 100%;
   flex-grow: 1;
+  flex-basis: 0px;
+  min-height: 0px;
   align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 24px 16px;
 }
 
-.emptyListTitle {
+.emptyTitle {
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
   color: var(--color-on-surface);
 }
 
-.emptyListHint {
+.emptyHint {
   font-size: 12px;
   line-height: 16px;
   color: var(--color-on-surface-variant);
