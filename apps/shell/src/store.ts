@@ -14,6 +14,7 @@ import {
   type Accessor,
   type Monitor,
   type NativeChild,
+  type NativeNode,
   type NativeWindowRect,
 } from "@hewel/zgui";
 import { mountOwned } from "@hewel/zgui/renderer";
@@ -35,6 +36,7 @@ import {
   openZguiMediaConnection,
   setGlobalMotionScheme,
   useTopic,
+  type BarWidgetDensity,
   type DaemonMediaCache,
   type DaemonMediaClient,
   type DaemonMediaSource,
@@ -176,7 +178,16 @@ export type TrayOverflowTarget = {
   readonly parentSurface: string;
   readonly anchorRect: NativeWindowRect;
   readonly monitorId?: string;
+  readonly visibleLimit?: Accessor<number | undefined>;
 };
+
+export interface BarMoreTarget {
+  readonly parentSurface: string;
+  readonly anchorRect: NativeWindowRect;
+  readonly monitorId: string;
+  readonly width: number;
+  readonly render: () => NativeChild;
+}
 
 export type SettingsSubpage =
   | "wallpaper-library"
@@ -193,7 +204,11 @@ export type ImeMenuTarget = {
 
 export type PluginBarWidgetSlot = PluginBarWidgetRegistration & {
   readonly pluginId: string;
-  readonly render: (props: { readonly vertical: boolean }) => NativeChild;
+  readonly render: (props: {
+    readonly vertical: boolean;
+    readonly density: BarWidgetDensity;
+    readonly anchor?: NativeNode;
+  }) => NativeChild;
 };
 
 export type PluginSettingsPageEntry = {
@@ -220,6 +235,7 @@ export type BarOverlay =
   | { readonly kind: "panel"; readonly target: PanelTarget }
   | { readonly kind: "tray"; readonly target: TrayMenuTarget }
   | { readonly kind: "tray-overflow"; readonly target: TrayOverflowTarget }
+  | { readonly kind: "bar-more"; readonly target: BarMoreTarget }
   | { readonly kind: "ime"; readonly target: ImeMenuTarget }
   | {
       readonly kind: "plugin";
@@ -368,6 +384,9 @@ export interface ShellStore extends ShellTopics {
   readonly activeTrayOverflow: Accessor<TrayOverflowTarget | null>;
   openTrayOverflow(target: TrayOverflowTarget): void;
   closeTrayOverflow(): void;
+  readonly activeBarMore: Accessor<BarMoreTarget | null>;
+  toggleBarMore(target: BarMoreTarget): void;
+  closeBarMore(): void;
   readonly activeImeMenu: Accessor<ImeMenuTarget | null>;
   openImeMenu(target: ImeMenuTarget): void;
   closeImeMenu(): void;
@@ -469,6 +488,10 @@ export function createShellStore(): ShellStore {
   const activeTrayOverflow = () => {
     const active = overlay();
     return active?.kind === "tray-overflow" ? active.target : null;
+  };
+  const activeBarMore = () => {
+    const active = overlay();
+    return active?.kind === "bar-more" ? active.target : null;
   };
   const activeImeMenu = () => {
     const active = overlay();
@@ -1669,6 +1692,21 @@ export function createShellStore(): ShellStore {
       commitBarOverlay({ kind: "tray-overflow", target }, false, recent, current);
     },
     closeTrayOverflow: () => closeOverlay("tray-overflow"),
+    activeBarMore,
+    toggleBarMore: (target) => {
+      if (isLocked()) return;
+      recordActiveMonitor(target.monitorId);
+      const { current, recent, effective } = readOverlayTransition();
+      if (
+        effective?.kind === "bar-more" &&
+        effective.target.parentSurface === target.parentSurface
+      ) {
+        clearOverlayWithGrab();
+        return;
+      }
+      commitBarOverlay({ kind: "bar-more", target }, false, recent, current);
+    },
+    closeBarMore: () => closeOverlay("bar-more"),
     activeImeMenu,
     openImeMenu: (target) => {
       if (isLocked()) return;

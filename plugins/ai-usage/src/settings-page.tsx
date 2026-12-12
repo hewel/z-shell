@@ -12,8 +12,9 @@ import {
 } from "@hewel/zgui";
 import { TABLER_ICON_PATHS } from "@z-shell/sdk";
 import { M3Button, M3SegmentedControl, type M3SegmentedOption } from "@z-shell/sdk/primitives";
-import { useTopic, type PluginSettingsProps } from "@z-shell/sdk/zgui";
-import type { AiUsageSnapshot, QuotaEntry } from "./service.ts";
+import type { PluginSettingsProps } from "@z-shell/sdk/zgui";
+import { useQuotaSnapshot } from "./quota.ts";
+import type { QuotaEntry } from "./service.ts";
 import styles from "./settings-page.module.css";
 
 const REFRESH_PRESETS = [60, 180, 300, 600, 900] as const;
@@ -44,10 +45,7 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 export default function AiUsageSettingsPage(props: PluginSettingsProps): NativeChild {
-  const { data: snapshot } = useTopic<AiUsageSnapshot>(
-    () => props.client(),
-    "plugin.z-shell.ai-usage.quotas",
-  );
+  const snapshot = useQuotaSnapshot(() => props.client());
   const [refreshSeconds, setRefreshSeconds] = createSignal(300);
   const [timeoutMs, setTimeoutMs] = createSignal(5000);
   const [codexUrl, setCodexUrl] = createSignal("");

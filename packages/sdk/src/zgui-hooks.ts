@@ -1,4 +1,5 @@
 import {
+  createDelay,
   createEffect,
   createMemo,
   createSignal,
@@ -14,11 +15,12 @@ import {
   type DaemonMediaClient,
   type DaemonMediaDomain,
 } from "./zgui-media.ts";
-import type {
-  MediaRef,
-  TopicRemovedNotification,
-  TopicResetNotification,
-  TopicUpdate,
+import {
+  BusRpcError,
+  type MediaRef,
+  type TopicRemovedNotification,
+  type TopicResetNotification,
+  type TopicUpdate,
 } from "./protocol.ts";
 
 export type MaybeAccessor<T> = T | Accessor<T>;
@@ -28,6 +30,8 @@ export interface UseTopicOptions<T> {
   readonly initialData?: T;
   /** Restore initialData on removal. Defaults to true. */
   readonly resetOnRemoved?: boolean;
+  /** Resubscribe after not_found or topic removal while a late publisher is expected. */
+  readonly retryMissingMs?: MaybeAccessor<number | false>;
   readonly onLiveUpdate?: (update: TopicUpdate<T>) => void;
   readonly onBaselineUpdate?: (update: TopicUpdate<T>) => void;
   readonly onRemoved?: (event: TopicRemovedNotification) => void;
@@ -41,6 +45,13 @@ export interface TopicState<T> {
   readonly status: Accessor<TopicStatus>;
   readonly error: Accessor<unknown>;
   readonly sourceBaseline: Accessor<boolean>;
+}
+
+export function isTopicMissing(state: TopicState<unknown>): boolean {
+  const error = state.error();
+  return (
+    state.status() === "removed" || (error instanceof BusRpcError && error.code === "not_found")
+  );
 }
 
 function read<T>(input: MaybeAccessor<T>): T {
@@ -171,7 +182,21 @@ export function useTopic<T>(
     },
   );
 
-  return { data, revision, status, error, sourceBaseline };
+  const state = { data, revision, status, error, sourceBaseline };
+  const retryMissingMs = options?.retryMissingMs;
+  if (retryMissingMs) {
+    // Composed publishers can register after their UI. The bus has no topic-added event.
+    const retry = createDelay();
+    onCleanup(retry.cancel);
+    createEffect(
+      () => isTopicMissing(state) && read(retryMissingMs),
+      (ms) => {
+        retry.cancel();
+        if (ms && ms > 0) retry.schedule(ms, () => setReconnect((value) => value + 1));
+      },
+    );
+  }
+  return state;
 }
 
 export interface DaemonMediaCacheOptions {

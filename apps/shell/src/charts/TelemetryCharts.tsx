@@ -24,71 +24,30 @@ const primary = "var(--color-primary)";
 const tertiary = "var(--color-tertiary)";
 
 const ROLLING_SLOT_COUNT = 60;
-const MINI_SPARKLINE_SLOTS = 30;
 
-/** Compact 36x16 inline CPU sparkline for the horizontal StatusBar trigger (right-aligned, zero motion tickers). */
-export function MiniSparkline(props: {
-  readonly values: readonly (number | null)[] | null | undefined;
-  readonly color?: string;
-}): NativeChild {
-  const paths = createMemo(() =>
-    buildSparklinePaths(props.values, {
-      width: 36,
-      height: 16,
-      paddingX: 1.5,
-      paddingTop: 2.5,
-      paddingBottom: 2.5,
-      maxValue: 100,
-      smooth: false,
-      slotCount: MINI_SPARKLINE_SLOTS,
-    }),
-  );
-  const strokeColor = () => props.color ?? primary;
-
-  return (
-    <box ariaHidden class={styles.miniSparklineRoot}>
-      <Show when={paths().hasData} fallback={<box ariaHidden class={styles.miniSparklineEmpty} />}>
-        <vector
-          ariaHidden
-          viewBox="0 0 36 16"
-          d={paths().strokePath}
-          class={styles.miniSparklineVector}
-          style={{ "--zgui-stroke": strokeColor() }}
-        />
-      </Show>
-    </box>
-  );
-}
-
-/** 30x30 Split Dual-Arc circular gauge for the vertical StatusBar trigger (CPU left / RAM right). */
+/** Status bar gauge: CPU on the left, RAM on the right. */
 export function SplitDualArcGauge(props: {
   readonly cpuPercent: number | null | undefined;
   readonly ramPercent: number | null | undefined;
-  readonly size?: number;
+  readonly iconSize: number;
   readonly iconColor?: string;
 }): NativeChild {
-  const size = () => props.size ?? 30;
-  const compact = () => (size() <= 28 ? "true" : "false");
   const arcs = createMemo(() => buildSplitDualArcPaths(props.cpuPercent, props.ramPercent));
-  const vecSizeStyle = () => ({ width: `${size()}px`, height: `${size()}px` });
 
   return (
-    <box ariaHidden class={styles.dualArcRoot} style={vecSizeStyle()}>
+    <box ariaHidden class={styles.dualArcRoot}>
       <vector
         ariaHidden
         viewBox="0 0 30 30"
+        testId="bar-sysmon-ring"
         d={arcs().leftTrack}
         class={cx(styles.dualArcVector, styles.dualArcTrack)}
-        data-compact={compact()}
-        style={vecSizeStyle()}
       />
       <vector
         ariaHidden
         viewBox="0 0 30 30"
         d={arcs().rightTrack}
         class={cx(styles.dualArcVector, styles.dualArcTrack)}
-        data-compact={compact()}
-        style={vecSizeStyle()}
       />
       <Show when={arcs().leftFill.length > 0}>
         <vector
@@ -96,8 +55,6 @@ export function SplitDualArcGauge(props: {
           viewBox="0 0 30 30"
           d={arcs().leftFill}
           class={cx(styles.dualArcVector, styles.dualArcPrimary)}
-          data-compact={compact()}
-          style={vecSizeStyle()}
         />
       </Show>
       <Show when={arcs().rightFill.length > 0}>
@@ -106,13 +63,11 @@ export function SplitDualArcGauge(props: {
           viewBox="0 0 30 30"
           d={arcs().rightFill}
           class={cx(styles.dualArcVector, styles.dualArcTertiary)}
-          data-compact={compact()}
-          style={vecSizeStyle()}
         />
       </Show>
       <ShellIcon
         name="pulse"
-        size={size() <= 28 ? 11 : 12}
+        size={props.iconSize}
         color={props.iconColor ?? "var(--color-on-surface)"}
       />
     </box>

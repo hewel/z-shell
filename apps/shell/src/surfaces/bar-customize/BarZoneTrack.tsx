@@ -1,4 +1,15 @@
-import { For, Show, createMemo, untrack, type NativeChild } from "@hewel/zgui";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  observeGeometry,
+  untrack,
+  type NativeChild,
+  type NativeNode,
+} from "@hewel/zgui";
+import type { BarWidgetDensity } from "@z-shell/sdk/zgui";
+import { trackKind, type BarFit } from "./fit.ts";
 import type { BarItemOccurrence, BarLayoutItem, BarZone } from "../../bar-items.ts";
 import { itemIdentity } from "./model.ts";
 import styles from "../StatusBar.module.css";
@@ -29,15 +40,44 @@ export function BarZoneTrack(props: {
   readonly vertical: boolean;
   readonly groups: readonly BarTrackGroup[];
   readonly centerFills: boolean;
+  readonly fit: BarFit | undefined;
+  readonly reportWidth: (key: string, mode: BarWidgetDensity, width: number) => void;
+  readonly children?: NativeChild;
   readonly isLive: (occurrence: BarItemOccurrence) => boolean;
-  readonly render: (item: BarLayoutItem, joinedAfter: () => boolean) => NativeChild;
+  readonly render: (
+    item: BarLayoutItem,
+    joinedAfter: () => boolean,
+    density: () => BarWidgetDensity,
+  ) => NativeChild;
   readonly renderSystem: (items: NativeChild, hasIme: () => boolean) => NativeChild;
   readonly renderLegacyDivider: () => NativeChild;
 }): NativeChild {
   const vertical = () => (props.vertical ? "true" : "false");
 
+  function measure(node: NativeNode, group: BarTrackGroup) {
+    const kind = trackKind(group);
+    if (kind === "media" || kind === "active_window" || kind === "tray") return;
+    createEffect(
+      () => (props.vertical ? undefined : (props.fit?.density.get(group.key) ?? "full")),
+      (mode) => {
+        if (mode)
+          return observeGeometry(node, "borderSize", ({ width }) => {
+            props.reportWidth(group.key, mode, Math.ceil(width));
+          });
+      },
+    );
+  }
+
+  const zoneStyle = createMemo(() => {
+    const fit = props.fit;
+    if (!fit || fit.measuring) return {};
+    if (props.zone !== "center") return { minWidth: `${fit[props.zone]}px` };
+    return props.centerFills ? { width: `${fit.center}px` } : { maxWidth: `${fit.center}px` };
+  });
+
   function Item(itemProps: {
     readonly occurrence: BarItemOccurrence;
+    readonly group: BarTrackGroup;
     readonly spaced: boolean;
     readonly joinedAfter: boolean;
   }) {
@@ -60,14 +100,18 @@ export function BarZoneTrack(props: {
       );
     };
     const joinedAfter = () => itemProps.joinedAfter;
+    const density = () => props.fit?.density.get(itemProps.group.key) ?? "full";
 
     return (
       <box
+        ref={(node) => {
+          if (!isPrimitive() && itemProps.group.kind === "item") measure(node, itemProps.group);
+        }}
         testId={`bar-item-${key()}-${item().kind}`}
         data-vertical={vertical()}
         data-spaced={itemProps.spaced ? "true" : null}
         data-kind={item().kind}
-        data-shrink={shrinkable() ? "true" : null}
+        data-shrink={shrinkable() && density() !== "minimal" ? "true" : null}
         data-live={live() && !isPrimitive() ? "true" : null}
         class={styles.trackItem}
       >
@@ -90,7 +134,9 @@ export function BarZoneTrack(props: {
           />
         </Show>
         <Show when={live() && !isPrimitive()}>
-          <box class={styles.liveModule}>{untrack(() => props.render(item(), joinedAfter))}</box>
+          <box class={styles.liveModule}>
+            {untrack(() => props.render(item(), joinedAfter, density))}
+          </box>
         </Show>
       </box>
     );
@@ -101,8 +147,10 @@ export function BarZoneTrack(props: {
       testId={`bar-zone-${props.zone}`}
       data-vertical={vertical()}
       data-align={props.zone === "right" ? "end" : props.zone === "center" ? "center" : "start"}
-      data-fill={props.zone !== "center" || props.centerFills ? "true" : null}
+      data-fill={props.zone !== "center" || (props.vertical && props.centerFills) ? "true" : null}
+      data-measuring={props.fit?.measuring ? "true" : null}
       class={styles.group}
+      style={zoneStyle()}
     >
       <For each={props.groups} keyed={groupMountKey}>
         {(group) => {
@@ -119,6 +167,7 @@ export function BarZoneTrack(props: {
               {(occurrence, index) => (
                 <Item
                   occurrence={occurrence()}
+                  group={group()}
                   spaced={group().kind === "item" && group().spaced}
                   joinedAfter={group().kind === "system" && index() < group().items.length - 1}
                 />
@@ -128,6 +177,7 @@ export function BarZoneTrack(props: {
           if (kind === "system") {
             return (
               <box
+                ref={(node) => measure(node, group())}
                 data-spaced={group().spaced ? "true" : null}
                 data-vertical={vertical()}
                 class={styles.trackItem}
@@ -142,6 +192,7 @@ export function BarZoneTrack(props: {
           return members();
         }}
       </For>
+      {props.children}
     </box>
   );
 }

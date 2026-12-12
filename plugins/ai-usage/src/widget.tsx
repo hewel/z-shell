@@ -1,14 +1,11 @@
+import { Button, Show, createMemo, type NativeChild } from "@hewel/zgui";
 import {
-  Button,
-  Show,
-  createMemo,
-  type Accessor,
-  type NativeChild,
-  type NativeNode,
-} from "@hewel/zgui";
-import type { ZShellClient } from "@z-shell/sdk";
-import { SPRING_EPSILON, createM3Spring, useGlobalMotionScheme, useTopic } from "@z-shell/sdk/zgui";
-import type { AiUsageSnapshot } from "./service.ts";
+  SPRING_EPSILON,
+  createM3Spring,
+  useGlobalMotionScheme,
+  type PluginWidgetProps,
+} from "@z-shell/sdk/zgui";
+import { useQuotaSnapshot } from "./quota.ts";
 import styles from "./widget.module.css";
 
 function compactReset(reset: string): string {
@@ -21,45 +18,27 @@ function compactReset(reset: string): string {
   return hours < 24 ? `${hours}h` : `${Math.ceil(hours / 24)}d`;
 }
 
-const TRACK_RING_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
-// Tabler Icons v3.53 Outline `sparkles` glyph (Col B pure outline center badge).
+const RING = "M12 2.8a9.2 9.2 0 0 1 0 18.4a9.2 9.2 0 0 1 0 -18.4";
+// Tabler Icons v3.53 Outline `sparkles`.
 const TABLER_SPARKLES_OUTLINE_PATH =
   "M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6";
 
-function buildQuotaArcSvg(percent: number | null): string {
-  const clamped = Math.max(0, Math.min(100, percent ?? 0));
-  const r = 9.2;
-  let arc = "";
-  if (clamped >= 99.5) {
-    arc = `<circle cx="12" cy="12" r="${r}" fill="none" stroke="currentColor" stroke-width="2"/>`;
-  } else if (clamped > 0.5) {
-    const theta = (clamped / 100) * Math.PI * 2 - Math.PI / 2;
-    const x = (12 + r * Math.cos(theta)).toFixed(2);
-    const y = (12 + r * Math.sin(theta)).toFixed(2);
-    const largeArc = clamped > 50 ? 1 : 0;
-    arc = `<path d="M12 2.8A${r} ${r} 0 ${largeArc} 1 ${x} ${y}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${arc}<g transform="translate(6 6) scale(0.5)"><path d="${TABLER_SPARKLES_OUTLINE_PATH}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+function quotaArc(percent: number): string {
+  if (percent >= 99.5) return RING;
+  const theta = (percent / 100) * 2 * Math.PI;
+  return `M12 2.8A9.2 9.2 0 ${percent > 50 ? 1 : 0} 1 ${12 + 9.2 * Math.sin(theta)} ${12 - 9.2 * Math.cos(theta)}`;
 }
 
-export default function Widget(props: {
-  readonly client: Accessor<ZShellClient | undefined>;
-  readonly vertical: boolean;
-  readonly onOpenPanel?: (entryId?: string, anchor?: NativeNode) => void;
-}): NativeChild {
-  const { data: snapshot } = useTopic<AiUsageSnapshot>(
-    () => props.client(),
-    "plugin.z-shell.ai-usage.quotas",
-  );
+export default function Widget(props: PluginWidgetProps): NativeChild {
+  const snapshot = useQuotaSnapshot(() => props.client());
   const summary = createMemo(() => {
-    const quota = snapshot()?.quotas[0];
+    const quota = snapshot()?.quotas.find((entry) => entry.remainingPercent != null);
     const remaining = quota?.remainingPercent ?? null;
-    const percent = remaining == null ? "—" : `${Math.round(remaining)}%`;
-    const reset = quota?.resetsAt;
+    const percent = remaining == null ? undefined : `${Math.round(remaining)}%`;
     return {
       remaining,
       percent,
-      horizontal: reset ? `${percent} · ${compactReset(reset)}` : percent,
+      reset: quota?.resetsAt ? compactReset(quota.resetsAt) : undefined,
     };
   });
   const scheme = useGlobalMotionScheme();
@@ -71,37 +50,40 @@ export default function Widget(props: {
   return (
     <Button
       testId="plugin-ai-usage-widget"
-      ariaLabel={`AI Usage: ${summary().horizontal}`}
+      ariaLabel={`AI Usage: ${summary().percent ?? "quota unavailable"}${summary().reset ? ` · ${summary().reset}` : ""}`}
       data-vertical={props.vertical ? "true" : null}
+      data-density={props.density}
       data-stale={snapshot()?.stale || snapshot()?.offlineBlocked ? "true" : null}
       class={styles.widgetButton}
       onClick={(event) => {
         event.stopPropagation();
-        if (props.onOpenPanel) props.onOpenPanel(undefined, event.currentTarget);
-        else
-          void props
-            .client()
-            ?.invokeCommand("plugin.z-shell.ai-usage.refresh")
-            .catch(() => undefined);
+        props.onOpenPanel(undefined, event.currentTarget);
       }}
     >
       <row data-press-visual="compact" class={styles.widgetVisual}>
-        <box ariaHidden class={styles.ringBox} data-vertical={props.vertical ? "true" : null}>
+        <box ariaHidden class={styles.ringBox}>
           <vector
-            svg={TRACK_RING_SVG}
+            testId="plugin-ai-usage-ring"
+            viewBox="0 0 24 24"
+            d={RING}
             class={styles.ringTrack}
-            data-vertical={props.vertical ? "true" : null}
           />
-          <vector
-            svg={buildQuotaArcSvg(summary().remaining == null ? null : animatedPercent())}
-            class={styles.ringArc}
-            data-vertical={props.vertical ? "true" : null}
-          />
+          <Show when={summary().remaining != null && animatedPercent() >= 0.5}>
+            <vector viewBox="0 0 24 24" d={quotaArc(animatedPercent())} class={styles.ringArc} />
+          </Show>
+          <vector viewBox="0 0 24 24" d={TABLER_SPARKLES_OUTLINE_PATH} class={styles.glyph} />
         </box>
-        <Show when={!props.vertical}>
-          <text data-tabular="true" class={styles.widgetText}>
-            {summary().horizontal}
+        <Show when={!props.vertical && props.density !== "minimal" && summary().percent}>
+          <text data-tabular="true" data-quota-part="percent" class={styles.widgetText}>
+            {summary().percent}
           </text>
+          <Show when={props.density === "full" && summary().reset}>
+            {(reset) => (
+              <text data-tabular="true" data-quota-part="reset" class={styles.widgetText}>
+                {`· ${reset()}`}
+              </text>
+            )}
+          </Show>
         </Show>
       </row>
     </Button>

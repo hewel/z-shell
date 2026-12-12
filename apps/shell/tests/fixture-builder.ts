@@ -97,14 +97,14 @@ export interface FixtureTopicUpdate {
   readonly data: unknown;
 }
 
-export interface FixtureExtraTopicSubscription {
+export type FixtureExtraTopicSubscription = {
   readonly topic: string;
-  readonly topicInstanceId?: number;
   readonly id: number;
   readonly atMs: number;
-  readonly revision?: number;
-  readonly data: unknown;
-}
+} & (
+  | { readonly topicInstanceId?: number; readonly revision?: number; readonly data: unknown }
+  | { readonly error: { readonly code: string; readonly message: string } }
+);
 
 export interface FixtureTopicUnsubscribe {
   readonly topic: string;
@@ -1076,17 +1076,19 @@ export function buildShellPreviewFixture(options: ShellPreviewFixtureOptions = {
           [
             ...snapshotEvents,
             ...extraSubs.map((s) =>
-              msg(s.atMs, {
-                jsonrpc: "2.0",
-                id: s.id,
-                result: {
-                  daemon_instance_id: DAEMON_INSTANCE_ID,
-                  topic_instance_id: s.topicInstanceId ?? SHELL_TOPIC_ORDER.length + 1,
-                  topic: s.topic,
-                  revision: s.revision ?? 1,
-                  data: s.data,
-                },
-              }),
+              "error" in s
+                ? msg(s.atMs, { jsonrpc: "2.0", id: s.id, error: s.error })
+                : msg(s.atMs, {
+                    jsonrpc: "2.0",
+                    id: s.id,
+                    result: {
+                      daemon_instance_id: DAEMON_INSTANCE_ID,
+                      topic_instance_id: s.topicInstanceId ?? SHELL_TOPIC_ORDER.length + 1,
+                      topic: s.topic,
+                      revision: s.revision ?? 1,
+                      data: s.data,
+                    },
+                  }),
             ),
             ...extraUnsubs.map((u) => msg(u.atMs, { jsonrpc: "2.0", id: u.id, result: {} })),
             ...updateEvents,

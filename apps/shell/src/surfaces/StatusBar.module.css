@@ -9,6 +9,10 @@
   overflow: visible;
   background-color: transparent;
 
+  &[data-vertical="false"] {
+    gap: 6px;
+  }
+
   &[data-vertical="true"] {
     flex-direction: column;
   }
@@ -44,6 +48,10 @@
 
   &[data-fill="true"] {
     flex: 1 1 0px;
+  }
+
+  &[data-measuring="true"] {
+    overflow: hidden;
   }
 
   &[data-vertical="true"] {
@@ -232,6 +240,35 @@
       height: 32px;
     }
   }
+}
+
+.moreButton {
+  margin-left: 6px;
+}
+
+.moreRow {
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  gap: 8px;
+  overflow: hidden;
+
+  .segment {
+    box-shadow: none;
+    max-width: 100%;
+  }
+}
+
+.moreLabel {
+  font-size: 12px;
+  min-width: 82px;
+  flex-shrink: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-on-surface-variant);
 }
 
 .workspacesIsland {
@@ -445,6 +482,14 @@
   }
 }
 
+.activeWindow[data-density="minimal"],
+.mediaButton[data-density="minimal"] {
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+  flex-shrink: 0;
+}
+
 .activeWindowFallback {
   display: flex;
   align-items: center;
@@ -618,6 +663,14 @@
   }
 }
 
+/* At 11px, the digits sit a pixel above the center of an even 12px line box. */
+.wsActiveLabel[data-number="true"],
+.notificationCount[data-vertical="false"] {
+  line-height: 12px;
+  text-align: center;
+  transform: translateY(1px);
+}
+
 .notificationCount {
   font-variant-numeric: tabular-nums;
 
@@ -629,6 +682,17 @@
       font-size: 10px;
       line-height: 12px;
     }
+  }
+}
+
+.pluginSlot,
+.sysmonButton {
+  --bar-gauge-size: 30px;
+  --bar-gauge-stroke-width: 2.6px;
+
+  &[data-docked="true"] {
+    --bar-gauge-size: 26px;
+    --bar-gauge-stroke-width: 2.8px;
   }
 }
 
@@ -703,14 +767,17 @@
 
 .sysmonButton {
   height: 32px;
-  /* Asymmetric optical cap padding: 24px (R=12) circular pulse badge inside 32px (R=16) capsule with 1px border -> 1+3=4px. */
-  padding: 0 10px 0 3px;
-  gap: 6px;
+  padding: 0 8px 0 1px;
   white-space: nowrap;
 
   &[data-docked="true"] {
     height: 28px;
-    padding: 0 8px 0 4px;
+    padding: 0 6px 0 1px;
+  }
+
+  &[data-density="minimal"] {
+    width: 32px;
+    padding: 0;
   }
 
   &[data-vertical="true"] {
@@ -736,51 +803,24 @@
   pointer-events: none;
 }
 
-.sysmonBadge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-primary-container);
-  flex-shrink: 0;
-
-  &[data-docked="true"] {
-    width: 22px;
-    height: 22px;
-  }
-
-  &[data-on-active="true"] {
-    background-color: color-mix(in srgb, var(--color-on-primary-container) 14%, transparent);
-  }
-}
-
-.sysmonCpu {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-  color: var(--color-on-surface);
-  font-variant-numeric: tabular-nums;
-
-  &[data-on-active="true"] {
-    color: var(--color-on-primary-container);
-  }
-}
-
+.sysmonCpu,
 .sysmonRam {
+  min-width: 27px;
+  text-align: right;
+  flex-shrink: 0;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
   line-height: 14px;
-  color: var(--color-on-surface-variant);
   font-variant-numeric: tabular-nums;
+}
 
-  &[data-on-active="true"] {
-    color: var(--color-on-primary-container);
-  }
+.sysmonCpu {
+  color: var(--color-primary);
+}
+
+.sysmonRam {
+  color: var(--color-tertiary);
 }
 
 .trayIsland {

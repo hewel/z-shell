@@ -59,7 +59,6 @@ export type ComposedPluginBundle = {
 };
 
 type ClientProps = { readonly client: ShellStore["publicClient"] };
-type OpenPanel = PluginWidgetProps["onOpenPanel"];
 type PanelProps = ClientProps & {
   readonly onClose: () => void;
   readonly onOpenSettings?: () => void;
@@ -451,9 +450,6 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
             if (page) openSettingsWindow(page.id);
           };
           const register = (outputId: string) => {
-            let slotNode: NativeNode | undefined;
-            const onOpenPanel: OpenPanel = (entryId, anchor) =>
-              openPanel(instance, outputId, entryId, anchor ?? slotNode);
             let unregister: (() => void) | undefined;
             onSettled(() => {
               unregister = registerPluginBarWidget({
@@ -466,36 +462,47 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
                 ...(instance.outputId !== undefined ? { scopedOutputId: instance.outputId } : {}),
                 title: instance.title ?? formatPluginTitle(instance.pluginId, instance.entryId),
                 outputId,
-                render: (slotProps) => (
-                  <box
-                    ref={(node) => {
-                      slotNode = node;
-                    }}
-                    class={styles.widgetSlot}
-                    data-vertical={slotProps.vertical ? "true" : null}
-                  >
-                    <GuardedPluginMount
-                      instance={instance}
-                      variant="widget"
-                      vertical={slotProps.vertical}
-                      onError={reportEntryError}
-                      render={() => {
-                        const WidgetComponent = entryComponent<PluginWidgetProps>(
-                          props.bundle,
-                          instance,
-                        );
-                        return (
-                          <WidgetComponent
-                            client={publicClient}
-                            vertical={slotProps.vertical}
-                            onOpenPanel={onOpenPanel}
-                            {...(hasSettings ? { onOpenSettings } : {})}
-                          />
-                        );
+                render: (slotProps) => {
+                  let slotNode: NativeNode | undefined;
+                  return (
+                    <box
+                      ref={(node) => {
+                        slotNode = node;
                       }}
-                    />
-                  </box>
-                ),
+                      class={styles.widgetSlot}
+                      data-vertical={slotProps.vertical ? "true" : null}
+                    >
+                      <GuardedPluginMount
+                        instance={instance}
+                        variant="widget"
+                        vertical={slotProps.vertical}
+                        onError={reportEntryError}
+                        render={() => {
+                          const WidgetComponent = entryComponent<PluginWidgetProps>(
+                            props.bundle,
+                            instance,
+                          );
+                          return (
+                            <WidgetComponent
+                              client={publicClient}
+                              vertical={slotProps.vertical}
+                              density={slotProps.density}
+                              onOpenPanel={(entryId, anchor) =>
+                                openPanel(
+                                  instance,
+                                  outputId,
+                                  entryId,
+                                  slotProps.anchor ?? anchor ?? slotNode,
+                                )
+                              }
+                              {...(hasSettings ? { onOpenSettings } : {})}
+                            />
+                          );
+                        }}
+                      />
+                    </box>
+                  );
+                },
               });
             });
             onCleanup(() => unregister?.());

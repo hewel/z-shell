@@ -150,6 +150,14 @@ Same-session plugins run inside `apps/shell`'s single embedded V8 isolate alongs
 - `@z-shell/composer` (`packages/composer`) reads both v1 and v2 registries, validates `plugin_api = 1` manifests and the 6 core host capabilities (`commands`, `imagePrefixes`, `unixSockets`, `namedSockets`, `shellSurfaces`, `controlChannel`), merges capabilities into `apps/shell/dist/manifest.json`, and generates `apps/shell/src/plugins/composed.ts`.
 - `apps/shell/src/plugins/PluginHost.tsx` mounts `widget`, `panel`, `settings_page`, and `layer` entries inside `@hewel/zgui`'s `<Errored>` boundary (`GuardedPluginMount`). `apps/shell/src/plugins/services.ts` runs `service` entries under one `Scope.Closeable` per plugin. `shortcut` entries are schema-validated only and are not mounted yet.
 
+### Bar widget density (`@z-shell/sdk/zgui`)
+
+Widgets receive `PluginWidgetProps`, including `vertical` and a required `density: BarWidgetDensity`. For horizontal bars, the shell selects `"full"`, `"compact"`, or `"minimal"` for each output according to how much space its bar content needs. Density can change while a widget is mounted; read `props.density` reactively rather than destructuring it. It is a layout hint, not a saved setting. Vertical bars retain their orientation-specific presentations.
+
+Use full density for the complete readout, compact to omit secondary details, and minimal for the smallest usable presentation. Keep the widget's accessible name and action available at every density. For example, AI Usage shows the quota ring, percent, and reset time when full; the ring and percent when compact; and only the ring when minimal or vertical.
+
+Use `--bar-gauge-size` and `--bar-gauge-stroke-width` to match the system monitor's circular gauge. AI Usage shows the first available remaining percentage and its matching reset time. If the service starts late or restarts, the widget shows just the icon until a reading arrives. A depleted quota displays `0%`.
+
 ## Plugin runtime contracts (`@z-shell/plugin-api`)
 
 Plugin services implement `definePlugin({ id, pluginApi: 1, setup(ctx) })` where `setup` returns an `Effect<void, E, R | Scope.Scope>`. All `PluginContext` registrations attach finalizers to the service `Scope` so restarts and disconnects release bus leases cleanly:

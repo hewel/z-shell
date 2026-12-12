@@ -1,6 +1,5 @@
-import { Show, createDelay, createEffect, createMemo, createSignal, onCleanup } from "@hewel/zgui";
-import { BusRpcError } from "@z-shell/sdk";
-import { useTopic, type TopicState } from "@z-shell/sdk/zgui";
+import { Show, createMemo } from "@hewel/zgui";
+import { isTopicMissing, useTopic, type TopicState } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import type { ShellStore } from "../../store.ts";
 import { useWidgetClock } from "./clock.ts";
@@ -20,32 +19,11 @@ interface QuotaSnapshot {
 
 export type DesktopQuota = TopicState<QuotaSnapshot>;
 
-function missingPublisher(status: DesktopQuota) {
-  const error = status.error();
-  return (
-    status.status() === "removed" || (error instanceof BusRpcError && error.code === "not_found")
-  );
-}
-
 export function useDesktopQuota(store: ShellStore, visible: () => boolean): DesktopQuota {
-  const [retry, setRetry] = createSignal(0);
-  const delay = createDelay();
-  onCleanup(delay.cancel);
   const client = createMemo(() => (visible() ? store.publicClient() : undefined));
-  const quota = useTopic<QuotaSnapshot>(() => {
-    retry();
-    return client();
-  }, "plugin.z-shell.ai-usage.quotas");
-  // A composed publisher can start after the shell subscribes. There is no topic-added event.
-  createEffect(
-    () =>
-      visible() && !!store.settings.data()?.configured_plugins.length && missingPublisher(quota),
-    (waiting) => {
-      delay.cancel();
-      if (waiting) delay.schedule(3000, () => setRetry((value) => value + 1));
-    },
-  );
-  return quota;
+  return useTopic<QuotaSnapshot>(client, "plugin.z-shell.ai-usage.quotas", {
+    retryMissingMs: () => (store.settings.data()?.configured_plugins.length ? 3000 : false),
+  });
 }
 
 const ring = "M12 2.8a9.2 9.2 0 0 1 0 18.4a9.2 9.2 0 0 1 0 -18.4";
@@ -58,15 +36,17 @@ function arc(percent: number): string {
 
 export function AiQuota(props: { readonly quota: DesktopQuota }) {
   const snapshot = () => props.quota.data();
-  const entry = () => snapshot()?.quotas[0];
-  const remaining = createMemo(() => {
-    const value = entry()?.remainingPercent;
-    return value != null && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
-  });
+  const entry = createMemo(() =>
+    snapshot()?.quotas.find(
+      ({ remainingPercent: value }) =>
+        value != null && Number.isFinite(value) && value >= 0 && value <= 100,
+    ),
+  );
+  const remaining = () => entry()?.remainingPercent ?? null;
   const reset = createMemo(() => Date.parse(entry()?.resetsAt ?? ""));
   const now = useWidgetClock(() => (Number.isFinite(reset()) ? 1000 : false));
   const status = createMemo(() => {
-    if (missingPublisher(props.quota)) return "No quota publisher";
+    if (isTopicMissing(props.quota)) return "No quota publisher";
     if (props.quota.status() === "error" || snapshot()?.lastError) return "Quota update failed";
     if (snapshot()?.offlineBlocked) return "Offline";
     if (!snapshot()) return "Loading quota…";

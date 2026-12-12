@@ -604,23 +604,26 @@ export interface PartitionedTrayItems {
   readonly hidden: readonly TrayItem[];
 }
 
+/** Applies saved tray rules first, then folds excess visible items in their original order. */
 export function partitionTrayItems(
   items: readonly TrayItem[],
   tray?: BarTraySettings,
+  visibleLimit = Number.POSITIVE_INFINITY,
 ): PartitionedTrayItems {
-  if (!tray) {
+  if (!tray && items.length <= visibleLimit) {
     return { visible: items, collapsed: [], hidden: [] };
   }
   const visible: TrayItem[] = [];
   const collapsed: TrayItem[] = [];
   const hidden: TrayItem[] = [];
+  const rules = tray?.rules;
   for (const item of items) {
-    const key = trayRuleKey(item);
+    const key = rules ? trayRuleKey(item) : null;
     const rule =
-      (key !== null && Object.hasOwn(tray.rules, key) ? tray.rules[key] : undefined) ??
-      tray.default_action;
+      (rules && key !== null && Object.hasOwn(rules, key) ? rules[key] : undefined) ??
+      tray?.default_action;
     if (rule === "hide") hidden.push(item);
-    else if (rule === "collapse") collapsed.push(item);
+    else if (rule === "collapse" || visible.length >= visibleLimit) collapsed.push(item);
     else visible.push(item);
   }
   return { visible, collapsed, hidden };
@@ -2534,25 +2537,38 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-export function formatBarClock(
-  nowMs: number,
-  options: { readonly clock24h: boolean; readonly clockSeconds: boolean },
-): {
+export interface BarClock {
   readonly horizontal: string;
+  readonly compact: string;
+  readonly time: string;
   readonly hours: string;
   readonly minutes: string;
   readonly seconds: string;
   readonly dateShort: string;
-} {
+}
+
+export function formatBarClock(
+  nowMs: number,
+  options: { readonly clock24h: boolean; readonly clockSeconds: boolean },
+): BarClock {
   const date = new Date(nowMs);
   const hours = pad2(date.getHours());
   const minutes = pad2(date.getMinutes());
   const seconds = pad2(date.getSeconds());
-  const dateShort = `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  const dayMonth = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  const dateShort = `${WEEKDAYS[date.getDay()]} ${dayMonth}`;
   const time = options.clock24h
     ? `${hours}:${minutes}${options.clockSeconds ? `:${seconds}` : ""}`
     : `${date.getHours() % 12 || 12}:${minutes}${options.clockSeconds ? `:${seconds}` : ""} ${date.getHours() < 12 ? "AM" : "PM"}`;
-  return { horizontal: `${dateShort} · ${time}`, hours, minutes, seconds, dateShort };
+  return {
+    horizontal: `${dateShort} · ${time}`,
+    compact: `${dayMonth} · ${time}`,
+    time,
+    hours,
+    minutes,
+    seconds,
+    dateShort,
+  };
 }
 
 export interface CalendarCell {

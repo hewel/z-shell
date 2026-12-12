@@ -23,7 +23,12 @@ import {
   type NativeWindowRect,
 } from "@hewel/zgui";
 import { M3Motion } from "@z-shell/sdk/primitives";
-import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
+import {
+  ShellLayerSurface,
+  registerFrameTicker,
+  useDaemonMedia,
+  type BarWidgetDensity,
+} from "@z-shell/sdk/zgui";
 import { activateTrayItemWithFallback } from "../activation.ts";
 import {
   BAR_ZONES,
@@ -34,7 +39,7 @@ import {
   type BarLayoutItem,
   type BarZone,
 } from "../bar-items.ts";
-import { MiniSparkline, SplitDualArcGauge } from "../charts/TelemetryCharts.tsx";
+import { SplitDualArcGauge } from "../charts/TelemetryCharts.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
 import { createEnterProgress, createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore, type PluginBarWidgetSlot } from "../store.ts";
@@ -55,6 +60,7 @@ import {
   resolveDesktopApp,
   resolveWorkspaceLabel,
   selectActiveMediaPlayer,
+  type BarClock,
   type ResolvedBarLayout,
   type TrayItem,
   type WaylandWindow,
@@ -62,20 +68,22 @@ import {
 } from "../topics.ts";
 import { BarZoneTrack, type BarTrackGroup } from "./bar-customize/BarZoneTrack.tsx";
 import { barEditor } from "./bar-customize/editor.ts";
-import { itemIdentity } from "./bar-customize/model.ts";
+import {
+  fitTopBar,
+  trayLimit,
+  type BarFit,
+  type BarTracks,
+  type BarWidths,
+} from "./bar-customize/fit.ts";
+import { itemIdentity, itemLabel } from "./bar-customize/model.ts";
 import styles from "./StatusBar.module.css";
-
-interface BarClock {
-  readonly horizontal: string;
-  readonly hours: string;
-  readonly minutes: string;
-  readonly seconds: string;
-}
 
 type StyleObj = Exclude<NativeStyle, string>;
 type TrackBlurNode = (node: NativeNode) => () => void;
 
-function useBlurRef(track: TrackBlurNode): (node: NativeNode) => void {
+function useBlurRef(
+  track: (node: NativeNode) => (() => void) | undefined,
+): (node: NativeNode) => void {
   let detach: (() => void) | undefined;
   onCleanup(() => {
     detach?.();
@@ -205,6 +213,7 @@ function WorkspaceButton(props: {
               <text
                 data-vertical={props.vertical ? "true" : "false"}
                 data-urgent={props.workspace.urgent ? "true" : "false"}
+                data-number={props.workspaceNumbers ? "true" : null}
                 class={styles.wsActiveLabel}
                 style={{ opacity: Math.max(0, Math.min(1, activeFade())) }}
               >
@@ -255,19 +264,21 @@ function ActiveWindowPill(props: {
   window: Accessor<WaylandWindow>;
   vertical: boolean;
   docked: boolean;
-  trackBlur: TrackBlurNode;
+  density: BarWidgetDensity;
+  trackBlur: TrackBlurNode | undefined;
 }) {
   const { apps, mediaClient } = useShellStore();
   const app = createMemo(() => resolveDesktopApp(apps.data()?.apps, props.window().app_id));
   const { src } = useDaemonMedia(mediaClient, () => app()?.icon, {
     fetchCommand: "launcher.fetch-blob",
   });
-  const blurRef = useBlurRef((node) => props.trackBlur(node));
+  const blurRef = useBlurRef((node) => props.trackBlur?.(node));
   return (
     <box
       ref={blurRef}
       layout
       testId="bar-active-window"
+      data-density={props.density}
       ariaLabel={props.window().title}
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
@@ -294,7 +305,7 @@ function ActiveWindowPill(props: {
           />
         )}
       </Show>
-      <Show when={!props.vertical}>
+      <Show when={!props.vertical && props.density !== "minimal"}>
         <text testId="bar-active-window-title" class={styles.activeWindowTitle}>
           {props.window().title ?? app()?.title ?? props.window().app_id}
         </text>
@@ -418,7 +429,7 @@ function NotificationBadgePill(props: {
     >
       <ShellIcon
         name={props.dnd ? "bellOff" : "bell"}
-        size={props.vertical ? 10 : props.docked ? 11 : 12}
+        size={props.vertical ? 10 : 12}
         color="var(--color-on-primary-container)"
       />
       <text
@@ -438,16 +449,25 @@ function ClockPill(props: {
   active: boolean;
   clock: Accessor<BarClock>;
   seconds: boolean;
+  density: BarWidgetDensity;
+  anchor: NativeNode | undefined;
   monitorId: string;
   surfaceName: string;
   layout: ResolvedBarLayout;
-  trackBlur: TrackBlurNode;
+  trackBlur: TrackBlurNode | undefined;
 }) {
   const { notifications, togglePanel, setNotificationAnchor } = useShellStore();
   const count = () => notifications.data()?.history.length ?? 0;
   const dnd = () => notifications.data()?.dnd ?? false;
   const hasBadge = () => count() > 0 || dnd();
+  const label = () => {
+    const clock = props.clock();
+    if (props.density === "minimal") return clock.time;
+    if (props.density === "compact") return clock.compact;
+    return clock.horizontal;
+  };
   const blurRef = useBlurRef((node) => {
+    if (!props.trackBlur) return;
     const detach = props.trackBlur(node);
     const output = props.monitorId;
     const stop = observeGeometry(node, "borderBox", (rect) => setNotificationAnchor(output, rect));
@@ -476,7 +496,7 @@ function ClockPill(props: {
           parentSurface: props.surfaceName,
           anchorRect: resolveBarPopupAnchor(props.layout, {
             align: "target",
-            targetRect: getWindowRect(event.currentTarget),
+            targetRect: getWindowRect(props.anchor ?? event.currentTarget),
           }),
         });
       }}
@@ -490,7 +510,7 @@ function ClockPill(props: {
           when={props.vertical}
           fallback={
             <text testId="bar-clock-text" class={styles.clockText}>
-              {props.clock().horizontal}
+              {label()}
             </text>
           }
         >
@@ -517,22 +537,19 @@ function ClockPill(props: {
   );
 }
 
-function SystemMonitorTrigger(props: {
-  vertical: boolean;
-  docked: boolean;
-  active: boolean;
-  monitorId: string;
-  surfaceName: string;
-  layout: ResolvedBarLayout;
-  trackBlur: TrackBlurNode;
-}) {
+function SystemMonitorTrigger(
+  props: BarModuleProps & {
+    active: boolean;
+    trackBlur: TrackBlurNode | undefined;
+  },
+) {
   const { telemetry, togglePanel } = useShellStore();
-  const blurRef = useBlurRef((node) => props.trackBlur(node));
+  const blurRef = useBlurRef((node) => props.trackBlur?.(node));
   const cpuPct = () => telemetry.data()?.cpu_usage_percent ?? null;
   const ramPct = () => computeMemoryBreakdown(telemetry.data()?.memory)?.usedPercent ?? null;
   const cpuLabel = () => (cpuPct() === null ? "—" : `${Math.round(cpuPct()!)}%`);
   const ramLabel = () => (ramPct() === null ? "—" : `${Math.round(ramPct()!)}%`);
-  const sparkline = () => telemetry.data()?.history?.window_60s.cpu_percent ?? null;
+  const iconOnly = () => props.vertical || props.density === "minimal";
   const onActiveDocked = () => props.active && props.docked;
 
   return (
@@ -540,6 +557,7 @@ function SystemMonitorTrigger(props: {
       ref={blurRef}
       layout="position"
       testId="bar-sysmon"
+      data-density={props.density}
       ariaLabel={`System monitor · CPU ${cpuLabel()} · RAM ${ramLabel()}`}
       data-bar-segment={props.docked ? "docked" : "floating"}
       data-active={props.active ? "true" : null}
@@ -553,69 +571,39 @@ function SystemMonitorTrigger(props: {
           parentSurface: props.surfaceName,
           anchorRect: resolveBarPopupAnchor(props.layout, {
             align: "target",
-            targetRect: getWindowRect(event.currentTarget),
+            targetRect: getWindowRect(props.anchor ?? event.currentTarget),
           }),
         });
       }}
     >
-      <Show
-        when={props.vertical}
-        fallback={
-          <row data-press-visual="compact" class={styles.sysmonRow}>
-            <box
-              ariaHidden
-              data-docked={props.docked ? "true" : "false"}
-              data-on-active={onActiveDocked() ? "true" : "false"}
-              class={styles.sysmonBadge}
-            >
-              <ShellIcon name="pulse" size={13} color="var(--color-on-primary-container)" />
-            </box>
-            <text
-              testId="bar-sysmon-cpu"
-              data-tabular="true"
-              data-on-active={onActiveDocked() ? "true" : "false"}
-              class={styles.sysmonCpu}
-            >
-              {cpuLabel()}
-            </text>
-            <Show when={sparkline()}>
-              {(series) => (
-                <MiniSparkline
-                  values={series()}
-                  color={
-                    onActiveDocked() ? "var(--color-on-primary-container)" : "var(--color-primary)"
-                  }
-                />
-              )}
-            </Show>
+      <row data-press-visual="compact" class={styles.sysmonRow}>
+        <SplitDualArcGauge
+          cpuPercent={cpuPct()}
+          ramPercent={ramPct()}
+          iconSize={props.docked ? 11 : 12}
+          iconColor={
+            onActiveDocked() ? "var(--color-on-primary-container)" : "var(--color-on-surface)"
+          }
+        />
+        <Show when={!iconOnly()}>
+          <text testId="bar-sysmon-cpu" data-tabular="true" class={styles.sysmonCpu}>
+            {cpuLabel()}
+          </text>
+          <Show when={props.density === "full"}>
             <Divider vertical={false} short />
-            <text
-              testId="bar-sysmon-ram"
-              data-tabular="true"
-              data-on-active={onActiveDocked() ? "true" : "false"}
-              class={styles.sysmonRam}
-            >
+            <text testId="bar-sysmon-ram" data-tabular="true" class={styles.sysmonRam}>
               {ramLabel()}
             </text>
-          </row>
-        }
-      >
-        <box data-press-visual="compact" class={styles.pressInner}>
-          <SplitDualArcGauge
-            cpuPercent={cpuPct()}
-            ramPercent={ramPct()}
-            size={props.docked ? 26 : 30}
-            iconColor={
-              onActiveDocked() ? "var(--color-on-primary-container)" : "var(--color-on-surface)"
-            }
-          />
-        </box>
-      </Show>
+          </Show>
+        </Show>
+      </row>
     </Button>
   );
 }
 
 interface BarModuleProps {
+  density: BarWidgetDensity;
+  anchor: NativeNode | undefined;
   vertical: boolean;
   docked: boolean;
   monitorId: string;
@@ -644,7 +632,7 @@ function ImeIndicator(props: BarModuleProps) {
           parentSurface: props.surfaceName,
           anchorRect: resolveBarPopupAnchor(props.layout, {
             align: "target",
-            targetRect: getWindowRect(node),
+            targetRect: getWindowRect(props.anchor ?? node),
           }),
         }),
       )}
@@ -676,7 +664,7 @@ function SystemIndicator(props: BarModuleProps & { id: "keep_awake" | "privacy" 
             parentSurface: props.surfaceName,
             anchorRect: resolveBarPopupAnchor(props.layout, {
               align: "target",
-              targetRect: getWindowRect(event.currentTarget),
+              targetRect: getWindowRect(props.anchor ?? event.currentTarget),
             }),
           });
       }}
@@ -709,7 +697,9 @@ function SystemPill(props: BarModuleProps) {
   const anchorFor = (targetNode: NativeNode): NativeWindowRect =>
     resolveBarPopupAnchor(props.layout, {
       align: "end",
-      targetRect: getWindowRect(props.vertical ? (systemNode ?? targetNode) : targetNode),
+      targetRect: getWindowRect(
+        props.anchor ?? (props.vertical ? (systemNode ?? targetNode) : targetNode),
+      ),
     });
   const qsOpenHere = () =>
     activePanel() === "quick-settings" &&
@@ -761,157 +751,161 @@ function SystemPill(props: BarModuleProps) {
       data-docked={props.docked ? "true" : "false"}
       class={styles.systemControls}
     >
-      <Button
-        testId="bar-network"
-        ariaLabel="Network settings"
-        data-vertical={props.vertical ? "true" : "false"}
-        data-docked={props.docked ? "true" : "false"}
-        data-active={networkActive() ? "true" : "false"}
-        class={styles.sysBtn}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleQuickSettingsPage("wifi", {
-            monitorId: props.monitorId,
-            parentSurface: props.surfaceName,
-            anchorRect: anchorFor(event.currentTarget),
-          });
-        }}
-      >
-        <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-          <ShellIcon
-            name={networkIcon()}
-            size={15}
-            color={
-              networkActive()
-                ? "var(--color-on-primary-container)"
-                : networkIcon() === "wifiOff"
-                  ? "var(--color-on-surface-variant)"
-                  : "var(--color-on-surface)"
-            }
-          />
-        </box>
-      </Button>
-      <Button
-        testId="bar-bluetooth"
-        ariaLabel="Bluetooth settings"
-        data-vertical={props.vertical ? "true" : "false"}
-        data-docked={props.docked ? "true" : "false"}
-        data-active={bluetoothActive() ? "true" : "false"}
-        class={styles.sysBtn}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleQuickSettingsPage("bluetooth", {
-            monitorId: props.monitorId,
-            parentSurface: props.surfaceName,
-            anchorRect: anchorFor(event.currentTarget),
-          });
-        }}
-      >
-        <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-          <ShellIcon
-            name={bluetoothPowered() || bluetoothConnected() ? "bluetooth" : "bluetoothOff"}
-            size={15}
-            color={
-              bluetoothActive()
-                ? "var(--color-on-primary-container)"
-                : bluetoothConnected()
-                  ? "var(--color-primary)"
-                  : bluetoothPowered()
-                    ? "var(--color-on-surface)"
-                    : "var(--color-on-surface-variant)"
-            }
-          />
-        </box>
-      </Button>
-      <Button
-        testId="bar-audio"
-        ariaLabel="Audio settings"
-        data-vertical={props.vertical ? "true" : "false"}
-        data-docked={props.docked ? "true" : "false"}
-        data-active={audioActive() ? "true" : "false"}
-        class={styles.sysBtn}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleQuickSettingsPage("sound", {
-            monitorId: props.monitorId,
-            parentSurface: props.surfaceName,
-            anchorRect: anchorFor(event.currentTarget),
-          });
-        }}
-        onWheel={(event) => {
-          const device = sink();
-          const direction = wheelDirection(event);
-          if (!device || direction === 0) return;
-          event.preventDefault();
-          const volume = Math.max(0, Math.min(1, device.volume - direction * 0.05));
-          void invokePublic("audio.set-volume", { kind: "sink", index: device.index, volume });
-        }}
-        {...secondaryAction(() => {
-          const device = sink();
-          if (device) {
-            void invokePublic("audio.set-mute", {
-              kind: "sink",
-              index: device.index,
-              muted: !device.muted,
+      <Show when={props.density !== "minimal"}>
+        <Button
+          testId="bar-network"
+          ariaLabel="Network settings"
+          data-vertical={props.vertical ? "true" : "false"}
+          data-docked={props.docked ? "true" : "false"}
+          data-active={networkActive() ? "true" : "false"}
+          class={styles.sysBtn}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleQuickSettingsPage("wifi", {
+              monitorId: props.monitorId,
+              parentSurface: props.surfaceName,
+              anchorRect: anchorFor(event.currentTarget),
             });
-          }
-        })}
-      >
-        <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-          <ShellIcon
-            name={audioIcon()}
-            size={15}
-            color={audioActive() ? "var(--color-on-primary-container)" : "var(--color-on-surface)"}
-          />
-        </box>
-      </Button>
-      <Show when={power.data()?.battery}>
-        {(battery) => (
-          <Button
-            testId="bar-battery"
-            ariaLabel="Battery"
-            data-vertical={props.vertical ? "true" : "false"}
-            data-docked={props.docked ? "true" : "false"}
-            data-active={batteryActive() ? "true" : "false"}
-            class={styles.batteryButton}
-            onClick={(event) => {
-              event.stopPropagation();
-              togglePanel("battery", {
-                monitorId: props.monitorId,
-                parentSurface: props.surfaceName,
-                anchorRect: anchorFor(event.currentTarget),
+          }}
+        >
+          <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+            <ShellIcon
+              name={networkIcon()}
+              size={15}
+              color={
+                networkActive()
+                  ? "var(--color-on-primary-container)"
+                  : networkIcon() === "wifiOff"
+                    ? "var(--color-on-surface-variant)"
+                    : "var(--color-on-surface)"
+              }
+            />
+          </box>
+        </Button>
+        <Button
+          testId="bar-bluetooth"
+          ariaLabel="Bluetooth settings"
+          data-vertical={props.vertical ? "true" : "false"}
+          data-docked={props.docked ? "true" : "false"}
+          data-active={bluetoothActive() ? "true" : "false"}
+          class={styles.sysBtn}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleQuickSettingsPage("bluetooth", {
+              monitorId: props.monitorId,
+              parentSurface: props.surfaceName,
+              anchorRect: anchorFor(event.currentTarget),
+            });
+          }}
+        >
+          <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+            <ShellIcon
+              name={bluetoothPowered() || bluetoothConnected() ? "bluetooth" : "bluetoothOff"}
+              size={15}
+              color={
+                bluetoothActive()
+                  ? "var(--color-on-primary-container)"
+                  : bluetoothConnected()
+                    ? "var(--color-primary)"
+                    : bluetoothPowered()
+                      ? "var(--color-on-surface)"
+                      : "var(--color-on-surface-variant)"
+              }
+            />
+          </box>
+        </Button>
+        <Button
+          testId="bar-audio"
+          ariaLabel="Audio settings"
+          data-vertical={props.vertical ? "true" : "false"}
+          data-docked={props.docked ? "true" : "false"}
+          data-active={audioActive() ? "true" : "false"}
+          class={styles.sysBtn}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleQuickSettingsPage("sound", {
+              monitorId: props.monitorId,
+              parentSurface: props.surfaceName,
+              anchorRect: anchorFor(event.currentTarget),
+            });
+          }}
+          onWheel={(event) => {
+            const device = sink();
+            const direction = wheelDirection(event);
+            if (!device || direction === 0) return;
+            event.preventDefault();
+            const volume = Math.max(0, Math.min(1, device.volume - direction * 0.05));
+            void invokePublic("audio.set-volume", { kind: "sink", index: device.index, volume });
+          }}
+          {...secondaryAction(() => {
+            const device = sink();
+            if (device) {
+              void invokePublic("audio.set-mute", {
+                kind: "sink",
+                index: device.index,
+                muted: !device.muted,
               });
-            }}
-          >
-            <box
-              data-press-visual="compact"
-              ariaHidden
+            }
+          })}
+        >
+          <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+            <ShellIcon
+              name={audioIcon()}
+              size={15}
+              color={
+                audioActive() ? "var(--color-on-primary-container)" : "var(--color-on-surface)"
+              }
+            />
+          </box>
+        </Button>
+        <Show when={power.data()?.battery}>
+          {(battery) => (
+            <Button
+              testId="bar-battery"
+              ariaLabel="Battery"
               data-vertical={props.vertical ? "true" : "false"}
-              class={styles.batteryInner}
+              data-docked={props.docked ? "true" : "false"}
+              data-active={batteryActive() ? "true" : "false"}
+              class={styles.batteryButton}
+              onClick={(event) => {
+                event.stopPropagation();
+                togglePanel("battery", {
+                  monitorId: props.monitorId,
+                  parentSurface: props.surfaceName,
+                  anchorRect: anchorFor(event.currentTarget),
+                });
+              }}
             >
-              <ShellIcon
-                name={
-                  battery().state === "charging" || battery().state === "full"
-                    ? "batteryCharging"
-                    : "battery"
-                }
-                size={15}
-                color={
-                  batteryActive()
-                    ? "var(--color-on-primary-container)"
-                    : battery().state === "discharging" && (battery().percentage ?? 100) < 20
-                      ? "var(--color-error)"
-                      : battery().state === "charging"
-                        ? "var(--color-primary)"
-                        : "var(--color-on-surface)"
-                }
-              />
-              <text testId="bar-battery-text" data-tabular="true" class={styles.batteryText}>
-                {battery().percentage == null ? "—" : `${Math.round(battery().percentage ?? 0)}%`}
-              </text>
-            </box>
-          </Button>
-        )}
+              <box
+                data-press-visual="compact"
+                ariaHidden
+                data-vertical={props.vertical ? "true" : "false"}
+                class={styles.batteryInner}
+              >
+                <ShellIcon
+                  name={
+                    battery().state === "charging" || battery().state === "full"
+                      ? "batteryCharging"
+                      : "battery"
+                  }
+                  size={15}
+                  color={
+                    batteryActive()
+                      ? "var(--color-on-primary-container)"
+                      : battery().state === "discharging" && (battery().percentage ?? 100) < 20
+                        ? "var(--color-error)"
+                        : battery().state === "charging"
+                          ? "var(--color-primary)"
+                          : "var(--color-on-surface)"
+                  }
+                />
+                <text testId="bar-battery-text" data-tabular="true" class={styles.batteryText}>
+                  {battery().percentage == null ? "—" : `${Math.round(battery().percentage ?? 0)}%`}
+                </text>
+              </box>
+            </Button>
+          )}
+        </Show>
       </Show>
       <Button
         layout="position"
@@ -947,10 +941,12 @@ function PluginSlotIsland(props: {
   vertical: boolean;
   docked: boolean;
   monitorId: string;
-  trackBlur: TrackBlurNode;
+  density: BarWidgetDensity;
+  anchor: NativeNode | undefined;
+  trackBlur: TrackBlurNode | undefined;
 }) {
   const { activePluginPanelTarget } = useShellStore();
-  const blurRef = useBlurRef((node) => props.trackBlur(node));
+  const blurRef = useBlurRef((node) => props.trackBlur?.(node));
   const active = () => {
     const target = activePluginPanelTarget();
     return Boolean(
@@ -971,7 +967,15 @@ function PluginSlotIsland(props: {
       onClick={(event) => event.stopPropagation()}
       class={cx(styles.segment, styles.segmentSurface, styles.pluginSlot)}
     >
-      {props.slot.render({ vertical: props.vertical })}
+      {props.slot.render({
+        get vertical() {
+          return props.vertical;
+        },
+        get density() {
+          return props.density;
+        },
+        ...(props.anchor ? { anchor: props.anchor } : {}),
+      })}
     </box>
   );
 }
@@ -1040,7 +1044,7 @@ function BarContent(props: {
   const trayItems = createMemo(() =>
     (store.tray.data()?.items ?? []).filter((item) => !(showImeIndicator() && isImeTrayItem(item))),
   );
-  const trayPartition = createMemo(() =>
+  const configuredTray = createMemo(() =>
     partitionTrayItems(trayItems(), store.settings.data()?.bar.tray),
   );
   const activateWorkspace = (id: number) => {
@@ -1051,7 +1055,7 @@ function BarContent(props: {
     launcher: () => props.launcher,
     active_window: () => Boolean(activeWindow()),
     media: () => Boolean(player()),
-    tray: () => trayPartition().visible.length > 0 || trayPartition().collapsed.length > 0,
+    tray: () => configuredTray().visible.length > 0 || configuredTray().collapsed.length > 0,
     ime: showImeIndicator,
     keep_awake: () => store.idle.data()?.caffeine === true,
     privacy: () => store.privacy.data()?.audio_capture.state === "active",
@@ -1086,7 +1090,7 @@ function BarContent(props: {
           }
           result.push({
             kind: "system",
-            key: `system:${systemRuns++}`,
+            key: `${zone}:system:${systemRuns++}`,
             items: run,
             spaced: spaced || result.at(-1)?.kind === "legacy-divider",
           });
@@ -1094,7 +1098,13 @@ function BarContent(props: {
         run.push(occurrence);
       } else {
         run = undefined;
-        result.push({ kind: "item", ...occurrence, items: [occurrence], spaced });
+        const { item, key } = occurrence;
+        result.push({
+          kind: "item",
+          key: item.kind === "builtin" || item.kind === "plugin" ? itemIdentity(item) : key,
+          items: [occurrence],
+          spaced,
+        });
       }
       previous = occurrence;
     };
@@ -1115,6 +1125,83 @@ function BarContent(props: {
     return result;
   }
 
+  const tracks = createMemo((): BarTracks => ({
+    left: groupsFor("left"),
+    center: groupsFor("center"),
+    right: groupsFor("right"),
+  }));
+  const widths = new Map<string, BarWidths>();
+  // Native geometry observers run one at a time. Commit a frame's measurements together so a
+  // width from the old layout cannot be attributed to a density selected by an earlier callback.
+  const [revision, setRevision] = createSignal(0);
+  let cancelFit: (() => void) | undefined;
+  function scheduleFit() {
+    cancelFit ??= registerFrameTicker(() => {
+      cancelFit = undefined;
+      setRevision((n) => n + 1);
+      return false;
+    });
+  }
+  onCleanup(() => cancelFit?.());
+  const reportWidth = (key: string, mode: BarWidgetDensity, width: number) => {
+    const sizes = widths.get(key) ?? {};
+    if (sizes[mode] === width) return;
+    sizes[mode] = width;
+    widths.set(key, sizes);
+    scheduleFit();
+  };
+  let barWidth = 0;
+  observeGeometry(root, "borderSize", ({ width }) => {
+    if (barWidth === width) return;
+    barWidth = width;
+    scheduleFit();
+  });
+  const fit = createMemo<BarFit | undefined>((previous) => {
+    if (vertical()) return undefined;
+    revision();
+    const { shadowBleed } = props.layout;
+    const inset = docked() ? 20 : shadowBleed.left + shadowBleed.right;
+    const tray = configuredTray();
+    return fitTopBar(
+      tracks(),
+      (barWidth || props.layout.width) - inset,
+      widths,
+      { visible: tray.visible.length, collapsed: tray.collapsed.length > 0 },
+      docked(),
+      previous,
+    );
+  });
+  const visibleLimit = createMemo(() =>
+    fit()?.hidden.has("tray") ? 0 : trayLimit(fit()?.density.get("tray") ?? "full"),
+  );
+  const trayPartition = createMemo(() =>
+    visibleLimit() === undefined
+      ? configuredTray()
+      : partitionTrayItems(trayItems(), store.settings.data()?.bar.tray, visibleLimit()),
+  );
+  const moreItems = createMemo(() => {
+    const hidden = fit()?.hidden;
+    if (!hidden?.size) return [];
+    return BAR_ZONES.flatMap((zone) =>
+      tracks()[zone].flatMap((group) =>
+        hidden.has(group.key)
+          ? group.items.filter(({ item }) => item.kind === "builtin" || item.kind === "plugin")
+          : [],
+      ),
+    );
+  });
+  const moreActive = () => store.activeBarMore()?.parentSurface === surfaceName();
+  createEffect(
+    () => moreActive() && !moreItems().length,
+    (empty) => {
+      if (empty) store.closeBarMore();
+    },
+  );
+  onCleanup(() => {
+    if (moreActive()) store.closeBarMore();
+    if (store.activeTrayOverflow()?.parentSurface === surfaceName()) store.closeTrayOverflow();
+  });
+
   const rootStyle = createMemo((): StyleObj => {
     const isDocked = docked();
     const isVertical = vertical();
@@ -1129,7 +1216,14 @@ function BarContent(props: {
     };
   });
 
-  function renderItem(item: BarLayoutItem, joinedAfter: () => boolean): NativeChild {
+  function renderItem(
+    item: BarLayoutItem,
+    joinedAfter: () => boolean,
+    density: Accessor<BarWidgetDensity>,
+    anchor?: NativeNode,
+  ): NativeChild {
+    const trackBlur = anchor ? undefined : props.trackBlur;
+    const blurRef = (node: NativeNode) => trackBlur?.(node);
     if (item.kind === "plugin") {
       return (
         <Show when={livePlugins().get(itemIdentity(item))}>
@@ -1139,7 +1233,9 @@ function BarContent(props: {
               vertical={vertical()}
               docked={docked()}
               monitorId={props.monitor.id}
-              trackBlur={props.trackBlur}
+              density={density()}
+              anchor={anchor}
+              trackBlur={trackBlur}
             />
           )}
         </Show>
@@ -1147,6 +1243,10 @@ function BarContent(props: {
     }
     if (item.kind !== "builtin") return null;
     const moduleProps = {
+      anchor,
+      get density() {
+        return density();
+      },
       get vertical() {
         return vertical();
       },
@@ -1169,7 +1269,7 @@ function BarContent(props: {
         const panel = item.id;
         const launcher = panel === "launcher";
         const capturePaused = () => !launcher && store.clipboard.data()?.incognito === true;
-        const launcherRef = useBlurRef(props.trackBlur);
+        const launcherRef = useBlurRef(blurRef);
         return (
           <Button
             ref={launcherRef}
@@ -1199,7 +1299,7 @@ function BarContent(props: {
         );
       }
       case "workspaces": {
-        const workspacesRef = useBlurRef(props.trackBlur);
+        const workspacesRef = useBlurRef(blurRef);
         return (
           <box
             ref={workspacesRef}
@@ -1224,15 +1324,17 @@ function BarContent(props: {
               if (next !== active && target) activateWorkspace(target.workspace_id);
             }}
           >
-            <WorkspaceTrack
-              workspaces={workspaces}
-              vertical={vertical()}
-              docked={docked()}
-              workspaceNumbers={props.workspaceNumbers}
-              activate={activateWorkspace}
-            />
-            <Show when={workspaces().length > 0}>
-              <Divider vertical={vertical()} short layout="position" />
+            <Show when={density() !== "minimal"}>
+              <WorkspaceTrack
+                workspaces={workspaces}
+                vertical={vertical()}
+                docked={docked()}
+                workspaceNumbers={props.workspaceNumbers}
+                activate={activateWorkspace}
+              />
+              <Show when={workspaces().length > 0}>
+                <Divider vertical={vertical()} short layout="position" />
+              </Show>
             </Show>
             <Button
               layout="position"
@@ -1270,7 +1372,8 @@ function BarContent(props: {
                 window={window}
                 vertical={vertical()}
                 docked={docked()}
-                trackBlur={props.trackBlur}
+                density={density()}
+                trackBlur={trackBlur}
               />
             )}
           </Show>
@@ -1278,22 +1381,18 @@ function BarContent(props: {
       case "clock":
         return (
           <ClockPill
-            vertical={vertical()}
-            docked={docked()}
+            {...moduleProps}
             active={activePanel() === "calendar"}
             clock={props.clock}
             seconds={props.seconds}
-            monitorId={props.monitor.id}
-            surfaceName={surfaceName()}
-            layout={props.layout}
-            trackBlur={props.trackBlur}
+            trackBlur={trackBlur}
           />
         );
       case "media":
         return (
           <Show when={player()}>
             {(active) => {
-              const mediaRef = useBlurRef(props.trackBlur);
+              const mediaRef = useBlurRef(blurRef);
               const mediaAudible = () => isMediaPlayerAudible(active(), store.audio.data());
               const dockedMediaActive = () => docked() && activePanel() === "media";
               const mediaActiveColor = () =>
@@ -1307,6 +1406,7 @@ function BarContent(props: {
                   ref={mediaRef}
                   layout
                   testId="bar-media"
+                  data-density={density()}
                   ariaLabel={mediaLabel()}
                   data-bar-segment={docked() ? "docked" : "floating"}
                   data-active={activePanel() === "media" ? "true" : null}
@@ -1320,7 +1420,7 @@ function BarContent(props: {
                       parentSurface: surfaceName(),
                       anchorRect: resolveBarPopupAnchor(props.layout, {
                         align: "target",
-                        targetRect: getWindowRect(event.currentTarget),
+                        targetRect: getWindowRect(anchor ?? event.currentTarget),
                       }),
                     });
                   }}
@@ -1349,9 +1449,11 @@ function BarContent(props: {
                       inactiveColor={mediaInactiveColor()}
                       testId="bar-media-eq"
                     />
-                    <Show when={!vertical()}>
+                    <Show when={!vertical() && density() !== "minimal"}>
                       <text testId="bar-media-text" class={styles.mediaText}>
-                        {mediaLabel()}
+                        {density() === "compact"
+                          ? active().metadata.title || active().identity
+                          : mediaLabel()}
                       </text>
                     </Show>
                   </row>
@@ -1363,17 +1465,13 @@ function BarContent(props: {
       case "sysmon":
         return (
           <SystemMonitorTrigger
-            vertical={vertical()}
-            docked={docked()}
+            {...moduleProps}
             active={activePanel() === "system-monitor"}
-            monitorId={props.monitor.id}
-            surfaceName={surfaceName()}
-            layout={props.layout}
-            trackBlur={props.trackBlur}
+            trackBlur={trackBlur}
           />
         );
       case "tray": {
-        const trayRef = useBlurRef(props.trackBlur);
+        const trayRef = useBlurRef(blurRef);
         const overflowActive = () => store.activeTrayOverflow()?.parentSurface === surfaceName();
         const overflowIcon = () => {
           const pos = props.layout.position;
@@ -1405,11 +1503,12 @@ function BarContent(props: {
                 onClick={(event) => {
                   event.stopPropagation();
                   store.openTrayOverflow({
+                    visibleLimit,
                     monitorId: props.monitor.id,
                     parentSurface: surfaceName(),
                     anchorRect: resolveBarPopupAnchor(props.layout, {
                       align: "target",
-                      targetRect: getWindowRect(event.currentTarget),
+                      targetRect: getWindowRect(anchor ?? event.currentTarget),
                     }),
                   });
                 }}
@@ -1460,6 +1559,30 @@ function BarContent(props: {
     }
   }
 
+  function moreMenu(anchor: NativeNode) {
+    return (
+      <For each={moreItems()} keyed={({ item }) => itemIdentity(item)}>
+        {(entry) => (
+          <row class={styles.moreRow}>
+            <text class={styles.moreLabel}>{itemLabel(entry().item, draft())}</text>
+            {renderItem(
+              entry().item,
+              () => false,
+              () => {
+                const item = entry().item;
+                if (item.kind === "plugin") return "compact";
+                if (item.kind === "builtin" && (item.id === "tray" || item.id === "workspaces"))
+                  return "minimal";
+                return "full";
+              },
+              anchor,
+            )}
+          </row>
+        )}
+      </For>
+    );
+  }
+
   return (
     <box
       ref={setRoot}
@@ -1478,15 +1601,21 @@ function BarContent(props: {
       class={styles.barRoot}
       style={rootStyle()}
     >
-      <MotionConfig reducedMotion={placed() ? undefined : true}>
+      <MotionConfig reducedMotion={placed() && !fit()?.measuring ? undefined : true}>
         <For each={BAR_ZONES} keyed={(zone) => zone}>
           {(zone) => {
-            const groups = createMemo(() => groupsFor(zone()));
+            const groups = createMemo(() => {
+              const items = tracks()[zone()];
+              const hidden = fit()?.hidden;
+              return hidden?.size ? items.filter((group) => !hidden.has(group.key)) : items;
+            });
             return (
               <BarZoneTrack
                 zone={zone()}
                 vertical={vertical()}
                 groups={groups()}
+                fit={fit()}
+                reportWidth={reportWidth}
                 centerFills={groups().some(({ items }) =>
                   items.some(({ item }) => item.kind === "flex_spacer"),
                 )}
@@ -1503,7 +1632,44 @@ function BarContent(props: {
                   </SystemCapsule>
                 )}
                 renderLegacyDivider={() => <Divider vertical={vertical()} />}
-              />
+              >
+                <Show when={zone() === "right" && moreItems().length > 0}>
+                  {() => {
+                    const moreRef = useBlurRef((node) => props.trackBlur(node));
+                    return (
+                      <Button
+                        ref={moreRef}
+                        testId="bar-more"
+                        ariaLabel="More bar items"
+                        ariaHasPopup="menu"
+                        expanded={moreActive()}
+                        data-bar-segment={docked() ? "docked" : "floating"}
+                        data-docked={String(docked())}
+                        data-active={moreActive() ? "true" : null}
+                        class={cx(styles.segment, styles.launcherButton, styles.moreButton)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const anchor = event.currentTarget;
+                          store.toggleBarMore({
+                            parentSurface: surfaceName(),
+                            monitorId: props.monitor.id,
+                            width: Math.min(312, props.layout.width - 24),
+                            anchorRect: resolveBarPopupAnchor(props.layout, {
+                              align: "target",
+                              targetRect: getWindowRect(anchor),
+                            }),
+                            render: () => moreMenu(anchor),
+                          });
+                        }}
+                      >
+                        <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+                          <ShellIcon name="menu" size={16} />
+                        </box>
+                      </Button>
+                    );
+                  }}
+                </Show>
+              </BarZoneTrack>
             );
           }}
         </For>

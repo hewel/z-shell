@@ -14,10 +14,10 @@ import {
   SPRING_EPSILON,
   createM3Spring,
   useGlobalMotionScheme,
-  useTopic,
   type MotionScheme,
 } from "@z-shell/sdk/zgui";
 import styles from "./panel.module.css";
+import { useQuotaSnapshot } from "./quota.ts";
 import type { AiUsageSnapshot, QuotaEntry } from "./service.ts";
 
 // Tabler Icons v3.53, 24x24 Outline (paths not in shared SDK icon map).
@@ -290,10 +290,7 @@ export default function Panel(props: {
   readonly onClose?: () => void;
   readonly onOpenSettings?: () => void;
 }): NativeChild {
-  const { data: snapshot } = useTopic<AiUsageSnapshot>(
-    () => props.client(),
-    "plugin.z-shell.ai-usage.quotas",
-  );
+  const snapshot = useQuotaSnapshot(() => props.client());
   const scheme = useGlobalMotionScheme();
   const [now, setNow] = createSignal(Date.now());
   createInterval(

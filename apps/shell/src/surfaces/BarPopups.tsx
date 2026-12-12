@@ -35,6 +35,7 @@ import {
 } from "../panels/ShellPanels.tsx";
 import {
   useShellStore,
+  type BarMoreTarget,
   type ImeMenuTarget,
   type TrayMenuTarget,
   type TrayOverflowTarget,
@@ -362,15 +363,14 @@ function TrayOverflowTile(props: {
   );
 }
 
-function TrayOverflowCard(props: {
-  readonly overflowTarget: TrayOverflowTarget;
-  readonly rows: readonly (readonly TrayItem[])[];
+function OverflowCard(props: {
+  readonly name: "bar-more" | "tray-overflow";
   readonly position: BarPosition;
   readonly inert: boolean;
   readonly spatial: M3Spring;
   readonly opacity: M3Spring;
   readonly cardRef: (node: NativeNode) => void;
-  readonly onExternalContextMenu: (itemId: string) => void;
+  readonly children: NativeChild;
 }): NativeChild {
   const { theme, backdropBlurEnabled } = useShellStore();
   useShellTheme(theme.data, backdropBlurEnabled);
@@ -379,7 +379,7 @@ function TrayOverflowCard(props: {
     <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
       <box
         ref={props.cardRef}
-        testId="tray-overflow-card"
+        testId={`${props.name}-card`}
         data-theme-rev={String(theme.revision())}
         data-radius="card"
         class={cx(shellPanelsStyles.popoverFrame, styles.trayOverflowCard)}
@@ -399,23 +399,7 @@ function TrayOverflowCard(props: {
           )}
         >
           <scroll class={styles.trayOverflowScroll}>
-            <column class={styles.trayOverflowGrid}>
-              <For each={props.rows} keyed={(row) => row.map((i) => i.id).join("|")}>
-                {(row) => (
-                  <row class={styles.trayOverflowRow}>
-                    <For each={row()} keyed={(item) => item.id}>
-                      {(item) => (
-                        <TrayOverflowTile
-                          item={item()}
-                          overflowTarget={props.overflowTarget}
-                          onExternalContextMenu={props.onExternalContextMenu}
-                        />
-                      )}
-                    </For>
-                  </row>
-                )}
-              </For>
-            </column>
+            <column class={styles.trayOverflowGrid}>{props.children}</column>
           </scroll>
         </box>
       </box>
@@ -424,6 +408,11 @@ function TrayOverflowCard(props: {
 }
 
 type ActiveBarPopup =
+  | {
+      readonly kind: "bar-more";
+      readonly key: string;
+      readonly target: BarMoreTarget;
+    }
   | {
       readonly kind: "tray-menu";
       readonly key: string;
@@ -532,11 +521,14 @@ export function BarPopups(): NativeChild {
   const showImeIndicator = createMemo(() =>
     Boolean(ime.data()?.available && ime.data()?.mode !== "disabled"),
   );
-  const collapsedTrayItems = createMemo(() => {
-    const deduped = (tray.data()?.items ?? []).filter(
-      (item) => !(showImeIndicator() && isImeTrayItem(item)),
-    );
-    return partitionTrayItems(deduped, settings.data()?.bar.tray).collapsed;
+  const collapsedTrayItems = createMemo<readonly TrayItem[]>((previous) => {
+    const target = activeTrayOverflow();
+    // Keep the outgoing tiles in place during the popup's exit animation.
+    if (!target) return previous ?? [];
+    const items = tray.data()?.items ?? [];
+    const deduped = showImeIndicator() ? items.filter((item) => !isImeTrayItem(item)) : items;
+    return partitionTrayItems(deduped, settings.data()?.bar.tray, target.visibleLimit?.())
+      .collapsed;
   });
   createEffect(
     () => Boolean(activeTrayOverflow() && collapsedTrayItems().length === 0),
@@ -577,6 +569,8 @@ export function BarPopups(): NativeChild {
         target: imeTarget,
       };
     }
+    const more = store.activeBarMore();
+    if (more) return { kind: "bar-more", key: `bar-more:${more.parentSurface}`, target: more };
     const overflowTarget = activeTrayOverflow();
     if (overflowTarget && collapsedTrayItems().length > 0) {
       return {
@@ -816,10 +810,10 @@ export function BarPopups(): NativeChild {
 
         return (
           <PopupSurface
-            name="tray-overflow"
+            name={entry.kind}
             parent={entry.target.parentSurface}
             anchorRect={entry.target.anchorRect}
-            width={overflowWidth()}
+            width={entry.kind === "bar-more" ? entry.target.width : overflowWidth()}
             height="auto"
             minHeight={50}
             maxHeight={TRAY_OVERFLOW_MAX_HEIGHT}
@@ -831,19 +825,37 @@ export function BarPopups(): NativeChild {
             blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
             onDismiss={() => {
               presence.dismissInstant();
-              dismissBarPopupFromCompositor("tray-overflow");
+              dismissBarPopupFromCompositor(entry.kind);
             }}
           >
-            <TrayOverflowCard
-              overflowTarget={entry.target}
-              rows={overflowRows()}
+            <OverflowCard
+              name={entry.kind}
               position={position()}
               inert={!presence.present()}
               spatial={presence.progress}
               opacity={presence.opacity}
               cardRef={setCardNode}
-              onExternalContextMenu={handleExternalContextMenu}
-            />
+            >
+              {entry.kind === "bar-more" ? (
+                entry.target.render()
+              ) : (
+                <For each={overflowRows()} keyed={(row) => row.map((i) => i.id).join("|")}>
+                  {(row) => (
+                    <row class={styles.trayOverflowRow}>
+                      <For each={row()} keyed={(item) => item.id}>
+                        {(item) => (
+                          <TrayOverflowTile
+                            item={item()}
+                            overflowTarget={entry.target}
+                            onExternalContextMenu={handleExternalContextMenu}
+                          />
+                        )}
+                      </For>
+                    </row>
+                  )}
+                </For>
+              )}
+            </OverflowCard>
           </PopupSurface>
         );
       }}

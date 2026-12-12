@@ -686,6 +686,46 @@ describe("calendar, notifications, clipboard, and tray partitioning", () => {
     expect(part.collapsed.map((i) => i.id)).toEqual([iconOnly.id, transient.id]);
     expect(part.hidden.map((i) => i.id)).toEqual([hidden.id]);
   });
+
+  test("tray limits fold only eligible icons and preserve the order of explicit and automatic overflow", () => {
+    const first = makeTrayItem("network");
+    const hidden = makeTrayItem("steam");
+    const saved = makeTrayItem("dropbox");
+    const second = makeTrayItem("mail");
+    const defaultCollapsed = makeTrayItem("discord");
+    const items = [first, hidden, saved, second, defaultCollapsed];
+    const tray = {
+      default_action: "collapse",
+      rules: { network: "show", steam: "hide", dropbox: "collapse", mail: "show" },
+    } as const;
+
+    expect(partitionTrayItems(items, tray, 0)).toEqual({
+      visible: [],
+      collapsed: [first, saved, second, defaultCollapsed],
+      hidden: [hidden],
+    });
+    expect(partitionTrayItems(items, tray, 1)).toEqual({
+      visible: [first],
+      collapsed: [saved, second, defaultCollapsed],
+      hidden: [hidden],
+    });
+    expect(partitionTrayItems(items, tray)).toEqual({
+      visible: [first, second],
+      collapsed: [saved, defaultCollapsed],
+      hidden: [hidden],
+    });
+  });
+
+  test("tray limits also fold icons when no visibility rules are configured", () => {
+    const first = makeTrayItem("network");
+    const second = makeTrayItem("mail");
+
+    expect(partitionTrayItems([first, second], undefined, 1)).toEqual({
+      visible: [first],
+      collapsed: [second],
+      hidden: [],
+    });
+  });
 });
 
 describe("system telemetry, chart hysteresis, and scroll lifecycle", () => {

@@ -1,33 +1,7 @@
-.miniSparklineRoot {
-  position: relative;
-  width: 36px;
-  height: 16px;
-  flex-shrink: 0;
-}
-
-.miniSparklineEmpty {
-  position: absolute;
-  left: 2px;
-  right: 2px;
-  top: 7px;
-  height: 1.5px;
-  border-radius: 1px;
-  background-color: color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-}
-
-.miniSparklineVector {
-  position: absolute;
-  inset: 0px;
-  width: 36px;
-  height: 16px;
-  --zgui-fill: transparent;
-  --zgui-stroke-width: 1.8px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-}
-
 .dualArcRoot {
   position: relative;
+  width: var(--bar-gauge-size);
+  height: var(--bar-gauge-size);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -37,13 +11,11 @@
 .dualArcVector {
   position: absolute;
   inset: 0px;
+  width: 100%;
+  height: 100%;
   --zgui-fill: transparent;
-  --zgui-stroke-width: 2.6px;
+  --zgui-stroke-width: var(--bar-gauge-stroke-width);
   --zgui-stroke-linecap: round;
-
-  &[data-compact="true"] {
-    --zgui-stroke-width: 2.8px;
-  }
 }
 
 .dualArcTrack {

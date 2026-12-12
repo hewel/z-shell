@@ -4,10 +4,14 @@ import { join } from "node:path";
 
 import { buildShellApplication, composePlugins } from "@z-shell/composer";
 import {
+  makeImeTopic,
   makeMonitor,
   makeOutput,
   makeOutputsTopic,
+  makeSampleTelemetrySnapshot,
   makeSettings,
+  makeTrayItem,
+  makeWorkspacesTopic,
   writePreviewScenario,
 } from "./fixture-builder.ts";
 import {
@@ -16,6 +20,7 @@ import {
   expectCleanPreview,
   expectNodes,
   hasNode,
+  hasText,
   previewSurfaces,
   previewTest,
   readCapture,
@@ -40,7 +45,7 @@ function resolveCliBin(): string {
 
 describe("first-party plugins headless preview", () => {
   previewTest(
-    "composes ai-usage, niri, and theme-bridges via CLI -> composer and verifies widget, panel, overview layer, and settings pages",
+    "previews composed first-party plugins, including quota density during a live output resize",
     async () => {
       const cliBin = resolveCliBin();
       const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-first-party-plugins-");
@@ -191,7 +196,7 @@ export default composedPlugins;
               label: "5-hour window",
               usedPercent: 28,
               remainingPercent: 72,
-              resetsAt: null,
+              resetsAt: "2023-11-14T22:00:00Z",
               detail: null,
               status: "ok",
             },
@@ -228,9 +233,14 @@ export default composedPlugins;
         };
         const feedUrl = "https://status.example.test/codex.json";
 
+        const quotaTopic = "plugin.z-shell.ai-usage.quotas";
         const t = createVirtualTimeline();
         t.boot([monitor], 40);
-        t.capture("bar-dp-1", "bar-ai-widget");
+        t.capture("bar-dp-1", "bar-ai-waiting", 100);
+        t.capture("bar-dp-1", "bar-ai-depleted", 1500);
+        const removalAt = t.after(10);
+        const restoredAt = t.after(1100);
+        t.capture("bar-dp-1", "bar-ai-widget", 1600);
 
         // 1. ai-usage bar widget -> panel -> expand & collapse reset credits -> dismiss
         const aiPanelSubAt = t.after(10);
@@ -242,6 +252,18 @@ export default composedPlugins;
         t.capture("plugin-panel-ai-quota-panel", "ai-panel-recollapsed", 300);
         t.click("bar-dp-1", "plugin-ai-usage-widget");
         t.advance("ai-panel-dismiss", 350);
+
+        const portraitAt = t.after(10);
+        const portraitWidth = 1045;
+        t.monitors([{ ...monitor, width: portraitWidth }]);
+        t.capture("bar-dp-1", "bar-ai-widget-portrait", 500);
+        const narrowOutputAt = t.after(10);
+        const narrowWidth = 420;
+        t.monitors([{ ...monitor, width: narrowWidth }]);
+        t.capture("bar-dp-1", "bar-ai-widget-narrow", 300);
+        const wideOutputAt = t.after(10);
+        t.monitors([monitor]);
+        t.capture("bar-dp-1", "bar-ai-widget-wide-again", 300);
 
         // 2. niri overview layer -> icon-only move action, focus workspace & window -> Escape closes
         const niriOpenAt = t.after(10);
@@ -309,7 +331,28 @@ export default composedPlugins;
           {
             initialTopics: {
               "wayland.outputs": makeOutputsTopic(makeOutput(1, "DP-1", 1440, 900)),
-              settings: makeSettings(),
+              "wayland.workspaces": makeWorkspacesTopic([{ id: 1, active: true }, { id: 2 }]),
+              "desktop.ime": makeImeTopic(),
+              "desktop.tray": {
+                available: true,
+                items: ["music", "chat", "browser", "sync"].map((id) => makeTrayItem(id)),
+              },
+              "system.telemetry": makeSampleTelemetrySnapshot(),
+              settings: makeSettings({
+                bar: {
+                  layout: {
+                    left: ["launcher", "workspaces"],
+                    center: ["clock"],
+                    right: ["sysmon", "tray", "ime", "system"],
+                  },
+                  plugins: {
+                    left: [],
+                    center: [],
+                    hidden: [],
+                    right: [{ entry: "z-shell/ai-usage:bar-quota", instance: "ai-quota-widget" }],
+                  },
+                },
+              }),
             },
             publicTopicSubscriptions: [
               {
@@ -320,37 +363,56 @@ export default composedPlugins;
                 data: niriBase,
               },
               {
-                topic: "plugin.z-shell.ai-usage.quotas",
-                topicInstanceId: 26,
+                topic: quotaTopic,
                 id: 27,
                 atMs: 25,
+                error: { code: "not_found", message: "Unknown topic" },
+              },
+              {
+                topic: quotaTopic,
+                topicInstanceId: 28,
+                id: 28,
+                atMs: 1100,
+                data: {
+                  ...aiUsageData,
+                  quotas: [
+                    { ...aiUsageData.quotas[0]!, remainingPercent: null, usedPercent: null },
+                    { ...aiUsageData.quotas[1]!, remainingPercent: 0, usedPercent: 100 },
+                  ],
+                },
+              },
+              {
+                topic: quotaTopic,
+                topicInstanceId: 26,
+                id: 29,
+                atMs: restoredAt,
                 data: aiUsageData,
               },
               {
-                topic: "plugin.z-shell.ai-usage.quotas",
+                topic: quotaTopic,
                 topicInstanceId: 26,
-                id: 28,
+                id: 30,
                 atMs: aiPanelSubAt,
                 data: aiUsageData,
               },
               {
                 topic: "plugin.z-shell.niri.state",
                 topicInstanceId: 25,
-                id: 33,
+                id: 35,
                 atMs: niriSetSubAt,
                 data: niriBase,
               },
               {
-                topic: "plugin.z-shell.ai-usage.quotas",
+                topic: quotaTopic,
                 topicInstanceId: 26,
-                id: 35,
+                id: 37,
                 atMs: aiSetSubAt,
                 data: aiUsageData,
               },
               {
                 topic: "plugin.z-shell.theme-bridges.status",
                 topicInstanceId: 27,
-                id: 36,
+                id: 38,
                 atMs: bridgesSubAt,
                 data: {
                   lastThemeRevision: 1,
@@ -370,10 +432,56 @@ export default composedPlugins;
               },
             ],
             publicTopicUnsubscribes: [
-              { topic: "plugin.z-shell.theme-bridges.status", id: 37, atMs: unsubBridgesAt },
+              { topic: "plugin.z-shell.theme-bridges.status", id: 39, atMs: unsubBridgesAt },
             ],
-            extraPublicEvents: [{ kind: "close", atMs: socketCloseAt }],
+            extraPublicEvents: [
+              {
+                kind: "message",
+                atMs: removalAt,
+                text: JSON.stringify({
+                  jsonrpc: "2.0",
+                  method: "topic.removed",
+                  params: {
+                    daemon_instance_id: "preview-daemon",
+                    topic_instance_id: 28,
+                    topic: quotaTopic,
+                  },
+                }),
+              },
+              { kind: "close", atMs: socketCloseAt },
+            ],
             topicUpdates: [
+              {
+                topic: "wayland.outputs",
+                atMs: portraitAt,
+                revision: 2,
+                data: makeOutputsTopic(makeOutput(1, "DP-1", portraitWidth, monitor.height)),
+              },
+              {
+                topic: "wayland.outputs",
+                atMs: narrowOutputAt,
+                revision: 3,
+                data: makeOutputsTopic(makeOutput(1, "DP-1", narrowWidth, monitor.height)),
+              },
+              {
+                topic: "wayland.outputs",
+                atMs: wideOutputAt,
+                revision: 4,
+                data: makeOutputsTopic(makeOutput(1, "DP-1", monitor.width, monitor.height)),
+              },
+              {
+                topic: quotaTopic,
+                topicInstanceId: 26,
+                atMs: wideOutputAt,
+                revision: 2,
+                data: {
+                  ...aiUsageData,
+                  quotas: [
+                    { ...aiUsageData.quotas[0]!, usedPercent: 0, remainingPercent: 100 },
+                    aiUsageData.quotas[1],
+                  ],
+                },
+              },
               {
                 topic: "plugin.z-shell.niri.state",
                 topicInstanceId: 25,
@@ -411,31 +519,31 @@ export default composedPlugins;
             ],
             commands: [
               {
-                id: 29,
+                id: 31,
                 name: "plugin.z-shell.niri.action",
                 payload: { kind: "focus-workspace", id: 1 },
                 atMs: wsActAt,
               },
               {
-                id: 30,
+                id: 32,
                 name: "plugin.z-shell.niri.action",
                 payload: { kind: "focus-window", id: 11 },
                 atMs: winActAt,
               },
               {
-                id: 31,
+                id: 33,
                 name: "plugin.z-shell.niri.action",
                 payload: { kind: "move-window-to-workspace", windowId: 11, workspaceIndex: 2 },
                 atMs: winMoveAt,
               },
               {
-                id: 32,
+                id: 34,
                 name: "plugin.z-shell.niri.toggle-overview",
                 payload: { open: false, mode: "custom" },
                 atMs: escAt,
               },
               {
-                id: 34,
+                id: 36,
                 name: "plugin.z-shell.niri.cancel-output",
                 atMs: niriRevertAt,
               },
@@ -488,9 +596,45 @@ export default composedPlugins;
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(staged.dist, fixture, scenario, out), 12, 0);
+        expectCleanPreview(runPreview(staged.dist, fixture, scenario, out), 17, 0);
 
-        expectNodes(readCapture(out, "bar-dp-1", "bar-ai-widget").tree, ["plugin-ai-usage-widget"]);
+        const waiting = readCapture(out, "bar-dp-1", "bar-ai-waiting").tree;
+        const depleted = readCapture(out, "bar-dp-1", "bar-ai-depleted").tree;
+        const wideBar = readCapture(out, "bar-dp-1", "bar-ai-widget").tree;
+        expect(treeNode(waiting, "plugin-ai-usage-widget").text).toBe("");
+        expect(treeNode(depleted, "plugin-ai-usage-widget").text).toBe("0%");
+        expect(treeNode(waiting, "plugin-ai-usage-widget").token).toBe(
+          treeNode(wideBar, "plugin-ai-usage-widget").token,
+        );
+        const narrowBar = readCapture(out, "bar-dp-1", "bar-ai-widget-narrow").tree;
+        const restoredBar = readCapture(out, "bar-dp-1", "bar-ai-widget-wide-again").tree;
+        const portrait = readCapture(out, "bar-dp-1", "bar-ai-widget-portrait").tree;
+        for (const tree of [wideBar, portrait, narrowBar, restoredBar]) {
+          const aiRing = treeNode(tree, "plugin-ai-usage-ring").boundsLogical!;
+          const systemRing = treeNode(tree, "bar-sysmon-ring").boundsLogical!;
+          expect(aiRing.width).toBeGreaterThan(0);
+          expect(aiRing.width).toBe(systemRing.width);
+          expect(aiRing.height).toBe(systemRing.height);
+          expect(aiRing.y).toBeCloseTo(systemRing.y, 1);
+          const clock = treeNode(tree, "bar-clock").boundsLogical!;
+          const quota = treeNode(tree, "plugin-ai-usage-widget").boundsLogical!;
+          const gauge = treeNode(tree, "bar-sysmon").boundsLogical!;
+          const tray = treeNode(tree, "bar-tray").boundsLogical!;
+          expect(clock.x + clock.width).toBeLessThan(quota.x);
+          expect(quota.x + quota.width).toBeLessThan(gauge.x);
+          expect(gauge.x + gauge.width).toBeLessThan(tray.x);
+        }
+        const wideQuota = treeNode(wideBar, "plugin-ai-usage-widget");
+        const narrowQuota = treeNode(narrowBar, "plugin-ai-usage-widget");
+        const restoredQuota = treeNode(restoredBar, "plugin-ai-usage-widget");
+        expect(hasText(wideBar, "72%") && hasText(wideBar, "· due")).toBe(true);
+        expect(hasText(narrowBar, "· due")).toBe(false);
+        expect(narrowQuota.name).toBe("AI Usage: 72% · due");
+        expect(narrowQuota.boundsLogical!.width).toBeLessThan(wideQuota.boundsLogical!.width);
+        expect(narrowQuota.token).toBe(wideQuota.token);
+        expect(restoredQuota.token).toBe(wideQuota.token);
+        expect(hasText(restoredBar, "100%") && hasText(restoredBar, "· due")).toBe(true);
+        expect(restoredQuota.boundsLogical!.width).toBeCloseTo(wideQuota.boundsLogical!.width, 1);
         const aiCol = readCapture(out, "plugin-panel-ai-quota-panel", "ai-panel-collapsed").tree;
         expectNodes(aiCol, [
           "plugin-ai-usage-panel",

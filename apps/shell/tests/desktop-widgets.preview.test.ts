@@ -233,23 +233,12 @@ previewTest(
               atMs: 45,
             },
           ],
-          extraPublicSends: [
-            JSON.stringify({
-              jsonrpc: "2.0",
-              id: firstPublicId,
-              method: "topic.subscribe",
-              params: { topic: quotaTopic },
-            }),
-          ],
-          extraPublicEvents: [
+          publicTopicSubscriptions: [
             {
-              kind: "message",
+              topic: quotaTopic,
+              id: firstPublicId,
               atMs: 45,
-              text: JSON.stringify({
-                jsonrpc: "2.0",
-                id: firstPublicId,
-                error: { code: "not_found", message: "Unknown topic" },
-              }),
+              error: { code: "not_found", message: "Unknown topic" },
             },
           ],
           topicUpdates,
@@ -358,7 +347,10 @@ previewTest(
           atMs,
         });
       const quota = {
-        quotas: [{ remainingPercent: 0, resetsAt: new Date(epoch + 3600_000).toISOString() }],
+        quotas: [
+          { remainingPercent: null, resetsAt: null },
+          { remainingPercent: 0, resetsAt: new Date(epoch + 3600_000).toISOString() },
+        ],
         updatedAt: epoch,
         stale: false,
         offlineBlocked: false,
