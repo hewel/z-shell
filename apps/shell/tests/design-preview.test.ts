@@ -336,11 +336,29 @@ describe("apps/shell design geometry & pixel lint", () => {
           maxHeight: 760,
           blurRadius: 22,
         });
-        assertPopupChrome(cal, "panel-root-calendar", "cal", {
-          width: 396,
-          maxHeight: 760,
-          blurRadius: 22,
-        });
+        assertPopupChrome(cal, "panel-root-calendar", "cal", { width: 804, maxHeight: 400 });
+        const calendar = treeNode(cal.tree, "panel-root-calendar").boundsLogical!;
+        const notifications = treeNode(cal.tree, "panel-root-notifications").boundsLogical!;
+        expect([calendar.width, calendar.height]).toEqual([396, 400]);
+        expect(notifications).toEqual({ ...calendar, x: calendar.x + calendar.width + 12 });
+        const blur = cal.frame.blurRegion;
+        if (!Array.isArray(blur)) throw new Error("Expected separate clock panel blur regions");
+        for (const card of [calendar, notifications]) {
+          assertRoundedBlurStrips(
+            blur.filter((strip) => strip.x >= card.x && strip.x < card.x + card.width),
+            card,
+            22,
+            "clock panel",
+          );
+        }
+        const gap = {
+          x: calendar.x + calendar.width,
+          y: calendar.y,
+          width: 12,
+          height: calendar.height,
+        };
+        expect(blurRegionIntersectsRect(blur, gap)).toBe(false);
+        expect(pixel(cal.image, gap.x + 6, centerY(gap))[3]).toBeLessThan(128);
         assertPopupChrome(media, "panel-root-media", "media", {
           width: 396,
           maxHeight: 420,
@@ -749,6 +767,8 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.capture("dock-hdmi-a-1", "dock-light");
         t.click("bar-hdmi-a-1", "bar-quick-settings");
         t.capture("panel-quick-settings", "qs-light", 450);
+        t.click("bar-hdmi-a-1", "bar-clock");
+        t.capture("panel-calendar", "cal-light", 450);
         const mediaRefreshAt = t.after(20);
         t.click("bar-hdmi-a-1", "bar-media");
         t.capture("panel-media", "media-light", 250);
@@ -816,9 +836,12 @@ describe("apps/shell design geometry & pixel lint", () => {
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 7, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 8, 0);
 
         const cap = (s: string, id: string) => readCapture(out, s, id);
+        const lightPanels = cap("panel-calendar", "cal-light");
+        expect(lightPanels.frame.blurRegion).toBe("none");
+        assertMinHitTargets(lightPanels.tree, "cal-light");
         const caps = {
           "bar-light": cap("bar-hdmi-a-1", "bar-light"),
           "dock-light": cap("dock-hdmi-a-1", "dock-light"),
@@ -869,6 +892,86 @@ describe("apps/shell design geometry & pixel lint", () => {
     30_000,
   );
 
+  previewTest(
+    "Clock panels: right bar, stacked narrow output, live-only alerts and shared dismissal",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-clock-panels-");
+      try {
+        const monitors = [
+          makeMonitor("dp-1", "DP-1", 1280, 720),
+          makeMonitor("hdmi-1", "HDMI-1", 840, 720, { x: 1280 }),
+        ];
+        const t = createVirtualTimeline();
+        t.boot(monitors);
+        // The badge passes pointer events through to its enclosing clock button.
+        t.step({
+          id: "click-clock-badge",
+          op: "pointer.click",
+          surface: "bar-dp-1",
+          position: { x: 23, y: 381 },
+          button: "primary",
+        });
+        t.advance("open-clock", 400);
+        const incoming = t.after(10);
+        t.capture("panel-calendar", "right", 250);
+        t.monitors(monitors, "during-clock");
+        t.key("panel-calendar", "Escape");
+        t.advance("escape", 300);
+        t.monitors(monitors, "after-escape");
+        t.click("bar-hdmi-1", "bar-clock");
+        t.capture("panel-calendar", "stacked", 400);
+        t.monitors(monitors, "on-other-output");
+        t.click("bar-hdmi-1", "bar-clock");
+        t.advance("toggle-close", 300);
+        t.monitors(monitors, "after-toggle");
+        const saved = makeNotification(10);
+        const live = makeNotification(11, { summary: "Transient alert" });
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "clock-panels",
+          {
+            initialTopics: {
+              settings: makeSettings({
+                bar: { position: "right" },
+                notifications: { output: "DP-1" },
+              }),
+              "desktop.notifications": makeNotificationsTopic([], [saved]),
+            },
+            topicUpdates: [
+              {
+                topic: "desktop.notifications",
+                revision: 2,
+                atMs: incoming,
+                data: makeNotificationsTopic([live, saved], [saved]),
+              },
+            ],
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 2, 0);
+        const right = readCapture(out, "panel-calendar", "right").tree;
+        const calendar = treeNode(right, "panel-root-calendar").boundsLogical!;
+        const notifications = treeNode(right, "panel-root-notifications").boundsLogical!;
+        expect(calendar.x).toBe(notifications.x + notifications.width + 12);
+        expectNodes(right, ["cal-notif-10", "cal-notif-11"]);
+        expect(treeNode(right, "cal-notif-count").text).toBe("2");
+        expect(previewSurfaces(out, "during-clock")).not.toContain("notification-toasts");
+        expect(previewSurfaces(out, "after-escape")).not.toContain("panel-calendar");
+        const stacked = readCapture(out, "panel-calendar", "stacked");
+        const upper = treeNode(stacked.tree, "panel-root-calendar").boundsLogical!;
+        const lower = treeNode(stacked.tree, "panel-root-notifications").boundsLogical!;
+        expect([lower.x, lower.y]).toEqual([upper.x, upper.y + upper.height + 12]);
+        expect(stacked.frame.windowGeometry!.height).toBeLessThanOrEqual(720);
+        expect(hasNode(stacked.tree, "cal-notif-11")).toBe(false);
+        expect(previewSurfaces(out, "on-other-output")).toContain("notification-toasts");
+        expect(previewSurfaces(out, "after-toggle")).not.toContain("panel-calendar");
+      } finally {
+        cleanup();
+      }
+    },
+    30_000,
+  );
+
   // 5. Capture prefix: z-shell-preview-design-chaos (bar-chaos, cal-chaos, qs-chaos)
   previewTest(
     "L4 Chaos & Edge Fixtures: 17+ notifications scroll isolation, empty default action, vertical circles & Ethernet+Wi-Fi standby",
@@ -902,6 +1005,13 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.click("bar-dp-1", "bar-clock");
         const tallBlobAt = t.after(15);
         t.capture("panel-calendar", "cal-chaos", 450);
+        t.wheel("panel-calendar", "cal-notif-scroll", 180);
+        t.capture("panel-calendar", "cal-scrolled", 300);
+        t.click("panel-calendar", "cal-next-month");
+        t.capture("panel-calendar", "cal-next", 100);
+        const clearAt = t.after(5);
+        t.click("panel-calendar", "cal-clear-all");
+        t.capture("panel-calendar", "cal-cleared", 100);
         t.click("bar-dp-1", "bar-quick-settings");
         t.capture("panel-quick-settings", "qs-chaos", 450);
 
@@ -935,11 +1045,20 @@ describe("apps/shell design geometry & pixel lint", () => {
             },
             commands: [
               blobCmd("notifications.fetch-blob", "chaos-tall-strip", tallPng, tallBlobAt),
+              { name: "notifications.clear", payload: {}, atMs: clearAt },
+            ],
+            topicUpdates: [
+              {
+                topic: "desktop.notifications",
+                revision: 2,
+                atMs: clearAt + 1,
+                data: makeNotificationsTopic(),
+              },
             ],
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 3, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 6, 0);
 
         const barC = readCapture(out, "bar-dp-1", "bar-chaos").tree;
         const calC = readCapture(out, "panel-calendar", "cal-chaos").tree;
@@ -950,12 +1069,30 @@ describe("apps/shell design geometry & pixel lint", () => {
         expect([Math.round(badge.width), Math.round(badge.height)]).toEqual([28, 28]);
         expect([Math.round(ime.width), Math.round(ime.height)]).toEqual([30, 30]);
 
-        const calRoot = treeNode(calC, "panel-calendar").boundsLogical!;
-        const calMonth = treeNode(calC, "cal-month-title").boundsLogical!;
-        const calList = treeNode(calC, "cal-notif-scroll");
-        expect(calList.boundsLogical!.y).toBeGreaterThan(calMonth.y + calMonth.height);
-        expect(calList.boundsLogical!.x - calRoot.x).toBeGreaterThanOrEqual(12);
-        if (calList.scrollMetrics) expect(calList.scrollMetrics.overflowY).toBe(true);
+        const calRoot = treeNode(calC, "panel-root-calendar").boundsLogical!;
+        const notifRoot = treeNode(calC, "panel-root-notifications").boundsLogical!;
+        expect(notifRoot.x).toBe(calRoot.x + calRoot.width + 12);
+        expect(treeNode(calC, "cal-notif-scroll").scrollMetrics?.overflowY).toBe(true);
+        const scrolled = readCapture(out, "panel-calendar", "cal-scrolled").tree;
+        const next = readCapture(out, "panel-calendar", "cal-next").tree;
+        const cleared = readCapture(out, "panel-calendar", "cal-cleared").tree;
+        const offset = treeNode(scrolled, "cal-notif-scroll").scrollMetrics?.offsetY;
+        expect(offset).toBeGreaterThan(0);
+        expect(treeNode(next, "cal-notif-scroll").scrollMetrics?.offsetY).toBe(offset);
+        const month = treeNode(next, "cal-month-title").text;
+        expect(month).not.toBe(treeNode(calC, "cal-month-title").text);
+        expect(treeNode(cleared, "cal-month-title").text).toBe(month);
+        expectNodes(cleared, ["cal-notif-empty", "cal-dnd-toggle"]);
+        assertSameBounds(
+          notifRoot,
+          treeNode(cleared, "panel-root-notifications").boundsLogical!,
+          "empty panel",
+        );
+        assertSameBounds(
+          treeNode(calC, "cal-dnd-toggle").boundsLogical!,
+          treeNode(scrolled, "cal-dnd-toggle").boundsLogical!,
+          "pinned DND",
+        );
 
         expect(
           hasNode(calC, "cal-notif-action-1-default") || hasNode(calC, "cal-notif-default-3"),
@@ -1324,6 +1461,8 @@ describe("apps/shell design geometry & pixel lint", () => {
           t.after(45),
         ];
         t.capture("panel-calendar", "cal-notif-media-12b", 450);
+        t.click("bar-dp-1", "bar-clock");
+        t.advance("calendar-closed", 250);
         const toast12bAt = t.after(20);
         t.capture("notification-toasts", "toast-notif-media-12b", 450);
         const clear12bAt = t.after(10);

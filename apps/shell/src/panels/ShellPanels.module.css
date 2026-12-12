@@ -1,4 +1,6 @@
 .popoverBleed {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   padding: 20px 28px 38px 28px;
   box-sizing: border-box;
@@ -21,4 +23,8 @@
 
 .popoverContent {
   width: 100%;
+
+  &[data-paired="true"] {
+    height: 100%;
+  }
 }

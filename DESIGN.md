@@ -119,7 +119,7 @@ components:
 `z-shell` uses Material Design 3 color roles, tonal elevation, state layers, and spring motion adapted to Linux tiling desktop density and WCAG 2.2 accessibility thresholds.
 
 - All 31 semantic color roles are computed at runtime by `crates/z-shell-theme` in Material 3 HCT from the active wallpaper or `[theme].seed_color`.
-- Information architecture assigns one owner per area: notifications and Do Not Disturb live in Calendar, hardware quick controls live in Control Center, and multi-field settings and plugin `settings_page` entries live in the `820x600` `SettingsWindow`.
+- Information architecture assigns one owner per area: the clock opens Calendar and Notifications together, with Do Not Disturb in Notifications. Hardware quick controls live in Control Center, and multi-field settings and plugin `settings_page` entries live in the `820x600` `SettingsWindow`.
 - Expressive shapes are reserved for the lock screen password dots, the `z-shell` brand mark, and avatar badges. The shared wavy progress track is reserved for media playback.
 
 ## Colors
@@ -154,7 +154,7 @@ Desktop spacing follows the `[bar].gaps = 14` (`14px`) tiling margin. Popovers m
 | Bar strut (docked, default) | Top `100% x 38px`, vertical `44px x 100%` | Flush `wlr-layer-shell` exclusive strut, `1px` inner hairline | `StatusBar` docked top and vertical |
 | Bar strut (floating) | Top `100% x 46px` (`32px` islands + `14px` margin), vertical `54px x 100%` (`40px` islands + `14px` margin) | Exclusive `wlr-layer-shell` strut | `StatusBar` floating top and vertical |
 | Compact popover | `50px` to `360px` wide | Fit-content, no scroll | Tray overflow (`50px` to `170px`, 1 to 4 columns), `PowerDialog`, `PolkitDialog` (`360px`) |
-| Standard popover | `396px` wide | Max height `760px`, no scroll at `1440x900` | `QuickSettingsPanel`, `QuickSettingsSubpages`, `BatteryPanel`, `SystemMonitorPanel`, `NotificationToasts` (max 3 app groups), `CalendarPanel`, `MediaPanel`, plugin panels |
+| Standard popover | `396px` wide | Max height `760px`, no scroll at `1440x900` | `QuickSettingsPanel`, `QuickSettingsSubpages`, `BatteryPanel`, `SystemMonitorPanel`, `NotificationToasts` (max 3 app groups), `CalendarPanel`, `NotificationsPanel`, `MediaPanel`, plugin panels |
 | Centered modal | `652px` to `760px` wide | Centered over dimmed scrim | `ClipboardOverlay` (`760px x 520px` split pane), `LauncherOverlay` (`652x452px` command palette), `OverviewOverlay` (`684px`) |
 | Toplevel windows | `820px x 600px` | `216px` sidebar + `604px` content pane | `SettingsWindow`, `SystemMonitorWindow` |
 | Fullscreen lock | `100% x 100%` | Exclusive `ext-session-lock-v1` | `SessionLockOverlay` |
@@ -162,6 +162,7 @@ Desktop spacing follows the `[bar].gaps = 14` (`14px`) tiling margin. Popovers m
 Anchoring and bar layout rules:
 
 - **Top bar popovers:** Anchor `12px` below a floating bar (`y = 58px`) or `10px` below a docked bar (`y = 48px`), aligned to the trigger island.
+- **Clock popover:** Open and dismiss Calendar and Notifications together. Center the pair below the clock, Calendar on the left; on a vertical bar keep Calendar nearest the bar. Use two separately rounded `396px × 400px` panels with a transparent `12px` gap. Stack Calendar above Notifications when the pair does not fit. Keep the notification header and Do Not Disturb fixed while the list scrolls; preserve both panels when empty. Show incoming notifications in the open panel instead of covering it with toasts on that display, including transient alerts only while live.
 - **Vertical left bar popovers:** Bottom-align popovers opened from the bottom-left status cluster (`left = 66px` floating or `54px` docked, `bottom = 14px`) to reduce pointer travel.
 - **Top bar collision guard:** Truncate the active window and media islands with `text-overflow: ellipsis` so `1280px` and `1366px` displays do not collide with the centered clock.
 - **Status pill direct routing:** Network opens the unified Network subpage, Bluetooth opens Bluetooth, Audio and the mic indicator open Sound, Battery opens Battery and Power, Keep awake opens **Settings > Idle and sleep**, IME toggles on click and opens its menu on right-click, and the tune icon opens Quick Settings.

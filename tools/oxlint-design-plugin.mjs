@@ -1929,7 +1929,7 @@ const rules = {
       type: "problem",
       docs: {
         description:
-          "Enforce The Single-Owner IA Rule: Notifications & DND belong to Calendar, not Control Center; telemetry cards do not belong in Calendar",
+          "Keep notifications and Do Not Disturb in NotificationsPanel, and telemetry out of Calendar",
       },
       schema: [],
     },
@@ -1939,22 +1939,19 @@ const rules = {
       return {
         Literal(node) {
           if (typeof node.value !== "string") return;
-          if (
-            basename === "QuickSettingsPanel.tsx" &&
-            /^(?:notifications\.(?:clear|dismiss|set-dnd)|Do Not Disturb)$/.test(node.value)
-          ) {
+          if (/^(?:notifications\.(?:clear|dismiss|set-dnd)|Do Not Disturb)$/.test(node.value)) {
             context.report({
               node,
-              message: `Single-Owner IA Rule: "${node.value}" belongs exclusively to CalendarPanel.tsx, not QuickSettingsPanel.tsx.`,
+              message: `Single-Owner IA Rule: "${node.value}" belongs in NotificationsPanel.tsx, not ${basename}.`,
             });
           }
         },
         Identifier(node) {
-          if (basename === "QuickSettingsPanel.tsx" && node.name === "RecentNotifications") {
+          if (node.name === "RecentNotifications") {
             context.report({
               node,
               message:
-                "Single-Owner IA Rule: Notifications history belongs exclusively to CalendarPanel.tsx.",
+                "Single-Owner IA Rule: Notification history belongs in NotificationsPanel.tsx.",
             });
           }
           if (basename === "CalendarPanel.tsx" && node.name === "SystemTelemetryCards") {
@@ -1966,11 +1963,11 @@ const rules = {
           }
         },
         JSXIdentifier(node) {
-          if (basename === "QuickSettingsPanel.tsx" && node.name === "RecentNotifications") {
+          if (node.name === "RecentNotifications") {
             context.report({
               node,
               message:
-                "Single-Owner IA Rule: Notifications history belongs exclusively to CalendarPanel.tsx.",
+                "Single-Owner IA Rule: Notification history belongs in NotificationsPanel.tsx.",
             });
           }
           if (basename === "CalendarPanel.tsx" && node.name === "SystemTelemetryCards") {

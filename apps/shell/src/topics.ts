@@ -495,7 +495,7 @@ function isAvatarOrSquareMedia(media: NotificationMediaRef | null | undefined): 
 }
 
 /**
- * Aspect-aware media routing shared by NotificationToasts and CalendarPanel (12B):
+ * Aspect-aware media routing shared by NotificationToasts and NotificationsPanel (12B):
  * - Form A (square/avatar/small <= 160px attachment): route to leading avatar/cover slot + circular XDG app badge.
  * - Form B (wide > 1.35 & width > 160px, or tall portrait < 0.75 & height > 160px in attachment OR app_icon):
  *   promote to bounded preview banner (`contain` for portrait/near-square, `cover` for landscape).

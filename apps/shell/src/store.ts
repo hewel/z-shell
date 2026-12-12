@@ -291,6 +291,11 @@ export interface ShellStore extends ShellTopics {
   readonly activeMonitor: Accessor<Monitor | undefined>;
   readonly powerDialogMonitor: Accessor<Monitor | undefined>;
   recordActiveMonitor(monitorId: string): void;
+  readonly notificationPopupTarget: Accessor<{
+    readonly output: string;
+    readonly inPanel: boolean;
+    readonly popups: readonly NotificationItem[];
+  } | null>;
   notificationAnchor(output: string): NativeWindowRect | undefined;
   setNotificationAnchor(output: string, rect: NativeWindowRect | undefined): void;
   readonly publicClient: Accessor<ZShellClient | undefined>;
@@ -1495,8 +1500,28 @@ export function createShellStore(): ShellStore {
     }
   });
 
+  const notificationOutput = createPinnedOutput(
+    monitors,
+    activeMonitor,
+    () => {
+      const data = topics.notifications.data();
+      if (!data?.popups.length || data.dnd || isSessionLockActive(topics.sessionLock.data()))
+        return null;
+      return topics.settings.data()?.notifications?.output ?? "active";
+    },
+    () => topics.settings.data()?.notifications?.output,
+  );
+  const notificationPopupTarget = createMemo(() => {
+    const output = notificationOutput();
+    const popups = topics.notifications.data()?.popups;
+    if (!output || !popups) return null;
+    const panel = activePanelTarget();
+    return { output, popups, inPanel: panel?.id === "calendar" && panel.monitorId === output };
+  });
+
   return {
     backdropBlurEnabled: () => topics.settings.data()?.theme.backdrop_blur === true,
+    notificationPopupTarget,
     monitors,
     activeMonitor,
     powerDialogMonitor,
@@ -1693,6 +1718,15 @@ export function usePinnedOutput<K = true>(
   preferredConnector?: Accessor<string | undefined>,
 ): Accessor<string | null> {
   const { monitors, activeMonitor } = useShellStore();
+  return createPinnedOutput(monitors, activeMonitor, sessionKey, preferredConnector);
+}
+
+function createPinnedOutput<K>(
+  monitors: ShellStore["monitors"],
+  activeMonitor: ShellStore["activeMonitor"],
+  sessionKey: Accessor<K | null | undefined>,
+  preferredConnector?: Accessor<string | undefined>,
+): Accessor<string | null> {
   const pinned = createMemo<PinnedOutputState<K>>((previous) => {
     const key = sessionKey() ?? null;
     return resolvePinnedOutput(previous, key, key === null ? [] : monitors(), () =>

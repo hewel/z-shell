@@ -30,7 +30,7 @@ import {
   notificationPlacement,
   type ToastPlacement,
 } from "../notification-placement.ts";
-import { usePinnedOutput, useShellStore } from "../store.ts";
+import { useShellStore } from "../store.ts";
 import {
   formatNotificationBody,
   isSessionLockActive,
@@ -623,6 +623,7 @@ export function NotificationToasts(): NativeChild {
     sessionLock,
     settings,
     notificationAnchor,
+    notificationPopupTarget,
     invokePublic,
   } = useShellStore();
   const preferences = () => settings.data()?.notifications;
@@ -657,27 +658,19 @@ export function NotificationToasts(): NativeChild {
       });
   });
   const scheme = useMotionScheme();
-  const dnd = () => notifications.data()?.dnd === true;
-  const suppressToasts = () => dnd() || isSessionLockActive(sessionLock.data());
-  const hasPopups = createMemo(
-    () => !suppressToasts() && (notifications.data()?.popups.length ?? 0) > 0,
-  );
-  const pinnedOutput = usePinnedOutput(
-    () => (hasPopups() ? (preferences()?.output ?? "active") : null),
-    () => preferences()?.output,
-  );
   const target = createMemo(() => {
-    if (suppressToasts()) return null;
-    const output = pinnedOutput();
-    const popups = notifications.data()?.popups;
-    return output && popups?.length ? { output, popups } : null;
+    const route = notificationPopupTarget();
+    return route?.inPanel ? null : route;
   });
   const presence = createRetainedPresence(target, {
     scheme,
     enterRole: "defaultSpatial",
     enterOpacityRole: "fastEffects",
     exitRole: "fastEffects",
-    instantExit: suppressToasts,
+    instantExit: () =>
+      notificationPopupTarget()?.inPanel === true ||
+      notifications.data()?.dnd === true ||
+      isSessionLockActive(sessionLock.data()),
   });
   return (
     <Show when={presence.value()?.output} keyed>

@@ -1516,6 +1516,7 @@ describe("apps/shell preview", () => {
         let [lockRev, polkitRev] = [1, 1];
 
         t.boot([dp1]);
+        t.monitors([dp1], "before-calendar");
         t.click("bar-dp-1", "bar-clock");
         t.advance("cal-open", 60);
         t.monitors([dp1], "before-lock");
@@ -1549,6 +1550,7 @@ describe("apps/shell preview", () => {
           },
         );
         t.advance("wake", 10);
+        t.monitors([dp1], "after-wake");
         t.click("bar-dp-1", "bar-clock");
         t.advance("reopen-cal", 60);
         t.monitors([dp1], "reopened-unlocked");
@@ -1670,17 +1672,18 @@ describe("apps/shell preview", () => {
         );
         expectCleanPreview(runPreview(fixture, scenario, out), 2, 1);
 
-        expect(previewSurfaces(out, "before-lock")).toEqual(
-          expect.arrayContaining(["notification-toasts", "panel-calendar"]),
-        );
+        for (const step of ["before-calendar", "after-wake"]) {
+          expect(previewSurfaces(out, step)).toContain("notification-toasts");
+        }
+        for (const step of ["before-lock", "reopened-unlocked"]) {
+          expect(previewSurfaces(out, step)).toContain("panel-calendar");
+          expect(previewSurfaces(out, step)).not.toContain("notification-toasts");
+        }
         for (const step of ["during-sleep-hold", "suppressed-while-held", "during-engaging"]) {
           const s = previewSurfaces(out, step);
           expect(s, step).not.toContain("notification-toasts");
           expect(s, step).not.toContain("panel-calendar");
         }
-        expect(previewSurfaces(out, "reopened-unlocked")).toEqual(
-          expect.arrayContaining(["notification-toasts", "panel-calendar"]),
-        );
         expect(previewSurfaces(out, "during-engaging")).not.toContain("polkit-dialog");
         expect(previewSurfaces(out, "during-engaging")).not.toContain("lock-dp-1");
         expect(previewSurfaces(out, "power-closed")).not.toContain("power-dialog");

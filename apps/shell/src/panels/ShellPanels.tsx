@@ -3,7 +3,7 @@ import {
   Show,
   createMemo,
   createSignal,
-  cx,
+  focus,
   untrack,
   type NativeChild,
   type NativeNode,
@@ -16,17 +16,22 @@ import {
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
-import { useShellStore, type PanelId, type ShellStore } from "../store.ts";
+import { useShellStore, type PanelId } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
   PANEL_MAX_HEIGHTS,
   isSessionLockActive,
+  resolveBarLayout,
+  resolveMonitorLogicalSize,
   type BarPosition,
   type BarStyle,
+  type LogicalSize,
+  type ResolvedBarLayout,
 } from "../topics.ts";
 import { BatteryPanel } from "./BatteryPanel.tsx";
 import { CalendarPanel } from "./CalendarPanel.tsx";
 import { MediaPanel } from "./MediaPanel.tsx";
+import { NotificationsPanel } from "./NotificationsPanel.tsx";
 import { QuickSettingsPanel } from "./QuickSettingsPanel.tsx";
 import styles from "./ShellPanels.module.css";
 import { SystemMonitorPanel } from "./SystemMonitorPanel.tsx";
@@ -90,50 +95,128 @@ export function resolvePopoverGeometry(
   }
 }
 
+const CLOCK_PANEL_GAP = 12;
+const CLOCK_PANEL_HEIGHT = 400;
+
+interface ClockPanelLayout {
+  readonly width: number;
+  readonly cardWidth: number;
+  readonly calendarHeight: number;
+  readonly notificationsHeight: number;
+  readonly direction: "column" | "row" | "row-reverse";
+}
+
+function clockPanelLayout(
+  size: LogicalSize,
+  bar: ResolvedBarLayout,
+  offset: { x: number; y: number },
+): ClockPanelLayout {
+  const inset = bar.exclusiveZone + Math.abs(bar.isVertical ? offset.x : offset.y);
+  const availableWidth = size.width - (bar.isVertical ? inset : 0);
+  const availableHeight = size.height - (bar.isVertical ? 0 : inset);
+  const cardWidth = Math.min(panels.calendar.width, availableWidth);
+  const pairWidth = cardWidth * 2 + CLOCK_PANEL_GAP;
+  const stacked = pairWidth > availableWidth;
+  const height = Math.min(
+    availableHeight,
+    stacked ? panels.calendar.maxHeight : CLOCK_PANEL_HEIGHT,
+  );
+  // Reserve space for the controls and at least one notification on short portrait outputs.
+  const calendarHeight = stacked
+    ? Math.min(CLOCK_PANEL_HEIGHT, Math.max(Math.floor(height / 2), height - CLOCK_PANEL_GAP - 200))
+    : height;
+  return {
+    width: stacked ? cardWidth : pairWidth,
+    cardWidth,
+    calendarHeight,
+    notificationsHeight: stacked ? height - calendarHeight - CLOCK_PANEL_GAP : height,
+    direction: stacked ? "column" : bar.position === "right" ? "row-reverse" : "row",
+  };
+}
+
 function PanelContent(props: {
   id: PanelId;
   maxHeight: number;
   position: BarPosition;
   centered: boolean;
   inert: boolean;
-  theme: ShellStore["theme"];
-  backdropBlurEnabled: ShellStore["backdropBlurEnabled"];
   spatial: M3Spring;
   opacity: M3Spring;
-  cardRef?: (node: NativeNode) => void;
+  layout: ClockPanelLayout | null;
+  cardRef: (node: NativeNode) => void;
+  notificationsRef: (node: NativeNode) => void;
   children: NativeChild;
 }) {
-  useShellTheme(
-    () => props.theme.data(),
-    () => props.backdropBlurEnabled(),
-  );
+  const { theme, backdropBlurEnabled, closePanels } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled);
   const scheme = useMotionScheme();
-  return (
-    <box inert={props.inert} class={cx(styles.popoverBleed)}>
+  const motion = createMemo(() =>
+    panelMotionStyle(props.spatial(), props.position, props.centered, {
+      opacity: props.opacity(),
+      reduced: scheme() === "reduced",
+    }),
+  );
+  const contentMotion = createMemo(() =>
+    popoverContentMotionStyle(props.spatial(), props.opacity(), scheme() === "reduced"),
+  );
+
+  function Card(card: {
+    id: PanelId | "notifications";
+    cardRef: (node: NativeNode) => void;
+    children: NativeChild;
+  }) {
+    const dimensions = createMemo(() => {
+      const layout = props.layout;
+      if (!layout) return { maxHeight: `${props.maxHeight}px` };
+      const height =
+        card.id === "notifications" ? layout.notificationsHeight : layout.calendarHeight;
+      return { width: `${layout.cardWidth}px`, height: `${height}px` };
+    });
+    return (
       <box
-        ref={props.cardRef}
-        testId={`panel-root-${props.id}`}
-        data-theme-rev={String(props.theme.revision())}
-        class={cx(styles.popoverFrame)}
-        style={{
-          maxHeight: `${props.maxHeight}px`,
-          ...panelMotionStyle(props.spatial(), props.position, props.centered, {
-            opacity: props.opacity(),
-            reduced: scheme() === "reduced",
-          }),
-        }}
+        ref={card.cardRef}
+        testId={`panel-root-${card.id}`}
+        data-theme-rev={String(theme.revision())}
+        class={styles.popoverFrame}
+        style={{ ...dimensions(), ...motion() }}
       >
         <box
           class={styles.popoverContent}
-          style={popoverContentMotionStyle(
-            props.spatial(),
-            props.opacity(),
-            scheme() === "reduced",
-          )}
+          data-paired={props.layout ? "true" : null}
+          style={contentMotion()}
         >
-          {props.children}
+          {card.children}
         </box>
       </box>
+    );
+  }
+
+  return (
+    <box
+      inert={props.inert}
+      class={styles.popoverBleed}
+      style={
+        props.layout ? { flexDirection: props.layout.direction, gap: `${CLOCK_PANEL_GAP}px` } : {}
+      }
+      tabIndex={-1}
+      ref={(node) => {
+        if (props.id === "calendar") focus(node);
+      }}
+      onKeyDown={(event) => {
+        if (props.id === "calendar" && event.key === "Escape") {
+          event.preventDefault();
+          closePanels();
+        }
+      }}
+    >
+      <Card id={props.id} cardRef={props.cardRef}>
+        {props.children}
+      </Card>
+      <Show when={props.layout}>
+        <Card id="notifications" cardRef={props.notificationsRef}>
+          <NotificationsPanel />
+        </Card>
+      </Show>
     </box>
   );
 }
@@ -141,10 +224,11 @@ function PanelContent(props: {
 export function ShellPanels(): NativeChild {
   const {
     activePanelTarget,
+    monitors,
+    outputs,
     overlayKind,
     barPopupGrab,
     dismissBarPopupFromCompositor,
-    theme,
     backdropBlurEnabled,
     settings,
     sessionLock,
@@ -193,21 +277,38 @@ export function ShellPanels(): NativeChild {
           dismissBarPopupFromCompositor("panel");
         };
         const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
+        const [notificationsNode, setNotificationsNode] = createSignal<NativeNode | null>(null);
+        const cards = createMemo(() => {
+          const card = cardNode();
+          const notifications = notificationsNode();
+          return card ? (notifications ? [card, notifications] : [card]) : [];
+        });
+        const layout = createMemo(() => {
+          if (target.id !== "calendar") return null;
+          const monitor = monitors().find((m) => m.id === target.monitorId);
+          if (!monitor) return null;
+          const snapshot = outputs.data();
+          return clockPanelLayout(
+            resolveMonitorLogicalSize(monitor, snapshot),
+            resolveBarLayout(settings.data()?.bar, monitor, snapshot),
+            geometry().offset,
+          );
+        });
         return (
           <PopupSurface
             name={`panel-${target.id}`}
             parent={target.parentSurface}
             anchorRect={target.anchorRect}
-            width={width}
+            width={layout()?.width ?? width}
             height="auto"
             minHeight={80}
             maxHeight={maxHeight}
             geometryInsets={POPOVER_SHADOW_INSETS}
-            inputRegion={cardNode() ? [cardNode()!] : []}
+            inputRegion={cards()}
             placement={geometry().placement}
             offset={geometry().offset}
             grab={initialGrab}
-            blurRegion={backdropBlurEnabled() && cardNode() ? [cardNode()!] : "none"}
+            blurRegion={backdropBlurEnabled() && cards().length ? cards() : "none"}
             onDismiss={handleDismiss}
           >
             <PanelContent
@@ -216,11 +317,11 @@ export function ShellPanels(): NativeChild {
               position={position()}
               centered={centered}
               inert={!presence.present()}
-              theme={theme}
-              backdropBlurEnabled={backdropBlurEnabled}
               spatial={presence.progress}
               opacity={presence.opacity}
+              layout={layout()}
               cardRef={setCardNode}
+              notificationsRef={setNotificationsNode}
             >
               <Component />
             </PanelContent>
