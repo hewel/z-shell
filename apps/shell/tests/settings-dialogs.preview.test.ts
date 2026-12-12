@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PublishedApplication } from "@z-shell/composer";
 import {
   makeClipboardEntry,
@@ -10,6 +12,8 @@ import {
   makeOutputsTopic,
   makeSamplePluginsTopicSnapshot,
   makeSettings,
+  makeSolidPngBytes,
+  makeWallpaperTopic,
   writePreviewScenario,
 } from "./fixture-builder.ts";
 import {
@@ -22,6 +26,7 @@ import {
   expectNodes,
   hasNode,
   hasText,
+  pixel,
   previewTest,
   readCapture,
   runPreview,
@@ -952,11 +957,10 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         );
         t.capture(surface, "header-top-level", 240);
 
-        // 2. WallpaperLibraryView sub-view
+        // 2. WallpaperLibraryView sub-view (returning to Appearance reuses cached catalog)
         const wpList2At = t.after(15);
         t.click(surface, "settings-wp-browse");
         t.capture(surface, "subview-wallpaper", 240);
-        const wpList3At = t.after(15);
         t.click(surface, "wp-library-back");
         t.advance("back-from-wp", 160);
 
@@ -1003,13 +1007,6 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
                 atMs: wpList2At,
                 result: { data: { items: [], total: 0 } },
               },
-              {
-                socket: "public",
-                name: "wallpaper.list",
-                payload: { offset: 0, limit: 16 },
-                atMs: wpList3At,
-                result: { data: { items: [], total: 0 } },
-              },
             ],
           },
           t.steps,
@@ -1034,6 +1031,237 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
           expect(closeBtn.boundsLogical!.x).toBeGreaterThan(750);
           assertMinHitTargets(captured.tree, captureId);
         }
+      } finally {
+        cleanup();
+      }
+    },
+    30_000,
+  );
+
+  previewTest(
+    "Wallpaper previews load without empty-state flash, spring remounts, or cover double-decode across Appearance and WallpaperLibraryView",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-wp-flash-");
+      try {
+        const runtimeDir = "/zgui-preview-only/runtime";
+        const filesBase64: Record<string, string> = {};
+        const items = Array.from({ length: 8 }, (_, idx) => {
+          const id = `wp-${idx + 1}`;
+          const path = `${runtimeDir}/z-shell/media/wallpapers/thumb-${id}.png`;
+          filesBase64[`file://${path}`] = Buffer.from(
+            makeSolidPngBytes(320, 180, 230, 50 + idx * 15, 50),
+          ).toString("base64");
+          return {
+            id,
+            name: `Wallpaper ${idx + 1}`,
+            source_path: `/wallpapers/${id}.png`,
+            width: 1920,
+            height: 1080,
+            thumbnail: { kind: "runtime_path" as const, path, mime: "image/png", revision: 1 },
+          };
+        });
+
+        const surface = "settings-window";
+        const t = createVirtualTimeline();
+        t.boot([makeMonitor("dp-1", "DP-1", 1280, 720)]);
+
+        const openAt = t.nowMs;
+        const appListAt = t.after(5);
+        t.control(
+          ["settings", "appearance"],
+          '{"settingsWindowOpen":true,"settingsWindowTab":"appearance"}',
+        );
+        t.capture(surface, "appearance-loaded", 200);
+
+        const setAt = t.after(5);
+        t.click(surface, "settings-wp-wp-2");
+        t.advance("after-select", 50);
+
+        const browseAt = t.nowMs;
+        const libListAt = t.after(15);
+        t.click(surface, "settings-wp-browse");
+        t.capture(surface, "library-loaded", 450);
+
+        const backAt = t.nowMs;
+        t.click(surface, "wp-library-back");
+        t.capture(surface, "back-loaded", 450);
+
+        t.click(surface, "settings-nav-idle");
+        t.advance("on-idle", 350);
+        const tabBackAt = t.nowMs;
+        t.click(surface, "settings-nav-appearance");
+        t.capture(surface, "tab-back-loaded", 450);
+
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-wp-preview-stability",
+          {
+            initialTopics: {
+              wallpaper: makeWallpaperTopic(items[0]!.source_path, items.length, {
+                current: {
+                  source_path: items[0]!.source_path,
+                  media: items[0]!.thumbnail,
+                  width: 1920,
+                  height: 1080,
+                  fit: "cover",
+                },
+              }),
+            },
+            topicUpdates: [
+              {
+                topic: "wallpaper",
+                atMs: setAt + 2,
+                revision: 2,
+                data: makeWallpaperTopic(items[1]!.source_path, items.length, {
+                  current: {
+                    source_path: items[1]!.source_path,
+                    media: items[1]!.thumbnail,
+                    width: 1920,
+                    height: 1080,
+                    fit: "cover",
+                  },
+                }),
+              },
+            ],
+            commands: [
+              {
+                socket: "public",
+                name: "wallpaper.list",
+                payload: { offset: 0, limit: 16 },
+                atMs: appListAt,
+                result: { data: { items, total: items.length } },
+              },
+              {
+                socket: "public",
+                name: "wallpaper.set",
+                payload: { path: items[1]!.source_path, output: null, fit: "cover" },
+                atMs: setAt,
+                result: { data: {} },
+              },
+              {
+                socket: "public",
+                name: "wallpaper.list",
+                payload: {},
+                atMs: libListAt,
+                result: { data: { items, total: items.length } },
+              },
+            ],
+            images: { filesBase64 },
+          },
+          t.steps,
+        );
+
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 4, 0);
+
+        type EvidenceFrame = {
+          readonly surface: string;
+          readonly validationFrame: { readonly timeUs: number };
+          readonly resources?: {
+            readonly resources?: readonly {
+              readonly source?: string;
+              readonly attachedVariant?: number | null;
+            }[];
+          };
+        };
+
+        const evidenceDir = join(out, "evidence");
+        const settingsFrames = readdirSync(evidenceDir)
+          .filter((name) => name.endsWith(".frame.json"))
+          .sort()
+          .map((file) => {
+            const frame = JSON.parse(
+              readFileSync(join(evidenceDir, file), "utf8"),
+            ) as EvidenceFrame;
+            if (frame.surface !== surface) return null;
+            const tree = JSON.parse(
+              readFileSync(join(evidenceDir, file.replace(".frame.json", ".tree.json")), "utf8"),
+            ) as PreviewTree;
+            return { frame, tree };
+          })
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+        // 1. Direct open: no empty-state flash, no vertical layout jump, no intermediate 128px cover decode.
+        const openFrames = settingsFrames.filter(
+          ({ frame }) =>
+            frame.validationFrame.timeUs >= openAt * 1000 &&
+            frame.validationFrame.timeUs < setAt * 1000,
+        );
+        expect(openFrames.length).toBeGreaterThan(0);
+        const seedYs = new Set<number>();
+        const wp1Attached = new Set<number>();
+        for (const { frame, tree } of openFrames) {
+          expect(hasText(tree, "No wallpapers indexed")).toBe(false);
+          const seedNode = tree.nodes.find((node) => node.text === "Color seed");
+          if (seedNode?.boundsLogical) seedYs.add(Math.round(seedNode.boundsLogical.y));
+          for (const res of frame.resources?.resources ?? []) {
+            if (String(res.source ?? "").includes("wp-1") && res.attachedVariant != null) {
+              wp1Attached.add(res.attachedVariant);
+            }
+          }
+        }
+        expect(seedYs.size).toBe(1);
+        expect([...wp1Attached]).toEqual([256]);
+
+        // 2. Browse folder -> WallpaperLibraryView under standard motion: tiles present on every frame, single mount.
+        const libraryFrames = settingsFrames.filter(
+          ({ frame }) =>
+            frame.validationFrame.timeUs >= browseAt * 1000 &&
+            frame.validationFrame.timeUs < backAt * 1000,
+        );
+        const libTokens = new Set<string>();
+        for (const { tree } of libraryFrames) {
+          expect(hasNode(tree, "wp-library-empty")).toBe(false);
+          if (hasNode(tree, "settings-wallpaper-library")) {
+            libTokens.add(treeNode(tree, "wp-lib-item-wp-1").token);
+          }
+        }
+        expect(libTokens.size).toBe(1);
+
+        // 3. Back -> AppearancePane under standard motion: cached tiles present on every frame, single mount.
+        const backFrames = settingsFrames.filter(
+          ({ frame }) =>
+            frame.validationFrame.timeUs >= backAt * 1000 &&
+            frame.validationFrame.timeUs < tabBackAt * 1000,
+        );
+        const backTokens = new Set<string>();
+        for (const { tree } of backFrames) {
+          if (hasNode(tree, "settings-appearance-pane")) {
+            backTokens.add(treeNode(tree, "settings-wp-wp-1").token);
+          }
+        }
+        expect(backTokens.size).toBe(1);
+
+        // 4. Tab switch Idle -> Appearance under standard motion: cached tiles present on every frame, single mount.
+        const tabFrames = settingsFrames.filter(
+          ({ frame }) => frame.validationFrame.timeUs >= tabBackAt * 1000,
+        );
+        const tabTokens = new Set<string>();
+        for (const { tree } of tabFrames) {
+          if (hasNode(tree, "settings-appearance-pane")) {
+            tabTokens.add(treeNode(tree, "settings-wp-wp-1").token);
+          }
+        }
+        expect(tabTokens.size).toBe(1);
+
+        // 5. Final pixel & 1:1 probe/decode check (no redundant cover decodes).
+        const libCap = readCapture(out, surface, "library-loaded");
+        const tileBounds = treeNode(libCap.tree, "wp-lib-item-wp-1").boundsDevice!;
+        const sample = pixel(
+          libCap.image,
+          Math.round(tileBounds.x + tileBounds.width / 2),
+          Math.round(tileBounds.y + tileBounds.height / 2),
+        );
+        expect(sample[0]).toBeGreaterThan(200);
+        expect(sample[1]).toBeLessThan(80);
+        expect(sample[2]).toBeLessThan(80);
+
+        const metrics = JSON.parse(readFileSync(join(out, "metrics.json"), "utf8")) as {
+          readonly workCounts?: {
+            readonly imageProbesKicked?: number;
+            readonly imageDecodesKicked?: number;
+          };
+        };
+        expect(metrics.workCounts?.imageDecodesKicked).toBe(metrics.workCounts?.imageProbesKicked);
       } finally {
         cleanup();
       }

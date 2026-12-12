@@ -89,6 +89,7 @@ import type {
   SystemPrivacySnapshot,
   SystemTelemetrySnapshot,
   SystemUserSnapshot,
+  WallpaperListResponse,
   WallpaperSnapshot,
   WaylandOutputsSnapshot,
   WaylandWindowsSnapshot,
@@ -302,6 +303,13 @@ export interface ShellStore extends ShellTopics {
   readonly hostHello: Accessor<BusHelloResult | undefined>;
   readonly lastError: Accessor<string | undefined>;
   readonly notificationMediaCache: DaemonMediaCache;
+  readonly wallpaperCatalog: Accessor<WallpaperListResponse | undefined>;
+  readonly wallpaperCatalogKey: Accessor<string>;
+  loadWallpaperCatalog(options?: {
+    readonly full?: boolean;
+    readonly force?: boolean;
+  }): Promise<WallpaperListResponse | undefined>;
+  rescanWallpaperCatalog(): Promise<CommandInvokeResult | undefined>;
   invokePublic(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
   invokeHost(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
   readonly invokeHostResult: (
@@ -983,12 +991,46 @@ export function createShellStore(): ShellStore {
     return { client, status, hello, close };
   }
 
+  const [wallpaperCatalog, setWallpaperCatalog] = createSignal<WallpaperListResponse>();
+  const [wallpaperCatalogScanRev, setWallpaperCatalogScanRev] = createSignal(0);
+  let wallpaperCatalogCachedKey = "";
+  let wallpaperCatalogCachedFull = false;
+  let wallpaperCatalogInFlight:
+    | {
+        readonly key: string;
+        readonly full: boolean;
+        readonly promise: Promise<WallpaperListResponse | undefined>;
+      }
+    | undefined;
+  let wallpaperCatalogReqSeq = 0;
+
+  function resetWallpaperCatalogCache(): void {
+    wallpaperCatalogCachedKey = "";
+    wallpaperCatalogCachedFull = false;
+    wallpaperCatalogInFlight = undefined;
+    wallpaperCatalogReqSeq += 1;
+    setWallpaperCatalog(undefined);
+  }
+
+  let lastPublicDaemonInstanceId: string | undefined;
   const {
     client: publicClient,
     status: publicStatus,
     hello: publicHello,
     close: closePublic,
-  } = open(publicSocket, "z-shell-ui");
+  } = open(publicSocket, "z-shell-ui", (connected) =>
+    Effect.sync(() => {
+      const instanceId = connected.helloInfo?.daemon_instance_id;
+      if (
+        lastPublicDaemonInstanceId !== undefined &&
+        instanceId !== undefined &&
+        instanceId !== lastPublicDaemonInstanceId
+      ) {
+        resetWallpaperCatalogCache();
+      }
+      if (instanceId !== undefined) lastPublicDaemonInstanceId = instanceId;
+    }),
+  );
   const notificationMediaCache = createDaemonMediaCache({ maxEntries: 32 });
   const [binaryMediaClient, setBinaryMediaClient] = createSignal<DaemonMediaClient>();
   const [mediaStatus, setMediaStatus] = createSignal<SocketStatus>("disconnected");
@@ -1166,6 +1208,7 @@ export function createShellStore(): ShellStore {
     closeHost?.();
     disposeTopics?.();
     notificationMediaCache.clear();
+    resetWallpaperCatalogCache();
   });
 
   function subscribeOsd<T>(
@@ -1318,6 +1361,63 @@ export function createShellStore(): ShellStore {
     () => decodeDesktopWidgets(topics.settings.data()?.desktop_widgets) ?? DEFAULT_DESKTOP_WIDGETS,
   );
 
+  function currentWallpaperCatalogKey(client: ZShellClient | undefined): string {
+    if (!client) return "";
+    const snap = topics.wallpaper.data();
+    const instanceId = client.helloInfo?.daemon_instance_id ?? "";
+    return `${instanceId}:${wallpaperCatalogScanRev()}:${snap?.available ? 1 : 0}:${snap?.catalog_count ?? -1}`;
+  }
+  const wallpaperCatalogKey = createMemo(() => currentWallpaperCatalogKey(publicClient()));
+
+  function loadWallpaperCatalog(options?: {
+    readonly full?: boolean;
+    readonly force?: boolean;
+  }): Promise<WallpaperListResponse | undefined> {
+    const client = publicClient();
+    if (!client) return Promise.resolve(undefined);
+    const full = options?.full === true;
+    const force = options?.force === true;
+    const key = currentWallpaperCatalogKey(client);
+    if (!force && wallpaperCatalogCachedKey === key && (!full || wallpaperCatalogCachedFull)) {
+      return Promise.resolve(untrack(wallpaperCatalog));
+    }
+    if (
+      !force &&
+      wallpaperCatalogInFlight &&
+      wallpaperCatalogInFlight.key === key &&
+      (!full || wallpaperCatalogInFlight.full)
+    ) {
+      return wallpaperCatalogInFlight.promise;
+    }
+    const seq = ++wallpaperCatalogReqSeq;
+    const payload = full ? {} : { offset: 0, limit: 16 };
+    const promise = invoke(client, "wallpaper.list", payload).then((result) => {
+      if (wallpaperCatalogInFlight?.promise === promise) {
+        wallpaperCatalogInFlight = undefined;
+      }
+      if (disposed || seq !== wallpaperCatalogReqSeq) return undefined;
+      const data = result?.data as WallpaperListResponse | undefined;
+      if (data) {
+        wallpaperCatalogCachedKey = key;
+        wallpaperCatalogCachedFull = full;
+        setWallpaperCatalog(data);
+      }
+      return data;
+    });
+    wallpaperCatalogInFlight = { key, full, promise };
+    return promise;
+  }
+
+  function rescanWallpaperCatalog(): Promise<CommandInvokeResult | undefined> {
+    const keyBefore = currentWallpaperCatalogKey(publicClient());
+    return invoke(publicClient(), "wallpaper.rescan", {}).then((result) => {
+      if (!disposed && result && currentWallpaperCatalogKey(publicClient()) === keyBefore) {
+        setWallpaperCatalogScanRev((rev) => rev + 1);
+      }
+      return result;
+    });
+  }
+
   onControlMessage((args): JsonValue | undefined => {
     switch (args[0]) {
       case "status":
@@ -1420,6 +1520,10 @@ export function createShellStore(): ShellStore {
     hostHello,
     lastError,
     notificationMediaCache,
+    wallpaperCatalog,
+    wallpaperCatalogKey,
+    loadWallpaperCatalog,
+    rescanWallpaperCatalog,
     ...topics,
     invokePublic: (name, payload) => invoke(publicClient(), name, payload),
     invokeHost: (name, payload) => invoke(hostClient(), name, payload),

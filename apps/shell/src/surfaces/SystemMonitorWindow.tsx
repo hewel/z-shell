@@ -4,10 +4,10 @@ import {
   Match,
   Show,
   Switch,
-  createEffect,
   createMemo,
   createSignal,
   cx,
+  untrack,
   type Accessor,
   type NativeChild,
 } from "@hewel/zgui";
@@ -912,7 +912,6 @@ function SystemMonitorWindowContent(): NativeChild {
   useShellTheme(theme.data, backdropBlurEnabled);
 
   const [timeRange, setTimeRange] = createSignal<TelemetryRangeKey>("60s");
-  const [animatePane, setAnimatePane] = createSignal(false);
 
   const snap = () => telemetry.data();
   const hasGpu = createMemo(() => (snap()?.gpus?.length ?? 0) > 0);
@@ -963,13 +962,11 @@ function SystemMonitorWindowContent(): NativeChild {
     return requested;
   });
 
-  let seenInitialTab = false;
-  createEffect(effectiveTab, () => {
-    if (!seenInitialTab) {
-      seenInitialTab = true;
-      return;
-    }
-    setAnimatePane(true);
+  const initialTab = untrack(effectiveTab);
+  let hasSwitchedTab = false;
+  const animatePane = createMemo(() => {
+    if (effectiveTab() !== initialTab) hasSwitchedTab = true;
+    return hasSwitchedTab;
   });
 
   const activeNavIndex = createMemo(() =>

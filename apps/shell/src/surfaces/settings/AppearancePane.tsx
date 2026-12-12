@@ -15,12 +15,7 @@ import { formatBackgroundBlurMode, useBackgroundBlurMode, useDaemonMedia } from 
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import { THEME_SEED_SWATCHES } from "../../theme.ts";
-import {
-  resolveMonitorWallpaper,
-  type CatalogEntry,
-  type MotionScheme,
-  type WallpaperListResponse,
-} from "../../topics.ts";
+import { resolveMonitorWallpaper, type CatalogEntry, type MotionScheme } from "../../topics.ts";
 import styles from "./AppearancePane.module.css";
 import { muted, onPrimary } from "./shared.tsx";
 
@@ -81,17 +76,18 @@ function WallpaperCardTile(props: {
 
 export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }): NativeChild {
   const {
-    publicClient,
     hostClient,
     monitors,
     wallpaper,
+    wallpaperCatalog,
+    wallpaperCatalogKey,
+    loadWallpaperCatalog,
+    rescanWallpaperCatalog,
     theme,
     settings,
     invokePublic,
     invokeHost,
   } = useShellStore();
-  const [catalog, setCatalog] = createSignal<WallpaperListResponse>();
-  const [scanRevision, setScanRevision] = createSignal(0);
   const [outputIndex, setOutputIndex] = createSignal(0);
 
   const outputChoices = createMemo(
@@ -104,27 +100,10 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
     return name === null ? snapshot?.current : resolveMonitorWallpaper(snapshot, name);
   };
 
-  createEffect(
-    () =>
-      [
-        publicClient(),
-        scanRevision(),
-        wallpaper.data()?.available,
-        wallpaper.data()?.catalog_count,
-      ] as const,
-    ([client]) => {
-      if (!client) return;
-      let live = true;
-      void invokePublic("wallpaper.list", { offset: 0, limit: 16 }).then((result) => {
-        if (!live) return;
-        const data = result?.data as WallpaperListResponse | undefined;
-        if (data) setCatalog(data);
-      });
-      return () => {
-        live = false;
-      };
-    },
-  );
+  createEffect(wallpaperCatalogKey, (key) => {
+    if (!key) return;
+    void loadWallpaperCatalog();
+  });
 
   function patchTheme(
     patch: Record<string, unknown>,
@@ -137,9 +116,25 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
     }
   }
 
-  const visibleItems = () => catalog()?.items.slice(0, 7) ?? [];
+  const expectedCatalogCount = () => wallpaper.data()?.catalog_count ?? 0;
+  const catalogPending = () => wallpaperCatalog() === undefined && expectedCatalogCount() > 0;
+  const pendingTileCount = () => Math.min(7, expectedCatalogCount());
+  const pendingRow1 = createMemo(() =>
+    catalogPending() ? Array.from({ length: Math.min(4, pendingTileCount()) }, (_, i) => i) : [],
+  );
+  const pendingRow2 = createMemo(() =>
+    catalogPending()
+      ? Array.from({ length: Math.max(0, pendingTileCount() - 4) }, (_, i) => i)
+      : [],
+  );
+  const visibleItems = () => wallpaperCatalog()?.items.slice(0, 7) ?? [];
+  const showSecondRow = () => visibleItems().length > 0 || catalogPending();
   const remainingCount = () =>
-    Math.max(0, (catalog()?.total ?? wallpaper.data()?.catalog_count ?? 0) - visibleItems().length);
+    Math.max(
+      0,
+      (wallpaperCatalog()?.total ?? expectedCatalogCount()) -
+        (catalogPending() ? pendingTileCount() : visibleItems().length),
+    );
   const activeFileName = () => {
     const path = activeWallpaper()?.source_path;
     if (!path) return "No wallpaper";
@@ -188,9 +183,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
             <Button
               testId="settings-wp-rescan"
               onClick={() => {
-                void invokePublic("wallpaper.rescan", {}).then((result) => {
-                  if (result) setScanRevision((revision) => revision + 1);
-                });
+                void rescanWallpaperCatalog();
               }}
               class={cx(styles.compactButton)}
             >
@@ -199,40 +192,30 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
           </row>
         </row>
         <row class={cx(styles.gridRow)}>
-          <For
-            each={visibleItems().slice(0, 4)}
-            keyed={(item) => item.id}
+          <Show
+            when={!catalogPending()}
             fallback={
-              <row class={cx(styles.emptyRow)}>
-                <text class={cx(styles.emptyText)}>No wallpapers indexed</text>
-                <Button
-                  testId="settings-wp-browse"
-                  onClick={() => props?.onOpenLibrary?.()}
-                  class={cx(styles.browseEmptyButton)}
-                >
-                  <text>Browse folder</text>
-                </Button>
-              </row>
+              <For each={pendingRow1()} keyed={(idx) => idx}>
+                {() => <box ariaHidden class={cx(styles.wallpaperTile)} />}
+              </For>
             }
           >
-            {(item) => (
-              <WallpaperCardTile
-                item={item}
-                active={item().source_path === activeWallpaper()?.source_path}
-                onClick={() =>
-                  void invokePublic("wallpaper.set", {
-                    path: item().source_path,
-                    output: selectedOutput(),
-                    fit: wallpaper.data()?.fit ?? "cover",
-                  })
-                }
-              />
-            )}
-          </For>
-        </row>
-        <Show when={visibleItems().length > 0}>
-          <row class={cx(styles.gridRow)}>
-            <For each={visibleItems().slice(4, 7)} keyed={(item) => item.id}>
+            <For
+              each={visibleItems().slice(0, 4)}
+              keyed={(item) => item.id}
+              fallback={
+                <row class={cx(styles.emptyRow)}>
+                  <text class={cx(styles.emptyText)}>No wallpapers indexed</text>
+                  <Button
+                    testId="settings-wp-browse"
+                    onClick={() => props?.onOpenLibrary?.()}
+                    class={cx(styles.browseEmptyButton)}
+                  >
+                    <text>Browse folder</text>
+                  </Button>
+                </row>
+              }
+            >
               {(item) => (
                 <WallpaperCardTile
                   item={item}
@@ -247,6 +230,34 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
                 />
               )}
             </For>
+          </Show>
+        </row>
+        <Show when={showSecondRow()}>
+          <row class={cx(styles.gridRow)}>
+            <Show
+              when={!catalogPending()}
+              fallback={
+                <For each={pendingRow2()} keyed={(idx) => idx}>
+                  {() => <box ariaHidden class={cx(styles.wallpaperTile)} />}
+                </For>
+              }
+            >
+              <For each={visibleItems().slice(4, 7)} keyed={(item) => item.id}>
+                {(item) => (
+                  <WallpaperCardTile
+                    item={item}
+                    active={item().source_path === activeWallpaper()?.source_path}
+                    onClick={() =>
+                      void invokePublic("wallpaper.set", {
+                        path: item().source_path,
+                        output: selectedOutput(),
+                        fit: wallpaper.data()?.fit ?? "cover",
+                      })
+                    }
+                  />
+                )}
+              </For>
+            </Show>
             <Button
               testId="settings-wp-browse"
               onClick={() => props?.onOpenLibrary?.()}

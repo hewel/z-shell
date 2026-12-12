@@ -9,6 +9,7 @@ import {
   createSignal,
   focus,
   onCleanup,
+  untrack,
   type NativeChild,
   type NativeNode,
 } from "@hewel/zgui";
@@ -142,7 +143,12 @@ function SettingsWindowContent(): NativeChild {
   } = useShellStore();
   useShellTheme(theme.data, backdropBlurEnabled);
   const activeTab = () => settingsWindowTab();
-  const [animatePane, setAnimatePane] = createSignal(false);
+  const initialTab = untrack(activeTab);
+  let hasSwitchedTab = false;
+  const animatePane = createMemo(() => {
+    if (activeTab() !== initialTab) hasSwitchedTab = true;
+    return hasSwitchedTab;
+  });
   const [returnedFromLibrary, setReturnedFromLibrary] = createSignal(false);
   const [returnedFromBarSubpage, setReturnedFromBarSubpage] = createSignal(false);
   const [selectedPluginId, setSelectedPluginId] = createSignal<string | null>(null);
@@ -204,7 +210,6 @@ function SettingsWindowContent(): NativeChild {
       seenInitialTab = true;
       return;
     }
-    setAnimatePane(true);
     setReturnedFromLibrary(false);
     setReturnedFromBarSubpage(false);
     if (activeTab() !== "plugins") {

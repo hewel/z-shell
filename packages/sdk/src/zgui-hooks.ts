@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "@hewel/zgui";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+  type Accessor,
+} from "@hewel/zgui";
 import { registerImageBytes, type ImageHandle } from "@hewel/zgui-services";
 import type { ZShellClient } from "./client.ts";
 import {
@@ -375,8 +382,13 @@ export function useDaemonMedia(
   media: MaybeAccessor<MediaRef | null | undefined>,
   options: UseDaemonMediaOptions,
 ): DaemonMediaState {
+  const initialRef = untrack(() => read(media));
+  const initialRuntimeSrc =
+    initialRef?.kind === "runtime_path" ? encodeFileUrlPath(initialRef.path) : undefined;
+  let appliedKey =
+    initialRef?.kind === "runtime_path" ? `runtime:${initialRef.revision}:${initialRef.path}` : "";
   // A new runtime file revision must publish even when its URL is unchanged.
-  const [src, setSrc] = createSignal<string | undefined>(undefined, { equals: false });
+  const [src, setSrc] = createSignal<string | undefined>(initialRuntimeSrc, { equals: false });
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<unknown>();
 
@@ -420,6 +432,8 @@ export function useDaemonMedia(
   onCleanup(releaseCurrentLease);
 
   createEffect(mediaKey, (key) => {
+    if (key === appliedKey) return;
+    appliedKey = key;
     const input = key ? latestSpec : undefined;
     setError(undefined);
     if (input?.kind === "runtime_path") {

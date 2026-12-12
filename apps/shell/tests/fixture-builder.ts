@@ -132,6 +132,7 @@ export interface ShellPreviewFixtureOptions {
   readonly commands?: readonly FixtureCommandExpectation[];
   readonly images?: {
     readonly files?: Readonly<Record<string, string>>;
+    readonly filesBase64?: Readonly<Record<string, string>>;
     readonly blobs?: Readonly<Record<string, string>>;
   };
   readonly extraPublicSends?: readonly string[];

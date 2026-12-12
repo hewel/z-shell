@@ -463,24 +463,28 @@ if (/\/dist\/server(?:\.[^/]+)?\.js$/.test(solidPath)) {
   }
 
   describe("useDaemonMedia", () => {
-    test("publishes runtime paths without a host client and refreshes the same path on revision change", () => {
+    test("publishes runtime paths synchronously without a host client and refreshes the same path on revision change", () => {
       const [path, setPath] = createSignal<string>(runtimeFile.path);
       const [revision, setRevision] = createSignal(1);
       const observed: (string | undefined)[] = [];
+      let initialSyncSrc: string | undefined;
       const { state } = mount(() => {
         const media = useDaemonMedia(
           null,
           () => ({ ...runtimeFile, path: path(), revision: revision() }),
           { fetchCommand },
         );
+        initialSyncSrc = media.src();
         createEffect(
           () => ({ src: media.src() }),
           ({ src }) => void observed.push(src),
         );
         return media;
       });
+      expect(initialSyncSrc).toBe("file:///tmp/icon%20%231.png");
       flush();
       expect([state.src(), state.loading()]).toEqual(["file:///tmp/icon%20%231.png", false]);
+      expect(observed).toEqual(["file:///tmp/icon%20%231.png"]);
       const before = observed.length;
       flush(() => setRevision(2));
       expect(observed.slice(before)).toEqual(["file:///tmp/icon%20%231.png"]);

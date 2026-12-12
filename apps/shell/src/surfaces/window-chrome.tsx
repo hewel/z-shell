@@ -26,15 +26,16 @@ export function FadeThroughPane(props: {
   readonly children: NativeChild;
 }): NativeChild {
   const scheme = useMotionScheme();
-  const fade = createOpacityEnter("defaultEffects", scheme);
-  const rise = createEnterProgress("fastSpatial", { scheme });
+  const shouldAnimate = untrack(() => props.animate);
+  const fade = shouldAnimate ? createOpacityEnter("defaultEffects", scheme) : () => 1;
+  const rise = shouldAnimate ? createEnterProgress("fastSpatial", { scheme }) : () => 1;
   return (
     <box
       class={styles.fadeThroughPane}
       style={{
-        opacity: props.animate ? Math.max(0, Math.min(1, fade())) : 1,
+        opacity: shouldAnimate ? Math.max(0, Math.min(1, fade())) : 1,
         transform:
-          !props.animate || scheme() === "reduced"
+          !shouldAnimate || scheme() === "reduced"
             ? "none"
             : `translateY(${((1 - rise()) * 6).toFixed(2)}px)`,
       }}
