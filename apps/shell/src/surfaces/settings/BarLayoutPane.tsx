@@ -20,6 +20,7 @@ import {
   isImeTrayItem,
   partitionTrayItems,
   type BarPosition,
+  type BarSettings,
   type BarStyle,
 } from "../../topics.ts";
 import { barEditor } from "../bar-customize/editor.ts";
@@ -32,8 +33,8 @@ const BAR_STYLES: readonly {
   readonly label: string;
   readonly testId: string;
 }[] = [
-  { id: "docked", label: "Docked flush", testId: "settings-bar-style-docked" },
-  { id: "floating", label: "Floating islands", testId: "settings-bar-style-floating" },
+  { id: "docked", label: "Docked", testId: "settings-bar-style-docked" },
+  { id: "floating", label: "Floating", testId: "settings-bar-style-floating" },
 ];
 
 const BAR_POSITIONS: readonly {
@@ -45,6 +46,17 @@ const BAR_POSITIONS: readonly {
   { id: "left", label: "Left", testId: "settings-bar-pos-left" },
   { id: "right", label: "Right", testId: "settings-bar-pos-right" },
 ];
+
+const WORKSPACE_STYLES = [
+  { id: "list", label: "List", testId: "settings-workspaces-list" },
+  { id: "rail", label: "Rail", testId: "settings-workspaces-rail" },
+  { id: "stack", label: "Stack", testId: "settings-workspaces-stack" },
+] as const;
+
+const WORKSPACE_DIRECTIONS = [
+  { id: "vertical", label: "Vertical", testId: "settings-workspaces-vertical" },
+  { id: "horizontal", label: "Horizontal", testId: "settings-workspaces-horizontal" },
+] as const;
 
 const GAP_PRESETS = [0, 8, 12, 14, 16, 24] as const;
 
@@ -170,6 +182,24 @@ export function BarLayoutPane(props: {
   const patchBar = (patch: Record<string, unknown>) => {
     void invokeHost("settings.patch", { bar: patch });
   };
+  function workspaceChoice<K extends "workspace_style" | "workspace_direction">(
+    key: K,
+    fallback: NonNullable<BarSettings[K]>,
+  ) {
+    // Radio focus and click can both select the same option before the topic updates.
+    let pending: { value: BarSettings[K] } | undefined;
+    const value = () => bar()?.[key] ?? fallback;
+    async function select(next: NonNullable<BarSettings[K]>) {
+      if (next === (pending?.value ?? value())) return;
+      const request = { value: next };
+      pending = request;
+      await invokeHost("settings.patch", { bar: { [key]: next === fallback ? null : next } });
+      if (pending === request) pending = undefined;
+    }
+    return { value, select };
+  }
+  const workspaceStyle = workspaceChoice("workspace_style", "list");
+  const workspaceDirection = workspaceChoice("workspace_direction", "vertical");
   const patchIme = (patch: Record<string, unknown>) => {
     void invokeHost("settings.patch", { ime: patch });
   };
@@ -234,7 +264,7 @@ export function BarLayoutPane(props: {
       </M3InteractiveCard>
 
       <column class={cx(styles.topCard)}>
-        <row class={cx(styles.splitRow)}>
+        <row class={styles.preferencesRow}>
           <column class={cx(styles.fieldCol)}>
             <text class={cx(styles.fieldLabel)}>Bar style</text>
             <M3SegmentedControl
@@ -254,6 +284,27 @@ export function BarLayoutPane(props: {
               onChange={(next) => patchBar({ position: next })}
             />
           </column>
+
+          <Show when={!vertical()}>
+            <column class={styles.fieldCol}>
+              <text class={styles.fieldLabel}>Workspace style</text>
+              <M3SegmentedControl
+                ariaLabel="Workspace style"
+                options={WORKSPACE_STYLES}
+                value={workspaceStyle.value()}
+                onChange={(next) => void workspaceStyle.select(next)}
+              />
+            </column>
+            <column class={cx(styles.fieldCol, styles.directionField)}>
+              <text class={styles.fieldLabel}>Rail &amp; stack direction</text>
+              <M3SegmentedControl
+                ariaLabel="Rail & stack direction"
+                options={WORKSPACE_DIRECTIONS}
+                value={workspaceDirection.value()}
+                onChange={(next) => void workspaceDirection.select(next)}
+              />
+            </column>
+          </Show>
         </row>
 
         <box ariaHidden class={cx(styles.divider)} />
@@ -354,7 +405,7 @@ export function BarLayoutPane(props: {
             compact
             testId="settings-bar-workspace-numbers"
             label="Workspace numbers"
-            detail="Numbered active pill"
+            detail="Number instead of name"
             checked={bar()?.workspace_numbers !== false}
             onToggle={() => patchBar({ workspace_numbers: !(bar()?.workspace_numbers !== false) })}
           />

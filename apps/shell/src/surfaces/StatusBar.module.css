@@ -431,6 +431,244 @@
   }
 }
 
+.wsSummary {
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.wsRail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 24px;
+  gap: 3px;
+
+  &[data-horizontal="true"] {
+    flex-direction: row;
+    width: 24px;
+    height: 14px;
+
+    .wsTick {
+      width: 2px;
+      height: 7px;
+    }
+
+    .wsSpine {
+      width: 22px;
+      height: 2px;
+    }
+
+    .wsMarker {
+      top: 0;
+      width: 4px;
+      height: 14px;
+
+      &[data-continuous="true"] {
+        top: 4px;
+        width: 6px;
+        height: 6px;
+      }
+    }
+  }
+}
+
+.wsTick,
+.wsSpine {
+  width: 7px;
+  height: 2px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--color-on-surface-variant) 60%, transparent);
+
+  &[data-urgent="true"] {
+    background-color: var(--color-error);
+  }
+}
+
+.wsSpine {
+  width: 2px;
+  height: 22px;
+}
+
+.wsMarker {
+  position: absolute;
+  left: 0;
+  width: 14px;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--color-primary);
+
+  &[data-continuous="true"] {
+    left: 4px;
+    width: 6px;
+    height: 6px;
+  }
+
+  &[data-urgent="true"] {
+    background-color: var(--color-error);
+  }
+}
+
+.wsDeck {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 30px;
+
+  &[data-docked="true"] {
+    height: 26px;
+  }
+
+  &[data-stack="vertical"] {
+    .wsBackCard,
+    .wsFarCard {
+      left: 3px;
+      right: 3px;
+      height: 14px;
+    }
+
+    .wsBackCard[data-side="previous"] {
+      top: 0;
+    }
+
+    .wsBackCard[data-side="next"] {
+      bottom: 0;
+    }
+
+    .wsFarCard {
+      left: 6px;
+      right: 6px;
+    }
+
+    &[data-edge="first"] {
+      align-items: flex-start;
+
+      .wsFarCard {
+        bottom: 0;
+      }
+
+      .wsBackCard {
+        bottom: 4px;
+      }
+    }
+
+    &[data-edge="last"] {
+      align-items: flex-end;
+
+      .wsFarCard {
+        top: 0;
+      }
+
+      .wsBackCard {
+        top: 4px;
+      }
+    }
+  }
+
+  &[data-stack="horizontal"] {
+    padding: 0 4px;
+
+    .wsBackCard,
+    .wsFarCard {
+      top: 3px;
+      bottom: 3px;
+      width: 14px;
+    }
+
+    .wsBackCard[data-side="previous"] {
+      left: 0;
+    }
+
+    .wsBackCard[data-side="next"] {
+      right: 0;
+    }
+
+    .wsFarCard {
+      top: 6px;
+      bottom: 6px;
+    }
+
+    &[data-edge="first"] {
+      padding: 0 8px 0 0;
+
+      .wsFarCard {
+        right: 0;
+      }
+
+      .wsBackCard {
+        right: 4px;
+      }
+    }
+
+    &[data-edge="last"] {
+      padding: 0 0 0 8px;
+
+      .wsFarCard {
+        left: 0;
+      }
+
+      .wsBackCard {
+        left: 4px;
+      }
+    }
+  }
+}
+
+.wsBackCard,
+.wsFarCard {
+  position: absolute;
+  border-radius: 4px;
+  background-color: var(--color-outline);
+
+  &[data-urgent="true"] {
+    background-color: var(--color-error);
+  }
+}
+
+.wsFarCard {
+  background-color: var(--color-outline-variant);
+}
+
+.wsFace {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: var(--color-primary);
+
+  .wsDeck[data-docked="true"] & {
+    min-width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+
+  .wsDeck[data-stack="horizontal"] & {
+    border-radius: 6px;
+  }
+
+  .wsDeck[data-stack="vertical"] & {
+    min-width: 32px;
+    height: 22px;
+    border-radius: 6px;
+  }
+
+  .wsDeck[data-stack="vertical"][data-docked="true"] & {
+    height: 18px;
+  }
+
+  &[data-urgent="true"] {
+    background-color: var(--color-error);
+  }
+}
+
 .overviewButton {
   display: flex;
   align-items: center;
@@ -449,6 +687,12 @@
   &[data-docked="true"] {
     border-radius: 6px;
     --zgui-corner-shape: superellipse(2.83);
+  }
+
+  &[data-summary="true"] {
+    width: auto;
+    height: 100%;
+    padding: 0;
   }
 }
 

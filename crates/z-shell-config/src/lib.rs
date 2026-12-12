@@ -19,7 +19,8 @@ pub use settings::{
     PluginSourceKind, PluginSourceSettings, PluginsSettings, PolkitSettings, PublicSettingsSummary,
     SpacerWidth, ThemeBackend, ThemeMode, ThemeSettings, ThemeVariant, TrayDefaultAction,
     TrayItemRule, UserSettings, WallpaperFit, WallpaperSettings, WidgetOutputLayout,
-    WidgetPlacement, WidgetSide, default_clipboard_excluded_apps,
+    WidgetPlacement, WidgetSide, WorkspaceDirection, WorkspaceStyle,
+    default_clipboard_excluded_apps,
 };
 pub use state::{
     KeepAwakeLease, KeepAwakePreset, PublicStateSummary, RuntimeState, read_kernel_boot_id,

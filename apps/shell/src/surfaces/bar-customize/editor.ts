@@ -25,6 +25,8 @@ type Preferences = Pick<
   | "clock_24h"
   | "clock_seconds"
   | "workspace_numbers"
+  | "workspace_style"
+  | "workspace_direction"
   | "dock_enabled"
 >;
 export type BarPatch = Partial<Preferences> & {
@@ -89,6 +91,8 @@ function stamp(bar: BarSettings): string {
     bar.clock_24h,
     bar.clock_seconds,
     bar.workspace_numbers !== false,
+    bar.workspace_style ?? DEFAULT_BAR_SETTINGS.workspace_style,
+    bar.workspace_direction ?? DEFAULT_BAR_SETTINGS.workspace_direction,
   ]);
   stamps.set(bar, result);
   return result;

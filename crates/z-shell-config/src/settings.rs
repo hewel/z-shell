@@ -106,6 +106,40 @@ pub enum BarStyle {
     Docked,
 }
 
+/// How the top bar represents the workspaces on each display.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WorkspaceStyle {
+    /// Show one button per workspace.
+    #[default]
+    List,
+    /// Show the active workspace beside a position indicator.
+    Rail,
+    /// Show the active workspace on a stack of cards.
+    Stack,
+}
+
+const fn is_workspace_list(style: &WorkspaceStyle) -> bool {
+    matches!(style, WorkspaceStyle::List)
+}
+
+/// Axis of workspace changes in the top bar's rail and stack.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WorkspaceDirection {
+    /// Later workspaces appear below the active one.
+    #[default]
+    Vertical,
+    /// Later workspaces appear to the right of the active one.
+    Horizontal,
+}
+
+const fn is_workspace_vertical(direction: &WorkspaceDirection) -> bool {
+    matches!(direction, WorkspaceDirection::Vertical)
+}
+
 /// Light/dark scheduling mode for dynamic palettes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -617,6 +651,12 @@ pub struct BarSettings {
     /// Displays workspace numbers instead of custom workspace names in the bar pill when true.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub workspace_numbers: bool,
+    /// Top bar presentation; side bars always show a vertical list.
+    #[serde(skip_serializing_if = "is_workspace_list")]
+    pub workspace_style: WorkspaceStyle,
+    /// Display direction of the rail and stack, independent of the bar edge.
+    #[serde(skip_serializing_if = "is_workspace_vertical")]
+    pub workspace_direction: WorkspaceDirection,
     /// Declarative left/center/right/hidden plugin widget placement (`[bar.plugins]`).
     pub plugins: BarPluginsSettings,
     /// Explicit positions among built-ins and spacers, or the legacy layout when absent.
@@ -639,6 +679,8 @@ impl BarSettings {
             clock_24h: self.clock_24h,
             clock_seconds: self.clock_seconds,
             workspace_numbers: self.workspace_numbers,
+            workspace_style: self.workspace_style,
+            workspace_direction: self.workspace_direction,
             plugins: self.plugins.redacted_for_public(),
             layout: self.layout.clone(),
             tray: self.tray.clone(),
@@ -658,6 +700,8 @@ impl Default for BarSettings {
             clock_24h: true,
             clock_seconds: false,
             workspace_numbers: true,
+            workspace_style: WorkspaceStyle::default(),
+            workspace_direction: WorkspaceDirection::default(),
             plugins: BarPluginsSettings::default(),
             layout: None,
             tray: BarTraySettings::default(),

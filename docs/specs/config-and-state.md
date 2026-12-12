@@ -28,6 +28,8 @@ dock_enabled = true
 clock_24h = true
 clock_seconds = false
 workspace_numbers = true
+workspace_style = "list"			# "list" | "rail" | "stack" (top bar only)
+workspace_direction = "vertical"	# "vertical" | "horizontal" (rail and stack)
 # edge_overrides = { top = 0, right = 0, bottom = 0, left = 0 }	# each 0..=512
 
 [bar.plugins]
@@ -98,6 +100,7 @@ pre_action_fade_seconds = 2			# 0..=60
 ### Special serialization and settings rules
 
 - **Omitted defaults:** `[bar.tray]`, `[clipboard]`, and `[notifications]` are omitted when all of their fields equal defaults so older binaries can read the file cleanly.
+- **Workspace style:** On the top bar, **List** shows individual workspace buttons. **Rail** and **Stack** show the active workspace; scroll to switch or click to open Overview. **Rail & stack direction** sets where the next workspace appears: below (**Vertical**, default) or to the right (**Horizontal**). This only changes the bar, not compositor bindings or workspace order. Side bars always show the list without changing either preference. Choosing each default in Settings removes its key for compatibility with older daemons.
 - **Clipboard retention and exclusions:** On clean daemon shutdown, `keep_all` leaves history intact, `keep_pinned_and_tagged` keeps entries that are pinned or tagged, and `clear` removes all entries. `excluded_apps` defaults to known password managers and secret prompts; `[]` disables app ID exclusions.
 - **Clipboard settings rollback:** `settings.patch` prunes default `max_age_minutes`, `on_shutdown`, and `excluded_apps` values from the candidate TOML before validation and atomic commit. Failed patches leave the existing file intact, and reverting these fields to defaults removes keys older binaries reject.
 - **Idle rules single source of truth:** `[idle].rules` distinguishes omitted `None` (built-in disabled presets) from explicit `Some([])` (`rules = []`). Up to 64 rules are allowed. Valid actions are `lock`, `screen_off`, `suspend`, `lock_and_suspend`, and `custom_command` with an explicit argv list.

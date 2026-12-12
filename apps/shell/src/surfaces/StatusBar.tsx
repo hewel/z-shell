@@ -5,6 +5,7 @@ import {
   LayoutGroup,
   MotionConfig,
   Show,
+  Transition,
   createDelay,
   createEffect,
   createMemo,
@@ -41,7 +42,7 @@ import {
 } from "../bar-items.ts";
 import { SplitDualArcGauge } from "../charts/TelemetryCharts.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
-import { createEnterProgress, createM3Spring, useMotionScheme } from "../motion.ts";
+import { M3_DURATIONS, createEnterProgress, createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore, type PluginBarWidgetSlot } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
@@ -256,6 +257,154 @@ function WorkspaceTrack(props: {
           </For>
         </box>
       </LayoutGroup>
+    </M3Motion>
+  );
+}
+
+function WorkspaceRail(props: {
+  items: readonly WaylandWorkspace[];
+  index: number;
+  horizontal: boolean;
+}) {
+  const continuous = () => props.items.length > 5;
+  const markerOffset = () => {
+    const last = props.items.length - 1;
+    // Center short lists at a 5px pitch. The 6px slider travels inside a 24px rail.
+    return continuous() ? (18 * props.index) / last : 10 + (props.index - last / 2) * 5;
+  };
+  return (
+    <box class={styles.wsRail} data-horizontal={props.horizontal ? "true" : null}>
+      <Show
+        when={!continuous()}
+        fallback={
+          <box
+            class={styles.wsSpine}
+            data-urgent={props.items.some((ws) => ws.urgent) ? "true" : null}
+          />
+        }
+      >
+        <For each={props.items} keyed={(ws) => ws.workspace_id}>
+          {(ws) => <box class={styles.wsTick} data-urgent={ws().urgent ? "true" : null} />}
+        </For>
+      </Show>
+      <box
+        layout
+        testId="bar-workspace-marker"
+        class={styles.wsMarker}
+        data-continuous={continuous() ? "true" : null}
+        data-urgent={props.items[props.index]?.urgent ? "true" : null}
+        style={props.horizontal ? { left: `${markerOffset()}px` } : { top: `${markerOffset()}px` }}
+      />
+    </box>
+  );
+}
+
+function CompactWorkspace(props: {
+  items: readonly WaylandWorkspace[];
+  index: number;
+  label: string;
+  numbered: boolean;
+  stacked: boolean;
+  horizontal: boolean;
+  docked: boolean;
+}) {
+  const position = createMemo<{ index: number; backward: boolean }>((previous) => ({
+    index: props.index,
+    backward: props.index < (previous?.index ?? 0),
+  }));
+  const edge = () => {
+    if (!props.stacked || props.items.length < 3) return null;
+    if (props.index === 0) return "first";
+    return props.index === props.items.length - 1 ? "last" : null;
+  };
+  return (
+    <M3Motion role="fastSpatial">
+      <row data-press-visual="compact" ariaHidden class={styles.wsSummary}>
+        <Show when={!props.stacked}>
+          <WorkspaceRail items={props.items} index={props.index} horizontal={props.horizontal} />
+        </Show>
+        <box
+          class={styles.wsDeck}
+          data-stack={props.stacked ? (props.horizontal ? "horizontal" : "vertical") : null}
+          data-edge={edge()}
+          data-docked={props.docked ? "true" : null}
+        >
+          <Show when={props.stacked}>
+            <Show when={edge()}>
+              <box class={styles.wsFarCard} />
+            </Show>
+            <Show when={props.index > 0}>
+              <box
+                testId="bar-workspace-previous"
+                class={styles.wsBackCard}
+                data-side="previous"
+                data-urgent={
+                  props.items.some((ws, i) => ws.urgent && i < props.index) ? "true" : null
+                }
+              />
+            </Show>
+            <Show when={props.index < props.items.length - 1}>
+              <box
+                testId="bar-workspace-next"
+                class={styles.wsBackCard}
+                data-side="next"
+                data-urgent={
+                  props.items.some((ws, i) => ws.urgent && i > props.index) ? "true" : null
+                }
+              />
+            </Show>
+          </Show>
+          <box
+            layout="position"
+            testId="bar-workspace-indicator"
+            class={styles.wsFace}
+            data-urgent={props.items[props.index]?.urgent ? "true" : null}
+          >
+            <Transition
+              value={position().index}
+              mode="slide"
+              direction={
+                props.horizontal
+                  ? position().backward
+                    ? "right"
+                    : "left"
+                  : position().backward
+                    ? "down"
+                    : "up"
+              }
+              distance={14}
+              duration={M3_DURATIONS.short3}
+              layout={false}
+              class={styles.pressInner}
+            >
+              {() => (
+                <row class={styles.pressInner}>
+                  <Show
+                    when={props.label}
+                    fallback={
+                      <box
+                        class={styles.wsCutout}
+                        data-compact="true"
+                        data-docked={props.docked ? "true" : null}
+                      />
+                    }
+                  >
+                    {(label) => (
+                      <text
+                        class={styles.wsActiveLabel}
+                        data-number={props.numbered ? "true" : null}
+                        data-urgent={props.items[props.index]?.urgent ? "true" : null}
+                      >
+                        {label()}
+                      </text>
+                    )}
+                  </Show>
+                </row>
+              )}
+            </Transition>
+          </box>
+        </box>
+      </row>
     </M3Motion>
   );
 }
@@ -1156,9 +1305,20 @@ function BarContent(props: {
     barWidth = width;
     scheduleFit();
   });
+  let measuredWorkspaceStyle = config().workspace_style;
+  let measuredWorkspaceDirection = config().workspace_direction;
   const fit = createMemo<BarFit | undefined>((previous) => {
     if (vertical()) return undefined;
     revision();
+    // The collapsed control can't report changes to the full indicator's width.
+    if (
+      config().workspace_style !== measuredWorkspaceStyle ||
+      config().workspace_direction !== measuredWorkspaceDirection
+    ) {
+      measuredWorkspaceStyle = config().workspace_style;
+      measuredWorkspaceDirection = config().workspace_direction;
+      if (previous?.density.get("workspaces") === "minimal") widths.delete("workspaces");
+    }
     const { shadowBleed } = props.layout;
     const inset = docked() ? 20 : shadowBleed.left + shadowBleed.right;
     const tray = configuredTray();
@@ -1300,6 +1460,23 @@ function BarContent(props: {
       }
       case "workspaces": {
         const workspacesRef = useBlurRef(blurRef);
+        const summary = createMemo(() => {
+          const style = config().workspace_style ?? "list";
+          if (vertical() || style === "list" || density() === "minimal") return;
+          const items = workspaces();
+          const index = items.findIndex((ws) => ws.active);
+          const active = items[index];
+          if (!active) return;
+          const label = resolveWorkspaceLabel(active, props.workspaceNumbers, index);
+          const name = label && !props.workspaceNumbers ? `, ${label}` : "";
+          return {
+            items,
+            index,
+            label,
+            stacked: style === "stack",
+            ariaLabel: `Overview, workspace ${index + 1} of ${items.length}${name}`,
+          };
+        });
         return (
           <box
             ref={workspacesRef}
@@ -1324,7 +1501,7 @@ function BarContent(props: {
               if (next !== active && target) activateWorkspace(target.workspace_id);
             }}
           >
-            <Show when={density() !== "minimal"}>
+            <Show when={!summary() && density() !== "minimal"}>
               <WorkspaceTrack
                 workspaces={workspaces}
                 vertical={vertical()}
@@ -1339,7 +1516,8 @@ function BarContent(props: {
             <Button
               layout="position"
               testId="bar-overview"
-              ariaLabel="Overview"
+              ariaLabel={summary()?.ariaLabel ?? "Overview"}
+              data-summary={summary() ? "true" : null}
               selected={activePanel() === "overview"}
               data-vertical={vertical() ? "true" : "false"}
               data-docked={docked() ? "true" : "false"}
@@ -1349,17 +1527,34 @@ function BarContent(props: {
                 togglePanel("overview", { monitorId: props.monitor.id });
               }}
             >
-              <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
-                <ShellIcon
-                  name="overview"
-                  size={docked() ? 14 : 15}
-                  color={
-                    activePanel() === "overview"
-                      ? "var(--color-primary)"
-                      : "var(--color-on-surface-variant)"
-                  }
-                />
-              </box>
+              <Show
+                when={summary()}
+                fallback={
+                  <box data-press-visual="compact" ariaHidden class={styles.pressInner}>
+                    <ShellIcon
+                      name="overview"
+                      size={docked() ? 14 : 15}
+                      color={
+                        activePanel() === "overview"
+                          ? "var(--color-primary)"
+                          : "var(--color-on-surface-variant)"
+                      }
+                    />
+                  </box>
+                }
+              >
+                {(current) => (
+                  <CompactWorkspace
+                    items={current().items}
+                    index={current().index}
+                    label={current().label}
+                    numbered={props.workspaceNumbers}
+                    stacked={current().stacked}
+                    horizontal={config().workspace_direction === "horizontal"}
+                    docked={docked()}
+                  />
+                )}
+              </Show>
             </Button>
           </box>
         );

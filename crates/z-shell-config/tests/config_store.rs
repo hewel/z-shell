@@ -384,6 +384,10 @@ fn omits_default_bar_and_notification_sections_for_rollback_and_persists_non_def
     let def_json = serde_json::to_value(defaults.public_summary()).unwrap();
     assert!(def_json["bar"].get("tray").is_none());
     assert!(def_json["bar"].get("workspace_numbers").is_none());
+    assert!(!toml_text.contains("workspace_style"));
+    assert!(def_json["bar"].get("workspace_style").is_none());
+    assert!(!toml_text.contains("workspace_direction"));
+    assert!(def_json["bar"].get("workspace_direction").is_none());
 
     // Non-default bar.tray, bar.workspace_numbers, and notification toast fields survive save/reload
     // even when notification history stays at defaults (skip_serializing_if guard).
@@ -444,6 +448,51 @@ fn omits_default_bar_and_notification_sections_for_rollback_and_persists_non_def
     let reset_json = serde_json::to_value(reset.public_summary()).unwrap();
     assert!(reset_json["bar"].get("tray").is_none());
     assert!(reset_json["bar"].get("workspace_numbers").is_none());
+}
+
+#[test]
+fn workspace_style_survives_edge_changes_and_resets_to_the_legacy_list() {
+    let (_dir, store) = test_store();
+    patch(
+        &store,
+        json!({ "bar": { "workspace_direction": "horizontal" } }),
+    )
+    .unwrap();
+    for style in ["rail", "stack"] {
+        patch(&store, json!({ "bar": { "workspace_style": style } })).unwrap();
+        patch(&store, json!({ "bar": { "position": "left" } })).unwrap();
+        assert!(patch(&store, json!({ "bar": { "workspace_style": "grid" } })).is_err());
+        let settings = store.load_settings().unwrap();
+        assert_eq!(
+            json!(settings.public_summary())["bar"]["workspace_style"],
+            style
+        );
+        assert_eq!(
+            json!(settings.public_summary())["bar"]["workspace_direction"],
+            "horizontal"
+        );
+        patch(&store, json!({ "bar": { "position": "top" } })).unwrap();
+    }
+    patch(&store, json!({ "bar": { "workspace_style": null } })).unwrap();
+    let settings = store.load_settings().unwrap();
+    assert_eq!(
+        settings.bar.workspace_style,
+        z_shell_config::WorkspaceStyle::List
+    );
+    assert_eq!(
+        settings.bar.workspace_direction,
+        z_shell_config::WorkspaceDirection::Horizontal
+    );
+    patch(&store, json!({ "bar": { "workspace_direction": null } })).unwrap();
+    assert_eq!(
+        store.load_settings().unwrap().bar.workspace_direction,
+        z_shell_config::WorkspaceDirection::Vertical
+    );
+    assert!(
+        !fs::read_to_string(store.paths().settings_file())
+            .unwrap()
+            .contains("workspace_style")
+    );
 }
 
 #[test]

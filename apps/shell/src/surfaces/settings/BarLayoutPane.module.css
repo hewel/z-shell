@@ -123,6 +123,15 @@
   gap: 6px;
 }
 
+.preferencesRow {
+  width: 100%;
+  gap: 8px;
+}
+
+.directionField {
+  flex-grow: 1.2;
+}
+
 .fieldLabel {
   font-size: 12px;
   font-weight: 600;

@@ -123,6 +123,8 @@ export const RESET_BAR_LAYOUT_PATCH = {
     clock_24h: DEFAULT_BAR_SETTINGS.clock_24h,
     clock_seconds: DEFAULT_BAR_SETTINGS.clock_seconds,
     workspace_numbers: DEFAULT_BAR_SETTINGS.workspace_numbers,
+    workspace_style: null,
+    workspace_direction: null,
   },
 } as const;
 

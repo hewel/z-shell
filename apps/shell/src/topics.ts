@@ -30,6 +30,8 @@ export interface WallpaperSnapshot {
 
 export type BarPosition = "top" | "left" | "right";
 export type BarStyle = "floating" | "docked";
+export type WorkspaceStyle = "list" | "rail" | "stack";
+export type WorkspaceDirection = "vertical" | "horizontal";
 export type MotionScheme = "standard" | "expressive" | "reduced";
 export type TrayDefaultAction = "show" | "collapse";
 export type TrayItemRule = "show" | "collapse" | "hide";
@@ -84,6 +86,8 @@ export interface BarSettings {
   readonly clock_24h: boolean;
   readonly clock_seconds: boolean;
   readonly workspace_numbers?: boolean;
+  readonly workspace_style?: WorkspaceStyle;
+  readonly workspace_direction?: WorkspaceDirection;
   readonly plugins?: BarPluginsSettings;
   readonly layout?: BarLayoutWire;
   readonly tray?: BarTraySettings;
@@ -186,6 +190,8 @@ export const DEFAULT_BAR_SETTINGS: BarSettings = {
   clock_24h: true,
   clock_seconds: false,
   workspace_numbers: true,
+  workspace_style: "list",
+  workspace_direction: "vertical",
 };
 
 export type CapabilityState = "readable" | "controllable" | "unsupported" | "disconnected";
