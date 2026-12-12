@@ -52,7 +52,7 @@ export function PluginDetailView(props: {
   readonly topicEntry: PublicPluginEntry | null;
   readonly runtimeOverlaySupported: boolean;
   readonly appliedDesiredRevision: number | null;
-  readonly desiredRevision: number;
+  readonly desiredRevision: number | undefined;
   readonly onBack: () => void;
   readonly onRequestApproval: (req: ApprovalReviewRequest) => void;
   readonly onRefreshList: () => void;
@@ -91,8 +91,9 @@ export function PluginDetailView(props: {
 
   createEffect(
     () => [publicClient(), props.pluginId, props.desiredRevision] as const,
-    ([client]) => {
-      if (client) void reload();
+    ([client, , revision]) => {
+      // A restored detail can mount before the Plugins subscription has settled.
+      if (client && revision !== undefined) void reload();
     },
   );
 
@@ -391,7 +392,7 @@ export function PluginDetailView(props: {
                   data-accent={!props.runtimeOverlaySupported ? "true" : "false"}
                 >
                   {!props.runtimeOverlaySupported
-                    ? `Desired: ${inst().enabled ? "enabled" : "disabled"} (rev ${props.desiredRevision}) · Runtime: unknown (${props.appliedDesiredRevision == null ? "static build — run bun run build:shell" : `applied rev ${props.appliedDesiredRevision}`})`
+                    ? `Desired: ${inst().enabled ? "enabled" : "disabled"} (rev ${props.desiredRevision ?? "—"}) · Runtime: unknown (${props.appliedDesiredRevision == null ? "static build — run bun run build:shell" : `applied rev ${props.appliedDesiredRevision}`})`
                     : `Runtime: ${props.topicEntry?.runtime_state ?? "unknown"}`}
                 </text>
               </>

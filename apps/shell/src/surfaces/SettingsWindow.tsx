@@ -110,7 +110,7 @@ const SHELL_NAV_TABS: readonly ShellNavTab[] = [
   },
 ];
 
-type WindowSubpage = Exclude<SettingsSubpage, "plugin-detail">;
+type WindowSubpage = Extract<SettingsSubpage, string>;
 
 function SettingsWindowContent(): NativeChild {
   const {
@@ -126,8 +126,6 @@ function SettingsWindowContent(): NativeChild {
     invokePublic,
   } = useShellStore();
   useShellTheme(theme.data, backdropBlurEnabled);
-  const activeTab = settingsWindowTab;
-  const [selectedPluginId, setSelectedPluginId] = createSignal<string | null>(null);
   const [pluginDialog, setPluginDialog] = createSignal<SettingsPluginDialog>({ kind: "none" });
   const [pluginCatalogRefreshRev, setPluginCatalogRefreshRev] = createSignal(0);
   const dialogOpen = () => pluginDialog().kind !== "none";
@@ -180,9 +178,19 @@ function SettingsWindowContent(): NativeChild {
     });
   });
 
-  createEffect(activeTab, (tab) => {
-    if (tab !== "plugins") setSelectedPluginId(null);
+  const activePluginPage = createMemo(() => {
+    const tab = settingsWindowTab();
+    const pages = pluginSettingsPages();
+    return pages.find((page) => page.id === tab) ?? pages.find((page) => page.pluginId === tab);
   });
+  const activeShellTab = createMemo(() => {
+    const id = settingsWindowTab();
+    return (
+      SHELL_NAV_TABS.find((tab) => tab.id === id) ??
+      (activePluginPage() ? undefined : SHELL_NAV_TABS[0])
+    );
+  });
+  const activeTab = () => activeShellTab()?.id ?? settingsWindowTab();
 
   const openWallpaperLibrary = () => setSettingsSubpage("wallpaper-library");
   const closeSubpage = () => setSettingsSubpage(null);
@@ -211,12 +219,6 @@ function SettingsWindowContent(): NativeChild {
     return { tab, subpage, mode: changesDepth ? "slide" : "fade-through" };
   });
 
-  const activeShellTab = createMemo(() => SHELL_NAV_TABS.find((tab) => tab.id === activeTab()));
-  const activePluginPage = createMemo(() => {
-    const tab = activeTab();
-    const pages = pluginSettingsPages();
-    return pages.find((page) => page.id === tab) ?? pages.find((page) => page.pluginId === tab);
-  });
   const heading = () =>
     activeShellTab()?.label === "Appearance"
       ? "Appearance & wallpaper"
@@ -249,8 +251,6 @@ function SettingsWindowContent(): NativeChild {
       case "plugins":
         return (
           <PluginsPane
-            selectedPluginId={selectedPluginId}
-            onSelectPlugin={setSelectedPluginId}
             catalogRefreshRevision={pluginCatalogRefreshRev}
             onOpenSources={(opener) => openPluginDialog({ kind: "sources" }, opener)}
             onOpenInstallCustom={(opener) => openPluginDialog({ kind: "install" }, opener)}
@@ -260,14 +260,7 @@ function SettingsWindowContent(): NativeChild {
           />
         );
       default:
-        return (
-          <Show
-            when={activePluginPage()}
-            fallback={<AppearancePane onOpenLibrary={openWallpaperLibrary} />}
-          >
-            {(page) => () => page().render()}
-          </Show>
-        );
+        return <Show when={activePluginPage()}>{(page) => () => page().render()}</Show>;
     }
   };
 
@@ -386,10 +379,7 @@ function SettingsWindowContent(): NativeChild {
                               data-active={active() ? "true" : "false"}
                               selected={active()}
                               class={styles.navItem}
-                              onClick={() => {
-                                if (tab().id === "plugins") setSelectedPluginId(null);
-                                openSettingsWindow(tab().id);
-                              }}
+                              onClick={() => openSettingsWindow(tab().id)}
                             >
                               <ShellIcon
                                 name={tab().icon}

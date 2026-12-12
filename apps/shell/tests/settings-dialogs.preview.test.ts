@@ -940,7 +940,97 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
   );
 
   previewTest(
-    "SettingsCloseButton appears consistently across top-level header, WallpaperLibraryView, BarLayoutEditorView, TrayRulesView, and PluginWidgetsView",
+    "Reopening a plugin detail keeps its Discover page as the Back destination",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-plugin-resume-");
+      try {
+        const surface = "settings-window";
+        const t = createVirtualTimeline();
+        t.boot([makeMonitor("dp-1", "DP-1", 1440, 900)]);
+        const plugins = makeSamplePluginsTopicSnapshot({
+          plugins: [],
+          counts: { total: 0, enabled: 0, approved: 0, pending_approval: 0, revoked: 0 },
+        });
+        const item = {
+          id: "acme/weather",
+          name: "Weather Strip",
+          category: "widgets",
+          latest_version: "1.2.0",
+          installed: null,
+        };
+        const list = {
+          name: "plugins.catalog.list",
+          payload: { query: "", offset: 0, limit: 30 },
+          result: { data: { total: 1, offset: 0, limit: 30, items: [item] } },
+        };
+        const detail = {
+          name: "plugins.catalog.detail",
+          payload: { id: item.id },
+          result: { data: { ...item, offerings: [] } },
+        };
+        const openAt = t.nowMs;
+        t.control(
+          ["settings", "plugins"],
+          '{"settingsWindowOpen":true,"settingsWindowTab":"plugins"}',
+        );
+        t.advance("installed", 240);
+        t.click(surface, "plugins-mode-discover");
+        t.advance("discover", 240);
+        const detailAt = t.after(10);
+        t.click(surface, "plugin-card-action-acme/weather");
+        t.advance("detail", 240);
+        const closeAt = t.after(10);
+        t.control(["settings", "close"], '{"settingsWindowOpen":false}');
+        t.advance("closed", 180);
+        const reopenAt = t.nowMs;
+        t.control(["settings"], '{"settingsWindowOpen":true,"settingsWindowTab":"plugins"}');
+        t.capture(surface, "resumed-detail", 240);
+        t.click(surface, "plugin-detail-back");
+        t.capture(surface, "back-to-discover", 240);
+        const finalCloseAt = t.after(10);
+        t.click(surface, "settings-window-close");
+        t.advance("closed-again", 180);
+
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-plugin-resume",
+          {
+            publicTopicSubscriptions: [
+              { topic: "plugins", id: 26, atMs: openAt + 10, data: plugins },
+              { topic: "plugins", id: 31, atMs: reopenAt + 10, data: plugins },
+            ],
+            publicTopicUnsubscribes: [
+              { topic: "plugins", id: 30, atMs: closeAt },
+              { topic: "plugins", id: 35, atMs: finalCloseAt },
+            ],
+            commands: [
+              { ...list, id: 27, atMs: openAt + 15 },
+              { ...list, id: 28, atMs: openAt + 20 },
+              { ...detail, id: 29, atMs: detailAt },
+              { ...list, id: 32, atMs: reopenAt + 15 },
+              { ...list, id: 33, atMs: reopenAt + 20 },
+              { ...detail, id: 34, atMs: reopenAt + 25 },
+            ],
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 2, 0);
+        const resumed = readCapture(out, surface, "resumed-detail").tree;
+        expectNodes(resumed, ["plugin-detail-view"]);
+        expect(hasText(resumed, item.name)).toBe(true);
+        expectNodes(readCapture(out, surface, "back-to-discover").tree, [
+          "plugins-cat-all",
+          "plugin-card-acme/weather",
+        ]);
+      } finally {
+        cleanup();
+      }
+    },
+    30_000,
+  );
+
+  previewTest(
+    "Settings closes from every sub-view and resumes the last one unless a tab is requested",
     () => {
       const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-track-d1-close-");
       try {
@@ -952,10 +1042,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
 
         // 1. Top-level Appearance header
         const wpList1At = t.after(15);
-        t.control(
-          ["settings", "appearance"],
-          '{"settingsWindowOpen":true,"settingsWindowTab":"appearance"}',
-        );
+        t.control(["settings"], '{"settingsWindowOpen":true,"settingsWindowTab":"appearance"}');
         t.capture(surface, "header-top-level", 240);
 
         // 2. WallpaperLibraryView sub-view (returning to Appearance reuses cached catalog)
@@ -984,6 +1071,10 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         t.capture(surface, "subview-plugin-widgets", 240);
         t.click(surface, "settings-window-close");
         t.advance("closed-from-subview", 180);
+        t.control(["settings", "open"], '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}');
+        t.capture(surface, "resumed-plugin-widgets", 240);
+        t.control(["settings", "bar"], '{"settingsWindowOpen":true,"settingsWindowTab":"bar"}');
+        t.capture(surface, "explicit-bar", 240);
 
         const { fixture, scenario } = writePreviewScenario(
           workspace,
@@ -1013,7 +1104,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
           t.steps,
         );
 
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 5, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 7, 0);
 
         const cap = (id: string) => readCapture(out, surface, id);
         for (const [captureId, subviewNode] of [
@@ -1022,6 +1113,8 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
           ["subview-bar-layout", "settings-bar-layout-view"],
           ["subview-tray", "settings-tray-rules-view"],
           ["subview-plugin-widgets", "settings-bar-plugins-view"],
+          ["resumed-plugin-widgets", "settings-bar-plugins-view"],
+          ["explicit-bar", "settings-bar-pane"],
         ] as const) {
           const captured = cap(captureId);
           expectNodes(captured.tree, [subviewNode, "settings-window-close"]);
@@ -1040,7 +1133,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
   );
 
   previewTest(
-    "Quick Settings routes to the wallpaper library or Appearance and preserves custom slideshow state",
+    "Quick Settings resumes tabs and subpages while the wallpaper tile always opens the library",
     () => {
       const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-wp-route-");
       try {
@@ -1076,6 +1169,12 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         t.capture(surface, "back-to-appearance", 240);
         t.click(surface, "settings-nav-bar");
         t.advance("bar-pane-ready", 240);
+        t.click(surface, "settings-window-close");
+        t.settle();
+        t.click(bar, "bar-quick-settings");
+        t.advance("quick-settings-ready-for-bar", 240);
+        t.click(quickSettings, "qs-open-settings");
+        t.capture(surface, "gear-reopened-bar", 240);
 
         t.click(bar, "bar-quick-settings");
         t.advance("quick-settings-ready-again", 240);
@@ -1085,17 +1184,17 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         t.click(bar, "bar-quick-settings");
         t.advance("quick-settings-ready-for-gear", 240);
         t.click(quickSettings, "qs-open-settings");
-        t.capture(surface, "gear-retargeted-appearance", 240);
+        t.capture(surface, "gear-kept-library", 240);
 
-        t.click(surface, "settings-wp-browse");
-        t.advance("library-before-close", 240);
         t.click(surface, "settings-window-close");
         t.settle();
         const fixedSeedAt = t.after(15);
         t.click(bar, "bar-quick-settings");
         t.advance("quick-settings-ready-after-close", 240);
         t.click(quickSettings, "qs-open-settings");
-        t.capture(surface, "gear-reopened-appearance", 240);
+        t.capture(surface, "gear-reopened-library", 240);
+        t.click(surface, "wp-library-back");
+        t.capture(surface, "back-after-reopen", 240);
 
         const config = (slideshow_seconds: number, seed_color: string | null = null) =>
           makeSettings({ theme: { seed_color }, wallpaper: { slideshow_seconds } });
@@ -1128,9 +1227,15 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 8, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 10, 0);
         const tree = (id: string) => readCapture(out, surface, id).tree;
-        for (const id of ["direct-library", "retargeted-library"]) {
+        expectNodes(tree("gear-reopened-bar"), ["settings-bar-pane"]);
+        for (const id of [
+          "direct-library",
+          "retargeted-library",
+          "gear-kept-library",
+          "gear-reopened-library",
+        ]) {
           const library = tree(id);
           expectNodes(library, [
             "settings-wallpaper-library",
@@ -1152,11 +1257,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         expect(hasText(filtered, "Showing 1 of 2")).toBe(true);
         expect(hasNode(filtered, "wp-lib-item-wp-2")).toBe(false);
 
-        for (const id of [
-          "back-to-appearance",
-          "gear-retargeted-appearance",
-          "gear-reopened-appearance",
-        ]) {
+        for (const id of ["back-to-appearance", "back-after-reopen"]) {
           const appearance = tree(id);
           expectNodes(appearance, ["settings-appearance-pane", "settings-backend-toggle"]);
           expect(hasNode(appearance, "settings-wallpaper-library")).toBe(false);
@@ -1168,7 +1269,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         const noFixedSeed = tree("back-to-appearance");
         expect(hasText(noFixedSeed, "Wallpaper sync on")).toBe(true);
         expect(hasText(noFixedSeed, "Use wallpaper")).toBe(false);
-        expect(hasText(tree("gear-reopened-appearance"), "Use wallpaper")).toBe(true);
+        expect(hasText(tree("back-after-reopen"), "Use wallpaper")).toBe(true);
       } finally {
         cleanup();
       }

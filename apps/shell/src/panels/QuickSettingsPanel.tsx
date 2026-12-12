@@ -627,7 +627,7 @@ function MainPage(props: {
           <Button
             testId="qs-open-settings"
             ariaLabel="Open settings"
-            onClick={() => openSettingsWindow("appearance")}
+            onClick={() => openSettingsWindow()}
             class={styles.headerBtn}
           >
             <box data-press-visual="compact" class={styles.pressVisualCompact}>

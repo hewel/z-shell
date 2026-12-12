@@ -194,7 +194,7 @@ export type SettingsSubpage =
   | "bar-layout"
   | "tray-rules"
   | "bar-plugins"
-  | "plugin-detail";
+  | { readonly pluginView: "installed" | "discover"; readonly pluginId: string | null };
 
 export type ImeMenuTarget = {
   readonly parentSurface: string;
@@ -873,8 +873,10 @@ export function createShellStore(): ShellStore {
   const [settingsWindowTab, setSettingsWindowTab] = createSignal("appearance");
   const [settingsSubpage, setSettingsSubpage] = createSignal<SettingsSubpage | null>(null);
   function openSettingsWindow(tab?: string, subpage?: SettingsSubpage | null): void {
-    if (tab) setSettingsWindowTab(tab);
-    setSettingsSubpage(subpage ?? null);
+    if (tab) {
+      setSettingsWindowTab(tab);
+      setSettingsSubpage(subpage ?? null);
+    }
     clearOverlayWithGrab();
     setSettingsWindowOpen(true);
   }

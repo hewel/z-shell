@@ -535,7 +535,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
           const onOpenSettings = () => {
             const page = ownSettingsPage();
             dismissPluginPanel();
-            openSettingsWindow(page ? page.id : "appearance");
+            openSettingsWindow(page?.id);
           };
           const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
           return (

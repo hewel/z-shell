@@ -145,6 +145,8 @@ z-shell-session msg monitor
 z-shell-session msg power lock
 ```
 
+The Quick Settings gear and `z-shell-session msg settings` reopen the last Settings page, including subpages, while the shell UI is running. To open a specific tab instead, use `z-shell-session msg settings appearance` or replace `appearance` with the tab ID.
+
 Example Niri bindings for `~/.config/niri/config.kdl`:
 
 ```kdl

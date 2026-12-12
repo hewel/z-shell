@@ -72,8 +72,6 @@ function PluginCardIcon(props: { readonly media: Accessor<MediaRef | null> }): N
 }
 
 export function PluginsPane(props: {
-  readonly selectedPluginId: Accessor<string | null>;
-  readonly onSelectPlugin: (id: string | null) => void;
   readonly catalogRefreshRevision: Accessor<number>;
   readonly onOpenSources: (opener?: NativeNode | null) => void;
   readonly onOpenInstallCustom: (opener?: NativeNode | null) => void;
@@ -86,11 +84,20 @@ export function PluginsPane(props: {
     invokeHostResult,
     setPluginUpdatesCount,
     pluginRuntimeErrors,
+    settingsSubpage,
+    setSettingsSubpage,
   } = useShellStore();
   // Lazy subscription: subscribed ONLY while PluginsPane is mounted so SHELL_SUBSCRIBED_TOPICS stays at 24.
   const pluginsTopic = useTopic<PluginsTopicSnapshot>(publicClient, "plugins");
 
-  const [viewMode, setViewMode] = createSignal<"installed" | "discover">("installed");
+  const pluginPage = () => {
+    const page = settingsSubpage();
+    return typeof page === "object" ? page : null;
+  };
+  const viewMode = createMemo(() => pluginPage()?.pluginView ?? "installed");
+  const selectedPluginId = () => pluginPage()?.pluginId ?? null;
+  const showPluginPage = (pluginId: string | null, pluginView = viewMode()) =>
+    setSettingsSubpage({ pluginView, pluginId });
   const [query, setQuery] = createSignal("");
   const [category, setCategory] = createSignal<"all" | StoreCategory>("all");
   const [catalog, setCatalog] = createSignal<CatalogListResponse | null>(null);
@@ -227,7 +234,7 @@ export function PluginsPane(props: {
           compact
           options={VIEW_MODES}
           value={viewMode()}
-          onChange={setViewMode}
+          onChange={(mode) => showPluginPage(null, mode)}
         />
         <row class={styles.toolbarActions}>
           <Button
@@ -363,7 +370,7 @@ export function PluginsPane(props: {
                         testId={`plugin-card-${card().id}`}
                         actionTestId={`plugin-card-action-${card().id}`}
                         ariaLabel={`Inspect ${card().name}`}
-                        onClick={() => props.onSelectPlugin(card().id)}
+                        onClick={() => showPluginPage(card().id)}
                         class={styles.pluginCard}
                       >
                         <PluginCardIcon media={() => card().icon} />
@@ -398,9 +405,9 @@ export function PluginsPane(props: {
   return (
     <Transition
       testId="settings-plugins-root"
-      value={props.selectedPluginId()}
+      value={selectedPluginId()}
       mode="slide"
-      direction={props.selectedPluginId() === null ? "right" : "left"}
+      direction={selectedPluginId() === null ? "right" : "left"}
       duration={M3_DURATIONS.short4}
       layout={false}
       class={styles.root}
@@ -414,8 +421,12 @@ export function PluginsPane(props: {
             topicEntry={installedById().get(selectedId) ?? null}
             runtimeOverlaySupported={pluginsTopic.data()?.runtime_overlay_supported ?? false}
             appliedDesiredRevision={pluginsTopic.data()?.applied_desired_revision ?? null}
-            desiredRevision={pluginsTopic.data()?.desired_revision ?? 0}
-            onBack={() => props.onSelectPlugin(null)}
+            desiredRevision={
+              pluginsTopic.data()?.desired_revision ?? (pluginsTopic.error() ? 0 : undefined)
+            }
+            onBack={() => {
+              if (selectedPluginId() === selectedId) showPluginPage(null);
+            }}
             onRequestApproval={(req) => props.onRequestApproval(req)}
             onRefreshList={() => void loadCatalog()}
           />
