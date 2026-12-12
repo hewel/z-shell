@@ -66,6 +66,9 @@ slideshow_seconds = 0				# 0 disables; 1..=86400 rotates global wallpaper
 [clipboard]							# omitted when default
 persist_history = true
 max_entries = 100					# 1..=500
+max_age_minutes = 0					# 0 disables; 1..=43200 expires unpinned, untagged entries
+on_shutdown = "keep_all"			# "keep_all" | "keep_pinned_and_tagged" | "clear"
+excluded_apps = ["org.keepassxc.KeePassXC", "KeePassXC", "Bitwarden", "1Password", "org.gnome.World.Secrets", "gcr-prompter"]
 
 [notifications]						# omitted when default
 persist_history = true
@@ -95,6 +98,8 @@ pre_action_fade_seconds = 2			# 0..=60
 ### Special serialization and settings rules
 
 - **Omitted defaults:** `[bar.tray]`, `[clipboard]`, and `[notifications]` are omitted when all of their fields equal defaults so older binaries can read the file cleanly.
+- **Clipboard retention and exclusions:** On clean daemon shutdown, `keep_all` leaves history intact, `keep_pinned_and_tagged` keeps entries that are pinned or tagged, and `clear` removes all entries. `excluded_apps` defaults to known password managers and secret prompts; `[]` disables app ID exclusions.
+- **Clipboard settings rollback:** `settings.patch` prunes default `max_age_minutes`, `on_shutdown`, and `excluded_apps` values from the candidate TOML before validation and atomic commit. Failed patches leave the existing file intact, and reverting these fields to defaults removes keys older binaries reject.
 - **Idle rules single source of truth:** `[idle].rules` distinguishes omitted `None` (built-in disabled presets) from explicit `Some([])` (`rules = []`). Up to 64 rules are allowed. Valid actions are `lock`, `screen_off`, `suspend`, `lock_and_suspend`, and `custom_command` with an explicit argv list.
 - **Per-instance bar plugin settings:** `[bar.plugins]` entries accept either a shorthand `EntryId` string or an inline object `{ entry, instance, output?, settings? }`. `settings.patch` preserves private per-instance `settings` when moving or reordering widgets across zones, and the public `settings` topic redacts per-instance `settings`.
 - **Explicit bar layout:** `[bar.layout]` requires `left`, `center`, and `right`. Missing means legacy layout; `[]` leaves that zone without built-ins or spacers. Built-ins are `launcher`, `workspaces`, `active_window`, `clock`, `media`, `sysmon`, `tray`, `system`, `keep_awake`, `ime`, `privacy`, and `clipboard`. Repeatable items: `"blank_spacer"` or `{ kind = "blank_spacer", width = 12 | 24 | 48 }` (default 24), `"flex_spacer"`, and `"separator"`. Reference plugin instances with `"plugin:author/plugin:entry"` for the unscoped `default` instance, or `{ plugin = "author/plugin:entry", instance, output? }`. Built-ins and plugin identities cannot repeat across zones. `[bar.plugins]` still owns membership, hidden state, order, and private settings; layout only positions eligible slots among other items. Reset with `settings.patch` payload `{ "bar": { "layout": null } }` without removing plugin or tray rules.
@@ -129,7 +134,7 @@ Sensitive histories persist as atomic ChaCha20-Poly1305 encrypted snapshots back
 
 | Domain | Snapshot path | Secret Service `purpose` | AEAD header |
 | :--- | :--- | :--- | :--- |
-| Clipboard | `$XDG_STATE_HOME/z-shell/clipboard/history.enc` | `clipboard-history-v1` | `ZSCLIP01` |
+| Clipboard | `$XDG_STATE_HOME/z-shell/clipboard/history.enc` | `clipboard-history-v1` | `ZSCLIP02` |
 | Notifications | `$XDG_STATE_HOME/z-shell/notifications/history.enc` | `notification-history-v1` | `ZSNOTIF1` |
 
 Persistence and redaction invariants:
@@ -138,5 +143,6 @@ Persistence and redaction invariants:
 - **Evidence preservation on tamper or missing key:** Authentication failure or a missing key for an existing `.enc` file degrades to memory-only without overwriting or rotating the file on disk.
 - **Immediate opt-out deletion:** Setting `persist_history = false` unlinks the `.enc` snapshot safely (refusing to follow symlinks) and switches the live service to memory-only.
 - **Async key acquisition:** `z-shelld` acquires keyring keys asynchronously on startup and reload so a slow or absent keyring never blocks socket binding.
+- **Clipboard snapshot migration:** `ZSCLIP01` remains readable for automatic migration; successful migration writes only `ZSCLIP02`. Legacy entries retain unknown capture timestamps and are not expired by age until they have a known timestamp.
 - **Read-only notification archival:** Restored notifications load as archived entries (`popup = false`, `actions = []`), preserving text and icon references while dropping ephemeral inline bitmap blobs. Session D-Bus disconnects archive open notifications in place instead of clearing history.
 - **Lock redaction:** While session lock or sleep hold is active, both `clipboard` and `desktop.notifications` redact history on the public bus channel and deny mutating public commands.

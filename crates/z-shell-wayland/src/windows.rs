@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::sync::{broadcast, watch};
 use wayland_client::protocol::{wl_registry::WlRegistry, wl_seat::WlSeat};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop, event_created_child,
@@ -11,8 +12,8 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::{
 };
 use z_shell_protocol::{ErrorCode, RpcError};
 
-use crate::CapabilityState;
 use crate::state::{Pending, State, Topic, decode_array, next_id, topic_data};
+use crate::{CapabilityState, FocusObserverSlot, FocusSnapshot, FocusedWindow};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 struct Flags {
@@ -66,14 +67,114 @@ struct Window {
     data: Pending<WindowData>,
 }
 
-#[derive(Default)]
+pub(crate) struct FocusPublisher {
+    pub(crate) latest: watch::Sender<FocusSnapshot>,
+    pub(crate) transitions: broadcast::Sender<FocusSnapshot>,
+    pub(crate) observer: FocusObserverSlot,
+}
+
+impl FocusPublisher {
+    fn commit(&self, id: u64, was_activated: bool, data: &WindowData) {
+        if !data.flags.activated {
+            if was_activated {
+                self.clear(id);
+            }
+            return;
+        }
+        self.update(|snapshot| {
+            let window = snapshot.window.as_ref();
+            if was_activated && window.is_none_or(|current| current.window_id != id) {
+                // A metadata update from a previously active window cannot steal focus.
+                return None;
+            }
+            if window.is_some_and(|current| {
+                current.window_id == id
+                    && current.app_id == data.app_id
+                    && current.title == data.title
+            }) {
+                return None;
+            }
+            Some(FocusSnapshot {
+                window: Some(FocusedWindow {
+                    window_id: id,
+                    app_id: data.app_id.clone(),
+                    title: data.title.clone(),
+                }),
+                ..*snapshot
+            })
+        });
+    }
+
+    fn clear(&self, id: u64) {
+        self.update(|snapshot| {
+            snapshot
+                .window
+                .as_ref()
+                .is_some_and(|current| current.window_id == id)
+                .then_some(FocusSnapshot {
+                    window: None,
+                    ..*snapshot
+                })
+        });
+    }
+
+    fn update(&self, change: impl FnOnce(&FocusSnapshot) -> Option<FocusSnapshot>) {
+        // Serialize installation and its replay with publication, without calling the
+        // observer under the watch lock: observers may read the previous snapshot.
+        let observer = self.observer.lock().expect("focus observer lock poisoned");
+        let next = change(&self.latest.borrow());
+        let Some(mut next) = next else {
+            return;
+        };
+        next.generation += 1;
+        if let Some(observer) = observer.as_ref() {
+            observer(&next);
+        }
+        self.latest.send_modify(|snapshot| {
+            if self.transitions.receiver_count() != 0 {
+                let _ = self.transitions.send(next.clone());
+            }
+            *snapshot = next;
+        });
+    }
+}
+
 pub(crate) struct Windows {
     manager: Option<(u32, manager::ZwlrForeignToplevelManagerV1)>,
     items: BTreeMap<u64, Window>,
     seats: BTreeMap<u32, WlSeat>,
+    focus: FocusPublisher,
 }
 
 impl Windows {
+    pub(crate) fn new(focus: FocusPublisher) -> Self {
+        Self {
+            manager: None,
+            items: BTreeMap::new(),
+            seats: BTreeMap::new(),
+            focus,
+        }
+    }
+
+    pub(crate) fn complete_focus_baseline(&self) {
+        self.focus.update(|snapshot| {
+            Some(FocusSnapshot {
+                baseline_ready: true,
+                ..snapshot.clone()
+            })
+        });
+    }
+
+    pub(crate) fn disconnect_focus(&self) {
+        self.focus.update(|snapshot| {
+            Some(FocusSnapshot {
+                window: None,
+                baseline_ready: true,
+                ..*snapshot
+            })
+        });
+    }
+
     pub(crate) fn bind(
         &mut self,
         registry: &WlRegistry,
@@ -114,6 +215,12 @@ impl Windows {
     }
 
     fn clear(&mut self) {
+        self.focus.update(|snapshot| {
+            Some(FocusSnapshot {
+                window: None,
+                ..*snapshot
+            })
+        });
         for window in std::mem::take(&mut self.items).into_values() {
             window.proxy.destroy();
         }
@@ -244,7 +351,18 @@ impl Dispatch<window::ZwlrForeignToplevelHandleV1, u64> for State {
                 }
             }
             window::Event::Done => {
+                let was_activated = window
+                    .data
+                    .current
+                    .as_ref()
+                    .is_some_and(|data| data.flags.activated);
                 if window.data.commit() {
+                    let data = window
+                        .data
+                        .current
+                        .as_ref()
+                        .expect("a changed commit has data");
+                    state.windows.focus.commit(*id, was_activated, data);
                     state.mark(Topic::Windows);
                 }
             }
@@ -253,6 +371,7 @@ impl Dispatch<window::ZwlrForeignToplevelHandleV1, u64> for State {
                 proxy.destroy();
                 state.windows.items.remove(id);
                 if published {
+                    state.windows.focus.clear(*id);
                     state.mark(Topic::Windows);
                 }
             }

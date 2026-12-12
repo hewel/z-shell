@@ -1,7 +1,9 @@
 //! Atomic, crash-safe TOML persistence for [`UserSettings`] and [`RuntimeState`].
 
 use crate::paths::{PathError, ShellPaths};
-use crate::settings::UserSettings;
+use crate::settings::{
+    DEFAULT_CLIPBOARD_EXCLUDED_APPS, DEFAULT_CLIPBOARD_MAX_AGE_MINUTES, UserSettings,
+};
 use crate::state::RuntimeState;
 use rustix::fs::{FlockOperation, flock};
 use serde_json::{Map as JsonMap, Value as JsonValue};
@@ -200,6 +202,12 @@ impl ConfigStore {
                 }
             } else {
                 merge_json_into_table(table, section_map)?;
+                if section == "clipboard" {
+                    prune_clipboard_defaults(table);
+                    if table.is_empty() {
+                        doc.remove(section);
+                    }
+                }
             }
         }
         self.commit_patched_document(&path, &doc)
@@ -364,6 +372,29 @@ fn ensure_table<'a>(
         .get_mut(key)
         .and_then(TomlItem::as_table_mut)
         .ok_or_else(|| ConfigError::Validation(format!("expected TOML table at {key:?}")))
+}
+
+fn prune_clipboard_defaults(table: &mut TomlTable) {
+    // Older versions reject these keys even when they contain only defaults.
+    if table.get("max_age_minutes").and_then(TomlItem::as_integer)
+        == Some(i64::from(DEFAULT_CLIPBOARD_MAX_AGE_MINUTES))
+    {
+        table.remove("max_age_minutes");
+    }
+    if table.get("on_shutdown").and_then(TomlItem::as_str) == Some("keep_all") {
+        table.remove("on_shutdown");
+    }
+    if table
+        .get("excluded_apps")
+        .and_then(TomlItem::as_array)
+        .is_some_and(|apps| {
+            apps.iter()
+                .map(TomlValue::as_str)
+                .eq(DEFAULT_CLIPBOARD_EXCLUDED_APPS.into_iter().map(Some))
+        })
+    {
+        table.remove("excluded_apps");
+    }
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]

@@ -1,49 +1,62 @@
 //! Clipboard MIME selection, byte-preserving encoding policy, and admission validation.
 
+use crate::classify::{
+    encode_gnome_copied_files_copy, encode_uri_list, format_paths_plain_text, parse_file_list,
+};
 use image::ImageFormat;
 use std::io::Cursor;
 use std::sync::Arc;
 use thiserror::Error;
 
-/// Maximum admitted UTF-8, legacy text, or Latin-1 payload size.
+/// Maximum admitted UTF-8, legacy text, Latin-1, or file-list payload size.
 pub const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum admitted encoded image payload size.
 pub const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 /// MIME marker used by password managers to identify sensitive offers.
 pub const PASSWORD_MANAGER_HINT: &str = "x-kde-passwordManagerHint";
+const MAX_FALLBACK_CANDIDATES: usize = 8;
+const RESERVED_PER_FAMILY: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Encoding {
+    GnomeCopiedFiles,
+    UriList,
+    Image(ImageFormat),
     Utf8,
     LegacyText,
     Latin1,
-    Image(ImageFormat),
 }
 
-// This is receive priority. It must not be used to infer encoding from aliases.
+// Receive priority: Files -> Images -> Text.
+// Never infer encoding from MIME aliases without checking this table.
 const MIME_TYPES: &[(&str, Encoding)] = &[
+    ("x-special/gnome-copied-files", Encoding::GnomeCopiedFiles),
+    ("text/uri-list", Encoding::UriList),
+    ("image/png", Encoding::Image(ImageFormat::Png)),
+    ("image/webp", Encoding::Image(ImageFormat::WebP)),
+    ("image/jpeg", Encoding::Image(ImageFormat::Jpeg)),
+    ("image/gif", Encoding::Image(ImageFormat::Gif)),
+    ("image/bmp", Encoding::Image(ImageFormat::Bmp)),
+    ("image/tiff", Encoding::Image(ImageFormat::Tiff)),
     ("text/plain;charset=utf-8", Encoding::Utf8),
     ("text/plain; charset=utf-8", Encoding::Utf8),
     ("text/plain", Encoding::Utf8),
     ("UTF8_STRING", Encoding::Utf8),
     ("TEXT", Encoding::LegacyText),
     ("STRING", Encoding::Latin1),
-    ("image/png", Encoding::Image(ImageFormat::Png)),
-    ("image/jpeg", Encoding::Image(ImageFormat::Jpeg)),
-    ("image/webp", Encoding::Image(ImageFormat::WebP)),
-    ("image/gif", Encoding::Image(ImageFormat::Gif)),
-    ("image/bmp", Encoding::Image(ImageFormat::Bmp)),
-    ("image/tiff", Encoding::Image(ImageFormat::Tiff)),
 ];
 
 /// Broad payload classification exposed in clipboard summaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PayloadKind {
     /// UTF-8, legacy text, or Latin-1 bytes.
     Text,
     /// An encoded image in one of the supported formats.
     Image,
+    /// Local file URI list (`x-special/gnome-copied-files` or `text/uri-list`).
+    Files,
 }
 
 /// Validated encoded image dimensions.
@@ -85,6 +98,9 @@ pub enum PayloadError {
     /// The encoded image failed bounded decoding.
     #[error("invalid or excessive clipboard image")]
     InvalidImage,
+    /// The file list MIME contained no valid local `file://` URIs.
+    #[error("clipboard file list contains no valid local file URIs")]
+    InvalidFileList,
 }
 
 impl Payload {
@@ -93,7 +109,7 @@ impl Payload {
     /// # Errors
     ///
     /// Returns [`PayloadError`] for unsupported types, excess size, blank or invalid text,
-    /// and images that fail decoding under the 16384×16384 / 128 MiB limits.
+    /// invalid file lists, and images that fail decoding under the 16384×16384 / 128 MiB limits.
     pub fn new(mime: impl Into<String>, bytes: impl Into<Arc<[u8]>>) -> Result<Self, PayloadError> {
         let mime = mime.into();
         let bytes = bytes.into();
@@ -107,6 +123,12 @@ impl Payload {
             return Err(PayloadError::TooLarge { maximum });
         }
         let dimensions = match encoding {
+            Encoding::GnomeCopiedFiles | Encoding::UriList => {
+                if parse_file_list(&mime, &bytes).is_none() {
+                    return Err(PayloadError::InvalidFileList);
+                }
+                None
+            }
             Encoding::Latin1 => {
                 if !bytes.iter().any(|byte| !char::from(*byte).is_whitespace()) {
                     return Err(PayloadError::BlankText);
@@ -157,11 +179,12 @@ impl Payload {
         &self.bytes
     }
 
-    /// Returns whether this payload is text or an image.
+    /// Returns whether this payload is text, an image, or a local file list.
     #[must_use]
     pub fn kind(&self) -> PayloadKind {
         match encoding(&self.mime) {
             Some(Encoding::Image(_)) => PayloadKind::Image,
+            Some(Encoding::GnomeCopiedFiles | Encoding::UriList) => PayloadKind::Files,
             _ => PayloadKind::Text,
         }
     }
@@ -172,66 +195,177 @@ impl Payload {
         self.dimensions
     }
 
-    /// Returns compatible MIME aliases that can serve these exact original bytes.
+    /// Returns compatible MIME aliases that can serve this payload when replayed to Wayland.
     #[must_use]
     pub fn copy_mimes(&self) -> Vec<String> {
-        let mut mimes = vec![self.mime.clone()];
         let Some(source) = encoding(&self.mime) else {
-            return mimes;
+            return vec![self.mime.clone()];
         };
-        if matches!(source, Encoding::Image(_)) {
-            return mimes;
+        match source {
+            Encoding::Image(_) => vec![self.mime.clone()],
+            Encoding::GnomeCopiedFiles | Encoding::UriList => vec![
+                "x-special/gnome-copied-files".to_owned(),
+                "text/uri-list".to_owned(),
+                "text/plain;charset=utf-8".to_owned(),
+                "text/plain".to_owned(),
+            ],
+            Encoding::Utf8 | Encoding::LegacyText | Encoding::Latin1 => {
+                let mut mimes = vec![self.mime.clone()];
+                let ascii = self.bytes.is_ascii();
+                let utf8 = source == Encoding::Utf8;
+                mimes.extend(
+                    MIME_TYPES
+                        .iter()
+                        .filter(|(mime, target)| {
+                            **mime != self.mime
+                                && matches!(
+                                    target,
+                                    Encoding::Utf8 | Encoding::LegacyText | Encoding::Latin1
+                                )
+                                && (ascii || (utf8 && *target == Encoding::Utf8))
+                        })
+                        .map(|(mime, _)| (*mime).to_owned()),
+                );
+                mimes
+            }
         }
-        let ascii = self.bytes.is_ascii();
-        let utf8 = source == Encoding::Utf8;
-        mimes.extend(
-            MIME_TYPES
-                .iter()
-                .filter(|(mime, target)| {
-                    **mime != self.mime
-                        && !matches!(target, Encoding::Image(_))
-                        && (ascii || (utf8 && *target == Encoding::Utf8))
-                })
-                .map(|(mime, _)| (*mime).to_owned()),
-        );
-        mimes
     }
 
-    /// Returns a character-bounded text preview, decoding `STRING` as Latin-1.
+    /// Resolves the exact wire bytes to send for a requested MIME type during history replay.
+    ///
+    /// Text and image payloads serve verbatim original bytes; file lists format `copy` records
+    /// for `x-special/gnome-copied-files`, `CRLF` lines for `text/uri-list`, and newline paths
+    /// for `text/plain` aliases so replaying an older `cut` entry never moves or deletes files.
+    #[must_use]
+    pub fn send_bytes_for_mime(&self, requested_mime: &str) -> Option<Arc<[u8]>> {
+        self.send_bytes_with_mode(requested_mime, true)
+    }
+
+    /// Resolves wire bytes for automatic orphan takeover when a live source app exits,
+    /// preserving the original `cut` vs `copy` intent of a live file selection.
+    #[must_use]
+    pub fn send_bytes_for_orphan(&self, requested_mime: &str) -> Option<Arc<[u8]>> {
+        self.send_bytes_with_mode(requested_mime, false)
+    }
+
+    fn send_bytes_with_mode(&self, requested_mime: &str, force_copy: bool) -> Option<Arc<[u8]>> {
+        let source = encoding(&self.mime)?;
+        match source {
+            Encoding::GnomeCopiedFiles | Encoding::UriList => {
+                let parsed = parse_file_list(&self.mime, &self.bytes)?;
+                match requested_mime {
+                    "x-special/gnome-copied-files" => {
+                        if !force_copy && self.mime == "x-special/gnome-copied-files" {
+                            Some(Arc::clone(&self.bytes))
+                        } else {
+                            Some(Arc::from(encode_gnome_copied_files_copy(&parsed.uris)))
+                        }
+                    }
+                    "text/uri-list" => Some(Arc::from(encode_uri_list(&parsed.uris))),
+                    "text/plain;charset=utf-8" | "text/plain" => Some(Arc::from(
+                        format_paths_plain_text(&parsed.paths).into_bytes(),
+                    )),
+                    _ => None,
+                }
+            }
+            Encoding::Image(_) | Encoding::Utf8 | Encoding::LegacyText | Encoding::Latin1 => self
+                .copy_mimes()
+                .iter()
+                .any(|advertised| advertised == requested_mime)
+                .then(|| Arc::clone(&self.bytes)),
+        }
+    }
+
+    /// Decodes the full text payload, interpreting `STRING` as Latin-1.
+    #[must_use]
+    pub fn decode_text(&self) -> String {
+        if encoding(&self.mime) == Some(Encoding::Latin1) {
+            self.bytes.iter().map(|byte| char::from(*byte)).collect()
+        } else {
+            String::from_utf8_lossy(&self.bytes).into_owned()
+        }
+    }
+
+    /// Returns a character-bounded preview string, decoding `STRING` as Latin-1 and formatting
+    /// local file lists concisely.
     #[must_use]
     pub fn text_preview(&self, characters: usize) -> String {
-        if encoding(&self.mime) == Some(Encoding::Latin1) {
-            self.bytes
-                .iter()
-                .take(characters)
-                .map(|byte| char::from(*byte))
-                .collect()
-        } else {
-            String::from_utf8_lossy(&self.bytes)
-                .chars()
-                .take(characters)
-                .collect()
+        match self.kind() {
+            PayloadKind::Image => String::new(),
+            PayloadKind::Files => {
+                let Some(parsed) = parse_file_list(&self.mime, &self.bytes) else {
+                    return String::new();
+                };
+                let summary = if parsed.paths.len() == 1 {
+                    parsed.paths[0]
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| parsed.paths[0].to_string_lossy().into_owned())
+                } else {
+                    let first = parsed.paths[0]
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| parsed.paths[0].to_string_lossy().into_owned());
+                    format!("{} files · {first}", parsed.paths.len())
+                };
+                summary.chars().take(characters).collect()
+            }
+            PayloadKind::Text => {
+                if encoding(&self.mime) == Some(Encoding::Latin1) {
+                    self.bytes
+                        .iter()
+                        .take(characters)
+                        .map(|byte| char::from(*byte))
+                        .collect()
+                } else {
+                    String::from_utf8_lossy(&self.bytes)
+                        .chars()
+                        .take(characters)
+                        .collect()
+                }
+            }
         }
     }
 
-    /// Tests case-insensitive text, MIME, and image-format search terms.
+    /// Tests case-insensitive text, file-path, MIME, and image-format search terms.
     #[must_use]
     pub fn matches_query(&self, query: &str) -> bool {
         let query = query.to_lowercase();
         if query.is_empty() || self.mime.to_lowercase().contains(&query) {
             return true;
         }
-        if self.kind() == PayloadKind::Image {
-            return query == "image"
-                || self
-                    .mime
-                    .strip_prefix("image/")
-                    .is_some_and(|format| format.contains(&query));
+        match self.kind() {
+            PayloadKind::Image => {
+                query == "image"
+                    || self
+                        .mime
+                        .strip_prefix("image/")
+                        .is_some_and(|format| format.contains(&query))
+            }
+            PayloadKind::Files => {
+                if query == "file" || query == "files" {
+                    return true;
+                }
+                parse_file_list(&self.mime, &self.bytes).is_some_and(|list| {
+                    list.paths
+                        .iter()
+                        .any(|path| path.to_string_lossy().to_lowercase().contains(&query))
+                })
+            }
+            PayloadKind::Text => self.search_text().contains(&query),
         }
-        self.search_text().contains(&query)
     }
 
     pub(crate) fn same_content(&self, other: &Self) -> bool {
+        if self.kind() == PayloadKind::Files && other.kind() == PayloadKind::Files {
+            return match (
+                parse_file_list(&self.mime, &self.bytes),
+                parse_file_list(&other.mime, &other.bytes),
+            ) {
+                (Some(a), Some(b)) => a.paths == b.paths,
+                _ => self.bytes == other.bytes,
+            };
+        }
         self.bytes == other.bytes && mime_family(&self.mime) == mime_family(&other.mime)
     }
 
@@ -257,16 +391,79 @@ fn mime_family(mime: &str) -> Option<Encoding> {
     match encoding(mime) {
         // TEXT has no independent byte encoding once admitted as valid UTF-8.
         Some(Encoding::LegacyText) => Some(Encoding::Utf8),
+        Some(Encoding::GnomeCopiedFiles | Encoding::UriList) => Some(Encoding::UriList),
         other => other,
     }
+}
+
+/// Returns bounded, priority-ordered MIME candidates for receiving an offer.
+///
+/// Uses `Files -> Images -> Text`, except when an offer advertises spreadsheet / rich-document
+/// markers alongside plain text (e.g. LibreOffice Calc cell copies that also include a bitmap
+/// snapshot), where `Text` is preferred over `Images`.
+#[must_use]
+pub fn candidate_mimes(mimes: &[String]) -> Vec<String> {
+    if offer_is_sensitive(mimes) {
+        return Vec::new();
+    }
+    let prefer_text_over_image = mimes.iter().any(|mime| {
+        mime.starts_with("application/x-libreoffice-")
+            || mime == "text/rtf"
+            || mime == "application/rtf"
+    }) && mimes
+        .iter()
+        .any(|mime| mime.starts_with("text/plain") || mime == "UTF8_STRING");
+
+    let collect_family = |predicate: fn(Encoding) -> bool| -> Vec<String> {
+        let mut family = Vec::new();
+        for (wanted, enc) in MIME_TYPES {
+            if !predicate(*enc) {
+                continue;
+            }
+            if let Some(found) = mimes.iter().find(|mime| mime.as_str() == *wanted)
+                && !family.iter().any(|existing: &String| existing == found)
+            {
+                family.push(found.clone());
+            }
+        }
+        family
+    };
+
+    let files = collect_family(|e| matches!(e, Encoding::GnomeCopiedFiles | Encoding::UriList));
+    let images = collect_family(|e| matches!(e, Encoding::Image(_)));
+    let text =
+        collect_family(|e| matches!(e, Encoding::Utf8 | Encoding::LegacyText | Encoding::Latin1));
+
+    let ordered_families: [&[String]; 3] = if prefer_text_over_image {
+        [&files, &text, &images]
+    } else {
+        [&files, &images, &text]
+    };
+
+    // Reserve up to RESERVED_PER_FAMILY candidates per offered family first so a single family
+    // advertising many formats (e.g. 6 image encodings) can never crowd out a text fallback.
+    let mut out = Vec::new();
+    for family in ordered_families {
+        for mime in family.iter().take(RESERVED_PER_FAMILY) {
+            if out.len() < MAX_FALLBACK_CANDIDATES && !out.contains(mime) {
+                out.push(mime.clone());
+            }
+        }
+    }
+    for family in ordered_families {
+        for mime in family.iter().skip(RESERVED_PER_FAMILY) {
+            if out.len() < MAX_FALLBACK_CANDIDATES && !out.contains(mime) {
+                out.push(mime.clone());
+            }
+        }
+    }
+    out
 }
 
 /// Chooses the highest-priority supported MIME from an offer.
 #[must_use]
 pub fn choose_mime(mimes: &[String]) -> Option<String> {
-    MIME_TYPES
-        .iter()
-        .find_map(|(wanted, _)| mimes.iter().find(|mime| mime.as_str() == *wanted).cloned())
+    candidate_mimes(mimes).into_iter().next()
 }
 
 /// Returns whether any offered MIME marks the complete selection as sensitive.

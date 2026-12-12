@@ -4,7 +4,7 @@ use std::thread;
 
 use tokio::io::{Interest, unix::AsyncFd};
 use tokio::runtime::Builder;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use wayland_client::backend::WaylandError;
 use wayland_client::{Connection, DispatchError};
 use z_shell_bus::{BusHub, UpdateKind};
@@ -12,9 +12,11 @@ use z_shell_protocol::{ErrorCode, RpcError};
 
 use crate::commands::Request;
 use crate::state::{Barrier, State, publish_disconnected};
-use crate::{CapabilityState, ConnectError, WaylandHandle};
+use crate::windows::FocusPublisher;
+use crate::{CapabilityState, ConnectError, FocusObserverSlot, FocusSnapshot, WaylandHandle};
 
 const COMMAND_QUEUE_CAPACITY: usize = 32;
+const FOCUS_TRANSITION_CAPACITY: usize = 64;
 
 pub(crate) fn spawn(conn: Connection) -> Result<WaylandHandle, ConnectError> {
     let runtime = Builder::new_current_thread().enable_io().build()?;
@@ -26,6 +28,14 @@ pub(crate) fn spawn(conn: Connection) -> Result<WaylandHandle, ConnectError> {
     };
     let (commands, recv_commands) = mpsc::channel(COMMAND_QUEUE_CAPACITY);
     let (power_sender, power_capability) = watch::channel(CapabilityState::Disconnected);
+    let (latest, focus) = watch::channel(FocusSnapshot::default());
+    let (focus_transitions, _) = broadcast::channel(FOCUS_TRANSITION_CAPACITY);
+    let focus_observer = FocusObserverSlot::default();
+    let focus_publisher = FocusPublisher {
+        latest,
+        transitions: focus_transitions.clone(),
+        observer: focus_observer.clone(),
+    };
     let (install, recv_install) = oneshot::channel();
     let (stop, recv_stop) = oneshot::channel();
     let thread = thread::Builder::new()
@@ -38,11 +48,15 @@ pub(crate) fn spawn(conn: Connection) -> Result<WaylandHandle, ConnectError> {
                 recv_stop,
                 recv_commands,
                 power_sender,
+                focus_publisher,
             ));
         })?;
     Ok(WaylandHandle {
         commands,
         power_capability,
+        focus,
+        focus_transitions,
+        focus_observer,
         install: Some(install),
         stop: Some(stop),
         thread: Some(thread),
@@ -56,6 +70,7 @@ async fn run(
     mut stop: oneshot::Receiver<()>,
     commands: mpsc::Receiver<Request>,
     power_capability: watch::Sender<CapabilityState>,
+    focus: FocusPublisher,
 ) {
     let hub = tokio::select! {
         biased;
@@ -65,7 +80,7 @@ async fn run(
         },
         _ = &mut stop => return,
     };
-    let mut state = State::new();
+    let mut state = State::new(focus);
     tokio::select! {
         biased;
         _ = &mut stop => {}
@@ -80,6 +95,7 @@ async fn run(
     } else {
         UpdateKind::SourceBaseline
     };
+    state.windows.disconnect_focus();
     publish_disconnected(&hub, kind);
     power_capability.send_replace(CapabilityState::Disconnected);
 }

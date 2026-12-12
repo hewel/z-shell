@@ -23,10 +23,11 @@ mod workspaces;
 use std::fmt;
 use std::io;
 use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use wayland_client::Connection;
 use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_power_v1::Mode as WlrOutputPowerMode;
 use z_shell_bus::{BusHub, UpdateKind};
@@ -77,11 +78,39 @@ pub enum ConnectError {
     Worker(#[from] io::Error),
 }
 
+/// Focused compositor toplevel snapshot derived from committed foreign-toplevel events.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FocusedWindow {
+    /// Stable internal window identifier.
+    pub window_id: u64,
+    /// Compositor `app_id`, when advertised.
+    pub app_id: Option<String>,
+    /// Window title, when advertised.
+    pub title: Option<String>,
+}
+
+/// Committed focus snapshot bumped monotonically on every focus transition.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FocusSnapshot {
+    /// Currently focused toplevel, or `None` when unknown, unfocused, or disconnected.
+    pub window: Option<FocusedWindow>,
+    /// Monotonic sequence bumped on every committed focus transition or baseline.
+    pub generation: u64,
+    /// Whether initial discovery has settled, or the compositor connection has closed.
+    pub baseline_ready: bool,
+}
+
+type FocusObserver = dyn Fn(&FocusSnapshot) + Send + Sync;
+type FocusObserverSlot = Arc<Mutex<Option<Arc<FocusObserver>>>>;
+
 /// Owns the Wayland event thread. Dropping it stops and joins the worker.
 #[must_use = "dropping the handle stops the Wayland service"]
 pub struct WaylandHandle {
     commands: mpsc::Sender<commands::Request>,
     power_capability: watch::Receiver<CapabilityState>,
+    focus: watch::Receiver<FocusSnapshot>,
+    focus_transitions: broadcast::Sender<FocusSnapshot>,
+    focus_observer: FocusObserverSlot,
     install: Option<oneshot::Sender<BusHub>>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -114,6 +143,37 @@ impl WaylandHandle {
     #[must_use]
     pub fn display_power_capability(&self) -> watch::Receiver<CapabilityState> {
         self.power_capability.clone()
+    }
+
+    /// Watches the latest committed focused window. Intermediate transitions may be coalesced.
+    #[must_use]
+    pub fn focused_window(&self) -> watch::Receiver<FocusSnapshot> {
+        self.focus.clone()
+    }
+
+    /// Replaces the synchronous observer and immediately delivers the latest focus snapshot.
+    ///
+    /// Later callbacks run on the Wayland event thread before channel publication. Keep the
+    /// callback short and do not re-enter this method from it.
+    pub fn set_focus_observer(&self, observer: Arc<FocusObserver>) {
+        let mut slot = self
+            .focus_observer
+            .lock()
+            .expect("focus observer lock poisoned");
+        let observer = slot.insert(observer);
+        let snapshot = self.focus.borrow().clone();
+        observer(&snapshot);
+    }
+
+    /// Returns the current committed focus and a stream of subsequent transitions.
+    ///
+    /// A receiver that falls behind the 64-transition buffer reports a lag error.
+    #[must_use]
+    pub fn subscribe_focus(&self) -> (FocusSnapshot, broadcast::Receiver<FocusSnapshot>) {
+        // Publication sends the transition while holding the watch write lock.
+        let snapshot = self.focus.borrow();
+        let transitions = self.focus_transitions.subscribe();
+        (snapshot.clone(), transitions)
     }
 }
 

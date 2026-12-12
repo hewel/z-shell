@@ -25,6 +25,8 @@ pub const NOTIFICATION_KEY_PURPOSE: &str = "notification-history-v1";
 
 /// 8-byte AEAD header & AAD tag for encrypted clipboard snapshots.
 pub const CLIPBOARD_SNAPSHOT_HEADER: &[u8; 8] = b"ZSCLIP01";
+/// 8-byte AEAD header & AAD tag for version 2 encrypted clipboard snapshots.
+pub const CLIPBOARD_SNAPSHOT_HEADER_V2: &[u8; 8] = b"ZSCLIP02";
 /// 8-byte AEAD header & AAD tag for encrypted notification snapshots.
 pub const NOTIFICATION_SNAPSHOT_HEADER: &[u8; 8] = b"ZSNOTIF1";
 
@@ -287,15 +289,34 @@ impl EncryptedSnapshotStore {
         spec: SnapshotSpec,
         provider: &dyn KeyProvider,
     ) -> Result<(Self, Option<Zeroizing<Vec<u8>>>), SnapshotError> {
+        let (store, snapshot) = Self::open_with_legacy_headers(path, spec, &[], provider).await?;
+        Ok((store, snapshot.map(|(_, plaintext)| plaintext)))
+    }
+
+    /// Reads an existing snapshot with its matching header and uses `write_spec` for future saves.
+    ///
+    /// A missing file returns no snapshot. When present, the returned header identifies the
+    /// authenticated format; opening a legacy snapshot does not rewrite it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`SnapshotError`] if key acquisition, file safety checks, envelope validation,
+    /// or authentication fails.
+    pub async fn open_with_legacy_headers(
+        path: &Path,
+        write_spec: SnapshotSpec,
+        legacy_specs: &[SnapshotSpec],
+        provider: &dyn KeyProvider,
+    ) -> Result<(Self, Option<(&'static [u8; 8], Zeroizing<Vec<u8>>)>), SnapshotError> {
         let history_exists = encrypted_state_exists(path)?;
         let key = provider.acquire(history_exists).await?;
         let store = Self {
             path: path.to_path_buf(),
-            spec,
+            spec: write_spec,
             key,
         };
         let snapshot = if path.exists() {
-            Some(store.read()?)
+            Some(store.read(legacy_specs)?)
         } else {
             None
         };
@@ -347,7 +368,10 @@ impl EncryptedSnapshotStore {
         result
     }
 
-    fn read(&self) -> Result<Zeroizing<Vec<u8>>, SnapshotError> {
+    fn read(
+        &self,
+        legacy_specs: &[SnapshotSpec],
+    ) -> Result<(&'static [u8; 8], Zeroizing<Vec<u8>>), SnapshotError> {
         let mut file = OpenOptions::new()
             .read(true)
             .custom_flags(
@@ -364,37 +388,51 @@ impl EncryptedSnapshotStore {
                 "unsafe encrypted history ownership or file type",
             ));
         }
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(storage_error)?;
+        if metadata.mode() & 0o7777 != 0o600 {
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(storage_error)?;
+        }
         let length = usize::try_from(metadata.len()).map_err(|_| {
             SnapshotError::InvalidEnvelope("encrypted history snapshot is too large")
         })?;
-        if !(self.spec.envelope_bytes()..=self.spec.max_snapshot_bytes()).contains(&length) {
+        let mut specs = std::iter::once(&self.spec).chain(legacy_specs);
+        if length < self.spec.envelope_bytes()
+            || specs.clone().all(|spec| length > spec.max_snapshot_bytes())
+        {
             return Err(SnapshotError::InvalidEnvelope(
                 "invalid encrypted history length",
             ));
         }
-        let mut envelope = vec![0_u8; length];
-        file.read_exact(&mut envelope).map_err(storage_error)?;
-        let header_len = self.spec.header.len();
-        if envelope.get(..header_len) != Some(self.spec.header) {
+        let mut header = [0_u8; 8];
+        file.read_exact(&mut header).map_err(storage_error)?;
+        let spec =
+            specs
+                .find(|spec| *spec.header == header)
+                .ok_or(SnapshotError::InvalidEnvelope(
+                    "invalid encrypted history header",
+                ))?;
+        if length > spec.max_snapshot_bytes() {
             return Err(SnapshotError::InvalidEnvelope(
-                "invalid encrypted history header",
+                "invalid encrypted history length",
             ));
         }
-        let nonce = Nonce::from_slice(&envelope[header_len..header_len + NONCE_BYTES]);
+        let mut nonce = [0_u8; NONCE_BYTES];
+        file.read_exact(&mut nonce).map_err(storage_error)?;
+        let mut ciphertext = vec![0_u8; length - header.len() - NONCE_BYTES];
+        file.read_exact(&mut ciphertext).map_err(storage_error)?;
         let cipher = ChaCha20Poly1305::new_from_slice(self.key.as_ref())
             .expect("a 32-byte key initializes ChaCha20Poly1305");
-        cipher
+        let plaintext = cipher
             .decrypt(
-                nonce,
+                &Nonce::from(nonce),
                 AeadPayload {
-                    msg: &envelope[header_len + NONCE_BYTES..],
-                    aad: self.spec.header,
+                    msg: &ciphertext,
+                    aad: spec.header,
                 },
             )
             .map(Zeroizing::new)
-            .map_err(|_| SnapshotError::AuthenticationFailed)
+            .map_err(|_| SnapshotError::AuthenticationFailed)?;
+        Ok((spec.header, plaintext))
     }
 }
 

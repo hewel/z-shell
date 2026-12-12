@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -124,7 +124,7 @@ impl MediaBlobSources {
                 let clipboard = self.clipboard.upgrade().ok_or_else(|| {
                     RpcError::new(ErrorCode::Disabled, "clipboard service offline")
                 })?;
-                let blob = clipboard.fetch_blob_bytes(token)?;
+                let blob = clipboard.fetch_media_blob(token)?;
                 Ok(MediaBlob {
                     mime: blob.mime().to_owned(),
                     bytes: blob.bytes_arc(),
@@ -142,6 +142,12 @@ impl MediaBlobSources {
                 })
             }
         }
+    }
+
+    fn is_clipboard_token_live(&self, token: &str) -> bool {
+        self.clipboard
+            .upgrade()
+            .is_some_and(|clipboard| clipboard.is_media_token_live(token))
     }
 }
 
@@ -165,7 +171,7 @@ struct RegistryState {
 /// Tracks the active host-issued media ticket, lock privacy state, and connected media peers.
 pub(crate) struct MediaSessionRegistry {
     daemon_instance_id: String,
-    locked: AtomicBool,
+    locked: watch::Sender<bool>,
     next_conn_id: AtomicU64,
     state: Mutex<RegistryState>,
 }
@@ -174,7 +180,7 @@ impl MediaSessionRegistry {
     pub(crate) fn new(daemon_instance_id: impl Into<String>) -> Self {
         Self {
             daemon_instance_id: daemon_instance_id.into(),
-            locked: AtomicBool::new(false),
+            locked: watch::Sender::new(false),
             next_conn_id: AtomicU64::new(1),
             state: Mutex::new(RegistryState {
                 active_ticket: None,
@@ -230,11 +236,12 @@ impl MediaSessionRegistry {
 
     /// Updates session lock privacy state synchronously before `session.lock` is published.
     pub(crate) fn set_locked(&self, locked: bool) {
-        self.locked.store(locked, Ordering::Release);
+        self.locked
+            .send_if_modified(|current| std::mem::replace(current, locked) != locked);
     }
 
     fn is_locked(&self) -> bool {
-        self.locked.load(Ordering::Acquire)
+        *self.locked.borrow()
     }
 
     /// Validates `ticket` in constant time and registers a connection handle tied to its generation.
@@ -405,6 +412,8 @@ enum MediaControlMessage<'a> {
 enum MediaReply {
     Image {
         id: u64,
+        domain: MediaDomain,
+        token: String,
         mime: String,
         bytes: Arc<[u8]>,
     },
@@ -501,32 +510,21 @@ async fn serve_media_connection(
 
     debug!(conn_id, "media socket client authenticated");
     let (reply_tx, mut reply_rx) = mpsc::channel::<MediaReply>(MAX_CONCURRENT_MEDIA_FETCHES);
+    let writer_registry = Arc::clone(&registry);
+    let writer_sources = sources.clone();
+    let mut writer_cancel_rx = conn_cancel_rx.clone();
     let mut writer = tokio::spawn(async move {
         while let Some(reply) = reply_rx.recv().await {
-            let write_result = timeout(MEDIA_WRITE_TIMEOUT, async {
-                match reply {
-                    MediaReply::Image { id, mime, bytes } => {
-                        let meta = MediaControlMessage::Image {
-                            id,
-                            mime: &mime,
-                            byte_len: bytes.len(),
-                        };
-                        write_control_message(&mut write_half, &meta).await?;
-                        write_length_frame(&mut write_half, FRAME_KIND_BINARY_IMAGE, &bytes)
-                            .await?;
-                        write_half.flush().await
-                    }
-                    MediaReply::Error { id, code, message } => {
-                        let err = MediaControlMessage::Error {
-                            id,
-                            code,
-                            message: &message,
-                        };
-                        write_control_message(&mut write_half, &err).await?;
-                        write_half.flush().await
-                    }
-                }
-            })
+            let write_result = timeout(
+                MEDIA_WRITE_TIMEOUT,
+                write_media_reply(
+                    &mut write_half,
+                    reply,
+                    &writer_registry,
+                    &writer_sources,
+                    &mut writer_cancel_rx,
+                ),
+            )
             .await;
             match write_result {
                 Ok(Ok(())) => {}
@@ -641,6 +639,7 @@ async fn serve_media_connection(
         }
     }
 
+    registry.unregister(conn_id);
     fetch_tasks.abort_all();
     drop(reply_tx);
     if timeout(Duration::from_millis(500), &mut writer)
@@ -649,8 +648,98 @@ async fn serve_media_connection(
     {
         writer.abort();
     }
-    registry.unregister(conn_id);
     debug!(conn_id, "media socket client disconnected");
+}
+
+async fn write_media_reply(
+    writer: &mut (impl AsyncWriteExt + Unpin),
+    reply: MediaReply,
+    registry: &MediaSessionRegistry,
+    sources: &MediaBlobSources,
+    cancel_rx: &mut watch::Receiver<bool>,
+) -> io::Result<()> {
+    match reply {
+        MediaReply::Image {
+            id,
+            domain,
+            token,
+            mime,
+            bytes,
+        } => {
+            let sensitive = domain.requires_unlocked();
+            let mut lock_rx = registry.locked.subscribe();
+            let clipboard_revoked =
+                || domain == MediaDomain::Clipboard && !sources.is_clipboard_token_live(&token);
+            let error = if sensitive && *lock_rx.borrow() {
+                Some((
+                    ErrorCode::PermissionDenied,
+                    "sensitive media is unavailable while the session is locked",
+                ))
+            } else if clipboard_revoked() {
+                Some((
+                    ErrorCode::NotFound,
+                    "clipboard blob token is unknown or revoked",
+                ))
+            } else {
+                None
+            };
+            if let Some((code, message)) = error {
+                write_control_message(
+                    writer,
+                    &MediaControlMessage::Error {
+                        id: Some(id),
+                        code,
+                        message,
+                    },
+                )
+                .await?;
+                return writer.flush().await;
+            }
+
+            write_control_message(
+                writer,
+                &MediaControlMessage::Image {
+                    id,
+                    mime: &mime,
+                    byte_len: bytes.len(),
+                },
+            )
+            .await?;
+
+            // The header promises a binary frame. Revocation now requires closing,
+            // not sending a second control message or finishing a partial payload.
+            let revoked = || {
+                io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    "media revoked after header",
+                )
+            };
+            if (sensitive && registry.is_locked()) || clipboard_revoked() {
+                return Err(revoked());
+            }
+            tokio::select! {
+                biased;
+                _ = cancel_rx.changed() => Err(revoked()),
+                _ = lock_rx.changed(), if sensitive => Err(revoked()),
+                result = async {
+                    write_length_frame(writer, FRAME_KIND_BINARY_IMAGE, &bytes).await?;
+                    writer.flush().await
+                } => result,
+            }
+        }
+        MediaReply::Error { id, code, message } => {
+            write_control_message(
+                writer,
+                &MediaControlMessage::Error {
+                    id,
+                    code,
+                    message: &message,
+                },
+            )
+            .await?;
+            writer.flush().await
+        }
+    }
 }
 
 async fn resolve_media_fetch(
@@ -687,6 +776,8 @@ async fn resolve_media_fetch(
             }
             MediaReply::Image {
                 id,
+                domain,
+                token: token.to_owned(),
                 mime: blob.mime,
                 bytes: blob.bytes,
             }
@@ -779,4 +870,142 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
         diff |= lhs ^ rhs;
     }
     diff == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn notification_image() -> MediaReply {
+        MediaReply::Image {
+            id: 1,
+            domain: MediaDomain::Notifications,
+            token: "image".to_owned(),
+            mime: "image/png".to_owned(),
+            bytes: Arc::from([0x5a; 512]),
+        }
+    }
+
+    fn empty_sources() -> MediaBlobSources {
+        MediaBlobSources {
+            desktop: None,
+            clipboard: Weak::new(),
+            plugins: Weak::new(),
+        }
+    }
+
+    async fn read_image_header(reader: &mut tokio::io::DuplexStream) {
+        let (kind, data) = read_length_frame(reader, MAX_MEDIA_REQUEST_BYTES)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kind, FRAME_KIND_TEXT);
+        let control: serde_json::Value = serde_json::from_slice(&data).unwrap();
+        assert_eq!(control["type"], "image");
+    }
+
+    #[tokio::test]
+    async fn lock_or_clipboard_revocation_during_header_prevents_any_binary_bytes() {
+        use std::io::Cursor;
+        use std::task::Poll;
+        use z_shell_clipboard::{History, Payload};
+        use z_shell_protocol::MediaRef;
+
+        for domain in [MediaDomain::Notifications, MediaDomain::Clipboard] {
+            let registry = MediaSessionRegistry::new("test");
+            let mut sources = empty_sources();
+            let clipboard = if domain == MediaDomain::Clipboard {
+                let service = Arc::new(ClipboardService::new(History::memory()));
+                let mut png = Cursor::new(Vec::new());
+                image::DynamicImage::new_rgba8(1, 1)
+                    .write_to(&mut png, image::ImageFormat::Png)
+                    .unwrap();
+                service.ingest(Payload::new("image/png", png.into_inner()).unwrap());
+                sources.clipboard = Arc::downgrade(&service);
+                Some(service)
+            } else {
+                None
+            };
+            let reply = if let Some(clipboard) = &clipboard {
+                let Some(MediaRef::BlobHandle { token, .. }) =
+                    clipboard.snapshot().entries.remove(0).media
+                else {
+                    panic!("clipboard image has no media token");
+                };
+                resolve_media_fetch(&registry, &sources, 1, domain, &token).await
+            } else {
+                notification_image()
+            };
+            let (_cancel, mut cancel_rx) = watch::channel(false);
+            let (mut reader, mut writer) = tokio::io::duplex(1);
+            let error = {
+                let mut write = std::pin::pin!(write_media_reply(
+                    &mut writer,
+                    reply,
+                    &registry,
+                    &sources,
+                    &mut cancel_rx,
+                ));
+                // A one-byte buffer stalls the control header after its first byte.
+                assert!(
+                    std::future::poll_fn(|cx| Poll::Ready(write.as_mut().poll(cx).is_pending()))
+                        .await
+                );
+                if let Some(clipboard) = clipboard {
+                    drop(clipboard);
+                } else {
+                    registry.set_locked(true);
+                }
+                let (result, ()) = timeout(Duration::from_secs(1), async {
+                    tokio::join!(write, read_image_header(&mut reader))
+                })
+                .await
+                .expect("revoked writer stalled rather than closing");
+                result.unwrap_err()
+            };
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+            drop(writer);
+            assert_eq!(
+                reader.read_u8().await.unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn lock_or_disconnect_cancels_a_backpressured_binary_write() {
+        for lock in [true, false] {
+            let registry = MediaSessionRegistry::new("test");
+            let sources = empty_sources();
+            let (cancel, mut cancel_rx) = watch::channel(false);
+            let (mut reader, mut writer) = tokio::io::duplex(32);
+            let mut write = std::pin::pin!(write_media_reply(
+                &mut writer,
+                notification_image(),
+                &registry,
+                &sources,
+                &mut cancel_rx,
+            ));
+            tokio::select! {
+                result = &mut write => panic!("image write completed before revocation: {result:?}"),
+                () = async {
+                    read_image_header(&mut reader).await;
+                    assert_eq!(reader.read_u32().await.unwrap(), 513);
+                    assert_eq!(reader.read_u8().await.unwrap(), FRAME_KIND_BINARY_IMAGE);
+                    assert_eq!(reader.read_u8().await.unwrap(), 0x5a);
+                } => {}
+            }
+            if lock {
+                registry.set_locked(true);
+                registry.set_locked(false);
+            } else {
+                drop(cancel);
+            }
+            let error = timeout(Duration::from_secs(1), write)
+                .await
+                .expect("backpressured writer did not stop on revocation")
+                .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+        }
+    }
 }

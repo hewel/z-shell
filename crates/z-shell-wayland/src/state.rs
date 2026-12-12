@@ -12,7 +12,7 @@ use z_shell_protocol::{MAX_SAFE_JS_INT, TopicName};
 
 use crate::CapabilityState;
 use crate::outputs::Outputs;
-use crate::windows::Windows;
+use crate::windows::{FocusPublisher, Windows};
 use crate::workspaces::Workspaces;
 
 pub(crate) fn next_id() -> u64 {
@@ -131,7 +131,6 @@ pub(crate) fn publish_disconnected(hub: &BusHub, kind: UpdateKind) {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct State {
     pub(crate) outputs: Outputs,
     pub(crate) workspaces: Workspaces,
@@ -153,10 +152,15 @@ enum Manager {
 }
 
 impl State {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(focus: FocusPublisher) -> Self {
         Self {
+            outputs: Outputs::default(),
+            workspaces: Workspaces::default(),
+            windows: Windows::new(focus),
             initial_managers: Some(Vec::new()),
-            ..Self::default()
+            settled: false,
+            published: false,
+            dirty: 0,
         }
     }
 
@@ -175,6 +179,7 @@ impl State {
         let kind = if self.published {
             UpdateKind::Live
         } else {
+            self.windows.complete_focus_baseline();
             UpdateKind::SourceBaseline
         };
         for topic in Topic::ALL {

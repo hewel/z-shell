@@ -333,14 +333,17 @@ impl DaemonOptions {
 
 /// Running daemon assembly owning the config store, bus hub, domain services, and dual Unix socket server.
 pub struct DaemonApp {
+    paths: ShellPaths,
     hub: BusHub,
     server: BusServer,
     media_server: media::MediaServer,
     wallpaper_theme: WallpaperThemeBridge,
-    _wayland: Option<Arc<WaylandHandle>>,
+    wayland: Option<Arc<WaylandHandle>>,
     display_power: Arc<DisplayPower>,
     _system: Option<SystemHandle>,
-    _clipboard: Arc<ClipboardService>,
+    clipboard: Arc<ClipboardService>,
+    clipboard_init_task: Option<tokio::task::JoinHandle<()>>,
+    clipboard_sweep_task: Option<tokio::task::JoinHandle<()>>,
     wallpaper: Arc<WallpaperService>,
     desktop: Option<Arc<DesktopSlot>>,
     session: Arc<SessionService>,
@@ -523,6 +526,37 @@ impl DaemonApp {
             .map(|_| SystemServices::install(&hub, &paths));
 
         let clipboard = Arc::new(ClipboardService::new(ClipboardHistory::memory()));
+        clipboard.install_policy(&settings.clipboard);
+        if let Some(wl) = &wayland {
+            clipboard.enable_focus_tracking();
+            let focus_clipboard = Arc::downgrade(&clipboard);
+            wl.set_focus_observer(Arc::new(move |snapshot| {
+                if let Some(service) = focus_clipboard.upgrade() {
+                    service.on_focus_snapshot(
+                        snapshot
+                            .window
+                            .as_ref()
+                            .and_then(|window| window.app_id.clone()),
+                        snapshot.baseline_ready,
+                    );
+                }
+            }));
+        }
+        let clipboard_sweep_task = tokio::runtime::Handle::try_current().ok().map(|runtime| {
+            let sweep_clipboard = Arc::downgrade(&clipboard);
+            runtime.spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(60));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                ticker.tick().await;
+                loop {
+                    ticker.tick().await;
+                    let Some(service) = sweep_clipboard.upgrade() else {
+                        break;
+                    };
+                    let _ = service.sweep_expired();
+                }
+            })
+        });
         clipboard.install_on_bus(&hub);
         if let Err(err) = clipboard.connect_from_env() {
             tracing::info!(error = %err, "no Wayland clipboard transport available; staying memory-only");
@@ -557,37 +591,6 @@ impl DaemonApp {
             Arc::new(Mutex::new(Some(handle)))
         });
 
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            let init_settings = Arc::clone(&shared_settings);
-            let init_clipboard = Arc::clone(&clipboard);
-            let clip_path = paths.clipboard_history_file();
-            let clip_provider = Arc::clone(&clipboard_key_provider);
-            let init_desktop = desktop.clone();
-            runtime.spawn(async move {
-                let guard = init_settings.lock().await;
-                init_clipboard
-                    .apply_persistence_settings(
-                        &clip_path,
-                        &guard.clipboard,
-                        clip_provider.as_ref(),
-                    )
-                    .await;
-                if let Some(slot) = init_desktop {
-                    let notif_settings = guard.notifications.history_persistence();
-                    let fut = slot
-                        .lock()
-                        .expect("desktop slot mutex poisoned")
-                        .as_ref()
-                        .map(|handle| {
-                            handle.apply_notification_persistence_settings(notif_settings)
-                        });
-                    if let Some(fut) = fut {
-                        fut.await;
-                    }
-                }
-            });
-        }
-
         let polkit = Arc::new(PolkitService::new(&settings.polkit));
         polkit.install_on_bus(&hub);
 
@@ -603,6 +606,33 @@ impl DaemonApp {
             shutdown.subscribe(),
         )
         .context("binding z-shelld binary media Unix socket")?;
+
+        let clipboard_init_task = tokio::runtime::Handle::try_current().ok().map(|runtime| {
+            let init_settings = Arc::clone(&shared_settings);
+            let init_clipboard = Arc::clone(&clipboard);
+            let clip_path = paths.clipboard_history_file();
+            let clip_provider = Arc::clone(&clipboard_key_provider);
+            let init_desktop = desktop.clone();
+            runtime.spawn(async move {
+                let guard = init_settings.lock().await;
+                init_clipboard
+                    .apply_settings(&clip_path, &guard.clipboard, clip_provider.as_ref())
+                    .await;
+                if let Some(slot) = init_desktop {
+                    let notif_settings = guard.notifications.history_persistence();
+                    let fut = slot
+                        .lock()
+                        .expect("desktop slot mutex poisoned")
+                        .as_ref()
+                        .map(|handle| {
+                            handle.apply_notification_persistence_settings(notif_settings)
+                        });
+                    if let Some(fut) = fut {
+                        fut.await;
+                    }
+                }
+            })
+        });
 
         let sleep_inhibitor = Arc::new(LazyLogindSleepInhibitor::new(logind_bus));
         let authenticator = Arc::new(PamHelperAuthenticator::resolve(pam_helper_path.as_deref()));
@@ -692,14 +722,17 @@ impl DaemonApp {
             "z-shelld bootstrapped"
         );
         Ok(Self {
+            paths,
             hub,
             server,
             media_server,
             wallpaper_theme,
-            _wayland: wayland,
+            wayland,
             display_power,
             _system: system,
-            _clipboard: clipboard,
+            clipboard,
+            clipboard_init_task,
+            clipboard_sweep_task,
             wallpaper,
             desktop,
             session,
@@ -739,6 +772,10 @@ impl DaemonApp {
                 unreachable!("display power monitor owns its hub and daemon owns plugin service")
             }
         };
+        if let Some(task) = self.clipboard_sweep_task.take() {
+            task.abort();
+            let _ = task.await;
+        }
         media_shutdown.shutdown();
         match media_task.await {
             Ok(Ok(())) => {}
@@ -747,6 +784,15 @@ impl DaemonApp {
         }
         self.plugins.shutdown();
         self.session.shutdown();
+        if let Some(task) = self.clipboard_init_task.take()
+            && let Err(error) = task.await
+        {
+            tracing::warn!(%error, "clipboard initialization task failed");
+        }
+        drop(self.wayland.take());
+        self.clipboard
+            .shutdown(&self.paths.clipboard_history_file())
+            .await;
         drop(self.wallpaper);
         drop(self.wallpaper_theme);
         drop(self.bridge);
@@ -837,7 +883,7 @@ async fn apply_and_publish_settings(
     }
     if clipboard_changed && let Some(clipboard) = targets.clipboard.upgrade() {
         clipboard
-            .apply_persistence_settings(
+            .apply_settings(
                 &targets.paths.clipboard_history_file(),
                 &fresh.clipboard,
                 targets.clipboard_key_provider.as_ref(),

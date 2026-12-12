@@ -1994,6 +1994,7 @@ dependencies = [
  "z-shell-bus",
  "z-shell-config",
  "z-shell-protocol",
+ "zbus",
  "zeroize",
 ]
 

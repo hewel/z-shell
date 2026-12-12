@@ -39,7 +39,9 @@ Because `z-shelld` and `zgui-host` hold separate Wayland connections, outputs ca
 
 ## Clipboard (`crates/z-shell-clipboard`)
 
-Binds `ext-data-control-v1` or `wlr-data-control`, preserves MIME types and Latin-1 bytes verbatim, rejects offers advertising `x-kde-passwordManagerHint`, keeps image payloads out-of-band behind host-only `clipboard.fetch-blob` handles (revoked on `forget` and `clear`), preserves pinned entries by default on `clipboard.clear`, and persists encrypted history via ChaCha20-Poly1305.
+- **Capture and replay:** Binds `ext-data-control-v1` or `wlr-data-control` and tries MIME candidates in Files → Images → Text order. When LibreOffice or RTF markers accompany plain text, Text takes precedence over Images. Capture preserves MIME types and Latin-1 bytes verbatim. Replaying a historical file `cut` advertises `copy` so pasting does not move the originals.
+- **Privacy:** Rejects offers advertising `x-kde-passwordManagerHint`. Capture is suppressed while an excluded `app_id` is focused and for 300 ms after focus leaves it. Incognito pauses capture without clearing history; suppressed selections do not populate the orphan backup.
+- **History and opening:** Classifies entries locally as `text`, `code`, `link`, `color`, `character`, `image`, or `files`. Images stay out of band behind revocable handles. `clipboard.clear` preserves pinned entries by default, and persisted history is encrypted with ChaCha20-Poly1305. Host-only `clipboard.open` opens validated links and local files through the XDG Desktop Portal `OpenURI` interface.
 
 ## Theme and wallpaper (`crates/z-shell-theme`, `crates/z-shell-wallpaper`)
 

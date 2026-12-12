@@ -2032,6 +2032,37 @@ async fn kdl_validates_standalone_and_rolls_back_only_unchanged_owned_dropins() 
     daemon.stop().await;
 }
 
+#[tokio::test]
+async fn clipboard_shutdown_clears_history_even_if_the_key_is_unavailable() {
+    use z_shell_config::encrypted::MockKeyProvider;
+
+    let dir = TempDir::new().unwrap();
+    let paths = isolated_paths(dir.path());
+    fs::write(
+        paths.settings_file(),
+        "[clipboard]\npersist_history=true\non_shutdown='clear'\n",
+    )
+    .unwrap();
+    let history_path = paths.clipboard_history_file();
+    fs::create_dir_all(history_path.parent().unwrap()).unwrap();
+    fs::write(&history_path, b"previous encrypted history").unwrap();
+
+    let daemon = TestDaemon::boot_with(
+        paths,
+        DaemonOptions::new()
+            .without_wayland_outputs()
+            .with_logind_bus(DaemonBus::Disabled)
+            .with_polkit_bus(DaemonBus::Disabled)
+            .with_session_bus(DaemonBus::Disabled)
+            .with_clipboard_key_provider(Arc::new(MockKeyProvider::unavailable("keyring locked"))),
+    );
+    daemon.stop().await;
+    assert_eq!(
+        fs::metadata(&history_path).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
 // 9. 3-boot persistence: encrypted stores, theme baseline, DND, explicit empty idle rules, and boot-scoped Keep awake lease.
 #[tokio::test]
 async fn persists_histories_theme_dnd_empty_idle_and_boot_scoped_keep_awake() {

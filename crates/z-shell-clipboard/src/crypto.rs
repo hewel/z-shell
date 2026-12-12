@@ -1,15 +1,24 @@
-//! Clipboard-scoped Secret Service key provider and encrypted snapshot specification.
+//! Clipboard-scoped Secret Service key provider and versioned encrypted snapshot specification.
 
 use std::path::Path;
 use z_shell_config::encrypted::{
-    CLIPBOARD_SNAPSHOT_HEADER, EncryptedSnapshotStore, SnapshotError, SnapshotSpec,
+    CLIPBOARD_SNAPSHOT_HEADER, CLIPBOARD_SNAPSHOT_HEADER_V2, EncryptedSnapshotStore, SnapshotError,
+    SnapshotSpec,
 };
 pub use z_shell_config::encrypted::{KeyError, KeyFuture, KeyProvider, MockKeyProvider};
 use zeroize::Zeroizing;
 
 use crate::MAX_HISTORY_BYTES;
 
-const SPEC: SnapshotSpec = SnapshotSpec {
+/// Maximum metadata overhead permitted in a `ZSCLIP02` snapshot beyond raw payload bytes.
+pub const MAX_SNAPSHOT_METADATA_BYTES: usize = 2 * 1024 * 1024;
+
+const SPEC_V2: SnapshotSpec = SnapshotSpec {
+    header: CLIPBOARD_SNAPSHOT_HEADER_V2,
+    max_plaintext_bytes: MAX_HISTORY_BYTES + MAX_SNAPSHOT_METADATA_BYTES,
+};
+
+const SPEC_V1: SnapshotSpec = SnapshotSpec {
     header: CLIPBOARD_SNAPSHOT_HEADER,
     max_plaintext_bytes: MAX_HISTORY_BYTES + 64 * 1024,
 };
@@ -29,6 +38,12 @@ impl KeyProvider for SecretServiceKeyProvider {
 pub(crate) async fn open_store(
     path: &Path,
     provider: &dyn KeyProvider,
-) -> Result<(EncryptedSnapshotStore, Option<Zeroizing<Vec<u8>>>), SnapshotError> {
-    EncryptedSnapshotStore::open(path, SPEC, provider).await
+) -> Result<
+    (
+        EncryptedSnapshotStore,
+        Option<(&'static [u8; 8], Zeroizing<Vec<u8>>)>,
+    ),
+    SnapshotError,
+> {
+    EncryptedSnapshotStore::open_with_legacy_headers(path, SPEC_V2, &[SPEC_V1], provider).await
 }

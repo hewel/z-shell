@@ -4,8 +4,12 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use tempfile::TempDir;
 use z_shell_config::{
-    BarPluginInstance, BarPluginSlot, BarPosition, BarStyle, ConfigError, ConfigStore,
-    MotionScheme, PathError, ShellPaths, TrayDefaultAction, TrayItemRule, UserSettings,
+    BarPluginInstance, BarPluginSlot, BarPosition, BarStyle, ClipboardSettings,
+    ClipboardShutdownPolicy, ConfigError, ConfigStore, DEFAULT_HISTORY_MAX_ENTRIES,
+    HistoryPersistenceSettings, MAX_CLIPBOARD_EXCLUDED_APP_LEN, MAX_CLIPBOARD_EXCLUDED_APPS,
+    MAX_CLIPBOARD_MAX_AGE_MINUTES, MAX_HISTORY_ENTRIES_LIMIT, MotionScheme, PathError,
+    PublicSettingsSummary, ShellPaths, TrayDefaultAction, TrayItemRule, UserSettings,
+    default_clipboard_excluded_apps,
 };
 use z_shell_protocol::PluginId;
 
@@ -117,6 +121,155 @@ fn rejects_invalid_settings_validation_cases() {
             "expected validation error for {label}"
         );
     }
+}
+
+#[test]
+fn clipboard_defaults_are_omitted_from_settings_and_public_summary() {
+    let defaults: UserSettings = toml::from_str("").unwrap();
+    assert_eq!(
+        defaults.clipboard.persistence_settings(),
+        HistoryPersistenceSettings {
+            persist_history: true,
+            max_entries: DEFAULT_HISTORY_MAX_ENTRIES,
+        }
+    );
+    assert_eq!(defaults.clipboard.max_age_minutes, 0);
+    assert_eq!(
+        defaults.clipboard.on_shutdown,
+        ClipboardShutdownPolicy::KeepAll
+    );
+    assert_eq!(
+        defaults.clipboard.excluded_apps,
+        [
+            "org.keepassxc.KeePassXC",
+            "KeePassXC",
+            "Bitwarden",
+            "1Password",
+            "org.gnome.World.Secrets",
+            "gcr-prompter",
+        ]
+    );
+    assert!(!toml::to_string(&defaults).unwrap().contains("[clipboard]"));
+    let summary = serde_json::to_value(defaults.public_summary()).unwrap();
+    assert!(summary.get("clipboard").is_none());
+    let decoded: PublicSettingsSummary = serde_json::from_value(summary).unwrap();
+    assert_eq!(decoded.clipboard, defaults.clipboard);
+
+    let legacy: UserSettings = toml::from_str("[clipboard]\npersist_history = false\n").unwrap();
+    let serialized: toml::Value = toml::from_str(&toml::to_string(&legacy).unwrap()).unwrap();
+    let rolled_back: HistoryPersistenceSettings =
+        serialized["clipboard"].clone().try_into().unwrap();
+    assert!(!rolled_back.persist_history);
+    assert_eq!(
+        legacy.clipboard.excluded_apps,
+        defaults.clipboard.excluded_apps
+    );
+}
+
+#[test]
+fn validates_clipboard_retention_and_app_id_boundaries() {
+    let max_app = "é".repeat(MAX_CLIPBOARD_EXCLUDED_APP_LEN / "é".len());
+    let mut settings = UserSettings {
+        clipboard: ClipboardSettings {
+            max_entries: MAX_HISTORY_ENTRIES_LIMIT,
+            max_age_minutes: MAX_CLIPBOARD_MAX_AGE_MINUTES,
+            excluded_apps: vec![max_app.clone(); MAX_CLIPBOARD_EXCLUDED_APPS],
+            ..ClipboardSettings::default()
+        },
+        ..UserSettings::default()
+    };
+    settings.validate().unwrap();
+    settings.clipboard.max_age_minutes += 1;
+    assert!(
+        settings
+            .validate()
+            .unwrap_err()
+            .contains("clipboard.max_age_minutes")
+    );
+    settings.clipboard.max_age_minutes = 0;
+    settings.clipboard.max_entries = 1;
+    settings.validate().unwrap();
+
+    settings.clipboard.excluded_apps.push(max_app.clone());
+    assert!(
+        settings
+            .validate()
+            .unwrap_err()
+            .contains("clipboard.excluded_apps")
+    );
+    for invalid in [
+        String::new(),
+        " \u{2003} ".into(),
+        "app\u{7f}id".into(),
+        max_app + "x",
+    ] {
+        settings.clipboard.excluded_apps = vec![invalid];
+        assert!(
+            settings
+                .validate()
+                .unwrap_err()
+                .contains("clipboard.excluded_apps")
+        );
+    }
+}
+
+#[test]
+fn clipboard_patch_prunes_defaults_for_rollback_without_removing_legacy_keys() {
+    let (_dir, store) = test_store();
+    let initial = patch(
+        &store,
+        json!({
+            "clipboard": {
+                "persist_history": false,
+                "max_entries": 250,
+                "max_age_minutes": 60,
+                "on_shutdown": "keep_pinned_and_tagged",
+                "excluded_apps": [],
+            }
+        }),
+    )
+    .unwrap();
+    assert_eq!(store.load_settings().unwrap().clipboard, initial.clipboard);
+    assert!(initial.clipboard.excluded_apps.is_empty());
+    assert_eq!(
+        initial.clipboard.on_shutdown,
+        ClipboardShutdownPolicy::KeepPinnedAndTagged
+    );
+    assert_eq!(initial.clipboard.max_age_minutes, 60);
+
+    let reset = patch(
+        &store,
+        json!({
+            "clipboard": {
+                "max_age_minutes": 0,
+                "on_shutdown": "keep_all",
+                "excluded_apps": default_clipboard_excluded_apps(),
+            },
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        reset.clipboard,
+        ClipboardSettings {
+            persist_history: false,
+            max_entries: 250,
+            ..ClipboardSettings::default()
+        }
+    );
+    let path = store.paths().settings_file();
+    let disk: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let rolled_back: HistoryPersistenceSettings = disk["clipboard"].clone().try_into().unwrap();
+    assert_eq!(rolled_back, reset.clipboard.persistence_settings());
+
+    patch(
+        &store,
+        json!({
+            "clipboard": { "persist_history": null, "max_entries": null, "on_shutdown": "keep_all" }
+        }),
+    )
+    .unwrap();
+    let disk: toml::Value = toml::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    assert!(disk.get("clipboard").is_none());
 }
 
 #[test]

@@ -1,8 +1,10 @@
 //! Dedicated native Wayland data-control capture, backup ownership, and nonblocking transfers.
 
-use crate::payload::looks_complete;
-use crate::{PASSWORD_MANAGER_HINT, Payload, choose_mime, offer_is_sensitive};
+use crate::payload::{candidate_mimes, looks_complete};
+use crate::privacy::{PrivacyGate, SelectionDecision, begin_stream_fingerprint};
+use crate::{PASSWORD_MANAGER_HINT, Payload, PayloadKind, offer_is_sensitive};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
@@ -25,11 +27,14 @@ use wayland_protocols_wlr::data_control::v1::client::{
 };
 
 const MAX_TRANSPORT_BYTES: usize = 200 * 1024 * 1024;
+const MAX_FINGERPRINT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_COMMANDS: usize = 8;
 const MAX_WRITES: usize = 8;
 const MAX_OFFERS: usize = 64;
 const MAX_MIMES: usize = 128;
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(10);
+const CANDIDATE_TIMEOUT: Duration = Duration::from_secs(4);
+const FINGERPRINT_TIMEOUT: Duration = Duration::from_secs(1);
 const INIT_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_QUANTUM: usize = 256 * 1024;
 
@@ -44,6 +49,15 @@ impl TransportError {
     }
 }
 
+/// A validated selection received from the Wayland compositor along with its capture metadata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapturedSelection {
+    /// Original MIME-labelled selection bytes.
+    pub payload: Payload,
+    /// Focused compositor `app_id` observed when the offer began, if known.
+    pub source_app_id: Option<String>,
+}
+
 /// Events emitted by the dedicated Wayland worker.
 #[derive(Debug)]
 pub enum Event {
@@ -52,7 +66,7 @@ pub enum Event {
     /// A single transfer failed while the connection remains usable.
     TransferError(TransportError),
     /// A complete validated non-sensitive selection was received.
-    Selection(Payload),
+    Selection(CapturedSelection),
     /// A previously accepted copy request was flushed or failed.
     Copied(u64, Result<(), TransportError>),
 }
@@ -83,7 +97,19 @@ impl Transport {
     /// Returns an I/O error if the wake socket or worker cannot be created. Protocol connection
     /// failures are delivered asynchronously through [`Event::Availability`].
     pub fn connect_from_env(notify: impl Fn(Event) + Send + 'static) -> io::Result<Self> {
-        Self::spawn(notify, connect_environment)
+        Self::connect_from_env_with_privacy(Arc::new(PrivacyGate::default()), notify)
+    }
+
+    /// Connects to the session compositor with an installed privacy gate active before the first offer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error if the wake socket or worker cannot be created.
+    pub fn connect_from_env_with_privacy(
+        privacy: Arc<PrivacyGate>,
+        notify: impl Fn(Event) + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::spawn(privacy, notify, connect_environment)
     }
 
     /// Connects over an existing Wayland stream, including a mock server socket pair.
@@ -95,10 +121,24 @@ impl Transport {
         stream: UnixStream,
         notify: impl Fn(Event) + Send + 'static,
     ) -> io::Result<Self> {
-        Self::spawn(notify, move || Connection::from_socket(stream))
+        Self::connect_stream_with_privacy(stream, Arc::new(PrivacyGate::default()), notify)
+    }
+
+    /// Connects over an existing Wayland stream with an installed privacy gate.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error if the wake socket or worker cannot be created.
+    pub fn connect_stream_with_privacy(
+        stream: UnixStream,
+        privacy: Arc<PrivacyGate>,
+        notify: impl Fn(Event) + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::spawn(privacy, notify, move || Connection::from_socket(stream))
     }
 
     fn spawn<E: std::fmt::Display + 'static>(
+        privacy: Arc<PrivacyGate>,
         notify: impl Fn(Event) + Send + 'static,
         connect: impl FnOnce() -> Result<Connection, E> + Send + 'static,
     ) -> io::Result<Self> {
@@ -113,10 +153,11 @@ impl Transport {
         let worker = thread::Builder::new()
             .name("z-shell-clipboard-wayland".to_owned())
             .spawn(move || {
-                let mut state = State::new(Box::new(notify));
+                let mut state = State::new(privacy, Box::new(notify));
                 let result = connect()
                     .map_err(|error| TransportError::new(error.to_string()))
                     .and_then(|connection| run(connection, &reader, &shared, &mut state));
+                state.clear_incoming();
                 let error = result
                     .err()
                     .unwrap_or_else(|| TransportError::new("clipboard transport stopped"));
@@ -261,17 +302,55 @@ struct Offered {
     mimes: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OwnershipKind {
+    /// Automatic takeover when a live source exits (preserves live `cut` file intent).
+    OrphanTakeover,
+    /// Explicit replay from history (forces `copy` semantics on file lists).
+    HistoryReplay,
+}
+
 struct SourceData {
     payload: Payload,
     mimes: Vec<String>,
+    ownership: OwnershipKind,
+}
+
+enum IncomingMode {
+    Capture {
+        bytes: Vec<u8>,
+    },
+    /// Bounded streaming SHA-256 hash for paused/excluded offers without storing bytes or backup.
+    FingerprintOnly {
+        hasher: Sha256,
+        hashed_bytes: usize,
+    },
+}
+
+enum IncomingOutcome {
+    Payload(Payload),
+    Fingerprint([u8; 32]),
 }
 
 struct Incoming {
+    offer: Option<Offer>,
+    remaining_mimes: VecDeque<String>,
     fd: OwnedFd,
     generation: u64,
+    privacy_generation: u64,
+    source_app_id: Option<String>,
     mime: String,
-    bytes: Vec<u8>,
+    mode: IncomingMode,
     deadline: Instant,
+    overall_deadline: Instant,
+}
+
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        if let Some(offer) = self.offer.take() {
+            offer.destroy();
+        }
+    }
 }
 
 struct Outgoing {
@@ -285,6 +364,9 @@ struct Outgoing {
 struct Selection {
     generation: u64,
     backup: Option<Payload>,
+    /// Previous `Files` backup preserved across one offer so a verified file-manager plain-text
+    /// fallback does not wipe out orphan recovery for the file selection.
+    previous_files_backup: Option<Payload>,
     pending_null: bool,
 }
 
@@ -293,8 +375,8 @@ impl Selection {
         self.generation = self.generation.wrapping_add(1);
         self.pending_null = empty;
         if !empty {
-            // A new unsupported, sensitive, or failed offer must not resurrect old content.
-            self.backup = None;
+            let prev = self.backup.take();
+            self.previous_files_backup = prev.filter(|p| p.kind() == PayloadKind::Files);
         }
     }
 
@@ -302,21 +384,36 @@ impl Selection {
         if generation != self.generation || self.pending_null {
             return false;
         }
+        self.previous_files_backup = None;
         if looks_complete(payload.mime(), payload.bytes()) {
             self.backup = Some(payload.clone());
         }
         true
     }
 
+    fn restore_files_backup(&mut self, generation: u64) {
+        if generation == self.generation && !self.pending_null {
+            self.backup = self.previous_files_backup.take();
+        } else {
+            self.previous_files_backup = None;
+        }
+    }
+
+    fn discard_previous_files_backup(&mut self) {
+        self.previous_files_backup = None;
+    }
+
     fn orphan(&mut self) -> Option<Payload> {
         if !std::mem::take(&mut self.pending_null) {
             return None;
         }
+        self.previous_files_backup = None;
         self.backup.take()
     }
 }
 
 struct State {
+    privacy: Arc<PrivacyGate>,
     notify: Box<dyn Fn(Event) + Send>,
     globals: HashMap<u32, (String, u32)>,
     registry: Option<wl_registry::WlRegistry>,
@@ -336,8 +433,9 @@ struct State {
 }
 
 impl State {
-    fn new(notify: Box<dyn Fn(Event) + Send>) -> Self {
+    fn new(privacy: Arc<PrivacyGate>, notify: Box<dyn Fn(Event) + Send>) -> Self {
         Self {
+            privacy,
             notify,
             globals: HashMap::new(),
             registry: None,
@@ -355,6 +453,10 @@ impl State {
             failure: None,
             initialization_deadline: Instant::now() + INIT_TIMEOUT,
         }
+    }
+
+    fn clear_incoming(&mut self) {
+        self.incoming = None;
     }
 
     fn bind(&mut self, connection: &Connection, qh: &QueueHandle<Self>) {
@@ -431,39 +533,115 @@ impl State {
     }
 
     fn selected(&mut self, offer: Option<Offer>) {
-        self.incoming = None;
+        self.clear_incoming();
         self.selection.changed(offer.is_none());
         let Some(offer) = offer else { return };
         let Some(offered) = self.offers.remove(&offer.id()) else {
             offer.destroy();
             return;
         };
-        let mime = if offer_is_sensitive(&offered.mimes) {
-            None
-        } else {
-            choose_mime(&offered.mimes)
+        if offer_is_sensitive(&offered.mimes) {
+            self.selection.discard_previous_files_backup();
+            offered.proxy.destroy();
+            return;
+        }
+        let start = self.privacy.begin_selection();
+        let mut candidates: VecDeque<String> = candidate_mimes(&offered.mimes).into();
+        let Some(mime) = candidates.pop_front() else {
+            self.selection.discard_previous_files_backup();
+            offered.proxy.destroy();
+            return;
         };
-        let offer = offered.proxy;
-        if let Some(mime) = mime {
-            match pipe() {
-                Ok((reader, writer)) => {
-                    if let Err(error) = nonblocking(&reader) {
-                        self.report(TransportError::new(error.to_string()));
-                    } else {
-                        offer.receive(mime.clone(), &writer);
-                        self.incoming = Some(Incoming {
-                            fd: reader,
-                            generation: self.selection.generation,
-                            mime,
-                            bytes: Vec::new(),
-                            deadline: Instant::now() + TRANSFER_TIMEOUT,
-                        });
-                    }
+        if start.blocked {
+            // For ordinary paused/excluded offers (not password-manager-marked), stream a bounded
+            // SHA-256 suppression fingerprint without retaining payload bytes or orphan backup.
+            self.selection.discard_previous_files_backup();
+            let now = Instant::now();
+            self.start_receive(
+                offered.proxy,
+                VecDeque::new(),
+                mime,
+                self.selection.generation,
+                start.privacy_generation,
+                None,
+                IncomingMode::FingerprintOnly {
+                    hasher: begin_stream_fingerprint(""),
+                    hashed_bytes: 0,
+                },
+                now + FINGERPRINT_TIMEOUT,
+            );
+            return;
+        }
+        let now = Instant::now();
+        self.start_receive(
+            offered.proxy,
+            candidates,
+            mime,
+            self.selection.generation,
+            start.privacy_generation,
+            start.source_app_id,
+            IncomingMode::Capture { bytes: Vec::new() },
+            now + TRANSFER_TIMEOUT,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_receive(
+        &mut self,
+        offer: Offer,
+        remaining_mimes: VecDeque<String>,
+        mime: String,
+        generation: u64,
+        privacy_generation: u64,
+        source_app_id: Option<String>,
+        mode: IncomingMode,
+        overall_deadline: Instant,
+    ) {
+        let mode = match mode {
+            IncomingMode::FingerprintOnly { .. } => IncomingMode::FingerprintOnly {
+                hasher: begin_stream_fingerprint(&mime),
+                hashed_bytes: 0,
+            },
+            capture => capture,
+        };
+        let now = Instant::now();
+        let step_timeout = match &mode {
+            IncomingMode::FingerprintOnly { .. } => FINGERPRINT_TIMEOUT,
+            IncomingMode::Capture { .. } => {
+                if remaining_mimes.is_empty() {
+                    TRANSFER_TIMEOUT
+                } else {
+                    CANDIDATE_TIMEOUT
                 }
-                Err(error) => self.report(TransportError::new(error.to_string())),
+            }
+        };
+        let deadline = (now + step_timeout).min(overall_deadline);
+        match pipe() {
+            Ok((reader, writer)) => {
+                if let Err(error) = nonblocking(&reader) {
+                    offer.destroy();
+                    self.report(TransportError::new(error.to_string()));
+                } else {
+                    offer.receive(mime.clone(), &writer);
+                    self.incoming = Some(Incoming {
+                        offer: Some(offer),
+                        remaining_mimes,
+                        fd: reader,
+                        generation,
+                        privacy_generation,
+                        source_app_id,
+                        mime,
+                        mode,
+                        deadline,
+                        overall_deadline,
+                    });
+                }
+            }
+            Err(error) => {
+                offer.destroy();
+                self.report(TransportError::new(error.to_string()));
             }
         }
-        offer.destroy();
     }
 
     fn primary(&mut self, offer: Option<Offer>) {
@@ -473,11 +651,17 @@ impl State {
         }
     }
 
-    fn own(&mut self, payload: Payload, qh: &QueueHandle<Self>) -> Result<(), TransportError> {
+    fn own(
+        &mut self,
+        payload: Payload,
+        ownership: OwnershipKind,
+        qh: &QueueHandle<Self>,
+    ) -> Result<(), TransportError> {
         validate_payload(&payload)?;
         let data = Arc::new(SourceData {
             mimes: payload.copy_mimes(),
             payload,
+            ownership,
         });
         let source = match self.manager.as_ref().zip(self.device.as_ref()) {
             Some((Manager::Ext(manager), Device::Ext(_))) => {
@@ -503,7 +687,7 @@ impl State {
         if let Some(previous) = self.source.replace(source) {
             previous.destroy();
         }
-        self.incoming = None;
+        self.clear_incoming();
         self.selection.changed(false);
         self.selection
             .complete(self.selection.generation, &data.payload);
@@ -511,9 +695,13 @@ impl State {
     }
 
     fn send(&mut self, data: &SourceData, mime: &str, fd: OwnedFd) {
-        if !data.mimes.iter().any(|advertised| advertised == mime) {
+        let bytes = match data.ownership {
+            OwnershipKind::OrphanTakeover => data.payload.send_bytes_for_orphan(mime),
+            OwnershipKind::HistoryReplay => data.payload.send_bytes_for_mime(mime),
+        };
+        let Some(bytes) = bytes else {
             return;
-        }
+        };
         if self.outgoing.len() == MAX_WRITES {
             self.report(TransportError::new(
                 "too many simultaneous clipboard transfers",
@@ -526,7 +714,7 @@ impl State {
         }
         self.outgoing.push(Outgoing {
             fd,
-            bytes: Arc::clone(&data.payload.bytes),
+            bytes,
             offset: 0,
             deadline: Instant::now() + TRANSFER_TIMEOUT,
         });
@@ -547,28 +735,87 @@ impl State {
         (self.notify)(Event::TransferError(error));
     }
 
+    fn retry_or_fail_incoming(&mut self, error: TransportError, now: Instant) {
+        let Some(mut failed) = self.incoming.take() else {
+            self.report(error);
+            return;
+        };
+        let is_fingerprint = matches!(failed.mode, IncomingMode::FingerprintOnly { .. });
+        if !is_fingerprint
+            && failed.generation == self.selection.generation
+            && !self.selection.pending_null
+            && now < failed.overall_deadline
+            && let Some(next_mime) = failed.remaining_mimes.pop_front()
+            && let Some(offer) = failed.offer.take()
+        {
+            let remaining = std::mem::take(&mut failed.remaining_mimes);
+            let generation = failed.generation;
+            let privacy_generation = failed.privacy_generation;
+            let source_app_id = failed.source_app_id.take();
+            let overall_deadline = failed.overall_deadline;
+            drop(failed);
+            self.start_receive(
+                offer,
+                remaining,
+                next_mime,
+                generation,
+                privacy_generation,
+                source_app_id,
+                IncomingMode::Capture { bytes: Vec::new() },
+                overall_deadline,
+            );
+        } else {
+            drop(failed);
+            self.selection.discard_previous_files_backup();
+            if !is_fingerprint {
+                self.report(error);
+            }
+        }
+    }
+
     fn transfer(&mut self, now: Instant) {
         if self
             .incoming
             .as_ref()
             .is_some_and(|read| read.deadline <= now)
         {
-            self.incoming = None;
-            self.report(TransportError::new("clipboard receive timed out"));
+            self.retry_or_fail_incoming(TransportError::new("clipboard receive timed out"), now);
         }
         if let Some(read) = self.incoming.as_mut() {
             match read.progress(MAX_TRANSPORT_BYTES) {
-                Ok(Some(payload)) => {
+                Ok(Some(IncomingOutcome::Fingerprint(digest))) => {
+                    self.clear_incoming();
+                    self.selection.discard_previous_files_backup();
+                    self.privacy.record_suppressed_fingerprint(digest);
+                }
+                Ok(Some(IncomingOutcome::Payload(payload))) => {
                     let generation = read.generation;
-                    self.incoming = None;
-                    if self.selection.complete(generation, &payload) {
-                        (self.notify)(Event::Selection(payload));
+                    let privacy_generation = read.privacy_generation;
+                    let source_app_id = read.source_app_id.take();
+                    self.clear_incoming();
+                    match self
+                        .privacy
+                        .evaluate_completion(privacy_generation, &payload)
+                    {
+                        SelectionDecision::Allow => {
+                            if self.selection.complete(generation, &payload) {
+                                (self.notify)(Event::Selection(CapturedSelection {
+                                    payload,
+                                    source_app_id,
+                                }));
+                            }
+                        }
+                        SelectionDecision::SuppressPrivate => {
+                            self.selection.discard_previous_files_backup();
+                        }
+                        SelectionDecision::SuppressFileFallback => {
+                            self.selection.restore_files_backup(generation);
+                        }
                     }
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    self.incoming = None;
-                    self.report(error);
+                    self.retry_or_fail_incoming(error, now);
                 }
             }
         }
@@ -632,7 +879,7 @@ fn run(
                     "compositor is not accepting copy requests",
                 ))
             } else {
-                state.own(payload, &qh)
+                state.own(payload, OwnershipKind::HistoryReplay, &qh)
             };
             match result {
                 Ok(()) => state.acknowledgements.push(request),
@@ -641,7 +888,7 @@ fn run(
         }
         if drained {
             if let Some(payload) = state.selection.orphan()
-                && let Err(error) = state.own(payload, &qh)
+                && let Err(error) = state.own(payload, OwnershipKind::OrphanTakeover, &qh)
             {
                 state.report(error);
             }
@@ -765,35 +1012,64 @@ fn drain(queue: &mut EventQueue<State>, state: &mut State) -> Result<bool, Trans
 }
 
 impl Incoming {
-    fn progress(&mut self, limit: usize) -> Result<Option<Payload>, TransportError> {
+    fn progress(&mut self, limit: usize) -> Result<Option<IncomingOutcome>, TransportError> {
         let mut buffer = [0; 16 * 1024];
         let mut processed = 0;
         while processed < IO_QUANTUM {
             match rustix::io::read(&self.fd, &mut buffer) {
-                Ok(0) => {
-                    if self.bytes.is_empty() {
-                        return Err(TransportError::new(
-                            "clipboard source sent an empty selection",
-                        ));
+                Ok(0) => match &mut self.mode {
+                    IncomingMode::FingerprintOnly {
+                        hasher,
+                        hashed_bytes,
+                    } => {
+                        if *hashed_bytes == 0 {
+                            return Err(TransportError::new(
+                                "suppressed clipboard offer was empty",
+                            ));
+                        }
+                        let digest: [u8; 32] = std::mem::take(hasher).finalize().into();
+                        return Ok(Some(IncomingOutcome::Fingerprint(digest)));
                     }
-                    if !looks_complete(&self.mime, &self.bytes) {
-                        return Err(TransportError::new(
-                            "clipboard source sent an incomplete image",
-                        ));
+                    IncomingMode::Capture { bytes } => {
+                        if bytes.is_empty() {
+                            return Err(TransportError::new(
+                                "clipboard source sent an empty selection",
+                            ));
+                        }
+                        if !looks_complete(&self.mime, bytes) {
+                            return Err(TransportError::new(
+                                "clipboard source sent an incomplete image",
+                            ));
+                        }
+                        return Payload::new(self.mime.clone(), std::mem::take(bytes))
+                            .map(|payload| Some(IncomingOutcome::Payload(payload)))
+                            .map_err(|error| TransportError::new(error.to_string()));
                     }
-                    return Payload::new(self.mime.clone(), std::mem::take(&mut self.bytes))
-                        .map(Some)
-                        .map_err(|error| TransportError::new(error.to_string()));
-                }
-                Ok(count) => {
-                    if count > limit.saturating_sub(self.bytes.len()) {
-                        return Err(TransportError::new(
-                            "clipboard selection exceeds the 200 MiB transport limit",
-                        ));
+                },
+                Ok(count) => match &mut self.mode {
+                    IncomingMode::FingerprintOnly {
+                        hasher,
+                        hashed_bytes,
+                    } => {
+                        if count > MAX_FINGERPRINT_BYTES.saturating_sub(*hashed_bytes) {
+                            return Err(TransportError::new(
+                                "suppressed clipboard offer exceeds fingerprint cap",
+                            ));
+                        }
+                        hasher.update(&buffer[..count]);
+                        *hashed_bytes += count;
+                        processed += count;
                     }
-                    self.bytes.extend_from_slice(&buffer[..count]);
-                    processed += count;
-                }
+                    IncomingMode::Capture { bytes } => {
+                        if count > limit.saturating_sub(bytes.len()) {
+                            return Err(TransportError::new(
+                                "clipboard selection exceeds the 200 MiB transport limit",
+                            ));
+                        }
+                        bytes.extend_from_slice(&buffer[..count]);
+                        processed += count;
+                    }
+                },
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(rustix::io::Errno::AGAIN) => return Ok(None),
                 Err(error) => return Err(TransportError::new(error.to_string())),

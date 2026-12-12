@@ -1,9 +1,11 @@
+use std::fs;
 use std::os::unix::fs::symlink;
 use tempfile::TempDir;
 use z_shell_config::ShellPaths;
 use z_shell_config::encrypted::{
-    CLIPBOARD_SNAPSHOT_HEADER, EncryptedSnapshotStore, MockKeyProvider,
-    NOTIFICATION_SNAPSHOT_HEADER, SnapshotSpec, remove_encrypted_snapshot,
+    CLIPBOARD_SNAPSHOT_HEADER, CLIPBOARD_SNAPSHOT_HEADER_V2, EncryptedSnapshotStore,
+    MockKeyProvider, NOTIFICATION_SNAPSHOT_HEADER, SnapshotError, SnapshotSpec,
+    remove_encrypted_snapshot,
 };
 
 #[tokio::test]
@@ -56,9 +58,109 @@ async fn encrypted_snapshot_store_enforces_domain_headers_and_safe_removal() {
     assert!(!remove_encrypted_snapshot(&notif_path).expect("remove missing is false"));
 
     let target = root.join("do-not-delete.txt");
-    std::fs::write(&target, b"keep").expect("write target");
-    std::fs::create_dir_all(notif_path.parent().expect("parent")).expect("mkdir");
+    fs::write(&target, b"keep").expect("write target");
+    fs::create_dir_all(notif_path.parent().expect("parent")).expect("mkdir");
     symlink(&target, &notif_path).expect("symlink");
     assert!(remove_encrypted_snapshot(&notif_path).is_err());
     assert!(target.exists(), "symlink target must remain untouched");
+}
+
+const LEGACY: SnapshotSpec = SnapshotSpec {
+    header: CLIPBOARD_SNAPSHOT_HEADER,
+    max_plaintext_bytes: 64,
+};
+const CURRENT: SnapshotSpec = SnapshotSpec {
+    header: CLIPBOARD_SNAPSHOT_HEADER_V2,
+    max_plaintext_bytes: 8,
+};
+
+#[tokio::test]
+async fn opens_v1_at_its_own_byte_limit_and_saves_v2() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("history.enc");
+    let key = MockKeyProvider::new([0x42; 32]);
+    let (legacy, _) = EncryptedSnapshotStore::open(&path, LEGACY, &key)
+        .await
+        .unwrap();
+    let old = [0x42; 64];
+    legacy.save(&old).unwrap();
+
+    let (store, snapshot) =
+        EncryptedSnapshotStore::open_with_legacy_headers(&path, CURRENT, &[LEGACY], &key)
+            .await
+            .unwrap();
+    let (header, plaintext) = snapshot.unwrap();
+    assert_eq!(header, b"ZSCLIP01");
+    assert_eq!(plaintext.as_slice(), old);
+    assert!(fs::read(&path).unwrap().starts_with(b"ZSCLIP01"));
+
+    store.save(b"updated").unwrap();
+    let (_, restored) = EncryptedSnapshotStore::open(&path, CURRENT, &key)
+        .await
+        .unwrap();
+    assert!(fs::read(&path).unwrap().starts_with(b"ZSCLIP02"));
+    assert_eq!(restored.unwrap().as_slice(), b"updated");
+
+    // A larger write budget must not loosen a legacy format's read budget.
+    legacy.save(&old).unwrap();
+    let roomy_write = SnapshotSpec {
+        max_plaintext_bytes: 128,
+        ..CURRENT
+    };
+    let tight_legacy = SnapshotSpec {
+        max_plaintext_bytes: 63,
+        ..LEGACY
+    };
+    assert!(matches!(
+        EncryptedSnapshotStore::open_with_legacy_headers(&path, roomy_write, &[tight_legacy], &key)
+            .await,
+        Err(SnapshotError::InvalidEnvelope(_))
+    ));
+}
+
+#[tokio::test]
+async fn tampered_or_relabelled_ciphertext_never_falls_back_to_another_header() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("history.enc");
+    let key = MockKeyProvider::new([0x42; 32]);
+
+    for spec in [LEGACY, CURRENT] {
+        let (store, _) = EncryptedSnapshotStore::open(&path, spec, &key)
+            .await
+            .unwrap();
+        store.save(b"secret").unwrap();
+        let mut tampered = fs::read(&path).unwrap();
+        if spec.header == LEGACY.header {
+            *tampered.last_mut().unwrap() ^= 1;
+        } else {
+            // Only retrying under the other AAD could authenticate this relabelled envelope.
+            tampered[..8].copy_from_slice(LEGACY.header);
+        }
+        fs::write(&path, &tampered).unwrap();
+        assert!(matches!(
+            EncryptedSnapshotStore::open_with_legacy_headers(&path, CURRENT, &[LEGACY], &key).await,
+            Err(SnapshotError::AuthenticationFailed)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), tampered);
+        assert!(remove_encrypted_snapshot(&path).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn rejects_unknown_envelope_header() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("history.enc");
+    let key = MockKeyProvider::new([0x42; 32]);
+    let other = SnapshotSpec {
+        header: NOTIFICATION_SNAPSHOT_HEADER,
+        ..CURRENT
+    };
+    let (store, _) = EncryptedSnapshotStore::open(&path, other, &key)
+        .await
+        .unwrap();
+    store.save(b"secret").unwrap();
+    assert!(matches!(
+        EncryptedSnapshotStore::open_with_legacy_headers(&path, CURRENT, &[LEGACY], &key).await,
+        Err(SnapshotError::InvalidEnvelope(_))
+    ));
 }

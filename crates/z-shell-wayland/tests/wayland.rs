@@ -7,6 +7,7 @@ use std::time::Duration;
 use mock::{Mock, Protocols, Request};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::sync::broadcast::error::TryRecvError;
 use wayland_protocols_wlr::output_power_management::v1::server::zwlr_output_power_v1::Mode;
 use z_shell_bus::hub::ClientOutbound;
 use z_shell_bus::{BusHub, CallerContext};
@@ -15,8 +16,8 @@ use z_shell_protocol::{
     PROTOCOL_VERSION, RequestId, RpcError, ServerMessage, TopicUpdate, methods,
 };
 use z_shell_wayland::{
-    OutputPowerMode, WaylandHandle, connect_stream, install_on_bus, publish_disconnected_baselines,
-    register_display_power_command,
+    FocusSnapshot, FocusedWindow, OutputPowerMode, WaylandHandle, connect_stream, install_on_bus,
+    publish_disconnected_baselines, register_display_power_command,
 };
 
 const OUTPUTS: &str = "wayland.outputs";
@@ -311,6 +312,175 @@ async fn full_compositor_settles_then_publishes_live_changes_and_forwards_contro
         .await
     {
         assert_eq!(data["capability"], "disconnected", "{topic}");
+    }
+}
+
+#[tokio::test]
+async fn focus_observer_runs_before_watch_publication_and_reports_baseline_completion() {
+    for protocols in [Protocols::Full, Protocols::NoToplevel] {
+        let observer = Observer::new().await;
+        let (compositor, stream) = Mock::start(protocols);
+        let service = connect_stream(stream).unwrap();
+        let latest = service.focused_window();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        service.set_focus_observer(Arc::new(move |snapshot| {
+            let published = latest.borrow().generation;
+            let _ = tx.send((published, snapshot.clone()));
+        }));
+        assert_eq!(rx.try_recv().unwrap(), (0, FocusSnapshot::default()));
+        let service = install_on_bus(&observer.hub, service);
+        observer
+            .updates(true, &[OUTPUTS, WORKSPACES, WINDOWS, POWER])
+            .await;
+        let (published, first) = rx.try_recv().unwrap();
+        assert_eq!(published + 1, first.generation);
+        let baseline = if matches!(protocols, Protocols::Full) {
+            assert!(!first.baseline_ready);
+            assert_eq!(
+                first.window.as_ref().unwrap().app_id.as_deref(),
+                Some("com.example.Editor")
+            );
+            let (published, baseline) = rx.try_recv().unwrap();
+            assert_eq!(published, first.generation);
+            assert_eq!(baseline.window, first.window);
+            baseline
+        } else {
+            assert!(first.window.is_none());
+            first
+        };
+        assert!(baseline.baseline_ready);
+        assert_eq!(*service.focused_window().borrow(), baseline);
+
+        compositor.stop().await;
+        observer
+            .updates(false, &[OUTPUTS, WORKSPACES, WINDOWS, POWER])
+            .await;
+        let (published, disconnected) = rx.try_recv().unwrap();
+        assert_eq!(published, baseline.generation);
+        assert_eq!(disconnected.generation, baseline.generation + 1);
+        assert!(disconnected.baseline_ready);
+        assert!(disconnected.window.is_none());
+    }
+}
+
+#[tokio::test]
+async fn focus_stream_commits_on_done_and_preserves_brief_focus_switches() {
+    let observer = Observer::new().await;
+    let (compositor, stream) = Mock::start(Protocols::Full);
+    let service = observer.install(stream);
+    observer
+        .updates(true, &[OUTPUTS, WORKSPACES, WINDOWS, POWER])
+        .await;
+    let (editor, mut transitions) = service.subscribe_focus();
+    let mut latest = service.focused_window();
+    let editor_id = editor.window.as_ref().unwrap().window_id;
+    assert_eq!(*latest.borrow_and_update(), editor);
+
+    compositor.act(|state, handle| state.stage_second_window(handle));
+    let staged = observer.update(false).await;
+    assert_eq!(staged.topic.as_str(), POWER);
+    assert_eq!(staged.data["outputs"][0]["mode"], "off");
+    assert!(!latest.has_changed().unwrap());
+    assert_eq!(transitions.try_recv(), Err(TryRecvError::Empty));
+
+    compositor.act(|state, _| state.commit_second_window_then_restore_focus());
+    let mut prompt_id = None;
+    loop {
+        let update = observer.update(false).await;
+        if update.topic.as_str() == POWER {
+            break;
+        }
+        assert_eq!(update.topic.as_str(), WINDOWS);
+        prompt_id = update.data["windows"][1]["window_id"].as_u64();
+    }
+    assert_ne!(prompt_id, Some(editor_id));
+    assert_eq!(
+        transitions.try_recv().unwrap(),
+        FocusSnapshot {
+            window: Some(FocusedWindow {
+                window_id: prompt_id.expect("prompt committed to the windows topic"),
+                app_id: Some("gcr-prompter".into()),
+                title: Some("Password prompt".into()),
+            }),
+            generation: editor.generation + 1,
+            baseline_ready: true,
+        }
+    );
+    let restored = FocusSnapshot {
+        generation: editor.generation + 2,
+        ..editor
+    };
+    assert_eq!(transitions.try_recv().unwrap(), restored);
+    assert_eq!(transitions.try_recv(), Err(TryRecvError::Empty));
+    assert!(latest.has_changed().unwrap());
+    assert_eq!(*latest.borrow_and_update(), restored);
+
+    compositor.act(|state, _| state.change_focused_window_metadata());
+    observer.updates(false, &[WINDOWS]).await;
+    let updated = FocusSnapshot {
+        window: Some(FocusedWindow {
+            window_id: editor_id,
+            app_id: Some("com.example.Editor.Private".into()),
+            title: Some("Private document".into()),
+        }),
+        generation: restored.generation + 1,
+        baseline_ready: true,
+    };
+    assert_eq!(transitions.try_recv().unwrap(), updated);
+    assert_eq!(*latest.borrow_and_update(), updated);
+
+    observer
+        .invoke("wayland.window.close", vec![editor_id.to_string()], None)
+        .await
+        .unwrap();
+    observer.updates(false, &[WINDOWS]).await;
+    let cleared = FocusSnapshot {
+        window: None,
+        generation: updated.generation + 1,
+        baseline_ready: true,
+    };
+    assert_eq!(transitions.try_recv().unwrap(), cleared);
+    assert_eq!(*latest.borrow_and_update(), cleared);
+}
+
+#[tokio::test]
+async fn focus_stream_clears_on_manager_loss_or_disconnect() {
+    enum Loss {
+        Finished,
+        GlobalRemoval,
+        Disconnect,
+    }
+
+    for loss in [Loss::Finished, Loss::GlobalRemoval, Loss::Disconnect] {
+        let observer = Observer::new().await;
+        let (compositor, stream) = Mock::start(Protocols::Full);
+        let service = observer.install(stream);
+        observer
+            .updates(true, &[OUTPUTS, WORKSPACES, WINDOWS, POWER])
+            .await;
+        let (before, mut transitions) = service.subscribe_focus();
+        assert!(before.window.is_some());
+        let mut latest = service.focused_window();
+        latest.borrow_and_update();
+
+        match loss {
+            Loss::Finished => compositor.act(|state, _| state.finish_window_manager()),
+            Loss::GlobalRemoval => {
+                compositor.act(|state, handle| state.remove_window_manager(handle))
+            }
+            Loss::Disconnect => compositor.stop().await,
+        }
+        tokio::time::timeout(Duration::from_secs(3), latest.changed())
+            .await
+            .expect("focus was not cleared")
+            .expect("watch closed before emitting focus loss");
+        let cleared = FocusSnapshot {
+            window: None,
+            generation: before.generation + 1,
+            baseline_ready: true,
+        };
+        assert_eq!(*latest.borrow_and_update(), cleared);
+        assert_eq!(transitions.try_recv().unwrap(), cleared);
     }
 }
 

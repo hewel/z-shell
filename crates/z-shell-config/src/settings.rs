@@ -35,6 +35,33 @@ pub const DEFAULT_HISTORY_MAX_ENTRIES: usize = 100;
 /// Maximum configurable `max_entries` for `[clipboard]` and `[notifications]`.
 pub const MAX_HISTORY_ENTRIES_LIMIT: usize = 500;
 
+/// Default clipboard retention age; zero disables age-based expiration.
+pub const DEFAULT_CLIPBOARD_MAX_AGE_MINUTES: u32 = 0;
+/// Maximum clipboard retention age in minutes (30 days).
+pub const MAX_CLIPBOARD_MAX_AGE_MINUTES: u32 = 43_200;
+/// Maximum number of application IDs excluded from clipboard history.
+pub const MAX_CLIPBOARD_EXCLUDED_APPS: usize = 64;
+/// Maximum byte length of an excluded clipboard application ID.
+pub const MAX_CLIPBOARD_EXCLUDED_APP_LEN: usize = 128;
+
+pub(crate) const DEFAULT_CLIPBOARD_EXCLUDED_APPS: [&str; 6] = [
+    "org.keepassxc.KeePassXC",
+    "KeePassXC",
+    "Bitwarden",
+    "1Password",
+    "org.gnome.World.Secrets",
+    "gcr-prompter",
+];
+
+/// Returns the default application IDs excluded from clipboard history.
+#[must_use]
+pub fn default_clipboard_excluded_apps() -> Vec<String> {
+    DEFAULT_CLIPBOARD_EXCLUDED_APPS
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Log verbosity for the shell daemon.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -762,6 +789,98 @@ impl Default for HistoryPersistenceSettings {
     }
 }
 
+/// Which clipboard history entries are retained on a normal shutdown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ClipboardShutdownPolicy {
+    /// Keep all retained entries.
+    #[default]
+    KeepAll,
+    /// Keep only pinned or tagged entries.
+    KeepPinnedAndTagged,
+    /// Clear all entries.
+    Clear,
+}
+
+impl ClipboardShutdownPolicy {
+    /// Returns whether the policy is the default.
+    #[must_use]
+    pub const fn is_default(self) -> bool {
+        matches!(self, Self::KeepAll)
+    }
+}
+
+const fn is_default_shutdown_policy(policy: &ClipboardShutdownPolicy) -> bool {
+    policy.is_default()
+}
+
+const fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+fn is_default_clipboard_excluded_apps(apps: &[String]) -> bool {
+    apps == DEFAULT_CLIPBOARD_EXCLUDED_APPS
+}
+
+/// Clipboard history persistence, retention, and application exclusions (`[clipboard]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClipboardSettings {
+    /// Enables encrypted clipboard history persistence on disk.
+    pub persist_history: bool,
+    /// Maximum number of retained entries (`1..=500`).
+    pub max_entries: usize,
+    /// Maximum age of clipboard history in minutes; zero disables age-based expiration.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub max_age_minutes: u32,
+    /// Which entries to retain on shutdown.
+    #[serde(default, skip_serializing_if = "is_default_shutdown_policy")]
+    pub on_shutdown: ClipboardShutdownPolicy,
+    /// Compositor application IDs excluded from clipboard history.
+    #[serde(
+        default = "default_clipboard_excluded_apps",
+        skip_serializing_if = "is_default_clipboard_excluded_apps"
+    )]
+    pub excluded_apps: Vec<String>,
+}
+
+impl ClipboardSettings {
+    /// Returns true when all fields match the default configuration.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        self.persistence_settings().is_default()
+            && is_zero_u32(&self.max_age_minutes)
+            && self.on_shutdown.is_default()
+            && is_default_clipboard_excluded_apps(&self.excluded_apps)
+    }
+
+    /// Projects the shared encrypted history persistence settings.
+    #[must_use]
+    pub const fn persistence_settings(&self) -> HistoryPersistenceSettings {
+        HistoryPersistenceSettings {
+            persist_history: self.persist_history,
+            max_entries: self.max_entries,
+        }
+    }
+}
+
+impl Default for ClipboardSettings {
+    fn default() -> Self {
+        let HistoryPersistenceSettings {
+            persist_history,
+            max_entries,
+        } = HistoryPersistenceSettings::default();
+        Self {
+            persist_history,
+            max_entries,
+            max_age_minutes: DEFAULT_CLIPBOARD_MAX_AGE_MINUTES,
+            on_shutdown: ClipboardShutdownPolicy::default(),
+            excluded_apps: default_clipboard_excluded_apps(),
+        }
+    }
+}
+
 const DEFAULT_NOTIFICATION_OUTPUT: &str = "active";
 
 /// Controls whether notification toasts can appear above fullscreen windows.
@@ -1042,8 +1161,9 @@ pub struct PublicSettingsSummary {
     pub polkit: PolkitSettings,
     /// Wallpaper catalog and slideshow preferences.
     pub wallpaper: WallpaperSettings,
-    /// Encrypted clipboard history persistence and retention preferences.
-    pub clipboard: HistoryPersistenceSettings,
+    /// Clipboard history preferences, omitted when unchanged from defaults.
+    #[serde(default, skip_serializing_if = "ClipboardSettings::is_default")]
+    pub clipboard: ClipboardSettings,
     /// Notification toast and encrypted history preferences.
     pub notifications: NotificationSettings,
     /// Idle warning duration (omits host-only fallback argv).
@@ -1071,12 +1191,9 @@ pub struct UserSettings {
     pub polkit: PolkitSettings,
     /// Desktop wallpaper preferences.
     pub wallpaper: WallpaperSettings,
-    /// Clipboard history persistence preferences (`[clipboard]`).
-    #[serde(
-        default,
-        skip_serializing_if = "HistoryPersistenceSettings::is_default"
-    )]
-    pub clipboard: HistoryPersistenceSettings,
+    /// Clipboard history preferences (`[clipboard]`).
+    #[serde(default, skip_serializing_if = "ClipboardSettings::is_default")]
+    pub clipboard: ClipboardSettings,
     /// Notification toast and encrypted history preferences (`[notifications]`).
     #[serde(default, skip_serializing_if = "NotificationSettings::is_default")]
     pub notifications: NotificationSettings,
@@ -1187,6 +1304,28 @@ impl UserSettings {
                     "{section}.max_entries must be within 1..={MAX_HISTORY_ENTRIES_LIMIT}, got {max_entries}"
                 ));
             }
+        }
+        if self.clipboard.max_age_minutes > MAX_CLIPBOARD_MAX_AGE_MINUTES {
+            return Err(format!(
+                "clipboard.max_age_minutes must be <= {MAX_CLIPBOARD_MAX_AGE_MINUTES}, got {}",
+                self.clipboard.max_age_minutes
+            ));
+        }
+        let excluded_apps = &self.clipboard.excluded_apps;
+        if excluded_apps.len() > MAX_CLIPBOARD_EXCLUDED_APPS {
+            return Err(format!(
+                "clipboard.excluded_apps supports at most {MAX_CLIPBOARD_EXCLUDED_APPS} entries, got {}",
+                excluded_apps.len()
+            ));
+        }
+        if excluded_apps.iter().any(|app| {
+            app.trim().is_empty()
+                || app.len() > MAX_CLIPBOARD_EXCLUDED_APP_LEN
+                || app.bytes().any(|byte| byte.is_ascii_control())
+        }) {
+            return Err(format!(
+                "clipboard.excluded_apps entries must be non-empty, at most {MAX_CLIPBOARD_EXCLUDED_APP_LEN} bytes, and contain no ASCII control characters"
+            ));
         }
         let output = &self.notifications.output;
         if output.trim().is_empty() || output.chars().any(char::is_control) {

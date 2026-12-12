@@ -30,6 +30,7 @@ pub enum Protocols {
     Full,
     Partial,
     FullWithoutOutputDone,
+    NoToplevel,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -112,7 +113,10 @@ pub struct Compositor {
     group: Option<group::ExtWorkspaceGroupHandleV1>,
     workspace: Option<workspace::ExtWorkspaceHandleV1>,
     workspaces: Option<workspaces::ExtWorkspaceManagerV1>,
+    window_global: Option<GlobalId>,
+    window_manager: Option<windows::ZwlrForeignToplevelManagerV1>,
     window: Option<window::ZwlrForeignToplevelHandleV1>,
+    second_window: Option<window::ZwlrForeignToplevelHandleV1>,
     first_power: Option<power::ZwlrOutputPowerV1>,
     requests: mpsc::UnboundedSender<Request>,
 }
@@ -130,7 +134,8 @@ impl Compositor {
             handle.create_global::<Self, workspaces::ExtWorkspaceManagerV1, _>(1, ());
             handle.create_global::<Self, seat::WlSeat, _>(7, ());
         }
-        handle.create_global::<Self, windows::ZwlrForeignToplevelManagerV1, _>(3, ());
+        let window_global = (!matches!(protocols, Protocols::NoToplevel))
+            .then(|| handle.create_global::<Self, windows::ZwlrForeignToplevelManagerV1, _>(3, ()));
         let first_global = handle.create_global::<Self, output::WlOutput, _>(4, 1u32);
         Self {
             first_global: Some(first_global),
@@ -141,7 +146,10 @@ impl Compositor {
             group: None,
             workspace: None,
             workspaces: None,
+            window_global,
+            window_manager: None,
             window: None,
+            second_window: None,
             first_power: None,
             requests,
         }
@@ -164,6 +172,45 @@ impl Compositor {
         self.first_output.as_ref().unwrap().done();
         self.workspaces.as_ref().unwrap().done();
         self.window.as_ref().unwrap().done();
+    }
+
+    pub fn stage_second_window(&mut self, handle: &DisplayHandle) {
+        let manager = self.window_manager.as_ref().unwrap();
+        let second = create_window(manager, &manager.client().unwrap(), handle);
+        second.app_id("gcr-prompter".into());
+        second.title("Password prompt".into());
+        second.state(array([window::State::Activated as u32]));
+        self.second_window = Some(second);
+        self.first_power.as_ref().unwrap().mode(power::Mode::Off);
+    }
+
+    pub fn commit_second_window_then_restore_focus(&self) {
+        let first = self.window.as_ref().unwrap();
+        let second = self.second_window.as_ref().unwrap();
+        second.done();
+        first.state(vec![]);
+        first.done();
+        first.state(array([window::State::Activated as u32]));
+        first.done();
+        second.state(vec![]);
+        second.done();
+        // Fence both switches with a topic update even if the window updates are batched.
+        self.first_power.as_ref().unwrap().mode(power::Mode::On);
+    }
+
+    pub fn change_focused_window_metadata(&self) {
+        let window = self.window.as_ref().unwrap();
+        window.app_id("com.example.Editor.Private".into());
+        window.title("Private document".into());
+        window.done();
+    }
+
+    pub fn finish_window_manager(&self) {
+        self.window_manager.as_ref().unwrap().finished();
+    }
+
+    pub fn remove_window_manager(&mut self, handle: &DisplayHandle) {
+        handle.disable_global::<Self>(self.window_global.take().unwrap());
     }
 
     pub fn finish_first_output(&self) {
@@ -193,6 +240,22 @@ impl Compositor {
         self.group.take().unwrap().removed();
         self.workspaces.as_ref().unwrap().done();
     }
+}
+
+fn create_window(
+    manager: &windows::ZwlrForeignToplevelManagerV1,
+    client: &Client,
+    handle: &DisplayHandle,
+) -> window::ZwlrForeignToplevelHandleV1 {
+    let window = client
+        .create_resource::<window::ZwlrForeignToplevelHandleV1, _, Compositor>(
+            handle,
+            manager.version(),
+            (),
+        )
+        .unwrap();
+    manager.toplevel(&window);
+    window
 }
 
 fn array(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
@@ -355,14 +418,7 @@ bind!(
     (),
     |state, client, handle, init, new, _data| {
         let manager = init.init(new, ());
-        let window = client
-            .create_resource::<window::ZwlrForeignToplevelHandleV1, _, Compositor>(
-                handle,
-                manager.version(),
-                (),
-            )
-            .unwrap();
-        manager.toplevel(&window);
+        let window = create_window(&manager, client, handle);
         window.title("Document".into());
         window.app_id("com.example.Editor".into());
         window.state(array([
@@ -372,6 +428,7 @@ bind!(
         ]));
         window.output_enter(state.first_output.as_ref().unwrap());
         window.done();
+        state.window_manager = Some(manager);
         state.window = Some(window);
     }
 );
