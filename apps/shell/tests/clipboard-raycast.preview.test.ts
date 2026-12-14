@@ -295,6 +295,27 @@ describe("Raycast ClipboardOverlay headless preview", () => {
         expect(treeNode(capColor.tree, "clipboard-color-copy-hex").name).toBe("Copy HEX color");
 
         const capFiles = readCapture(out, "clipboard-overlay", "raycast-files");
+        // Selection changes must never expand unselected row wrappers or shift row y-positions.
+        for (const id of [201, 202, 203, 204]) {
+          expect(Math.round(treeNode(capCode.tree, `clip-entry-${id}`).boundsLogical!.height)).toBe(
+            38,
+          );
+          expect(
+            Math.round(treeNode(capColor.tree, `clip-entry-${id}`).boundsLogical!.height),
+          ).toBe(38);
+          expect(treeNode(capCode.tree, `clip-copy-${id}`).boundsLogical!.y).toBe(
+            treeNode(capColor.tree, `clip-copy-${id}`).boundsLogical!.y,
+          );
+          expect(treeNode(capColor.tree, `clip-copy-${id}`).boundsLogical!.y).toBe(
+            treeNode(capFiles.tree, `clip-copy-${id}`).boundsLogical!.y,
+          );
+        }
+        expect(
+          Math.round(
+            treeNode(capCode.tree, "clip-entry-203").boundsLogical!.y -
+              treeNode(capCode.tree, "clip-entry-202").boundsLogical!.y,
+          ),
+        ).toBe(40);
         expectNodes(capFiles.tree, ["clipboard-preview-files"]);
         expect(hasText(capFiles.tree, "notes.md")).toBe(true);
         expect(hasText(capFiles.tree, "archive")).toBe(true);

@@ -1289,6 +1289,17 @@ describe("apps/shell preview", () => {
           "launcher-primary-action",
           "launcher-actions-toggle",
         ]);
+        const alacritty = treeNode(
+          def.tree,
+          "launcher-item-desktop-alacritty.desktop",
+        ).boundsLogical!;
+        const files = treeNode(
+          def.tree,
+          "launcher-item-desktop-org.gnome.Nautilus.desktop",
+        ).boundsLogical!;
+        expect(Math.round(alacritty.height)).toBe(42);
+        expect(Math.round(files.height)).toBe(42);
+        expect(Math.round(files.y - alacritty.y)).toBe(44);
         const acts = readCapture(out, "launcher-overlay", "raycast-actions");
         expectNodes(acts.tree, [
           "launcher-actions-panel",
@@ -1298,6 +1309,12 @@ describe("apps/shell preview", () => {
           "launcher-action-toggle-pin",
         ]);
         const cmds = readCapture(out, "launcher-overlay", "raycast-commands");
+        const winActs = readCapture(out, "launcher-overlay", "raycast-window-actions");
+        expect(
+          treeNode(cmds.tree, `launcher-item-${providerId}-reload-config`).boundsLogical!.y,
+        ).toBe(
+          treeNode(winActs.tree, `launcher-item-${providerId}-reload-config`).boundsLogical!.y,
+        );
         expectNodes(cmds.tree, [
           "launcher-mode-badge",
           "launcher-section-commands",
