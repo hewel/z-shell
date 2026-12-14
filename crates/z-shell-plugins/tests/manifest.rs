@@ -383,6 +383,11 @@ fn rejects_invalid_v2_manifests_qjsb_artifacts_and_deferred_external_process() {
     let cases = [
         ("missing [build]", v2("", ""), None),
         (
+            ".ibc artifact",
+            v2(build, ""),
+            Some(("dist/entries/evil.ibc", b"ZGIB".as_slice())),
+        ),
+        (
             ".qjsb artifact",
             v2(build, ""),
             Some(("dist/entries/evil.qjsb", b"ZSQB".as_slice())),

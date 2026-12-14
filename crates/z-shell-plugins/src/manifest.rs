@@ -229,7 +229,7 @@ impl Manifest {
     /// # Errors
     ///
     /// Fails when the manifest cannot be read or when it, its build manifest, or any tree file
-    /// violates the contract (including presence of any `.qjsb`, `.v8bc`, or `.zv8r` bytecode file).
+    /// violates the contract (including presence of any `.ibc`, `.qjsb`, `.v8bc`, or `.zv8r` bytecode file).
     pub fn load(root: &Path) -> Result<Self, ManifestError> {
         let root = root.canonicalize().map_err(ManifestIssue::Root)?;
         verify_no_bytecode(&root)?;
@@ -285,19 +285,20 @@ impl Manifest {
 }
 
 /// Returns `true` when `path` has a forbidden precompiled bytecode or host cache extension
-/// (`.qjsb`, `.v8bc`, or `.zv8r`).
+/// (`.ibc`, `.qjsb`, `.v8bc`, or `.zv8r`).
 #[must_use]
 pub(crate) fn is_forbidden_bytecode_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| {
-            ext.eq_ignore_ascii_case("qjsb")
+            ext.eq_ignore_ascii_case("ibc")
+                || ext.eq_ignore_ascii_case("qjsb")
                 || ext.eq_ignore_ascii_case("v8bc")
                 || ext.eq_ignore_ascii_case("zv8r")
         })
 }
 
-/// Rejects any precompiled bytecode or runtime cache file (`.qjsb`, `.v8bc`, or `.zv8r`) anywhere
+/// Rejects any precompiled bytecode or runtime cache file (`.ibc`, `.qjsb`, `.v8bc`, or `.zv8r`) anywhere
 /// inside `root` (excluding `.git`).
 ///
 /// # Errors
@@ -320,7 +321,7 @@ pub(crate) fn verify_no_bytecode(root: &Path) -> Result<(), ManifestError> {
             } else if is_forbidden_bytecode_path(&path) {
                 return Err(ManifestIssue::Field {
                     field: "dist",
-                    problem: "remote or bundled bytecode files (.qjsb/.v8bc/.zv8r) are forbidden",
+                    problem: "remote or bundled bytecode files (.ibc/.qjsb/.v8bc/.zv8r) are forbidden",
                 });
             }
         }
@@ -609,7 +610,7 @@ impl RawBuildMetadata {
             if is_forbidden_bytecode_path(Path::new(rel)) {
                 return Err(ManifestIssue::Field {
                     field: "build.manifest",
-                    problem: "remote or bundled bytecode files (.qjsb/.v8bc/.zv8r) are forbidden",
+                    problem: "remote or bundled bytecode files (.ibc/.qjsb/.v8bc/.zv8r) are forbidden",
                 });
             }
             if !is_valid_sha256_digest(expected_digest) {
@@ -868,7 +869,7 @@ impl RawEntry {
             if is_forbidden_bytecode_path(bundle) || !bundle_str.ends_with(".mjs") {
                 return Err(ManifestIssue::Field {
                     field: "bundle",
-                    problem: "bundle must be a prebuilt .mjs module (never .qjsb, .v8bc, or .zv8r)",
+                    problem: "bundle must be a prebuilt .mjs module (never .ibc, .qjsb, .v8bc, or .zv8r)",
                 });
             }
             contained_file(root, bundle).map_err(|issue| ManifestIssue::EntryFile {

@@ -131,7 +131,7 @@ export async function resolveZguiHost(optionsArg?: {
   try {
     return await resolveNativeHost({ ...options, cwd: repoRoot, searchFrom: [cliDir] });
   } catch (error) {
-    // 0.1.0 未区分错误码；仅在找不到宿主时回退，不掩盖完整性或 ABI 错误。
+    // NativeHostUnavailableError 未公开导出；仅在找不到宿主时回退，不掩盖完整性或 ABI 错误。
     if (
       !(error instanceof Error) ||
       !error.message.startsWith("Cannot locate a zgui-js zgui-host binary")

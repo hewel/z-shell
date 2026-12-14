@@ -2,7 +2,7 @@
 //!
 //! Isolates encoded image fetches from the privileged `host-<display>.sock` NDJSON control stream
 //! so large or concurrent image bursts never contend with lock acknowledgements, PAM, or Polkit,
-//! and encoded PNG/JPEG/WebP bytes bypass JSON integer-array serialization and V8 heap parsing.
+//! and encoded PNG/JPEG/WebP bytes bypass JSON integer-array serialization and JS heap parsing.
 
 use crate::{DesktopSlot, plugins::PluginService};
 use serde::{Deserialize, Serialize};

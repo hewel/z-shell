@@ -206,8 +206,9 @@ fn rejects_digest_mismatch_zip_slip_symlinks_qjsb_setuid_and_offline_remote_url(
         b.append_data(&mut h, "bin.sh", &b"x"[..]).unwrap();
     });
 
-    // .qjsb, .v8bc, and .zv8r bytecode entries inside valid v2 archives
+    // .ibc, .qjsb, .v8bc, and .zv8r bytecode entries inside valid v2 archives
     for (name, rel, magic) in [
+        ("ibc.tar.gz", "dist/entries/bad.ibc", b"ZGIB".as_slice()),
         ("qjsb.tar.gz", "dist/entries/bad.qjsb", b"ZSQB".as_slice()),
         ("v8bc.tar.gz", "dist/entries/bad.v8bc", b"ZGV8".as_slice()),
         ("zv8r.tar.gz", "dist/entries/bad.zv8r", b"ZGV8".as_slice()),

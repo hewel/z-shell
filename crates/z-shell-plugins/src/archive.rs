@@ -308,7 +308,7 @@ fn extract_tar<R: Read>(
         if is_forbidden_bytecode_path(&rel) {
             return Err(ArchiveError::UnsafeEntry {
                 path: rel.to_string_lossy().into_owned(),
-                reason: "bundled bytecode files (.qjsb/.v8bc/.zv8r) are forbidden",
+                reason: "bundled bytecode files (.ibc/.qjsb/.v8bc/.zv8r) are forbidden",
             });
         }
 

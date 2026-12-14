@@ -33,7 +33,7 @@ pub enum BundleError {
     /// Content digest calculation failed.
     #[error(transparent)]
     Digest(#[from] DigestError),
-    /// Manifest or bytecode (`.qjsb`/`.v8bc`/`.zv8r`) verification failed.
+    /// Manifest or bytecode (`.ibc`/`.qjsb`/`.v8bc`/`.zv8r`) verification failed.
     #[error(transparent)]
     Manifest(#[from] ManifestError),
     /// The supplied content digest is malformed.
@@ -59,11 +59,11 @@ pub fn bundle_dir_for(bundles_dir: &Path, id: &PluginId, content_digest: &str) -
 
 /// Materializes `source_dir` into a read-only (`0500`/`0400`) content-addressed bundle directory.
 ///
-/// Never mutates `source_dir`. Rejects `.qjsb`/`.v8bc`/`.zv8r` bytecode files and verifies `content_digest` before commit.
+/// Never mutates `source_dir`. Rejects `.ibc`/`.qjsb`/`.v8bc`/`.zv8r` bytecode files and verifies `content_digest` before commit.
 ///
 /// # Errors
 ///
-/// Returns [`BundleError`] if `expected_digest` is invalid, `.qjsb`/`.v8bc`/`.zv8r` bytecode files exist,
+/// Returns [`BundleError`] if `expected_digest` is invalid, `.ibc`/`.qjsb`/`.v8bc`/`.zv8r` bytecode files exist,
 /// content digest does not match, or filesystem operations fail.
 pub fn materialize_bundle(
     bundles_dir: &Path,
@@ -135,11 +135,11 @@ pub fn materialize_bundle(
     Ok(target)
 }
 
-/// Verifies that an existing bundle directory contains no `.qjsb`/`.v8bc`/`.zv8r` bytecode files and matches `expected_digest`.
+/// Verifies that an existing bundle directory contains no `.ibc`/`.qjsb`/`.v8bc`/`.zv8r` bytecode files and matches `expected_digest`.
 ///
 /// # Errors
 ///
-/// Returns [`BundleError`] on missing directory, `.qjsb`/`.v8bc`/`.zv8r` presence, or digest mismatch.
+/// Returns [`BundleError`] on missing directory, `.ibc`/`.qjsb`/`.v8bc`/`.zv8r` presence, or digest mismatch.
 pub fn verify_bundle(bundle_root: &Path, expected_digest: &str) -> Result<String, BundleError> {
     if !is_valid_sha256(expected_digest) {
         return Err(BundleError::InvalidDigest(expected_digest.to_owned()));

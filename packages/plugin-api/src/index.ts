@@ -1,6 +1,6 @@
 /**
  * Plugin manifest, capability, and scoped Effect lifecycle contract for z-shell plugins.
- * Strict ES2022 with zero Node/Bun/browser globals so plugins run inside zgui-js's embedded V8 runtime.
+ * Strict ES2022 with zero Node/Bun/browser globals so plugins run inside zgui-js's embedded Ibex runtime.
  */
 
 import {

@@ -603,7 +603,7 @@ elif (( BUILD_STANDALONE == 0 )) && [[ -x "$Z_SHELL_BIN" ]]; then
 fi
 
 if (( SKIP_BUILD == 0 )); then
-  BUILD_ARGS=("$REPO_ROOT/tools/build-shell.ts")
+  BUILD_ARGS=("$REPO_ROOT/tools/build-shell.ts" --bytecode --host "$ZGUI_HOST_BIN")
   if (( BUILD_STANDALONE == 1 )); then
     BUILD_ARGS+=(--standalone)
   fi

@@ -19,6 +19,11 @@ export interface BuildShellOptions {
   readonly extraCapabilities?: HostCapabilities;
   readonly cssModuleInclude?: readonly string[];
   readonly development?: boolean;
+  readonly bytecode?: boolean;
+  readonly preflight?: boolean | "auto";
+  readonly hostRoot?: string;
+  readonly hostExecutable?: string;
+  readonly hostSearchFrom?: readonly string[];
   readonly retainGenerations?: number;
 }
 
@@ -45,6 +50,11 @@ export async function buildShellApplication(
       ? {}
       : { cssModuleInclude: options.cssModuleInclude }),
     ...(options.development === undefined ? {} : { development: options.development }),
+    ...(options.bytecode === undefined ? {} : { bytecode: options.bytecode }),
+    ...(options.preflight === undefined ? {} : { preflight: options.preflight }),
+    ...(options.hostRoot === undefined ? {} : { hostRoot: options.hostRoot }),
+    ...(options.hostExecutable === undefined ? {} : { hostExecutable: options.hostExecutable }),
+    ...(options.hostSearchFrom === undefined ? {} : { hostSearchFrom: options.hostSearchFrom }),
     ...(options.retainGenerations === undefined
       ? {}
       : { retainGenerations: options.retainGenerations }),
@@ -57,6 +67,11 @@ export interface ComposeAndBuildOptions extends ComposePluginsOptions {
   readonly appDirectory: string;
   readonly root?: string;
   readonly development?: boolean;
+  readonly bytecode?: boolean;
+  readonly preflight?: boolean | "auto";
+  readonly hostRoot?: string;
+  readonly hostExecutable?: string;
+  readonly hostSearchFrom?: readonly string[];
   readonly cssModuleInclude?: readonly string[];
   readonly retainGenerations?: number;
 }
@@ -79,6 +94,11 @@ export async function composeAndBuildShell(
       ? {}
       : { cssModuleInclude: options.cssModuleInclude }),
     ...(options.development === undefined ? {} : { development: options.development }),
+    ...(options.bytecode === undefined ? {} : { bytecode: options.bytecode }),
+    ...(options.preflight === undefined ? {} : { preflight: options.preflight }),
+    ...(options.hostRoot === undefined ? {} : { hostRoot: options.hostRoot }),
+    ...(options.hostExecutable === undefined ? {} : { hostExecutable: options.hostExecutable }),
+    ...(options.hostSearchFrom === undefined ? {} : { hostSearchFrom: options.hostSearchFrom }),
     ...(options.retainGenerations === undefined
       ? {}
       : { retainGenerations: options.retainGenerations }),

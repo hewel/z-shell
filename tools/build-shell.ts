@@ -22,10 +22,57 @@ import {
   parsePluginManifest,
   type ComposeEntryInstance,
 } from "@z-shell/composer";
+import { resolveZguiHost } from "./resolve-zgui-host.ts";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const appDirectory = resolve(repoRoot, "apps/shell");
-const standalone = process.argv.includes("--standalone");
+
+function parseCliArgs(argv: readonly string[]): {
+  readonly standalone: boolean;
+  readonly bytecode: boolean;
+  readonly preflight: boolean;
+  readonly hostExecutable?: string;
+} {
+  let standalone = false;
+  let bytecode = false;
+  let preflight = false;
+  let hostExecutable: string | undefined;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--standalone") {
+      standalone = true;
+    } else if (arg === "--bytecode") {
+      bytecode = true;
+    } else if (arg === "--preflight") {
+      preflight = true;
+    } else if (arg === "--host") {
+      const value = argv[i + 1];
+      if (!value || value.startsWith("-")) {
+        throw new Error("--host requires an executable path");
+      }
+      hostExecutable = resolve(value);
+      i += 1;
+    } else if (arg === "-h" || arg === "--help") {
+      console.log(
+        "Usage: bun tools/build-shell.ts [--standalone] [--bytecode] [--preflight] [--host <PATH>]",
+      );
+      process.exit(0);
+    } else {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+
+  return {
+    standalone,
+    bytecode,
+    preflight: preflight || bytecode,
+    ...(hostExecutable === undefined ? {} : { hostExecutable }),
+  };
+}
+
+const cli = parseCliArgs(process.argv.slice(2));
+const standalone = cli.standalone;
 
 function resolveXdgPath(envVar: string, fallbackSubdir: string, ...parts: string[]): string {
   const base = process.env[envVar]?.trim();
@@ -295,10 +342,38 @@ const inspected =
     ? inspectEnabledPlugins(registryPath, settingsPath)
     : { instances: [], missingIds: new Set<string>(), hasAnyEnabled: false };
 
+const resolvedHostExecutable =
+  cli.hostExecutable ??
+  (cli.bytecode || cli.preflight
+    ? (() => {
+        return resolveZguiHost().then((host) => {
+          if (host === null) {
+            throw new Error(
+              "Cannot locate zgui-host for --bytecode/--preflight; install @hewel/zgui-host-linux-x64 or set ZGUI_JS_HOST_EXECUTABLE.",
+            );
+          }
+          return host.executable;
+        });
+      })()
+    : undefined);
+
+const hostExecutable = await resolvedHostExecutable;
+const buildExtraOptions = {
+  ...(cli.bytecode ? { bytecode: true } : {}),
+  ...(cli.preflight ? { preflight: true as const } : {}),
+  ...(hostExecutable === undefined ? {} : { hostExecutable }),
+};
+
 if (!inspected.hasAnyEnabled) {
-  const published = await buildShellApplication({ app: "shell", appDirectory });
+  const published = await buildShellApplication({
+    app: "shell",
+    appDirectory,
+    ...buildExtraOptions,
+  });
   const ms = Math.round(performance.now() - t0);
-  console.log(`Built ${published.manifest.id} (standalone) -> ${published.dist} (${ms}ms)`);
+  console.log(
+    `Built ${published.manifest.id} (standalone, entry=${published.manifest.entry}) -> ${published.dist} (${ms}ms)`,
+  );
 } else {
   const stageRoot = mkdtempSync(join(repoRoot, "apps", ".shell-compose-stage-"));
   const composeOutDir = join(stageRoot, "composed");
@@ -342,6 +417,7 @@ if (!inspected.hasAnyEnabled) {
       appDirectory: stagedShellDir,
       capabilitiesFile: join(composeOutDir, "manifest-capabilities.json"),
       cssModuleInclude: [join(repoRoot, "packages/sdk/src"), join(repoRoot, "plugins/*/src")],
+      ...buildExtraOptions,
     });
 
     const targetDist = publishComposedDist(appDirectory, published.dist);
@@ -349,7 +425,7 @@ if (!inspected.hasAnyEnabled) {
     const ms = Math.round(performance.now() - t0);
     const pluginIds = Object.keys(report.pluginDigests).sort();
     console.log(
-      `Built ${published.manifest.id} (${pluginIds.length} plugins: ${pluginIds.join(", ")}) -> ${targetDist} (${ms}ms)`,
+      `Built ${published.manifest.id} (${pluginIds.length} plugins: ${pluginIds.join(", ")}, entry=${published.manifest.entry}) -> ${targetDist} (${ms}ms)`,
     );
   } finally {
     rmSync(stageRoot, { recursive: true, force: true });

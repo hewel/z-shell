@@ -96,7 +96,7 @@ width_tier = "standard"				# optional on [[panel]] only ("compact" 360px | "stan
 - `kdl_read` and `kdl_manage` accept lowercase target slugs (currently `niri`) and grant independent permissions.
 - `launcher_providers` entries must reference `[[launcher_provider]]` entries declared by the same plugin.
 - Empty `kdl_read`, `kdl_manage`, `launcher_providers`, and `false` `display_power` are omitted from serialized bus approvals and capability diffs.
-- Precompiled bytecode and host cache files (`.qjsb`, `.v8bc`, `.zv8r`) are rejected in manifests, bundles, and archives.
+- Precompiled bytecode and host cache files (`.ibc`, `.qjsb`, `.v8bc`, `.zv8r`) are rejected in manifests, bundles, and archives.
 
 ## Content digest algorithm
 
@@ -121,7 +121,7 @@ The registry uses `schema_version = 2`, written atomically (`0600` temp file + `
 
 - Verified plugin files are copied into read-only content-addressed directories (`0500` directories, `0400` files) under `$XDG_STATE_HOME/z-shell/plugins/bundles/<author>__<name>/<sha256>/`.
 - Uninstalling a `--path` plugin deletes only the registry entry and internal bundle copy. It never deletes the user's source directory.
-- Archive unpacking (`.tar.gz`, `.tar.zst`) enforces limits (`32 MiB` archive, `64 MiB` unpacked, `2048` files, `16 MiB` per file, `20:1` compression ratio) and rejects zip-slip paths, symlinks, setuid and setgid bits, `.git/`, and `.qjsb`/`.v8bc`/`.zv8r` bytecode files.
+- Archive unpacking (`.tar.gz`, `.tar.zst`) enforces limits (`32 MiB` archive, `64 MiB` unpacked, `2048` files, `16 MiB` per file, `20:1` compression ratio) and rejects zip-slip paths, symlinks, setuid and setgid bits, `.git/`, and `.ibc`/`.qjsb`/`.v8bc`/`.zv8r` bytecode files.
 
 ### Multi-source catalogs and offline policy
 
@@ -132,7 +132,7 @@ The registry uses `schema_version = 2`, written atomically (`0600` temp file + `
 
 ## Trust model and capability approval
 
-Same-session plugins run inside `apps/shell`'s single embedded V8 isolate alongside the shell UI and share its trust domain. Capabilities and bus permissions provide declarative auditability, least-needed host capability grants, and upgrade diff gates rather than an in-process JS sandbox.
+Same-session plugins run inside `apps/shell`'s single embedded Ibex runtime alongside the shell UI and share its trust domain. Capabilities and bus permissions provide declarative auditability, least-needed host capability grants, and upgrade diff gates rather than an in-process JS sandbox.
 
 - **Install (`add`, or `stage-install` followed by `commit-install`):** Records `requested_capabilities`, `enabled = false`, and `approval = null`.
 - **Audit and approve:** `audit` diffs `requested_capabilities` against `approved_capabilities` and computes `net_added` host capabilities relative to already-enabled plugins. `approve` binds the approval to the current `(content_digest, source_identity, capabilities)` and clears `revoked`.

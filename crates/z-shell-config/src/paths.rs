@@ -295,7 +295,7 @@ impl ShellPaths {
             .join(format!("plugins-overlay-{}.json", self.display))
     }
 
-    /// Returns the local `zgui-host` V8 code cache directory (`$XDG_CACHE_HOME/z-shell/plugin-bytecode`, `0600` `.zv8r` files).
+    /// Returns the local `zgui-host` Ibex bytecode cache directory (`$XDG_CACHE_HOME/z-shell/plugin-bytecode`, `0600` cache files).
     #[must_use]
     pub fn plugin_bytecode_cache_dir(&self) -> PathBuf {
         self.cache_dir.join(PLUGIN_BYTECODE_CACHE_DIR_NAME)
