@@ -134,14 +134,21 @@ for (const position of ["top-right", "bottom-right"] as const) {
             0,
           );
           const capture = (id: string) => readCapture(out, surface, id);
-          const shell = (id: string) =>
-            treeNode(capture(id).tree, "toast-shell-101").boundsLogical!;
-          const closed = shell("closed");
-          const open = shell("open");
-          const anchor = (box: typeof closed) => (bottom ? box.y + box.height : box.y);
+          const closed = treeNode(capture("closed").tree, "toast-expanded-scroll").boundsLogical!;
+          const open = treeNode(capture("open").tree, "toast-expanded-scroll").boundsLogical!;
           expect(previewStep(out, "tail").result?.inputRegionAccepted).toBe(false);
-          for (const id of ["closed", "open"] as const) {
-            const { image } = capture(id);
+          for (const id of [
+            "closed",
+            "opening",
+            "open",
+            "closing",
+            "reversing",
+            "reopening",
+            "settled",
+            "reduced-open",
+            "reduced-closed",
+          ]) {
+            const { tree, frame, image } = capture(id);
             expect(maxColAlpha(image, 0), `${id} left shadow bleed`).toBeLessThanOrEqual(8);
             expect(
               maxColAlpha(image, image.width - 1),
@@ -152,73 +159,107 @@ for (const position of ["top-right", "bottom-right"] as const) {
               maxRowAlpha(image, image.height - 1),
               `${id} bottom shadow bleed`,
             ).toBeLessThanOrEqual(8);
-          }
-          for (const id of [
-            "opening",
-            "closing",
-            "reversing",
-            "reopening",
-            "settled",
-            "reduced-open",
-            "reduced-closed",
-          ]) {
-            const { tree, frame, image } = capture(id);
-            const box = treeNode(tree, "toast-shell-101").boundsLogical!;
-            const head = treeNode(tree, "toast-card-101").boundsLogical!;
             expect(image.width).toBe(Math.round(416 * scale));
             expect(image.height).toBe(Math.round(854 * scale));
-            expect(Math.abs(anchor(box) - anchor(closed)), id).toBeLessThanOrEqual(1);
-            expect(Math.abs(anchor(head) - anchor(box)), id).toBeLessThanOrEqual(1.5);
-            const deck = id === "settled" || id === "reduced-closed";
+            const group = treeNode(tree, "toast-group-101").boundsLogical!;
+            const head = treeNode(tree, "toast-shell-101").boundsLogical!;
+            const deck = ["closed", "settled", "reduced-closed"].includes(id);
+            const expanded = ["opening", "open", "reopening", "reduced-open"].includes(id);
+            const fullyOpen = id === "open" || id === "reduced-open";
+            const scroll = treeNode(tree, "toast-expanded-scroll").boundsLogical!;
+            // The bottom header occupies the shadow inset; the head stays pinned above it.
+            expect(group.y - scroll.y, id).toBeCloseTo(20, 0);
+            if (bottom) expect(Math.abs(head.y + head.height - 816), id).toBeLessThanOrEqual(1);
+            else expect(group.y, id).toBeCloseTo(20, 0);
+            expect(hasNode(tree, "toast-group-header-101"), id).toBe(expanded);
             for (const part of ["peek", "layer-1", "layer-2"])
               expect(hasNode(tree, `toast-deck-${part}-101`), id).toBe(deck);
-            if (material === "glass") {
-              expect(frame.blurShapes, id).toHaveLength(1);
-              const shape = frame.blurShapes![0]!;
-              for (const dimension of ["x", "y", "width", "height"] as const)
-                expect(shape[dimension], id).toBeCloseTo(box[dimension], 0);
-              expect(shape.cornerExponent).toBeCloseTo(2.83);
-              expect(shape.radii).toHaveLength(4);
-              for (const radius of shape.radii) expect(radius).toBeCloseTo(22);
-            } else if (material === "binary") {
-              assertRoundedBlurStrips(frame.blurRegion, box, 22, id);
-            } else expect(frame.blurRegion).toBe("none");
-            if (deck || id === "reduced-open") {
-              expect(box.height).toBeCloseTo(deck ? closed.height : open.height, 0);
-              continue;
-            }
-            expect(box.height, id).toBeGreaterThan(closed.height);
-            expect(box.height, id).toBeLessThan(open.height);
-            const alpha = (x: number, y: number) =>
-              pixel(image, Math.floor(x * scale), Math.floor(y * scale))[3]!;
-            const seam = bottom ? head.y : head.y + head.height;
-            const edge = bottom ? box.y : box.y + box.height;
-            const direction = bottom ? -1 : 1;
-            const center = box.x + box.width / 2;
-            expect(alpha(center, edge + direction * 2), `${id} shadow`).toBeGreaterThan(0);
-            expect(
-              alpha(center, (bottom ? open.y : open.y + open.height) + direction * 2),
-              `${id} detached shadow`,
-            ).toBe(0);
-            for (const x of [box.x, box.x + box.width]) {
-              const inward = x === box.x ? 1 : -1;
-              expect(alpha(x - inward * 2, seam), `${id} side shadow`).toBeGreaterThan(0);
-              for (const y of [box.y + 2, box.y + box.height - 2])
-                expect(alpha(x + inward * 2, y), `${id} corner shadow`).toBeGreaterThan(0);
-              for (const dy of [-4, -2, 2, 4]) {
-                const opacity = alpha(x + inward * 4, seam + dy);
-                expect(opacity, `${id} seam`).toBeGreaterThanOrEqual(
-                  material === "solid" ? 254 : 190,
-                );
-                if (material !== "solid")
-                  expect(opacity, `${id} single glass layer`).toBeLessThan(215);
-              }
+            if (deck || fullyOpen) {
+              expect(scroll.height, id).toBeCloseTo(deck ? closed.height : open.height, 0);
+            } else {
+              expect(scroll.height, id).toBeGreaterThan(closed.height);
+              expect(scroll.height, id).toBeLessThan(open.height);
             }
             if (id === "closing") {
-              expect(tailY).toBeGreaterThan(bottom ? box.y : seam);
-              expect(tailY).toBeLessThan(bottom ? seam : box.y + box.height);
+              expect(tailY).toBeGreaterThan(bottom ? group.y : head.y + head.height);
+              expect(tailY).toBeLessThan(bottom ? head.y : scroll.height - 38);
               expect(hasNode(tree, "toast-card-102")).toBe(false);
             }
+            const cards = [{ box: head, radius: 22, clipped: false }];
+            if (expanded) {
+              const header = treeNode(tree, "toast-group-header-101").boundsLogical!;
+              cards.push({ box: header, radius: 14, clipped: false });
+              const tail = treeNode(tree, "toast-shell-102");
+              const rest = tree.nodes.find((node) => node.token === tail.parent)!;
+              const clip = tree.nodes.find((node) => node.token === rest.parent)!.boundsLogical!;
+              for (const card of [tail, treeNode(tree, "toast-shell-103")]) {
+                const box = card.boundsLogical!;
+                const height = Math.min(box.height, clip.y + clip.height - box.y);
+                if (height > 0)
+                  cards.push({
+                    box: { ...box, height },
+                    radius: 22,
+                    clipped: height < box.height - 0.5,
+                  });
+              }
+              if (fullyOpen) expect(cards).toHaveLength(4);
+            }
+            const alpha = (x: number, y: number) =>
+              pixel(image, Math.floor(x * scale), Math.floor(y * scale))[3]!;
+            const center = head.x + head.width / 2;
+            expect(
+              alpha(head.x - 2, head.y + head.height / 2),
+              `${id} side shadow`,
+            ).toBeGreaterThan(0);
+            expect(
+              alpha(head.x + head.width + 2, head.y + head.height / 2),
+              `${id} side shadow`,
+            ).toBeGreaterThan(0);
+            const edge = bottom ? group.y : scroll.height - 38;
+            expect(alpha(center, edge + (bottom ? -40 : 40)), `${id} detached shadow`).toBe(0);
+            if (material === "solid") {
+              expect(frame.blurRegion).toBe("none");
+              continue;
+            }
+            const regions = material === "glass" ? frame.blurShapes : frame.blurRegion;
+            if (!regions || typeof regions === "string") throw new Error(`${id}: missing blur`);
+            let covered = 0;
+            for (const { box, radius, clipped } of cards) {
+              const inside = (s: { y: number }) => s.y >= box.y - 1 && s.y < box.y + box.height;
+              // A reveal shorter than the corner radius is rasterized as strips even on glass.
+              if (material === "glass" && box.height >= radius) {
+                const shape = frame.blurShapes!.find(inside)!;
+                covered++;
+                for (const dimension of ["x", "y", "width", "height"] as const)
+                  expect(shape[dimension], id).toBeCloseTo(box[dimension], 0);
+                expect(shape.cornerExponent).toBeCloseTo(2.83);
+                expect(shape.radii).toHaveLength(4);
+                shape.radii.forEach((r, i) =>
+                  expect(r).toBeCloseTo(clipped && i >= 2 ? 0 : radius),
+                );
+                continue;
+              }
+              const own = regions.filter(inside);
+              covered += own.length;
+              if (box.height < radius) {
+                for (let y = Math.ceil(box.y); y < Math.floor(box.y + box.height); y++)
+                  expect(blurRegionCoversPoint(own, center, y), id).toBe(true);
+                for (const strip of own) {
+                  expect(strip.x).toBeGreaterThanOrEqual(box.x);
+                  expect(strip.x + strip.width).toBeLessThanOrEqual(box.x + box.width);
+                  expect(strip.y + strip.height).toBeLessThanOrEqual(box.y + box.height + 1);
+                }
+              } else {
+                assertRoundedBlurStrips(own, box, clipped ? 0 : radius, id);
+                if (clipped) {
+                  expect(blurRegionCoversPoint(own, box.x, Math.floor(box.y))).toBe(false);
+                  expect(
+                    blurRegionCoversPoint(own, center, Math.floor(box.y + box.height) - 1),
+                  ).toBe(true);
+                }
+              }
+            }
+            expect(covered, `${id}: detached blur`).toBe(regions.length);
           }
         } finally {
           cleanup();
@@ -269,10 +310,11 @@ previewTest(
       expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 1, 0);
       const { tree, image } = readCapture(out, surface, "tall-expanded");
       const scroll = treeNode(tree, "toast-expanded-scroll").scrollMetrics!;
-      const shell = treeNode(tree, "toast-shell-401").boundsLogical!;
+      const group = treeNode(tree, "toast-group-401").boundsLogical!;
+      expectNodes(tree, ["toast-group-header-401", "toast-card-409"]);
       expect(image.width).toBe(416);
       expect(image.height).toBe(1034);
-      expect(shell.y + shell.height).toBeGreaterThan(760);
+      expect(group.height).toBeGreaterThan(760);
       expect(scroll.overflowY).toBe(false);
       expect(maxColAlpha(image, 0)).toBeLessThanOrEqual(8);
       expect(maxColAlpha(image, image.width - 1)).toBeLessThanOrEqual(8);
@@ -550,7 +592,7 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
   );
 
   previewTest(
-    "NotificationToasts renders full-height layered 2/3-card decks for top & bottom anchors, hairline expanded groups, and urgency-2 critical cards",
+    "NotificationToasts renders full-height layered 2/3-card decks for top & bottom anchors, separated expanded groups, and urgency-2 critical cards",
     () => {
       const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-preview-track-a-toasts-");
       try {
@@ -602,7 +644,7 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
         t.click("notification-toasts", "toast-deck-peek-101");
         t.capture("notification-toasts", "top-expanded", 260);
 
-        // Re-collapse via +N pill
+        // Re-collapse via the group header
         t.click("notification-toasts", "toast-group-toggle-101");
         t.advance("recollapse-wait", 220);
 
@@ -663,8 +705,19 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
         expect(hasNode(topCol.tree, "toast-deck-layer-2-201")).toBe(false);
         expect(hasNode(topCol.tree, "toast-deck-layer-1-301")).toBe(false);
         expect(hasNode(topCol.tree, "toast-card-102")).toBe(false);
-        expect(hasText(topCol.tree, "+2")).toBe(true);
-        expect(hasText(topCol.tree, "+1")).toBe(true);
+        for (const [id, count] of [
+          [101, "3"],
+          [201, "2"],
+        ] as const) {
+          const badge = treeNode(topCol.tree, `toast-group-count-${id}`);
+          expect(badge.text).toBe(count);
+          const icon = treeNode(topCol.tree, `toast-leading-${id}`).boundsLogical!;
+          const corner = badge.boundsLogical!;
+          expect(corner.x).toBeWithin(icon.x + icon.width / 2, icon.x + icon.width);
+          expect(corner.x + corner.width).toBeGreaterThan(icon.x + icon.width);
+          expect(corner.y).toBeLessThan(icon.y);
+          expect(corner.y + corner.height).toBeGreaterThan(icon.y);
+        }
         expect(treeNode(topCol.tree, "toast-critical-tag-301").text).toBe("· Critical");
 
         // Full-height layered card geometry (11px/22px horizontal insets, 6px/12px downward offset)
@@ -714,17 +767,29 @@ describe("Wave 2 Track A — popovers, layered toast deck, telemetry, and OSD", 
         expect(dismissBtn.width).toBeCloseTo(24, 0);
         expect(dismissBtn.height).toBeCloseTo(24, 0);
 
-        // Expanded mode removes deck layers and joins messages with hairlines
+        // Each message has its own rounded shell below the group header.
         const topExp = readCapture(out, "notification-toasts", "top-expanded");
-        expectNodes(topExp.tree, ["toast-card-101", "toast-card-102", "toast-card-103"]);
+        expectNodes(topExp.tree, [
+          "toast-card-101",
+          "toast-card-102",
+          "toast-card-103",
+          "toast-critical-tag-301",
+          "toast-action-301-saver",
+          "toast-action-301-later",
+        ]);
+        expect(hasNode(topExp.tree, "toast-group-count-101")).toBe(false);
         expect(hasNode(topExp.tree, "toast-deck-layer-1-101")).toBe(false);
         expect(hasNode(topExp.tree, "toast-deck-layer-2-101")).toBe(false);
         expect(hasNode(topExp.tree, "toast-deck-peek-101")).toBe(false);
         const expGroup = treeNode(topExp.tree, "toast-group-101").boundsLogical!;
-        const exp1 = treeNode(topExp.tree, "toast-card-101").boundsLogical!;
-        const exp2 = treeNode(topExp.tree, "toast-card-102").boundsLogical!;
-        expect(Math.abs(exp1.y - expGroup.y)).toBeLessThanOrEqual(1);
-        expect(Math.abs(exp2.y - (exp1.y + exp1.height))).toBeLessThanOrEqual(1);
+        const header = treeNode(topExp.tree, "toast-group-header-101").boundsLogical!;
+        expect(header.y).toBeCloseTo(expGroup.y, 0);
+        let previous = header;
+        for (const id of [101, 102, 103]) {
+          const card = treeNode(topExp.tree, `toast-shell-${id}`).boundsLogical!;
+          expect(card.y - previous.y - previous.height).toBeCloseTo(id === 101 ? 6 : 8, 0);
+          previous = card;
+        }
 
         // Bottom-anchored collapsed stream mirrors deck layers upward
         const botCol = readCapture(out, "notification-toasts", "bottom-collapsed");

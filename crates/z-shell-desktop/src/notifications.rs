@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, Weak},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,8 @@ struct Entry {
 #[derive(Serialize, Deserialize)]
 struct PersistedNotification {
     id: u32,
+    #[serde(default)]
+    pub created_at_ms: i64,
     app_name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     app_icon: String,
@@ -181,6 +183,7 @@ impl Lifetime {
 #[derive(Serialize)]
 struct Notification {
     id: u32,
+    pub created_at_ms: i64,
     revision: u64,
     app_name: String,
     app_key: String,
@@ -702,6 +705,12 @@ impl Notifications {
             notification: Notification {
                 id,
                 revision,
+                created_at_ms: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis()
+                    .try_into()
+                    .unwrap_or(i64::MAX),
                 app_name: incoming.app_name,
                 app_key,
                 desktop_entry: incoming.desktop_entry,
@@ -1177,6 +1186,7 @@ impl State {
                     notification: Notification {
                         id,
                         revision,
+                        created_at_ms: item.created_at_ms,
                         app_name: item.app_name,
                         app_key,
                         desktop_entry: item.desktop_entry,
@@ -1207,6 +1217,7 @@ impl State {
             .filter(|entry| !entry.transient)
             .map(|entry| PersistedNotification {
                 id: entry.notification.id,
+                created_at_ms: entry.notification.created_at_ms,
                 app_name: entry.notification.app_name.clone(),
                 app_icon: entry.app_icon.clone(),
                 desktop_entry: entry.notification.desktop_entry.clone(),
@@ -1246,6 +1257,7 @@ fn decode_persisted_snapshot(bytes: &[u8]) -> Result<PersistedNotificationSnapsh
         return Err("persisted notification history exceeds entry limit".to_owned());
     }
     for entry in &mut parsed.entries {
+        entry.created_at_ms = entry.created_at_ms.max(0);
         entry.app_name = clip_text(&entry.app_name, 128);
         entry.app_icon = clip_text(&entry.app_icon, 256);
         entry.desktop_entry = entry

@@ -459,6 +459,7 @@ export type NotificationMediaRef = MediaRef & {
 
 export interface NotificationItem {
   readonly id: number;
+  readonly created_at_ms?: number;
   readonly revision: number;
   readonly app_name: string;
   readonly desktop_entry?: string | null;
@@ -650,36 +651,46 @@ export function notificationGroupKey(
   return name.length > 0 ? `name:${name}` : `unnamed:${item.id}`;
 }
 
-export function groupNotificationPopups(
-  popups: readonly NotificationItem[],
-  maxGroups = 3,
+export function formatNotificationRelativeTime(
+  createdAtMs: number | undefined,
+  nowMs: number,
+): string | null {
+  if (!createdAtMs || createdAtMs <= 0) return null;
+  const elapsed = nowMs - createdAtMs;
+  if (elapsed < 60_000) return "Just now";
+  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m ago`;
+  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)}h ago`;
+  if (elapsed < 7 * 86_400_000) return `${Math.floor(elapsed / 86_400_000)}d ago`;
+  const date = new Date(createdAtMs);
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+export function groupNotificationPopups(popups: readonly NotificationItem[], maxGroups = 3) {
+  return groupNotificationsByApp(popups, maxGroups);
+}
+
+export function groupNotificationsByApp(
+  items: readonly NotificationItem[],
+  maxGroups = Number.POSITIVE_INFINITY,
 ): {
   readonly groups: readonly NotificationPopupGroup[];
   readonly overflowCount: number;
 } {
-  const orderedKeys: string[] = [];
-  const byKey = new Map<string, { appName: string; items: NotificationItem[] }>();
-  for (const item of popups) {
-    const key = notificationGroupKey(item);
-    const existing = byKey.get(key);
-    if (existing) {
-      existing.items.push(item);
-    } else {
-      orderedKeys.push(key);
-      byKey.set(key, {
-        appName: item.app_name.trim() || "Notification",
-        items: [item],
-      });
-    }
-  }
-  const visibleKeys = orderedKeys.slice(0, Math.max(0, maxGroups));
-  const groups = visibleKeys.map((key) => {
-    const bucket = byKey.get(key)!;
-    return { appKey: key, appName: bucket.appName, items: bucket.items };
-  });
+  const byKey = new Map<string, NotificationItem[]>();
+  const groups: NotificationPopupGroup[] = [];
   let overflowCount = 0;
-  for (const key of orderedKeys.slice(visibleKeys.length)) {
-    overflowCount += byKey.get(key)?.items.length ?? 0;
+  for (const item of items) {
+    const appKey = notificationGroupKey(item);
+    const existing = byKey.get(appKey);
+    if (existing) {
+      existing.push(item);
+    } else if (groups.length < maxGroups) {
+      const bucket = [item];
+      byKey.set(appKey, bucket);
+      groups.push({ appKey, appName: item.app_name.trim() || "Notifications", items: bucket });
+    } else {
+      overflowCount++;
+    }
   }
   return { groups, overflowCount };
 }

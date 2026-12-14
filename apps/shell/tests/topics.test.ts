@@ -28,7 +28,9 @@ import {
   formatBarClock,
   formatKeepAwakeRemaining,
   formatSurfaceName,
+  formatNotificationRelativeTime,
   groupNotificationPopups,
+  groupNotificationsByApp,
   isImeTrayItem,
   isMediaPlayerAudible,
   notificationGroupKey,
@@ -549,6 +551,44 @@ describe("calendar, notifications, clipboard, and tray partitioning", () => {
         clockSeconds: false,
       }).horizontal,
     ).toContain("12:08 PM");
+  });
+
+  test("notification age handles legacy history, clock skew and local date boundaries", () => {
+    const created = new Date(2023, 10, 17, 12).getTime();
+    for (const missing of [undefined, 0, -1])
+      expect(formatNotificationRelativeTime(missing, created)).toBeNull();
+    const age = (ms: number) => formatNotificationRelativeTime(created, created + ms);
+    expect(
+      [
+        -1, 59_999, 60_000, 3_599_999, 3_600_000, 86_399_999, 86_400_000, 604_799_999, 604_800_000,
+      ].map(age),
+    ).toEqual([
+      "Just now",
+      "Just now",
+      "1m ago",
+      "59m ago",
+      "1h ago",
+      "23h ago",
+      "1d ago",
+      "6d ago",
+      "Nov 17",
+    ]);
+  });
+
+  test("history keeps every app in newest-first order and merges nonadjacent entries", () => {
+    const items = ["Chat", "Mail", "", "Tasks", "Chat", ""].map((app_name, id) => ({
+      ...makeNotification(id),
+      app_name,
+    }));
+    const grouped = groupNotificationsByApp(items);
+    expect(grouped.groups.map((group) => group.items.map((item) => item.id))).toEqual([
+      [0, 4],
+      [1],
+      [2],
+      [3],
+      [5],
+    ]);
+    expect(groupNotificationsByApp(items, 1).overflowCount).toBe(4);
   });
 
   test("notifications split actions, route Form A/B media layouts, and cap grouped streams at 3 distinct app keys", () => {

@@ -1,6 +1,11 @@
 mod common;
 
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use common::{
     TestBus, host_err, host_ok, next_stream_item, next_update, paths, pub_err, pub_ok, subscribe,
@@ -9,7 +14,12 @@ use common::{
 use image::{Rgba, RgbaImage};
 use serde_json::{Value, json};
 use z_shell_bus::BusHub;
-use z_shell_config::{ConfigStore, HistoryPersistenceSettings, encrypted::MockKeyProvider};
+use z_shell_config::{
+    ConfigStore, HistoryPersistenceSettings,
+    encrypted::{
+        EncryptedSnapshotStore, MockKeyProvider, NOTIFICATION_SNAPSHOT_HEADER, SnapshotSpec,
+    },
+};
 use z_shell_desktop::{
     DesktopHandle, DesktopOptions, DesktopServices, ServiceToggle, SessionBusAddress,
 };
@@ -210,6 +220,13 @@ async fn core_lifecycle_icons_dnd_blobs_pause_sanitization_and_atomic_dismiss() 
         .save(&img)
         .unwrap();
     let img_s = img.to_str().unwrap();
+    let now_ms = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+    };
+    let before = now_ms();
     let rid = Note::new("app", "first")
         .icon("mail-unread")
         .actions(&["open", "first"])
@@ -228,6 +245,12 @@ async fn core_lifecycle_icons_dnd_blobs_pause_sanitization_and_atomic_dismiss() 
         json!({"width": 1, "height": 1})
     );
 
+    let created = first["popups"][0]["created_at_ms"].as_u64().unwrap();
+    assert!((before..=now_ms()).contains(&created));
+    while now_ms() == created {
+        tokio::task::yield_now().await;
+    }
+    let before_replace = now_ms();
     let rid2 = Note::new("app", "second")
         .replaces(rid)
         .actions(&["open", "second"])
@@ -238,6 +261,8 @@ async fn core_lifecycle_icons_dnd_blobs_pause_sanitization_and_atomic_dismiss() 
     let rep = next_update(&stream).await;
     for view in ["popups", "history"] {
         assert_eq!(rep[view][0]["summary"], "second");
+        let refreshed = rep[view][0]["created_at_ms"].as_u64().unwrap();
+        assert!((before_replace..=now_ms()).contains(&refreshed));
         assert_eq!(
             rep[view][0]["actions"][0],
             json!({"key": "open", "label": "second"})
@@ -782,6 +807,7 @@ async fn encrypted_notification_history_persists_across_restarts_and_syncs_dnd()
         .send(&proxy)
         .await;
     let _ = next_update(&s1).await;
+    let mut received = Vec::new();
     for summary in ["Secret 2FA 849201", "Direct message from Alice"] {
         Note::new("chat", summary)
             .icon(icon_file.to_str().unwrap())
@@ -790,7 +816,11 @@ async fn encrypted_notification_history_persists_across_restarts_and_syncs_dnd()
             .blob()
             .send(&proxy)
             .await;
-        let _ = next_update(&s1).await;
+        received.push(
+            next_update(&s1).await["history"][0]["created_at_ms"]
+                .as_i64()
+                .unwrap(),
+        );
     }
 
     let enc_path = paths.notifications_history_file();
@@ -815,7 +845,8 @@ async fn encrypted_notification_history_persists_across_restarts_and_syncs_dnd()
             && restored[0]["summary"] == "Direct message from Alice"
             && restored[1]["summary"] == "Secret 2FA 849201"
     );
-    for item in restored {
+    for (item, created) in restored.iter().zip(received.into_iter().rev()) {
+        assert_eq!(item["created_at_ms"], created);
         assert!(
             item["actions"] == json!([])
                 && item["attachment"].is_null()
@@ -831,4 +862,34 @@ async fn encrypted_notification_history_persists_across_restarts_and_syncs_dnd()
     assert_eq!(next_update(&s2).await["persistence"]["mode"], "memory_only");
     assert!(!Path::new(&enc_path).exists());
     d2.shutdown().await;
+
+    let (legacy, _) = EncryptedSnapshotStore::open(
+        &enc_path,
+        SnapshotSpec {
+            header: NOTIFICATION_SNAPSHOT_HEADER,
+            max_plaintext_bytes: 2 * 1024 * 1024,
+        },
+        key.as_ref(),
+    )
+    .await
+    .unwrap();
+    legacy
+        .save(
+            br#"{"version":1,"next_id":3,"entries":[
+        {"id":2,"app_name":"Chat","summary":"Legacy","body":"","urgency":1},
+        {"id":1,"app_name":"Chat","summary":"Invalid","body":"","urgency":1,"created_at_ms":-1}
+    ]}"#,
+        )
+        .unwrap();
+    let (hub3, d3) = boot("boot-3", false);
+    let (init3, s3) = subscribe(&hub3, TOPIC).await;
+    let snap3 = wait_for_topic(init3, &s3, |s| {
+        s["history"].as_array().is_some_and(|h| h.len() == 2)
+    })
+    .await;
+    assert_eq!(snap3["history"][0]["summary"], "Legacy");
+    for item in snap3["history"].as_array().unwrap() {
+        assert_eq!(item["created_at_ms"], 0);
+    }
+    d3.shutdown().await;
 }

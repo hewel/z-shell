@@ -42,6 +42,7 @@ import {
 } from "./fixture-builder.ts";
 import {
   assertRoundedBlurStrips,
+  blurRegionCoversPoint,
   buildPublishedShell,
   centerPixel,
   createPreviewWorkspace,
@@ -543,6 +544,125 @@ describe("apps/shell preview", () => {
     },
   );
 
+  previewTest("Core bar panels: notification stacks, actions, long messages and age", () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-notification-groups-");
+    try {
+      const surface = "panel-calendar";
+      const t = createVirtualTimeline();
+      const head = makeNotification(8, {
+        app_name: "Chat",
+        created_at_ms: 1_700_000_000_000 - 120_000,
+        actions: [{ key: "default", label: "Read" }],
+      });
+      const older = makeNotification(7, { app_name: "Chat" });
+      const single = makeNotification(6, {
+        app_name: "Mail",
+        body: "A long message with several lines.\n".repeat(8),
+        actions: [{ key: "default", label: "Read" }],
+      });
+      t.boot([makeMonitor()]);
+      t.click("bar-dp-1", "bar-clock");
+      t.capture(surface, "stack", 450);
+      t.click(surface, "cal-notif-default-8");
+      t.capture(surface, "open", 450);
+      t.click(surface, "cal-notif-group-toggle-8");
+      t.capture(surface, "folded", 450);
+      t.click(surface, "cal-notif-group-toggle-8");
+      t.advance("reopen", 450);
+      const dismissAt = t.after(5);
+      t.click(surface, "cal-notif-dismiss-7");
+      const shrinkAt = t.after(20);
+      t.capture(surface, "shrunk", 450);
+      const growAt = t.after(20);
+      t.capture(surface, "regrouped", 450);
+      t.click(surface, "cal-notif-deck-peek-8");
+      t.advance("open-from-peek", 450);
+      const clearAt = t.after(5);
+      t.click(surface, "cal-notif-group-clear-8");
+      const removedAt = t.after(20);
+      t.capture(surface, "single", 450);
+      t.click(surface, "cal-notif-body-toggle-6");
+      t.capture(surface, "full", 450);
+      t.click(surface, "cal-notif-body-toggle-6");
+      t.capture(surface, "compact", 450);
+      const { fixture, scenario } = writePreviewScenario(
+        workspace,
+        "notification-groups",
+        {
+          initialTopics: {
+            "desktop.notifications": makeNotificationsTopic([], [head, older, single]),
+          },
+          commands: [
+            { name: "notifications.dismiss", payload: { id: 7 }, atMs: dismissAt },
+            ...[8, 9].map((id) => ({
+              name: "notifications.dismiss",
+              payload: { id },
+              atMs: clearAt,
+            })),
+          ],
+          topicUpdates: [
+            {
+              topic: "desktop.notifications",
+              revision: 2,
+              atMs: shrinkAt,
+              data: makeNotificationsTopic([], [head, single]),
+            },
+            {
+              topic: "desktop.notifications",
+              revision: 3,
+              atMs: growAt,
+              data: makeNotificationsTopic(
+                [],
+                [head, makeNotification(9, { app_name: "Chat" }), single],
+              ),
+            },
+            {
+              topic: "desktop.notifications",
+              revision: 4,
+              atMs: removedAt,
+              data: makeNotificationsTopic([], [single]),
+            },
+          ],
+        },
+        t.steps,
+      );
+      expectCleanPreview(runPreview(fixture, scenario, out), 8, 0);
+      const tree = (step: string) => readCapture(out, surface, step).tree;
+      const shrunk = tree("shrunk");
+      expectNodes(shrunk, ["cal-notif-default-8"]);
+      expect(hasNode(shrunk, "cal-notif-group-header-8")).toBe(false);
+      expectNodes(tree("regrouped"), ["cal-notif-group-count-8", "cal-notif-deck-peek-8"]);
+      const { tree: stack, image } = readCapture(out, surface, "stack");
+      expect(treeNode(stack, "cal-notif-time-8").text).toBe("2m ago");
+      const badge = treeNode(stack, "cal-notif-group-count-8");
+      expect(badge.text).toBe("2");
+      // A deck painted over the head still reports correct bounds, but hides the badge.
+      const { x, y, height: badgeHeight } = badge.boundsDevice!;
+      expect(pixel(image, x + 3, y + Math.floor(badgeHeight / 2))[2]).toBeGreaterThan(150);
+      const icon = treeNode(stack, "cal-notif-leading-8").boundsLogical!;
+      expect(badge.boundsLogical!.y).toBeLessThan(icon.y);
+      expect(badge.boundsLogical!.x).toBeGreaterThan(icon.x + icon.width / 2);
+      expect(hasNode(stack, "cal-notif-7")).toBe(false);
+      const open = tree("open");
+      expectNodes(open, ["cal-notif-group-header-8", "cal-notif-7", "cal-notif-default-8"]);
+      expect(hasNode(open, "cal-notif-default-7")).toBe(false);
+      const first = treeNode(open, "cal-notif-8").boundsLogical!;
+      const gap = treeNode(open, "cal-notif-7").boundsLogical!.y - first.y - first.height;
+      expect(gap).toBeWithin(6, 9);
+      expectNodes(tree("folded"), ["cal-notif-deck-peek-8", "cal-notif-group-count-8"]);
+      const initial = tree("single");
+      const full = tree("full");
+      const height = (view: typeof full) => treeNode(view, "cal-notif-6").boundsLogical!.height;
+      expect(height(full)).toBeGreaterThan(height(initial) + 60);
+      expect(height(tree("compact"))).toBe(height(initial));
+      expect(treeNode(full, "cal-dnd-toggle").boundsLogical).toEqual(
+        treeNode(stack, "cal-dnd-toggle").boundsLogical,
+      );
+    } finally {
+      cleanup();
+    }
+  });
+
   previewTest(
     "Overlays, toasts (+ bottom-scroll anchor), live-only Volume/IME OSD, Idle fade, and Kimpanel resize",
     () => {
@@ -716,7 +836,7 @@ describe("apps/shell preview", () => {
         expect(idle.frame.blurRegion).toBe("none");
         expect(pixel(toasts.image, 0, 0)).toEqual([0, 0, 0, 0]);
         expectNodes(toasts.tree, ["toast-deck-peek-1"]);
-        expect(hasText(toasts.tree, "+1")).toBe(true);
+        expect(treeNode(toasts.tree, "toast-group-count-1").text).toBe("2");
         expect(treeNode(osd.tree, "osd-value").text).toBe("80%");
 
         const scrim = pixel(idle.image, 0, 0)[3]!;
@@ -765,7 +885,10 @@ describe("apps/shell preview", () => {
           "z-shell-bottom-scroll",
           {
             initialTopics: {
-              settings: makeSettings({ notifications: { position: "bottom-right" } }),
+              settings: makeSettings({
+                notifications: { position: "bottom-right" },
+                theme: { backdrop_blur: true },
+              }),
               "desktop.notifications": makeNotificationsTopic(popups),
             },
             topicUpdates: [
@@ -808,6 +931,24 @@ describe("apps/shell preview", () => {
           c!.image.height -
           treeNode(c!.tree, `toast-card-${id}`).boundsLogical!.y -
           treeNode(c!.tree, `toast-card-${id}`).boundsLogical!.height;
+        expectNodes(expanded!.tree, ["toast-group-header-100", "toast-group-clear-100"]);
+        for (const id of ["toast-group-header-100", "toast-card-100", "toast-card-99"]) {
+          const bounds = treeNode(expanded!.tree, id).boundsDevice!;
+          expect(
+            blurRegionCoversPoint(
+              expanded!.frame.blurRegion,
+              bounds.x + bounds.width / 2,
+              bounds.y + bounds.height / 2,
+            ),
+            id,
+          ).toBe(true);
+        }
+        const older = treeNode(expanded!.tree, "toast-card-99").boundsLogical!;
+        const newest = treeNode(expanded!.tree, "toast-card-100").boundsLogical!;
+        expect(newest.y - older.y - older.height).toBeWithin(6, 11);
+        expect(treeNode(expanded!.tree, "toast-group-header-100").boundsLogical!.y).toBeGreaterThan(
+          newest.y + newest.height,
+        );
         expect(sm(expanded).overflowY).toBe(true);
         expect(sm(expanded).offsetY!).toBeGreaterThan(0);
         const baseGap = headGap(collapsed, 100);
@@ -823,6 +964,8 @@ describe("apps/shell preview", () => {
         expect(Math.abs(headGap(returned, 101) - baseGap)).toBeLessThanOrEqual(1);
         const closed = readCapture(outScroll, "notification-toasts", "closed-again");
         expect(sm(closed).overflowY).toBe(false);
+        expect(hasNode(closed.tree, "toast-group-header-101")).toBe(false);
+        expectNodes(closed.tree, ["toast-deck-peek-101", "toast-group-count-101"]);
         expect(Math.abs(headGap(closed, 101) - baseGap)).toBeLessThanOrEqual(1);
       } finally {
         cleanup();

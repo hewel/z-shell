@@ -892,6 +892,8 @@ describe("apps/shell design geometry & pixel lint", () => {
         t.advance("open-clock", 400);
         const incoming = t.after(10);
         t.capture("panel-calendar", "right", 250);
+        t.click("panel-calendar", "cal-notif-group-toggle-11");
+        t.capture("panel-calendar", "right-expanded", 450);
         t.monitors(monitors, "during-clock");
         t.key("panel-calendar", "Escape");
         t.advance("escape", 300);
@@ -926,12 +928,19 @@ describe("apps/shell design geometry & pixel lint", () => {
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 2, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 3, 0);
         const right = readCapture(out, "panel-calendar", "right").tree;
         const calendar = treeNode(right, "panel-root-calendar").boundsLogical!;
         const notifications = treeNode(right, "panel-root-notifications").boundsLogical!;
         expect(calendar.x).toBe(notifications.x + notifications.width + 12);
-        expectNodes(right, ["cal-notif-10", "cal-notif-11"]);
+        expectNodes(right, ["cal-notif-11", "cal-notif-group-toggle-11"]);
+        expect(hasNode(right, "cal-notif-10")).toBe(false);
+        expect(treeNode(right, "cal-notif-group-count-11").text).toBe("2");
+        expectNodes(readCapture(out, "panel-calendar", "right-expanded").tree, [
+          "cal-notif-group-header-11",
+          "cal-notif-11",
+          "cal-notif-10",
+        ]);
         expect(treeNode(right, "cal-notif-count").text).toBe("2");
         expect(previewSurfaces(out, "during-clock")).not.toContain("notification-toasts");
         expect(previewSurfaces(out, "after-escape")).not.toContain("panel-calendar");
@@ -2135,7 +2144,16 @@ describe("apps/shell design geometry & pixel lint", () => {
             height: 100,
           }),
         ).toBe(false);
-        expect(Math.abs(c3!.y - (c2!.y + c2!.height))).toBeLessThanOrEqual(1);
+        const gap = c3!.y - c2!.y - c2!.height;
+        expect(gap).toBeCloseTo(10, 0); // 8px between shells, plus two 1px borders.
+        expect(
+          blurRegionIntersectsRect(expScr.frame.blurRegion, {
+            x: c2!.x,
+            y: c2!.y + c2!.height + 2,
+            width: c2!.width,
+            height: gap - 4,
+          }),
+        ).toBe(false);
         expect(
           blurRegionCoversPoint(
             expScr.frame.blurRegion,
@@ -2560,11 +2578,12 @@ describe("apps/shell design geometry & pixel lint", () => {
           "toast-card-304",
           "toast-card-305",
         ]);
-        expect(col.nodes.some((n) => n.text === "+2")).toBe(true);
+        expect(treeNode(col, "toast-group-count-301").text).toBe("3");
         expect(hasNode(col, "toast-card-302") || hasNode(col, "toast-card-306")).toBe(false);
 
         const exp = readCapture(out, "notification-toasts", "toast-stack-expanded");
         expectNodes(exp.tree, [
+          "toast-group-header-301",
           "toast-card-301",
           "toast-card-302",
           "toast-card-303",
