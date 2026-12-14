@@ -25,26 +25,32 @@ import {
 } from "@hewel/zgui";
 import type { ZShellClient } from "@z-shell/sdk";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
-import { ShellIcon } from "../icons.tsx";
+import { WavyProgressTrack } from "../components/WavyProgressTrack.tsx";
+import { MediaEqIcon, ShellIcon, type ShellIconName } from "../icons.tsx";
 import {
   SPRING_EPSILON,
   createM3Spring,
-  createOpacityEnter,
+  createPhaseLoop,
   createPresence,
   useMotionScheme,
 } from "../motion.ts";
 import { LOCK_MORPH_SHAPES, SHELL_ROSETTE_CLIP_104, SHELL_ROSETTE_PATH } from "../shapes.ts";
 import { useShellStore } from "../store.ts";
 import {
+  estimateMediaPositionUs,
   formatBarClock,
   formatFullDate,
   formatSurfaceName,
+  formatTrackTimeUs,
+  resolveMediaProgressFraction,
   resolveMonitorWallpaper,
   selectActiveMediaPlayer,
   type ConsumedLockSnapshot,
   type LockSnapshot,
+  type MediaPlayer,
   type UnlockApproval,
 } from "../topics.ts";
+import { useWidgetClock } from "./desktop-widgets/clock.ts";
 import styles from "./SessionLockOverlay.module.css";
 
 type LockScope = { readonly lockId: number; readonly daemonId: string };
@@ -57,7 +63,8 @@ type ReleasingLock = LockScope & {
 type LockOutcome = LockScope & { readonly state: "locked" | "refused" | "finished" };
 
 type LockControls = {
-  readonly username: Accessor<string>;
+  readonly cycle: Accessor<ActiveLock | null>;
+  readonly clear: () => void;
   readonly password: Accessor<string>;
   readonly setPassword: (value: string) => void;
   readonly authenticating: Accessor<boolean>;
@@ -67,7 +74,7 @@ type LockControls = {
   readonly submit: () => Promise<void>;
 };
 
-const clockFormat = { clock24h: true, clockSeconds: false };
+type PowerAction = "reboot" | "poweroff";
 const MORPH_SEQUENCE = [
   LOCK_MORPH_SHAPES.Cookie4,
   LOCK_MORPH_SHAPES.Clover4,
@@ -76,7 +83,10 @@ const MORPH_SEQUENCE = [
   LOCK_MORPH_SHAPES.Cookie6,
   LOCK_MORPH_SHAPES.Flower5,
 ] as const;
-const MAX_VISIBLE_DOTS = 14;
+const dotSlots = Array.from({ length: 16 }, (_, index) => ({
+  index,
+  shape: MORPH_SEQUENCE[index % MORPH_SEQUENCE.length]!,
+}));
 
 function MorphPasswordDot(props: {
   readonly d: string;
@@ -114,17 +124,278 @@ function MorphPasswordDot(props: {
   );
 }
 
+function LockButton(props: {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: ShellIconName;
+  readonly action: () => void;
+  readonly transport?: boolean;
+}) {
+  return (
+    <Button
+      testId={`lock-${props.id}`}
+      ariaLabel={props.label}
+      class={styles.iconButton}
+      onPointerDown={(event) => {
+        if (props.transport) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onClick={(event) => {
+        if (props.transport) event.stopPropagation();
+        props.action();
+      }}
+    >
+      <ShellIcon name={props.icon} size={16} color="currentColor" />
+    </Button>
+  );
+}
+
+function PowerRail(props: {
+  readonly confirming: Accessor<PowerAction | null>;
+  readonly confirm: (action: PowerAction | null) => void;
+}) {
+  const { invokeHostResult, invokePublic } = useShellStore();
+  return (
+    <row class={styles.powerRail} testId="lock-power-rail">
+      <Show
+        when={props.confirming()}
+        fallback={
+          <>
+            <LockButton
+              id="display-off"
+              label="Display Off"
+              icon="desktop"
+              action={() =>
+                void invokePublic("wayland.display_power.set", {
+                  output_instance_id: "all",
+                  mode: "off",
+                })
+              }
+            />
+            <LockButton
+              id="suspend"
+              label="Suspend"
+              icon="sleep"
+              action={() => void invokeHostResult("host.suspend", {})}
+            />
+            <LockButton
+              id="reboot"
+              label="Reboot"
+              icon="reboot"
+              action={() => props.confirm("reboot")}
+            />
+            <LockButton
+              id="poweroff"
+              label="Power Off"
+              icon="power"
+              action={() => props.confirm("poweroff")}
+            />
+          </>
+        }
+      >
+        {(action) => (
+          <>
+            <text class={styles.small}>{action() === "reboot" ? "Reboot?" : "Power off?"}</text>
+            <LockButton
+              id="power-cancel"
+              label="Cancel"
+              icon="close"
+              action={() => props.confirm(null)}
+            />
+            <LockButton
+              id="power-confirm"
+              label="Confirm"
+              icon="check"
+              action={() => {
+                const command = action() === "reboot" ? "power.reboot" : "power.poweroff";
+                props.confirm(null);
+                void invokeHostResult(command, {});
+              }}
+            />
+          </>
+        )}
+      </Show>
+    </row>
+  );
+}
+
+function LockMedia(props: {
+  readonly player: Accessor<MediaPlayer>;
+  readonly cover: Accessor<string | undefined>;
+  readonly compact: boolean;
+  readonly refocus: () => void;
+}) {
+  const { invokePublic } = useShellStore();
+  const playing = () => props.player().playback_status === "playing";
+  const length = () => props.player().metadata.length_us ?? 0;
+  const artists = () => props.player().metadata.artists.join(", ");
+  const now = useWidgetClock(() =>
+    !props.compact && playing() && length() > 0 && props.player().position_updated_at_ms != null
+      ? 1000
+      : false,
+  );
+  const position = createMemo(() => estimateMediaPositionUs(props.player(), now()));
+  function transport(action: "previous" | "play-pause" | "next") {
+    void invokePublic(`media.${action}`, { player_id: props.player().id });
+    props.refocus();
+  }
+  return (
+    <column class={styles.media} data-compact={props.compact ? "true" : "false"}>
+      <row class={styles.mediaRow}>
+        <box class={styles.cover}>
+          <Show when={props.cover()} fallback={<ShellIcon name="musicNote" size={18} />}>
+            {(src) => <Image ariaHidden src={src()} class={styles.art} />}
+          </Show>
+        </box>
+        <column class={styles.track}>
+          <row class={styles.title}>
+            <MediaEqIcon active={playing()} size={14} color="var(--color-primary)" />
+            <text class={styles.playingText}>
+              {props.player().metadata.title?.trim() || props.player().identity}
+              {props.compact && artists() ? ` · ${artists()}` : ""}
+            </text>
+          </row>
+          <Show when={!props.compact && artists()}>
+            <text class={styles.artist}>{artists()}</text>
+          </Show>
+        </column>
+        <row class={styles.transport}>
+          <Show when={!props.compact}>
+            <LockButton
+              transport
+              id="media-previous"
+              label="Previous track"
+              icon="skipPrev"
+              action={() => transport("previous")}
+            />
+          </Show>
+          <LockButton
+            transport
+            id="media-play-pause"
+            label={playing() ? "Pause" : "Play"}
+            icon={playing() ? "pause" : "play"}
+            action={() => transport("play-pause")}
+          />
+          <Show when={!props.compact}>
+            <LockButton
+              transport
+              id="media-next"
+              label="Next track"
+              icon="skipNext"
+              action={() => transport("next")}
+            />
+          </Show>
+        </row>
+      </row>
+      <Show when={!props.compact && length() > 0}>
+        <row class={styles.progress}>
+          <box class={styles.track}>
+            <WavyProgressTrack
+              playing={playing()}
+              lengthUs={length()}
+              positionUs={position()}
+              fraction={resolveMediaProgressFraction(position(), length())}
+            />
+          </box>
+          <text class={styles.readout} data-tabular="true">
+            {formatTrackTimeUs(position()) || "—"} / {formatTrackTimeUs(length())}
+          </text>
+        </row>
+      </Show>
+    </column>
+  );
+}
+
+function StatusCluster(props: {
+  readonly monitor: Accessor<Monitor>;
+  readonly count: number;
+  readonly dnd: boolean;
+}) {
+  const { power, network, privacy, bluetooth } = useShellStore();
+  const wired = () => network.data()?.ethernet.some((device) => device.carrier);
+  const wireless = () => network.data()?.wifi.enabled && network.data()?.wifi.hardware_enabled;
+  const paired = () => bluetooth.data()?.adapters.some((adapter) => adapter.powered);
+  const mic = () => privacy.data()?.audio_capture?.state === "active";
+  return (
+    <Show
+      when={
+        props.dnd ||
+        props.count > 0 ||
+        mic() ||
+        wired() ||
+        wireless() ||
+        paired() ||
+        power.data()?.battery
+      }
+    >
+      <row class={styles.pill}>
+        <Show when={props.dnd || props.count > 0}>
+          <ShellIcon name={props.dnd ? "bellOff" : "bell"} size={16} />
+          <Show when={!props.dnd}>
+            <text class={styles.readout} data-tabular="true">
+              {props.count}
+            </text>
+          </Show>
+        </Show>
+        <Show when={mic()}>
+          <ShellIcon name="mic" size={16} color="var(--color-primary)" label="Microphone active" />
+        </Show>
+        <Show when={wired() || wireless()}>
+          <ShellIcon name={wired() ? "ethernet" : "wifi"} size={16} />
+        </Show>
+        <Show when={paired()}>
+          <ShellIcon name="bluetooth" size={16} />
+        </Show>
+        <Show when={power.data()?.battery}>
+          {(battery) => (
+            <row testId={`lock-battery-${props.monitor().id}`} class={styles.battery}>
+              <ShellIcon
+                name={battery().state === "charging" ? "batteryCharging" : "battery"}
+                size={16}
+              />
+              <text data-tabular="true" class={styles.readout}>
+                {battery().percentage == null ? "—" : `${Math.round(battery().percentage!)}%`}
+              </text>
+            </row>
+          )}
+        </Show>
+      </row>
+    </Show>
+  );
+}
+
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+
 function LockScreen(props: {
   readonly monitor: Accessor<Monitor>;
   readonly primary: Accessor<boolean>;
+  readonly auth: Accessor<boolean>;
+  readonly wake: () => void;
+  readonly activity: () => void;
+  readonly escape: () => void;
+  readonly confirming: Accessor<PowerAction | null>;
+  readonly confirm: (action: PowerAction | null) => void;
+  readonly player: Accessor<MediaPlayer | null>;
+  readonly cover: Accessor<string | undefined>;
   readonly clock: Accessor<{ readonly time: string; readonly date: string }>;
   readonly avatar: Accessor<string | undefined>;
   readonly controls: LockControls;
 }): NativeChild {
-  const { mediaClient, wallpaper, power, ime, media } = useShellStore();
+  const { mediaClient, wallpaper, notifications, ime, user, invokeHostResult } = useShellStore();
+  const username = () => user.data()?.username?.trim();
+  const displayName = () => user.data()?.display_name?.trim();
+  const count = () => notifications.data()?.history_count ?? 0;
+  const dnd = () => notifications.data()?.dnd === true;
+  const imeLabel = () => ime.data()?.active_im?.short_label || "EN";
   const capsLock = useCapsLock();
   const scheme = useMotionScheme();
-  const entryFade = createOpacityEnter("slowEffects", scheme);
+  const stageSpatial = createM3Spring(() => (props.auth() ? 1 : 0), "defaultSpatial", { scheme });
+  const stageEffects = createM3Spring(() => (props.auth() ? 1 : 0), "slowEffects", { scheme });
+  const showAmbient = createMemo(() => !props.auth() || stageEffects() < 0.995);
+  const showAuth = createMemo(() => props.auth() || stageEffects() > 0.005);
+  const pulse = createPhaseLoop(() => props.auth() && props.controls.authenticating(), 4, scheme);
   const shakeX = createM3Spring(() => 0, "fastSpatial", {
     scheme,
     overrideScheme: "expressive",
@@ -142,10 +413,6 @@ function LockScreen(props: {
   const backdrop = useDaemonMedia(mediaClient, () => activeWallpaper()?.media, {
     fetchCommand: "wallpaper.fetch-blob",
   });
-  const playing = () => {
-    const player = selectActiveMediaPlayer(media.data());
-    return player?.playback_status === "playing" ? player : null;
-  };
   const [field, setField] = createSignal<NativeNode>();
   const [passwordFocused, setPasswordFocused] = createSignal(false);
   createEffect(
@@ -154,14 +421,91 @@ function LockScreen(props: {
       if (node) focus(node);
     },
   );
-  const dotSlots = Array.from({ length: MAX_VISIBLE_DOTS }, (_, index) => ({
-    index,
-    shape: MORPH_SEQUENCE[index % MORPH_SEQUENCE.length]!,
-  }));
-  const dotCount = () => Math.min(props.controls.password().length, MAX_VISIBLE_DOTS);
-
+  function refocus() {
+    const node = field();
+    if (props.primary() && node && !props.controls.disabled()) focus(node);
+  }
+  const dotCount = () => Math.min(props.controls.password().length, dotSlots.length);
+  const reduced = () => scheme() === "reduced";
+  const ambientHeroTransform = () => {
+    const progress = stageSpatial();
+    if (reduced() || Math.abs(progress) < SPRING_EPSILON.unit) return "none";
+    return `translateY(${(-64 * progress).toFixed(2)}px) scale(${(1 - 0.16 * progress).toFixed(4)})`;
+  };
+  const ambientDockTransform = () => {
+    const progress = stageSpatial();
+    if (reduced() || Math.abs(progress) < SPRING_EPSILON.unit) return "none";
+    return `translateY(${(20 * progress).toFixed(2)}px) scale(${(1 - 0.03 * progress).toFixed(4)})`;
+  };
+  const authClockTransform = () => {
+    const remaining = 1 - stageSpatial();
+    if (reduced() || Math.abs(remaining) < SPRING_EPSILON.unit) return "none";
+    return `translateY(${(22 * remaining).toFixed(2)}px) scale(${(1 + 0.08 * remaining).toFixed(4)})`;
+  };
+  const authStageTransform = () => {
+    const remaining = 1 - stageSpatial();
+    if (reduced() || !showAuth() || Math.abs(remaining) < SPRING_EPSILON.unit) return "none";
+    return `translateY(${(24 * remaining).toFixed(2)}px) scale(${(1 - 0.05 * remaining).toFixed(4)})`;
+  };
+  const authDockTransform = () => {
+    const remaining = 1 - stageSpatial();
+    if (reduced() || Math.abs(remaining) < SPRING_EPSILON.unit) return "none";
+    return `translateY(${(16 * remaining).toFixed(2)}px)`;
+  };
+  const ambientHeroOpacity = () => clamp01(1 - stageEffects() * 1.4);
+  const ambientDockOpacity = () => clamp01(1 - stageEffects() * 1.3);
+  const authOpacity = () => {
+    const effects = clamp01(stageEffects());
+    return props.auth() ? Math.max(0.02, effects) : effects;
+  };
+  const clock = (compact: boolean) => (
+    <column class={cx(styles.clockSection, compact && styles.clockCompact)}>
+      <text
+        testId={compact === props.auth() ? `lock-clock-${props.monitor().id}` : undefined}
+        data-tabular="true"
+        class={styles.clockTime}
+      >
+        {props.clock().time}
+      </text>
+      <text class={styles.clockDate}>{props.clock().date}</text>
+      <Show when={!compact && (dnd() || count() > 0)}>
+        <row class={styles.summary}>
+          <ShellIcon name={dnd() ? "bellOff" : "bell"} size={14} />
+          <text class={styles.small} data-tabular="true">
+            {dnd()
+              ? "Do Not Disturb"
+              : `${count()} unread notifications · Content hidden while locked`}
+          </text>
+        </row>
+      </Show>
+    </column>
+  );
   return (
-    <box class={styles.lockRoot} style={{ opacity: Math.max(0, Math.min(1, entryFade())) }}>
+    <box
+      class={styles.lockRoot}
+      testId={`lock-root-${props.monitor().id}`}
+      data-stage={props.auth() ? "auth" : "ambient"}
+      data-motion={scheme()}
+      onPointerMove={() => props.activity()}
+      onPointerDown={() => props.wake()}
+      onClick={() => {
+        props.wake();
+        refocus();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          props.escape();
+          refocus();
+        } else {
+          props.wake();
+          if (event.key === "Enter" && passwordFocused()) {
+            event.preventDefault();
+            void props.controls.submit();
+          }
+        }
+      }}
+    >
       <Show when={backdrop.src()}>
         {(src) => (
           <>
@@ -173,195 +517,346 @@ function LockScreen(props: {
               }
               class={styles.backdropImage}
             />
-            <box ariaHidden class={styles.backdropScrim} />
-          </>
-        )}
-      </Show>
-      <Show when={power.data()?.battery}>
-        {(battery) => {
-          const label = createMemo(() => {
-            const percentage = battery().percentage;
-            return percentage == null ? "—" : `${Math.round(percentage)}%`;
-          });
-          return (
-            <row testId={`lock-battery-${props.monitor().id}`} class={styles.batteryPill}>
-              <ShellIcon
-                name={battery().state === "charging" ? "batteryCharging" : "battery"}
-                size={18}
-                color="var(--color-on-surface)"
-              />
-              <text data-tabular="true" class={styles.batteryLabel}>
-                {label()}
-              </text>
-            </row>
-          );
-        }}
-      </Show>
-      <box class={styles.clockSection}>
-        <text testId={`lock-clock-${props.monitor().id}`} class={styles.clockTime}>
-          {props.clock().time}
-        </text>
-        <text class={styles.clockDate}>{props.clock().date}</text>
-      </box>
-      <box class={styles.authSection}>
-        <box ariaHidden class={styles.avatarBox}>
-          <vector
-            ariaHidden
-            d={SHELL_ROSETTE_PATH}
-            viewBox="0 0 64 64"
-            class={styles.avatarRosette}
-          />
-          <Show
-            when={props.avatar()}
-            fallback={
-              <ShellIcon name="person" size={46} color="var(--color-on-primary-container)" />
-            }
-          >
-            {(src) => (
+            <Show when={showAuth() && !reduced()}>
               <Image
                 ariaHidden
                 src={src()}
-                class={styles.avatarImage}
-                style={{ clipPath: SHELL_ROSETTE_CLIP_104 }}
+                data-fit={
+                  activeWallpaper()?.fit === "center" ? "none" : (activeWallpaper()?.fit ?? "cover")
+                }
+                class={cx(styles.backdropImage, styles.backdropBlurImage)}
+                style={{ opacity: clamp01(stageEffects()) }}
               />
-            )}
-          </Show>
-        </box>
-        <text testId={`lock-user-${props.monitor().id}`} class={styles.username}>
-          {props.controls.username()}
-        </text>
-        <row
-          testId="lock-password-capsule"
-          data-composite-input="true"
-          data-focused={passwordFocused() ? "true" : "false"}
-          data-error={props.controls.error() ? "true" : null}
-          class={styles.passwordCapsule}
-          style={{
-            transform:
-              scheme() === "reduced" || Math.abs(shakeX()) < SPRING_EPSILON.px
-                ? "none"
-                : `translateX(${shakeX().toFixed(2)}px)`,
-          }}
-        >
-          <box ariaHidden class={styles.capsuleSpacer} />
-          <row testId="lock-morph-dots" ariaHidden class={styles.morphDots}>
-            <Show
-              when={dotCount() > 0}
-              fallback={<text class={styles.passwordPlaceholder}>Enter password</text>}
-            >
-              <For each={dotSlots} keyed={(slot) => slot.index}>
-                {(slot) => (
-                  <MorphPasswordDot
-                    d={slot().shape.d}
-                    viewBox={slot().shape.viewBox}
-                    visible={() => slot().index < dotCount()}
-                    error={() => props.controls.error() !== null}
-                  />
-                )}
-              </For>
             </Show>
-          </row>
-          <TextField
-            testId="lock-password"
-            class={cx(styles.passwordField, "shell-composite-field")}
-            secure
-            placeholder="Password"
-            ariaLabel="Password"
-            disabled={props.controls.disabled()}
-            value={props.controls.password()}
-            onInput={(e) => props.controls.setPassword(e.value)}
-            onFocus={() => setPasswordFocused(true)}
-            onBlur={() => setPasswordFocused(false)}
-            ref={(node) => {
-              setField(node);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void props.controls.submit();
-              }
-            }}
-          />
-          <row class={styles.capsuleTrailing}>
-            <box class={styles.imeBadge}>
-              <text class={styles.imeText}>{ime.data()?.active_im?.short_label || "EN"}</text>
-            </box>
-            <Button
-              testId="lock-submit"
-              ariaLabel="Unlock"
-              disabled={props.controls.disabled()}
-              onClick={() => void props.controls.submit()}
-              class={styles.submitButton}
-            >
-              <ShellIcon name="chevronRight" color="var(--color-on-primary)" size={18} />
-            </Button>
+            <box ariaHidden class={styles.backdropScrim} />
+            <box
+              ariaHidden
+              class={styles.backdropScrimAuth}
+              style={{ opacity: clamp01(stageEffects()) }}
+            />
+          </>
+        )}
+      </Show>
+      <row class={styles.topRail}>
+        <row class={styles.leftSlot}>
+          <row class={styles.pill}>
+            <ShellIcon name="lock" size={14} />
+            <text class={styles.small}>
+              {props.auth()
+                ? `Primary · ${props.monitor().name}`
+                : username()
+                  ? `Locked · ${username()}`
+                  : "Locked"}
+            </text>
           </row>
         </row>
-        <column class={styles.statusSlot}>
-          <Show when={capsLock()}>
-            <row testId="lock-caps-lock" role="status" class={styles.capsLockPill}>
-              <ShellIcon
-                name="keyboardCapslock"
-                size={14}
-                color="var(--color-on-secondary-container)"
+        <Show when={showAuth()}>
+          <box
+            class={styles.topClockSlot}
+            style={{ opacity: authOpacity(), transform: authClockTransform() }}
+          >
+            {clock(true)}
+          </box>
+        </Show>
+        <row class={styles.rightSlot}>
+          <StatusCluster monitor={props.monitor} count={count()} dnd={dnd()} />
+        </row>
+      </row>
+      <Show when={showAmbient()}>
+        <column
+          class={styles.ambientLayer}
+          data-interactive={!props.auth() ? "true" : "false"}
+          inert={props.auth()}
+        >
+          <box
+            testId="lock-ambient-hero"
+            class={styles.hero}
+            style={{ opacity: ambientHeroOpacity(), transform: ambientHeroTransform() }}
+          >
+            {clock(false)}
+          </box>
+          <column
+            class={styles.ambientDock}
+            style={{ opacity: ambientDockOpacity(), transform: ambientDockTransform() }}
+          >
+            <Show when={props.player()}>
+              {(player) => (
+                <LockMedia player={player} compact={false} cover={props.cover} refocus={refocus} />
+              )}
+            </Show>
+            <row class={styles.prompt} testId={!props.auth() ? "lock-wake" : undefined}>
+              <text class={styles.small}>Press any key or click anywhere to unlock</text>
+            </row>
+          </column>
+        </column>
+      </Show>
+      <Show when={props.primary() || showAuth()}>
+        <column class={styles.authLayer} data-interactive={props.auth() ? "true" : "false"}>
+          <column
+            testId="lock-auth-stage"
+            class={styles.authSection}
+            style={{
+              opacity: showAuth() ? authOpacity() : 0,
+              transform: authStageTransform(),
+            }}
+          >
+            <Show when={showAuth()}>
+              <box ariaHidden class={styles.avatarBox}>
+                <vector
+                  ariaHidden
+                  d={SHELL_ROSETTE_PATH}
+                  viewBox="0 0 64 64"
+                  class={styles.avatarRosette}
+                />
+                <Show
+                  when={props.avatar()}
+                  fallback={
+                    <box class={styles.avatarFallback}>
+                      <ShellIcon
+                        name="person"
+                        size={44}
+                        color="var(--color-on-primary-container)"
+                      />
+                    </box>
+                  }
+                >
+                  {(src) => (
+                    <Image
+                      ariaHidden
+                      src={src()}
+                      class={styles.avatarImage}
+                      style={{ clipPath: SHELL_ROSETTE_CLIP_104 }}
+                    />
+                  )}
+                </Show>
+              </box>
+              <column class={styles.identity}>
+                <text testId={`lock-user-${props.monitor().id}`} class={styles.username}>
+                  {displayName() || username() || "Locked session"}
+                </text>
+                <Show when={username() && displayName() && username() !== displayName()}>
+                  <text class={styles.handle}>@{username()}</text>
+                </Show>
+              </column>
+            </Show>
+            <row
+              testId="lock-password-capsule"
+              data-composite-input="true"
+              data-focused={passwordFocused() ? "true" : "false"}
+              data-error={props.controls.error() ? "true" : null}
+              class={styles.passwordCapsule}
+              style={{
+                transform:
+                  scheme() === "reduced" || Math.abs(shakeX()) < SPRING_EPSILON.px
+                    ? "none"
+                    : `translateX(${shakeX().toFixed(2)}px)`,
+              }}
+            >
+              <row
+                testId="lock-morph-dots"
+                ariaHidden
+                class={styles.morphDots}
+                data-dense={dotCount() > 8 ? "true" : "false"}
+              >
+                <Show
+                  when={dotCount() > 0}
+                  fallback={<text class={styles.passwordPlaceholder}>Enter password</text>}
+                >
+                  <For each={dotSlots} keyed={(slot) => slot.index}>
+                    {(slot) => (
+                      <MorphPasswordDot
+                        d={slot().shape.d}
+                        viewBox={slot().shape.viewBox}
+                        visible={() => slot().index < dotCount()}
+                        error={() => props.controls.error() !== null}
+                      />
+                    )}
+                  </For>
+                </Show>
+              </row>
+              <TextField
+                testId="lock-password"
+                class={cx(styles.passwordField, "shell-composite-field")}
+                secure
+                placeholder="Password"
+                ariaLabel="Password"
+                disabled={props.controls.disabled()}
+                value={props.controls.password()}
+                onInput={(e) => {
+                  props.wake();
+                  props.controls.setPassword(e.value);
+                }}
+                onFocus={() => setPasswordFocused(true)}
+                onBlur={() => setPasswordFocused(false)}
+                ref={(node) => {
+                  setField(node);
+                }}
               />
-              <text class={styles.capsLockText}>Caps Lock is on</text>
+              <Show when={showAuth()}>
+                <row class={styles.capsuleTrailing}>
+                  <Button
+                    testId="lock-ime-toggle"
+                    ariaLabel="Switch input method"
+                    class={styles.imeBadge}
+                    onClick={() => void invokeHostResult("ime.toggle", {})}
+                  >
+                    <text class={styles.imeText}>{imeLabel()}</text>
+                  </Button>
+                  <Button
+                    testId="lock-submit"
+                    ariaLabel="Unlock"
+                    disabled={props.controls.disabled() || dotCount() === 0}
+                    onClick={() => void props.controls.submit()}
+                    class={styles.submitButton}
+                  >
+                    <ShellIcon name="chevronRight" color="var(--color-on-primary)" size={18} />
+                  </Button>
+                </row>
+              </Show>
             </row>
-          </Show>
-          <Show when={props.controls.sleepHold()}>
-            <text testId="lock-sleep-hold">Preparing for sleep…</text>
-          </Show>
-          <Show when={props.controls.authenticating()}>
-            <row testId="lock-verifying" role="status" class={styles.verifyingPill}>
-              <box ariaHidden class={styles.verifyingDot} />
-              <text class={styles.verifyingText}>Verifying PAM credentials...</text>
+            <Show when={showAuth()}>
+              <column class={styles.statusSlot}>
+                <Show
+                  when={
+                    !capsLock() &&
+                    !props.controls.sleepHold() &&
+                    !props.controls.authenticating() &&
+                    props.controls.error() === null
+                  }
+                >
+                  <text class={styles.hint}>
+                    Esc returns to ambient · Click {imeLabel()} to switch input
+                  </text>
+                </Show>
+                <Show when={capsLock()}>
+                  <row testId="lock-caps-lock" role="status" class={styles.capsLockPill}>
+                    <ShellIcon
+                      name="keyboardCapslock"
+                      size={14}
+                      color="var(--color-on-secondary-container)"
+                    />
+                    <text class={styles.capsLockText}>Caps Lock is on</text>
+                  </row>
+                </Show>
+                <Show when={props.controls.sleepHold()}>
+                  <text testId="lock-sleep-hold">Preparing for sleep…</text>
+                </Show>
+                <Show when={props.controls.authenticating()}>
+                  <row testId="lock-verifying" role="status" class={styles.verifyingPill}>
+                    <box
+                      ariaHidden
+                      class={styles.verifyingDot}
+                      style={{ opacity: 0.7 + Math.cos(pulse()) * 0.3 }}
+                    />
+                    <text class={styles.verifyingText}>Verifying PAM credentials...</text>
+                  </row>
+                </Show>
+                <Show when={props.controls.error()}>
+                  <text testId="lock-error" role="alert" class={styles.errorText}>
+                    {props.controls.error()}
+                  </text>
+                </Show>
+              </column>
+            </Show>
+          </column>
+          <Show when={showAuth()}>
+            <row
+              class={styles.authDock}
+              style={{ opacity: authOpacity(), transform: authDockTransform() }}
+            >
+              <Show when={props.player()}>
+                {(player) => (
+                  <LockMedia player={player} compact cover={props.cover} refocus={refocus} />
+                )}
+              </Show>
+              <PowerRail confirming={props.confirming} confirm={props.confirm} />
             </row>
-          </Show>
-          <Show when={props.controls.error()}>
-            <text testId="lock-error" role="alert" class={styles.errorText}>
-              {props.controls.error()}
-            </text>
           </Show>
         </column>
-        <Show when={playing()}>
-          {(player) => (
-            <row class={styles.playingRow}>
-              <ShellIcon name="play" size={14} color="var(--color-on-surface)" />
-              <text class={styles.playingText}>
-                {player().metadata.title ?? player().identity}
-                {player().metadata.artists.length > 0
-                  ? ` · ${player().metadata.artists.join(", ")}`
-                  : ""}
-              </text>
-            </row>
-          )}
-        </Show>
-      </box>
+      </Show>
     </box>
   );
 }
 
 function LockSurfaces(props: { readonly controls: LockControls }): NativeChild {
-  const { activeMonitor, monitors, mediaClient, user } = useShellStore();
+  const { activeMonitor, monitors, mediaClient, user, settings, media } = useShellStore();
   const avatar = useDaemonMedia(mediaClient, () => user.data()?.avatar, {
     fetchCommand: "user.fetch-blob",
   });
-  // Monitor has no primary flag; focus the active output, falling back to the first output.
-  const primaryId = () => activeMonitor()?.id ?? monitors()[0]?.id;
-  const initialNow = Date.now();
-  const [now, setNow] = createSignal(initialNow);
-  const clock = createMemo(() => {
-    const time = now();
-    const { hours, minutes } = formatBarClock(time, clockFormat);
-    return { time: `${hours}:${minutes}`, date: formatFullDate(time) };
+  const activePlayer = createMemo(() => {
+    const player = selectActiveMediaPlayer(media.data());
+    return player &&
+      (player.metadata.title?.trim() || player.identity) &&
+      (player.playback_status === "playing" || player.playback_status === "paused")
+      ? player
+      : null;
   });
-  const clockDelay = createDelay();
-  function tick() {
-    const time = Date.now();
-    setNow(time);
-    clockDelay.schedule(60_000 - (time % 60_000), tick);
+  const cover = useDaemonMedia(mediaClient, () => (activePlayer() ? media.data()?.cover : null), {
+    fetchCommand: "media.fetch-blob",
+  });
+  const seconds = () => settings.data()?.bar.clock_seconds ?? false;
+  const now = useWidgetClock(() => (seconds() ? 1000 : 60_000));
+  const clock = createMemo(() => ({
+    time: formatBarClock(now(), {
+      clock24h: settings.data()?.bar.clock_24h ?? true,
+      clockSeconds: seconds(),
+    }).time,
+    date: formatFullDate(now()),
+  }));
+
+  const [selected, setSelected] = createSignal<Monitor["id"]>();
+  const activeAuthOutputId = createMemo(() =>
+    monitors().some((output) => output.id === selected())
+      ? selected()
+      : (activeMonitor()?.id ?? monitors()[0]?.id),
+  );
+  const [awake, setAwake] = createSignal(false);
+  const [confirmingPower, setConfirmingPower] = createSignal<PowerAction | null>(null);
+  const confirmation = createDelay();
+  const idle = createDelay();
+  const forced = () =>
+    props.controls.password().length > 0 ||
+    props.controls.authenticating() ||
+    props.controls.error() !== null ||
+    props.controls.sleepHold();
+  const auth = () => awake() || forced();
+  function confirm(action: PowerAction | null) {
+    confirmation.cancel();
+    setConfirmingPower(action);
+    if (action) confirmation.schedule(6000, () => setConfirmingPower(null));
   }
-  clockDelay.schedule(60_000 - (initialNow % 60_000), tick);
+  function activity() {
+    if (awake() && !forced() && !confirmingPower()) idle.schedule(15_000, () => setAwake(false));
+    else idle.cancel();
+  }
+  createEffect(
+    () => awake() && !forced() && !confirmingPower(),
+    () => activity(),
+  );
+  createEffect(
+    () => props.controls.cycle(),
+    () => {
+      setSelected(undefined);
+      setAwake(false);
+      confirm(null);
+    },
+  );
+  createEffect(
+    () => [activeAuthOutputId(), props.controls.disabled()] as const,
+    () => confirm(null),
+  );
+  function wake(id: Monitor["id"]) {
+    setSelected(id);
+    setAwake(true);
+    activity();
+  }
+  function escape() {
+    if (confirmingPower()) confirm(null);
+    else if (!props.controls.authenticating()) {
+      props.controls.clear();
+      setAwake(false);
+    }
+  }
 
   return (
     <For each={monitors()} keyed={(monitor) => monitor.id}>
@@ -369,7 +864,15 @@ function LockSurfaces(props: { readonly controls: LockControls }): NativeChild {
         <SessionLockSurface name={formatSurfaceName("lock", monitor().id)} output={monitor().id}>
           <LockScreen
             monitor={monitor}
-            primary={() => monitor().id === primaryId()}
+            primary={() => monitor().id === activeAuthOutputId()}
+            auth={() => monitor().id === activeAuthOutputId() && auth()}
+            wake={() => wake(monitor().id)}
+            activity={activity}
+            escape={escape}
+            confirming={confirmingPower}
+            confirm={confirm}
+            player={activePlayer}
+            cover={cover.src}
             clock={clock}
             avatar={avatar.src}
             controls={props.controls}
@@ -390,12 +893,6 @@ export function SessionLockOverlay(): NativeChild {
   const [authenticating, setAuthenticating] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const sleepHold = createMemo(() => sessionLock.data()?.sleep_hold === true);
-  const username = () => {
-    const canonical = user.data()?.username?.trim();
-    if (canonical) return canonical;
-    const display = user.data()?.display_name?.trim();
-    return display || "Locked session";
-  };
   const disabled = () =>
     authenticating() ||
     releasing() !== null ||
@@ -686,17 +1183,18 @@ export function SessionLockOverlay(): NativeChild {
         return;
       }
       try {
+        flush(() => setReleasing(release));
         request.unlock();
       } catch {
         const state = request.state();
         if (state !== "unlocking" && state !== "unlocked") {
+          setReleasing(null);
           const reason = "Compositor refused to unlock · Try again";
           await reportUnlockFailure(release, reason);
           if (!disposed && seq === authSeq) setError(reason);
           return;
         }
       }
-      setReleasing(release);
       setError(null);
     } catch {
       if (isCurrent()) setError("Unable to unlock session");
@@ -706,7 +1204,11 @@ export function SessionLockOverlay(): NativeChild {
   }
 
   const controls: LockControls = {
-    username,
+    cycle: activeLock,
+    clear: () => {
+      setPassword("");
+      setError(null);
+    },
     password,
     authenticating,
     disabled,

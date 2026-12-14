@@ -1166,6 +1166,185 @@ describe("apps/shell preview", () => {
     },
   );
 
+  previewTest("Session Lock: ambient transport, output handoff, Escape and inactivity", () => {
+    const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-gallery-");
+    try {
+      const t = createVirtualTimeline();
+      const main = "lock-dp-1";
+      const other = "lock-hdmi-1";
+      t.boot([
+        makeMonitor("dp-1", "DP-1", 1440, 900),
+        makeMonitor("hdmi-1", "HDMI-1", 1280, 720, { x: 1440 }),
+      ]);
+      const atMs = t.after(10);
+      // Desktop and lock surfaces each acquire their own wallpaper handle.
+      const commands = [5, 25].map((delay) =>
+        hostCmd("wallpaper.fetch-blob", { token: "gallery-sky" }, t.after(delay), {
+          result: { data: { bytes: makeTinyPngBytes(124, 212, 255) } },
+        }),
+      );
+      t.advance("locked", 30);
+      for (const action of ["previous", "play-pause", "next"]) {
+        commands.push({
+          name: `media.${action}`,
+          payload: { player_id: "spotify" },
+          atMs: t.after(5),
+        });
+        t.click(main, `lock-media-${action}`);
+        t.advance(`media-${action}`, 10);
+      }
+      t.capture(main, "gallery", 350);
+      t.click(other, "lock-wake");
+      t.capture(other, "secondary-waking", 60);
+      t.capture(other, "secondary-auth", 400);
+      t.capture(main, "primary-idle");
+      t.text(other, "1234567890123456");
+      t.capture(other, "nonempty", 15_100);
+      t.key(other, "Escape");
+      t.capture(other, "escaping", 60);
+      t.capture(other, "escaped", 400);
+      t.click(main, "lock-clock-dp-1");
+      t.advance("waiting", 10_000);
+      t.move(main, "lock-clock-dp-1");
+      t.capture(main, "still-awake", 6000);
+      t.capture(main, "idle-again", 9500);
+      const sleepAt = t.after(10);
+      t.capture(main, "sleep-hold", 400);
+      const { fixture, scenario } = writePreviewScenario(
+        workspace,
+        "z-shell-gallery",
+        {
+          sessionLock: { outcome: "locked" },
+          initialTopics: {
+            settings: makeSettings({ bar: { clock_24h: false, clock_seconds: true } }),
+            wallpaper: makeWallpaperTopic(null, 1, {
+              per_output: {
+                "DP-1": {
+                  source_path: "/sky.png",
+                  media: makeBlobHandle("gallery-sky", 70),
+                  width: 1,
+                  height: 1,
+                  fit: "cover",
+                },
+              },
+            }),
+            "desktop.media": makeMediaTopic([
+              makeMediaPlayer("spotify", { playback_status: "paused" }),
+            ]),
+            "desktop.notifications": makeNotificationsTopic(
+              [],
+              [makeNotification(1, { summary: "Private subject" })],
+              { history_count: 3 },
+            ),
+          },
+          topicUpdates: [
+            { topic: "session.lock", atMs, revision: 2, data: makeLockTopic("locked", 31) },
+            {
+              topic: "session.lock",
+              atMs: sleepAt,
+              revision: 3,
+              data: makeLockTopic("locked", 31, { sleep_hold: true }),
+            },
+          ],
+          commands,
+        },
+        t.steps,
+      );
+      expectCleanPreview(runPreview(fixture, scenario, out), 10, 0);
+      const { tree: gallery, image } = readCapture(out, main, "gallery");
+      const sleeping = readCapture(out, main, "sleep-hold");
+      expectNodes(sleeping.tree, ["lock-sleep-hold"]);
+      expect(treeNode(sleeping.tree, "lock-password").state?.enabled).toBe(false);
+      const sky = pixel(image, 100, 210)[2]!;
+      expect(sky).toBeGreaterThan(pixel(image, 100, 850)[2]!);
+      expect(sky).toBeGreaterThan(pixel(sleeping.image, 100, 210)[2]!);
+      expect(treeNode(gallery, "lock-clock-dp-1").text).toMatch(/^\d{1,2}:\d\d:\d\d [AP]M$/);
+      const nonempty = readCapture(out, other, "nonempty").tree;
+      expect(treeNode(nonempty, "lock-submit").state?.enabled).toBe(true);
+      expectNodes(gallery, ["lock-wake", "lock-media-next"]);
+      expect(hasText(gallery, "3 unread notifications · Content hidden while locked")).toBe(true);
+      expect(hasText(gallery, "Private subject")).toBe(false);
+      const waking = readCapture(out, other, "secondary-waking").tree;
+      expectNodes(waking, ["lock-ambient-hero", "lock-auth-stage", "lock-password-capsule"]);
+      const auth = readCapture(out, other, "secondary-auth").tree;
+      expectNodes(auth, ["lock-password", "lock-power-rail"]);
+      expect(hasNode(auth, "lock-ambient-hero")).toBe(false);
+      // Auth stage glides upward from mid-flight into its settled center position.
+      expect(treeNode(waking, "lock-password-capsule").boundsDevice!.y).toBeGreaterThan(
+        treeNode(auth, "lock-password-capsule").boundsDevice!.y + 2,
+      );
+      const clock = treeNode(auth, "lock-clock-hdmi-1").boundsDevice!;
+      expect(Math.abs(clock.x + clock.width / 2 - 640)).toBeLessThanOrEqual(1);
+      expectNodes(readCapture(out, main, "primary-idle").tree, ["lock-wake"]);
+      const escaping = readCapture(out, other, "escaping").tree;
+      expectNodes(escaping, ["lock-ambient-hero", "lock-auth-stage"]);
+      const escaped = readCapture(out, other, "escaped").tree;
+      expectNodes(escaped, ["lock-wake"]);
+      expect(hasNode(escaped, "lock-power-rail")).toBe(false);
+      expectNodes(readCapture(out, main, "still-awake").tree, ["lock-power-rail"]);
+      expectNodes(readCapture(out, main, "idle-again").tree, ["lock-wake"]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  previewTest(
+    "Session Lock: privileged IME, Display Off, Suspend and inline power confirmations",
+    () => {
+      const { workspace, out, cleanup } = createPreviewWorkspace("z-shell-lock-actions-");
+      try {
+        const t = createVirtualTimeline();
+        const surface = "lock-dp-1";
+        t.boot([makeMonitor("dp-1", "DP-1", 1440, 900)]);
+        const atMs = t.after(10);
+        t.advance("locked", 30);
+        t.click(surface, "lock-wake");
+        t.advance("awake", 400);
+        const commands: FixtureCommandExpectation[] = [hostCmd("ime.toggle", {}, t.after(5))];
+        t.click(surface, "lock-ime-toggle");
+        t.advance("ime", 10);
+        commands.push({
+          name: "wayland.display_power.set",
+          payload: { output_instance_id: "all", mode: "off" },
+          atMs: t.after(5),
+        });
+        t.click(surface, "lock-display-off");
+        t.advance("display", 10);
+        commands.push(hostCmd("host.suspend", {}, t.after(5)));
+        t.click(surface, "lock-suspend");
+        t.advance("suspend", 10);
+        t.click(surface, "lock-reboot");
+        t.key(surface, "Escape");
+        t.click(surface, "lock-poweroff");
+        t.advance("expired", 6100);
+        for (const action of ["reboot", "poweroff"]) {
+          t.click(surface, `lock-${action}`);
+          t.capture(surface, action);
+          commands.push(hostCmd(`power.${action}`, {}, t.after(5)));
+          t.click(surface, "lock-power-confirm");
+          t.advance(`confirmed-${action}`, 10);
+        }
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          "z-shell-lock-actions",
+          {
+            sessionLock: { outcome: "locked" },
+            topicUpdates: [
+              { topic: "session.lock", atMs, revision: 2, data: makeLockTopic("locked", 32) },
+            ],
+            commands,
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(fixture, scenario, out), 2, 0);
+        expect(hasText(readCapture(out, surface, "reboot").tree, "Reboot?")).toBe(true);
+        expect(hasText(readCapture(out, surface, "poweroff").tree, "Power off?")).toBe(true);
+      } finally {
+        cleanup();
+      }
+    },
+  );
+
   previewTest(
     "ADR-0004 Session Lock: multi-output opaque lock, PAM fail/retry/unlock, compositor refusal, and unsettled user",
     () => {
@@ -1178,8 +1357,10 @@ describe("apps/shell preview", () => {
         const [engageAt, hostRegAt, lockedAt] = [t.after(10), t.after(13), t.after(15)];
         t.capture("lock-dp-1", "lock-dp-1", 20);
         t.capture("lock-hdmi-1", "lock-hdmi-1");
-        t.click("lock-dp-1", "lock-password");
-        t.text("lock-dp-1", "wrong");
+        // The host expectation checks that the first ambient commit survived wake.
+        t.text("lock-dp-1", "w");
+        t.advance("wake-commit", 1);
+        t.text("lock-dp-1", "rong");
         t.advance("wrong-commit", 1);
         const wrongAt = t.after(9);
         t.click("lock-dp-1", "lock-submit");
@@ -1302,6 +1483,7 @@ describe("apps/shell preview", () => {
         tu.boot([dp1]);
         const [uLockedAt, uHostRegAt] = [tu.after(10), tu.after(13)];
         tu.advance("recovered-lock", 20);
+        tu.click("lock-dp-1", "lock-wake");
         tu.assert("lock-dp-1", "lock-user-dp-1", { property: "text", equals: "Ada Lovelace" });
         tu.click("lock-dp-1", "lock-password");
         tu.text("lock-dp-1", "correct");
@@ -1405,7 +1587,7 @@ describe("apps/shell preview", () => {
         ts.boot([dp1]);
         const [sLockedAt, sHostRegAt] = [ts.after(10), ts.after(13)];
         ts.advance("superseded-lock", 20);
-        ts.click("lock-dp-1", "lock-password");
+        ts.click("lock-dp-1", "lock-wake");
         ts.text("lock-dp-1", "correct");
         ts.advance("superseded-pw-commit", 1);
         const [sAuthAt, sAuthTopicAt, sUnlockingAt, sSupersedeAt, sConsumeAt, sFailAt] = [
@@ -3516,7 +3698,7 @@ export function installTestActivationShim(): void {
       const ids = new WeakMap<object, unknown>();
       bridge.setProperty = (node: unknown, prop: string, value: unknown, prev?: unknown) => {
         if (typeof node === "object" && node !== null && prop === "testId") ids.set(node, value);
-        if (typeof node === "object" && node !== null && prop === "onKeyDown" && typeof value === "function" && ids.get(node) === "lock-password") {
+        if (typeof node === "object" && node !== null && prop === "onKeyDown" && typeof value === "function" && ids.get(node) === "lock-root-dp-1") {
           const orig = value as (ev: { readonly key?: string }) => void;
           origSet(node, prop, (ev: { readonly key?: string }) => {
             if (ev.key === "PageDown") { toggleCapsLock(); return; }
@@ -3635,6 +3817,8 @@ export function installTestActivationShim(): void {
         });
         const lockedAt = t.after(10);
         t.advance("engage-lock", 30);
+        t.click("lock-dp-1", "lock-wake");
+        t.advance("auth-visible", 400);
         t.assert("lock-dp-1", "lock-caps-lock", { property: "text", equals: "Caps Lock is on" });
         t.capture("lock-dp-1", "caps-on");
         t.key("lock-dp-1", "PageDown");

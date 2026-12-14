@@ -1730,6 +1730,7 @@ const rules = {
       const basename = path.basename(filename);
       const allowSharedWavy =
         basename === "MediaPanel.tsx" ||
+        basename === "SessionLockOverlay.tsx" ||
         /(?:^|\/)apps\/shell\/src\/surfaces\/desktop-widgets\//u.test(filename);
       const allowScallop = SCALLOP_ALLOWED_FILES.has(basename);
 
