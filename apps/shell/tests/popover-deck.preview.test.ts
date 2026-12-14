@@ -49,9 +49,10 @@ beforeAll(async () => {
   published = await buildPublishedShell();
 }, 60_000);
 
-for (const position of ["top-right", "bottom-right"] as const) {
+for (const position of ["top-right", "bottom-right", "top-left", "bottom-left"] as const) {
   for (const material of ["glass", "solid", "binary"] as const) {
-    const bottom = position === "bottom-right";
+    const bottom = position.startsWith("bottom");
+    if (position.endsWith("left") && material !== "solid") continue;
     if (bottom && material === "binary") continue;
     previewTest(
       `toast shell stays attached through interrupted ${position} ${material} motion`,
@@ -69,6 +70,7 @@ for (const position of ["top-right", "bottom-right"] as const) {
             });
           const t = createVirtualTimeline();
           t.boot([makeMonitor("dp-1", "DP-1", 1440 * scale, 900 * scale, { scale })]);
+          t.capture(surface, "entering", 32);
           t.capture(surface, "closed", 800);
           const pauseAt = t.after(10);
           const toggle = () => t.click(surface, "toast-group-toggle-101");
@@ -130,10 +132,13 @@ for (const position of ["top-right", "bottom-right"] as const) {
             runPreview(published.dist, fixture, scenario, out, {
               profile: createBlurProfile(workspace, { blurShapes: material === "glass" }),
             }),
-            9,
+            10,
             0,
           );
           const capture = (id: string) => readCapture(out, surface, id);
+          const entry = capture("entering").image;
+          expect(maxColAlpha(entry, 0)).toBeLessThanOrEqual(2);
+          expect(maxColAlpha(entry, entry.width - 1)).toBeLessThanOrEqual(2);
           const closed = treeNode(capture("closed").tree, "toast-expanded-scroll").boundsLogical!;
           const open = treeNode(capture("open").tree, "toast-expanded-scroll").boundsLogical!;
           expect(previewStep(out, "tail").result?.inputRegionAccepted).toBe(false);

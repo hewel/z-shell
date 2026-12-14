@@ -65,6 +65,11 @@ function ToastSurface(props: {
   const now = createNotificationClock(() => props.visible());
   const [hovered, setHovered] = createSignal(false);
   const bottom = createMemo(() => props.placement.vertical === "bottom");
+  // Leave at least 24px of the side bleed even at the start of the slide.
+  const slide = createMemo(() => {
+    const { origin } = props.placement;
+    return origin === "left" ? -4 : origin === "right" ? 4 : 0;
+  });
   const scheme = useMotionScheme();
 
   createEffect(
@@ -224,10 +229,11 @@ function ToastSurface(props: {
                         class={styles.toastGroup}
                         style={{
                           opacity: Math.max(0, Math.min(1, fade() * props.opacity())),
+                          transformOrigin: `${props.placement.vertical} ${props.placement.origin}`,
                           transform:
                             scheme() === "reduced"
                               ? "none"
-                              : `translateX(${((1 - props.spatial()) * 24).toFixed(2)}px) scale(${(0.96 + props.spatial() * 0.04).toFixed(4)})`,
+                              : `translateX(${((1 - props.spatial()) * slide()).toFixed(2)}px) scale(${(0.96 + props.spatial() * 0.04).toFixed(4)})`,
                         }}
                       >
                         <NotificationGroup
@@ -324,6 +330,7 @@ export function NotificationToasts(): NativeChild {
           if (!monitor) {
             return {
               horizontal: "left",
+              origin: "center",
               vertical: "top",
               horizontalMargin: 0,
               verticalMargin: 0,

@@ -260,9 +260,9 @@ export function OsdOverlay(): NativeChild {
               output={output}
               layer="overlay"
               anchor={["bottom"]}
-              margin={{ bottom: 52 }}
-              width={344}
-              height={108}
+              margin={{ bottom: 22 }}
+              width={376}
+              height={138}
               keyboard="none"
               inputRegion="empty"
               blurRegion={backdropBlurEnabled() && pillNode() ? [pillNode()!] : "none"}

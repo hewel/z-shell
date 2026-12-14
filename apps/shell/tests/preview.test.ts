@@ -52,6 +52,8 @@ import {
   expectNodes,
   hasNode,
   hasText,
+  maxColAlpha,
+  maxRowAlpha,
   pixel,
   previewAvailable,
   previewSessionLock,
@@ -2266,6 +2268,8 @@ describe("apps/shell preview", () => {
         tp.monitors([dp1, hdmi2x]);
         tp.advance("ready", 30);
         const firstAt = tp.after(10);
+        tp.advance("start-entry", 24);
+        tp.capture("osd-overlay", "osd-overlay-entering", 32);
         tp.advance("open", 450);
         const pauseAt = tp.after(20);
         tp.click("notification-toasts", "toast-group-toggle-2");
@@ -2341,7 +2345,7 @@ describe("apps/shell preview", () => {
           tp.steps,
           { fixtureName: "pin-fixture.json", scenarioName: "pin-scenario.json" },
         );
-        expectCleanPreview(runPreview(pinRun.fixture, pinRun.scenario, outPin), 13, 0);
+        expectCleanPreview(runPreview(pinRun.fixture, pinRun.scenario, outPin), 14, 0);
         const titles = (stage: string) =>
           bars.map((bar) => {
             const { tree } = readCapture(outPin, bar, `${bar}-${stage}`);
@@ -2363,11 +2367,26 @@ describe("apps/shell preview", () => {
         ]);
         expectNodes(checkSize("notification-toasts", "pinned", 416, 864), ["toast-card-3"]);
         expectNodes(checkSize("notification-toasts", "next", 832, 912), ["toast-card-4"]);
-        expect([
-          treeNode(checkSize("osd-overlay", "initial", 344, 108), "osd-value").text,
-          treeNode(checkSize("osd-overlay", "pinned", 344, 108), "osd-value").text,
-          treeNode(checkSize("osd-overlay", "next", 688, 216), "osd-value").text,
-        ]).toEqual(["60%", "70%", "80%"]);
+        for (const [stage, scale, value] of [
+          ["entering", 1, "60%"],
+          ["initial", 1, "60%"],
+          ["pinned", 1, "70%"],
+          ["next", 2, "80%"],
+        ] as const) {
+          const { image, frame, tree } = readCapture(outPin, "osd-overlay", `osd-overlay-${stage}`);
+          expect(treeNode(tree, "osd-value").text).toBe(value);
+          expect([image.width, image.height]).toEqual([376 * scale, 138 * scale]);
+          expect(maxRowAlpha(image, 0), `${stage} top`).toBeLessThanOrEqual(2);
+          expect(maxRowAlpha(image, image.height - 1), `${stage} bottom`).toBeLessThanOrEqual(2);
+          expect(maxColAlpha(image, 0), `${stage} left`).toBeLessThanOrEqual(2);
+          expect(maxColAlpha(image, image.width - 1), `${stage} right`).toBeLessThanOrEqual(2);
+          if (stage !== "entering") {
+            const pill = treeNode(tree, "osd-pill").boundsLogical!;
+            expect(frame.layer!.margin.bottom + image.height / scale - pill.y - pill.height).toBe(
+              80,
+            );
+          }
+        }
         checkSize("polkit-dialog", "initial", 1440, 900);
         checkSize("polkit-dialog", "pinned", 1440, 900);
         checkSize("polkit-dialog", "next", 2560, 1440);

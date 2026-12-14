@@ -233,8 +233,12 @@
   --zgui-corner-shape: superellipse(2.83);
   background-color: var(--color-surface-container-low);
   border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-  box-shadow: var(--shadow-level-1);
   pointer-events: none;
+
+  /* In the scrolling panel, use tonal separation like the head card. */
+  &[data-toast="true"] {
+    box-shadow: var(--shadow-level-1);
+  }
 }
 
 .bottom .deckCardBack {

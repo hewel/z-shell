@@ -301,7 +301,7 @@ Use the same bounded spatial spring for a reveal, its resizing container, and it
 - **Control Center sub-panels:** Shared Axis X on drill-down and Back, fade-through between sibling pages. Media’s Sound action keeps the Media anchor and opens Sound directly.
 - **Settings and System Monitor:** Fade through the content pane on tab changes, keeping the navigation rail and its sliding `fastSpatial` indicator mounted.
 - **Centered modals and dialogs:** Scrim uses `defaultEffects`. Cards enter with scale from `0.95` to `1.0` and vertical translation from `10px` to `0`. Auth failures in `PolkitDialog` and `SessionLockOverlay` run a horizontal `expressive.fastSpatial` shake.
-- **OSD and notifications:** Repeating volume or brightness keys reset the `1500ms` timer and retarget the bar without replaying entrance. Live notification toasts cap at 3 distinct app groups (`app_key`), enter from the right edge (`24px`), and expand grouped cards in place with `M3Collapsible`.
+- **OSD and notifications:** The OSD rests `80px` above the screen bottom with room for its `12px` entry slide and full Level 2 shadow. Repeating volume or brightness keys reset the `1500ms` timer and retarget the bar without replaying entrance. Live notification toasts cap at 3 distinct app groups (`app_key`), slide `4px` from their anchored side (scale and fade only when centered), and expand grouped cards in place with `M3Collapsible`.
 
 ## Mechanical enforcement
 

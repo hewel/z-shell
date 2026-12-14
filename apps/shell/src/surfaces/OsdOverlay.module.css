@@ -7,7 +7,8 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding-bottom: 28px;
+  /* Level 2 reaches 46px below the pill, plus 12px of entry travel. */
+  padding-bottom: 58px;
 }
 
 .osdPill {

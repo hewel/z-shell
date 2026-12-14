@@ -406,6 +406,7 @@ export function NotificationGroup(props: GroupProps) {
             ariaHidden
             testId={`${prefix()}-deck-layer-1-${head().id}`}
             class={styles.deckCardMiddle}
+            data-toast={props.toast ? "true" : "false"}
           />
         </Show>
         <For each={[head()]} keyed={(item) => item.id}>

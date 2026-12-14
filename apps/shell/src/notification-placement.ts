@@ -42,6 +42,7 @@ export function notificationDecks(
 
 export interface ToastPlacement {
   readonly horizontal: "left" | "right";
+  readonly origin: "left" | "center" | "right";
   readonly vertical: "top" | "bottom";
   readonly horizontalMargin: number;
   readonly verticalMargin: number;
@@ -73,6 +74,7 @@ export function notificationPlacement(
           );
     return {
       horizontal: right ? "right" : "left",
+      origin: right ? "right" : position.endsWith("-left") ? "left" : "center",
       vertical: bottom ? "bottom" : "top",
       horizontalMargin,
       verticalMargin: bottom ? 0 : barTop,
@@ -85,6 +87,7 @@ export function notificationPlacement(
   if (!clock || clock.width <= 0 || clock.height <= 0) {
     return {
       horizontal: "left",
+      origin: "right",
       vertical: "top",
       horizontalMargin: size.width - width,
       verticalMargin: 0,
@@ -108,6 +111,7 @@ export function notificationPlacement(
   const top = Math.round(Math.max(0, Math.min(size.height - 240, y)));
   return {
     horizontal: "left",
+    origin: bar.position === "top" ? "center" : bar.position,
     vertical: "top",
     horizontalMargin: Math.round(Math.max(0, Math.min(size.width - width, x))),
     verticalMargin: top,
