@@ -1,13 +1,15 @@
-.navRow {
-  position: relative;
-  flex-shrink: 0;
-}
+@layer z-shell.components {
+  .navRow {
+    position: relative;
+    flex-shrink: 0;
+  }
 
-.navPill {
-  position: absolute;
-  inset: 0px;
-  border-radius: 10px;
-  background-color: var(--color-primary-container);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
-  pointer-events: none;
+  .navPill {
+    position: absolute;
+    inset: 0px;
+    border-radius: 10px;
+    background-color: var(--color-primary-container);
+    border: 1px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+    pointer-events: none;
+  }
 }

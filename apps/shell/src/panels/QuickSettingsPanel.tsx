@@ -150,7 +150,7 @@ function QuickTile(props: {
       data-qs-tile="true"
       data-active={props.active ? "true" : "false"}
       data-expanded={props.expanded ? "true" : "false"}
-      class={styles.qsTileCard}
+      class={cx("zs-qs-tile", styles.qsTileCard)}
     >
       <Button
         testId={`qs-tile-${props.id}`}
@@ -168,7 +168,7 @@ function QuickTile(props: {
             ariaHidden
             data-qs-tile-icon="true"
             data-active={props.active ? "true" : "false"}
-            class={styles.qsTileIcon}
+            class={cx("zs-qs-tile-icon", styles.qsTileIcon)}
             style={{
               transform:
                 scheme() === "reduced"
@@ -252,7 +252,7 @@ function Sliders(props: { openSound: () => void }): NativeChild {
     );
   };
   return (
-    <column layout class={styles.card}>
+    <column layout class={cx("zs-qs-sliders", styles.card)}>
       <PrecisionSliderRow
         label="Volume"
         icon={sink()?.muted ? "volumeMute" : "volumeHigh"}
@@ -593,8 +593,8 @@ function MainPage(props: {
 
   return (
     <column testId="qs-main" ariaLabel="Quick settings" class={styles.mainPage}>
-      <row class={cx(styles.row, styles.mainHeader)}>
-        <box ariaHidden class={styles.avatarWrap}>
+      <row class={cx("zs-qs-header", styles.row, styles.mainHeader)}>
+        <box ariaHidden class={cx("zs-qs-avatar", styles.avatarWrap)}>
           <vector
             ariaHidden
             d={SHELL_ROSETTE_PATH}
@@ -640,7 +640,7 @@ function MainPage(props: {
             expanded={props.powerMenuOpen}
             data-active={props.powerMenuOpen ? "true" : "false"}
             onClick={props.togglePowerMenu}
-            class={cx(styles.headerBtn, styles.powerToggleBtn)}
+            class={cx("zs-qs-power", styles.headerBtn, styles.powerToggleBtn)}
           >
             <box data-press-visual="compact" class={styles.pressVisualCompact}>
               <ShellIcon
@@ -808,7 +808,7 @@ export function QuickSettingsPanel(): NativeChild {
       distance={24}
       duration={M3_DURATIONS.short4}
       layout="size"
-      class={styles.pageSlot}
+      class={cx("zs-quick-settings", styles.pageSlot)}
     >
       {(page) => {
         if (page !== "main") {

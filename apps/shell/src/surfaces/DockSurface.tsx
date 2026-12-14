@@ -20,7 +20,7 @@ import { mintActivationToken, withActivationToken } from "../activation.ts";
 import { ShellIcon } from "../icons.tsx";
 import { createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   buildDockItems,
   formatSurfaceName,
@@ -75,6 +75,7 @@ function DockApp(props: { entry: Accessor<DockEntry>; focused: boolean }) {
         testId={`dock-${props.entry().pinned ? "app" : "running"}-${props.entry().appId}`}
         ariaLabel={props.entry().title}
         data-dock-item="true"
+        data-active={props.focused ? "true" : "false"}
         onClick={activate}
         onPointerDown={(event) => {
           // Mouse secondary presses are pointer events; long presses emit contextmenu.
@@ -86,7 +87,7 @@ function DockApp(props: { entry: Accessor<DockEntry>; focused: boolean }) {
           event.preventDefault();
           togglePin();
         }}
-        class={styles.tileButton}
+        class={cx("zs-dock-item", styles.tileButton)}
       >
         <box
           data-dock-visual="true"
@@ -94,22 +95,32 @@ function DockApp(props: { entry: Accessor<DockEntry>; focused: boolean }) {
           class={styles.tileVisual}
           data-tint={src() ? null : tint()}
         >
-          <Show when={src()} fallback={<text class={styles.fallbackInitial}>{initial()}</text>}>
-            {(image) => <Image ariaHidden src={image()} class={styles.tileIcon} />}
+          <Show
+            when={src()}
+            fallback={<text class={cx("zs-dock-icon", styles.fallbackInitial)}>{initial()}</text>}
+          >
+            {(image) => (
+              <Image ariaHidden src={image()} class={cx("zs-dock-icon", styles.tileIcon)} />
+            )}
           </Show>
         </box>
       </Button>
       <Show when={props.focused}>
-        <box layoutId="focus" testId="dock-focus-indicator" ariaHidden class={styles.focusPill} />
+        <box
+          layoutId="focus"
+          testId="dock-focus-indicator"
+          ariaHidden
+          class={cx("zs-dock-indicator", styles.focusPill)}
+        />
       </Show>
       <row ariaHidden class={styles.dotsRow}>
         <Show when={!props.focused}>
           <Show
             when={props.entry().pinned}
-            fallback={<box class={cx(styles.dot, styles.dotUnpinned)} />}
+            fallback={<box class={cx("zs-dock-indicator", styles.dot, styles.dotUnpinned)} />}
           >
             <For each={props.entry().windows} keyed={(window) => window.window_id}>
-              {() => <box class={styles.dot} />}
+              {() => <box class={cx("zs-dock-indicator", styles.dot)} />}
             </For>
           </Show>
         </Show>
@@ -124,8 +135,8 @@ function DockCapsule(props: {
   pinned: readonly DockEntry[];
   runningOnly: readonly DockEntry[];
 }) {
-  const { theme, backdropBlurEnabled, togglePanel, dismissOverlay } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  const { invokePublic, theme, backdropBlurEnabled, togglePanel, dismissOverlay } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
   const slots = createMemo<readonly (DockEntry | null)[]>(() =>
     props.pinned.length && props.runningOnly.length
       ? [...props.pinned, null, ...props.runningOnly]
@@ -147,7 +158,7 @@ function DockCapsule(props: {
       role="toolbar"
       ariaLabel="Dock"
       onClick={() => dismissOverlay()}
-      class={styles.capsule}
+      class={cx("zs-dock-capsule", styles.capsule)}
     >
       <column class={styles.tileStack}>
         <Button
@@ -158,7 +169,7 @@ function DockCapsule(props: {
             event.stopPropagation();
             togglePanel("launcher", { monitorId: props.monitorId });
           }}
-          class={styles.tileButton}
+          class={cx("zs-dock-item", "zs-dock-launcher", styles.tileButton)}
         >
           <box data-press-visual="compact" ariaHidden class={styles.launcherVisual}>
             <ShellIcon name="apps" size={20} color="var(--color-primary)" />
@@ -192,7 +203,7 @@ function MonitorDock(props: {
   pinned: Accessor<readonly DockEntry[]>;
   runningOnly: Accessor<readonly DockEntry[]>;
 }): NativeChild {
-  const { outputs, backdropBlurEnabled } = useShellStore();
+  const { outputs, theme, backdropBlurEnabled } = useShellStore();
   const [hovered, setHovered] = createSignal(false);
   const [revealed, setRevealed] = createSignal(true);
   const hideDelay = createDelay();
@@ -234,7 +245,8 @@ function MonitorDock(props: {
     >
       <box
         testId={`dock-surface-${props.monitor().id}`}
-        class={styles.dockSurface}
+        {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+        class={cx("zs-dock", styles.dockSurface)}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
       >

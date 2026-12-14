@@ -1,3 +1,4 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
   Button,
   For,
@@ -158,7 +159,7 @@ function PowerRail(props: {
 }) {
   const { invokeHostResult, invokePublic } = useShellStore();
   return (
-    <row class={styles.powerRail} testId="lock-power-rail">
+    <row class={cx("zs-lock-power", styles.powerRail)} testId="lock-power-rail">
       <Show
         when={props.confirming()}
         fallback={
@@ -383,7 +384,16 @@ function LockScreen(props: {
   readonly avatar: Accessor<string | undefined>;
   readonly controls: LockControls;
 }): NativeChild {
-  const { mediaClient, wallpaper, notifications, ime, user, invokeHostResult } = useShellStore();
+  const {
+    theme,
+    backdropBlurEnabled,
+    mediaClient,
+    wallpaper,
+    notifications,
+    ime,
+    user,
+    invokeHostResult,
+  } = useShellStore();
   const username = () => user.data()?.username?.trim();
   const displayName = () => user.data()?.display_name?.trim();
   const count = () => notifications.data()?.history_count ?? 0;
@@ -463,7 +473,7 @@ function LockScreen(props: {
       <text
         testId={compact === props.auth() ? `lock-clock-${props.monitor().id}` : undefined}
         data-tabular="true"
-        class={styles.clockTime}
+        class={cx("zs-lock-clock", styles.clockTime)}
       >
         {props.clock().time}
       </text>
@@ -482,7 +492,8 @@ function LockScreen(props: {
   );
   return (
     <box
-      class={styles.lockRoot}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-lock", styles.lockRoot)}
       testId={`lock-root-${props.monitor().id}`}
       data-stage={props.auth() ? "auth" : "ambient"}
       data-motion={scheme()}
@@ -528,10 +539,10 @@ function LockScreen(props: {
                 style={{ opacity: clamp01(stageEffects()) }}
               />
             </Show>
-            <box ariaHidden class={styles.backdropScrim} />
+            <box ariaHidden class={cx("zs-lock-scrim", styles.backdropScrim)} />
             <box
               ariaHidden
-              class={styles.backdropScrimAuth}
+              class={cx("zs-lock-scrim", styles.backdropScrimAuth)}
               style={{ opacity: clamp01(stageEffects()) }}
             />
           </>
@@ -570,7 +581,7 @@ function LockScreen(props: {
         >
           <box
             testId="lock-ambient-hero"
-            class={styles.hero}
+            class={cx("zs-lock-hero", styles.hero)}
             style={{ opacity: ambientHeroOpacity(), transform: ambientHeroTransform() }}
           >
             {clock(false)}
@@ -594,14 +605,14 @@ function LockScreen(props: {
         <column class={styles.authLayer} data-interactive={props.auth() ? "true" : "false"}>
           <column
             testId="lock-auth-stage"
-            class={styles.authSection}
+            class={cx("zs-lock-auth", styles.authSection)}
             style={{
               opacity: showAuth() ? authOpacity() : 0,
               transform: authStageTransform(),
             }}
           >
             <Show when={showAuth()}>
-              <box ariaHidden class={styles.avatarBox}>
+              <box ariaHidden class={cx("zs-lock-avatar", styles.avatarBox)}>
                 <vector
                   ariaHidden
                   d={SHELL_ROSETTE_PATH}
@@ -676,7 +687,12 @@ function LockScreen(props: {
               </row>
               <TextField
                 testId="lock-password"
-                class={cx(styles.passwordField, "shell-composite-field")}
+                class={cx(
+                  "zs-lock-input",
+                  "zs-input",
+                  styles.passwordField,
+                  "shell-composite-field",
+                )}
                 secure
                 placeholder="Password"
                 ariaLabel="Password"

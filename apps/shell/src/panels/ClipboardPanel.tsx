@@ -136,7 +136,7 @@ function ClipboardListRow(props: {
         selected={props.selected}
         data-selected={props.selected ? "true" : "false"}
         onClick={props.onActivate}
-        class={styles.rowButton}
+        class={cx("zs-clipboard-row", styles.rowButton)}
       >
         <row data-press-visual="compact" class={styles.rowInner}>
           <Show
@@ -1050,7 +1050,7 @@ export function ClipboardPanel() {
               placeholder="Search clipboard history..."
               value={query()}
               ariaActiveDescendant={virtualFocus.activeNode()}
-              class={cx(styles.searchField, "shell-composite-field")}
+              class={cx("zs-input", styles.searchField, "shell-composite-field")}
               onInput={(event) => {
                 if (mode() === "dropdown" || mode() === "actions") setMode("browse");
                 setQuery(event.value);

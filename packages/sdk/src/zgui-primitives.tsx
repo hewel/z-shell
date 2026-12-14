@@ -90,7 +90,7 @@ export function M3Button(props: M3ButtonProps): NativeChild {
         disabled={props.disabled ?? false}
         {...(props.ref ? { ref: props.ref } : {})}
         {...(props.onClick ? { onClick: props.onClick } : {})}
-        class={cx(styles.button, props.class)}
+        class={cx("zs-button", styles.button, props.class)}
         data-variant={props.variant ?? "accent-tonal"}
         data-size={props.size ?? "md"}
         data-neutral={props.neutral ? "true" : null}
@@ -128,7 +128,7 @@ export function M3IconButton(props: M3IconButtonProps): NativeChild {
       disabled={props.disabled ?? false}
       {...(props.ref ? { ref: props.ref } : {})}
       {...(props.onClick ? { onClick: props.onClick } : {})}
-      class={cx(styles.iconButton, props.class)}
+      class={cx("zs-icon-button", styles.iconButton, props.class)}
       data-variant={props.variant ?? "filled-tonal"}
       data-size={props.size ?? "md"}
       data-selected={props.selected ? "true" : null}
@@ -193,7 +193,7 @@ export function M3Switch(props: M3SwitchProps): NativeChild {
       ariaLabel={props.ariaLabel}
       checked={props.checked}
       disabled={props.disabled ?? false}
-      class={styles.switchTrack}
+      class={cx("zs-switch", styles.switchTrack)}
       onPointerDown={(event) => {
         if (!props.disabled && event.primary) setPressed(true);
       }}
@@ -213,7 +213,7 @@ export function M3Switch(props: M3SwitchProps): NativeChild {
         data-switch-thumb="true"
         data-checked={props.checked ? "true" : null}
         data-disabled={props.disabled ? "true" : null}
-        class={styles.switchThumb}
+        class={cx("zs-switch-thumb", styles.switchThumb)}
         style={{
           left: `${thumbLeft().toFixed(2)}px`,
           width: `${thumbWidth().toFixed(2)}px`,
@@ -312,7 +312,7 @@ export function M3Slider(props: M3SliderProps): NativeChild {
       ariaValueMax={100}
       ariaValueNow={Math.round(value())}
       ariaValueStep={props.readOnly ? null : step()}
-      class={styles.sliderLane}
+      class={cx("zs-slider", styles.sliderLane)}
       onFocus={() => {
         if (interactive()) setFocused(true);
       }}
@@ -374,7 +374,7 @@ export function M3Slider(props: M3SliderProps): NativeChild {
           data-percent-fill="true"
           data-compact={props.compact ? "true" : null}
           data-disabled={props.disabled ? "true" : null}
-          class={styles.sliderActiveTrack}
+          class={cx("zs-slider-track", styles.sliderActiveTrack)}
           style={{ flexGrow: displayValue() }}
         />
       </Show>
@@ -383,14 +383,14 @@ export function M3Slider(props: M3SliderProps): NativeChild {
         data-slider-thumb="true"
         data-dragging={dragging() ? "true" : null}
         data-disabled={props.disabled ? "true" : null}
-        class={styles.sliderHandle}
+        class={cx("zs-slider-thumb", styles.sliderHandle)}
       />
       <Show when={showInactive()}>
         <box
           ariaHidden
           data-compact={props.compact ? "true" : null}
           data-disabled={props.disabled ? "true" : null}
-          class={styles.sliderInactiveTrack}
+          class={cx("zs-slider-track", styles.sliderInactiveTrack)}
           style={{ flexGrow: Math.max(0.01, 100 - displayValue()) }}
         >
           <Show when={showStopDot()}>
@@ -520,7 +520,7 @@ export function M3SegmentedControl<T extends string = string>(
       value={props.value}
       onValueChange={(next) => props.onChange(next as T)}
       ariaLabel={props.ariaLabel}
-      class={cx(styles.segmentedTrack, props.class)}
+      class={cx("zs-segmented", styles.segmentedTrack, props.class)}
       data-compact={props.compact ? "true" : null}
       data-recessed={props.recessed ?? "container"}
       {...(props.style !== undefined ? { style: props.style } : {})}
@@ -530,7 +530,7 @@ export function M3SegmentedControl<T extends string = string>(
           <box
             layout
             ariaHidden
-            class={styles.segmentedIndicator}
+            class={cx("zs-segmented-indicator", styles.segmentedIndicator)}
             style={{
               width: `${segmentWidthPct()}%`,
               left: `${activeIndex() * segmentWidthPct()}%`,
@@ -582,7 +582,7 @@ export function M3FilterChip(props: M3FilterChipProps): NativeChild {
         selected={props.selected}
         disabled={props.disabled ?? false}
         onClick={props.onClick}
-        class={styles.filterChip}
+        class={cx("zs-chip", styles.filterChip)}
         data-selected={props.selected ? "true" : null}
       >
         <row class={styles.pressInner}>
@@ -662,7 +662,7 @@ export function M3LinearProgress(props: M3LinearProgressProps): NativeChild {
       ariaValueMin={0}
       ariaValueMax={100}
       ariaValueNow={Math.round(clamped())}
-      class={styles.linearProgress}
+      class={cx("zs-progress", styles.linearProgress)}
       data-compact={props.compact ? "true" : null}
     >
       <Show when={showActive()}>
@@ -690,6 +690,7 @@ export function M3LinearProgress(props: M3LinearProgressProps): NativeChild {
 }
 
 export interface M3DialogShellProps {
+  readonly class?: string;
   readonly testId: string;
   readonly ariaLabel: string;
   readonly error?: boolean;
@@ -713,7 +714,7 @@ export function M3DialogShell(props: M3DialogShellProps): NativeChild {
       ariaModal
       {...(props.ref ? { ref: props.ref } : {})}
       onClick={(event) => event.stopPropagation()}
-      class={styles.dialogCard}
+      class={cx("zs-dialog", styles.dialogCard, props.class)}
       data-error={props.error ? "true" : null}
       style={{
         ...(props.centered ? { alignItems: "center" } : {}),
@@ -760,7 +761,7 @@ export interface M3InteractiveCardProps {
  */
 export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
   const interactive = () => (props.onClick !== undefined ? "true" : null);
-  const className = () => cx(styles.interactiveCard, props.class);
+  const className = () => cx("zs-card", styles.interactiveCard, props.class);
   const renderHitLayer = () => (
     <Show when={props.onClick !== undefined}>
       <Button

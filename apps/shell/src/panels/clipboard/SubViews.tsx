@@ -1,4 +1,5 @@
 import {
+  cx,
   Show,
   TextArea,
   TextField,
@@ -147,7 +148,7 @@ export function RenameTitleSubView(props: {
           placeholder="Optional title for quick search..."
           value={title()}
           onInput={(event) => setTitle(event.value)}
-          class={styles.renameField}
+          class={cx("zs-input", styles.renameField)}
           ref={(node) => {
             focus(node);
           }}

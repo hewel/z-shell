@@ -709,10 +709,23 @@ impl Default for BarSettings {
     }
 }
 
+/// Theme IDs are single ASCII slugs; built-in selections have no directory.
+pub fn valid_theme_id(id: &str) -> bool {
+    let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (1..=64).contains(&id.len())
+        && !matches!(id, "default" | "builtin")
+        && alnum(id.as_bytes()[0])
+        && alnum(id.as_bytes()[id.len() - 1])
+        && id.bytes().all(|b| alnum(b) || matches!(b, b'-' | b'_'))
+}
+
 /// Dynamic palette and optional GTK linking preferences.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ThemeSettings {
+    /// Optional directory ID layered over the built-in theme.
+    #[serde(default)]
+    pub user_theme: Option<String>,
     /// Light, dark, or automatic theme mode.
     pub mode: ThemeMode,
     /// Material 3 scheme variant.
@@ -1293,6 +1306,13 @@ impl UserSettings {
                     "bar.edge_overrides.{edge} must be <= {MAX_EDGE_OVERRIDE_PX}, got {px}"
                 ));
             }
+        }
+        if let Some(id) = &self.theme.user_theme
+            && !valid_theme_id(id)
+        {
+            return Err(format!(
+                "theme.user_theme must be a non-reserved lowercase theme ID (1–64 characters), got {id:?}"
+            ));
         }
         if let Some(seed) = &self.theme.seed_color {
             let hex = seed.strip_prefix('#').unwrap_or("");

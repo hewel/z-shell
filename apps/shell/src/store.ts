@@ -56,7 +56,7 @@ import {
   type QuickTasksList,
 } from "./desktop-widget-layout.ts";
 import { shellServiceRuntime } from "./plugins/services.ts";
-import type { ThemeTopicSnapshot } from "./theme.ts";
+import type { ThemeCatalogSnapshot, ThemeTopicSnapshot } from "./theme.ts";
 import {
   formatSurfaceName,
   isSessionLockActive,
@@ -326,6 +326,9 @@ export interface ShellStore extends ShellTopics {
   readonly hostHello: Accessor<BusHelloResult | undefined>;
   readonly lastError: Accessor<string | undefined>;
   readonly notificationMediaCache: DaemonMediaCache;
+  readonly themeCatalog: Accessor<ThemeCatalogSnapshot | undefined>;
+  loadThemeCatalog(): Promise<void>;
+  rescanThemeCatalog(): Promise<void>;
   readonly wallpaperCatalog: Accessor<WallpaperListResponse | undefined>;
   readonly wallpaperCatalogKey: Accessor<string>;
   loadWallpaperCatalog(options?: {
@@ -333,7 +336,10 @@ export interface ShellStore extends ShellTopics {
     readonly force?: boolean;
   }): Promise<WallpaperListResponse | undefined>;
   rescanWallpaperCatalog(): Promise<CommandInvokeResult | undefined>;
-  invokePublic(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
+  invokePublic<T = unknown>(
+    name: string,
+    payload?: unknown,
+  ): Promise<(CommandInvokeResult & { readonly data?: T }) | undefined>;
   invokeHost(name: string, payload?: unknown): Promise<CommandInvokeResult | undefined>;
   readonly invokeHostResult: (
     name: string,
@@ -1039,6 +1045,8 @@ export function createShellStore(): ShellStore {
     return { client, status, hello, close };
   }
 
+  const [themeCatalog, setThemeCatalog] = createSignal<ThemeCatalogSnapshot>();
+  let themeCatalogRequest = 0;
   const [wallpaperCatalog, setWallpaperCatalog] = createSignal<WallpaperListResponse>();
   const [wallpaperCatalogScanRev, setWallpaperCatalogScanRev] = createSignal(0);
   let wallpaperCatalogCachedKey = "";
@@ -1075,6 +1083,7 @@ export function createShellStore(): ShellStore {
         instanceId !== lastPublicDaemonInstanceId
       ) {
         resetWallpaperCatalogCache();
+        setThemeCatalog(undefined);
       }
       if (instanceId !== undefined) lastPublicDaemonInstanceId = instanceId;
     }),
@@ -1409,6 +1418,26 @@ export function createShellStore(): ShellStore {
     () => decodeDesktopWidgets(topics.settings.data()?.desktop_widgets) ?? DEFAULT_DESKTOP_WIDGETS,
   );
 
+  const invokePublic: ShellStore["invokePublic"] = <T = unknown>(name: string, payload?: unknown) =>
+    invoke(publicClient(), name, payload) as Promise<
+      (CommandInvokeResult & { readonly data?: T }) | undefined
+    >;
+
+  function requestThemeCatalog(command: "theme.list" | "theme.rescan"): Promise<void> {
+    const client = publicClient();
+    const request = ++themeCatalogRequest;
+    return invokePublic<ThemeCatalogSnapshot>(command, {}).then((result) => {
+      if (
+        !disposed &&
+        request === themeCatalogRequest &&
+        client === publicClient() &&
+        result?.data
+      ) {
+        setThemeCatalog(result.data);
+      }
+    });
+  }
+
   function currentWallpaperCatalogKey(client: ZShellClient | undefined): string {
     if (!client) return "";
     const snap = topics.wallpaper.data();
@@ -1593,7 +1622,10 @@ export function createShellStore(): ShellStore {
     loadWallpaperCatalog,
     rescanWallpaperCatalog,
     ...topics,
-    invokePublic: (name, payload) => invoke(publicClient(), name, payload),
+    themeCatalog,
+    loadThemeCatalog: () => requestThemeCatalog("theme.list"),
+    rescanThemeCatalog: () => requestThemeCatalog("theme.rescan"),
+    invokePublic,
     invokeHost: (name, payload) => invoke(hostClient(), name, payload),
     invokeHostResult,
     getStateTable,

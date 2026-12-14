@@ -130,7 +130,7 @@ export function ClipboardPreviewPane(props: {
   });
 
   return (
-    <column testId="clipboard-preview-pane" class={styles.pane}>
+    <column testId="clipboard-preview-pane" class={cx("zs-clipboard-preview", styles.pane)}>
       <Show when={props.entry()}>
         {(current) => {
           const copiedLabel = () => formatCopiedTime(current().copied_at_ms, props.nowMs());

@@ -1,9 +1,11 @@
-.icon {
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-  flex-shrink: 0;
-}
+@layer z-shell.components {
+  .icon {
+    --zgui-stroke-linecap: round;
+    --zgui-stroke-linejoin: round;
+    flex-shrink: 0;
+  }
 
-.outline {
-  --zgui-fill: transparent;
+  .outline {
+    --zgui-fill: transparent;
+  }
 }

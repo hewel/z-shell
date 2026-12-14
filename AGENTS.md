@@ -7,6 +7,7 @@ Use these documents as the source of truth when you read, edit, or review `z-she
 - [Architecture and bus specification](docs/specs/architecture.md): daemon boundaries, dual-socket trust model, NDJSON wire protocol, 30 core topics, and TypeScript toolchain.
 - [Config and state specification](docs/specs/config-and-state.md): `settings.toml`, `state.toml`, encrypted histories, and boot-scoped Keep awake leases.
 - [Desktop and session specification](docs/specs/desktop-and-session.md): Wayland, hardware, desktop domains, theme, wallpaper, session lock, idle, PAM, and Polkit.
+- [User themes](docs/specs/theming.md): discovery, manifests, palette resolution, CSS layers, Selector API, and hot reload.
 - [Plugin specification](docs/specs/plugins.md): `plugin.toml`, SHA-256 content digest, `registry.json` v2, catalogs, build-time composition, KDL service, and first-party plugins.
 - [UI design specification](DESIGN.md): color tokens, layout, elevation, shapes, components, motion, and Wayland chrome.
 - [Development guide](docs/guides/development.md): `zgui-host` setup, headless previews, visual comparison, and embedded runtime constraints.

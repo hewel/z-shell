@@ -31,6 +31,40 @@ fn patch(store: &ConfigStore, v: JsonValue) -> Result<UserSettings, ConfigError>
 }
 
 #[test]
+fn theme_patch_validates_before_persisting_and_null_restores_builtin() {
+    let (_dir, store) = test_store();
+    for id in ["a", "0_-b", &"x".repeat(64)] {
+        patch(&store, json!({"theme":{"user_theme":id}})).unwrap();
+        assert_eq!(
+            store.load_settings().unwrap().theme.user_theme.as_deref(),
+            Some(id)
+        );
+    }
+    for id in [
+        "",
+        "default",
+        "builtin",
+        "A",
+        "-a",
+        "b_",
+        "../x",
+        "é",
+        &"a".repeat(65),
+    ] {
+        assert!(
+            patch(&store, json!({"theme":{"user_theme":id}})).is_err(),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        store.load_settings().unwrap().theme.user_theme,
+        Some("x".repeat(64))
+    );
+    patch(&store, json!({"theme":{"user_theme":null}})).unwrap();
+    assert!(store.load_settings().unwrap().theme.user_theme.is_none());
+}
+
+#[test]
 fn rejects_symlink_runtime_directory() {
     let dir = TempDir::new().unwrap();
     let real = dir.path().join("real");

@@ -130,6 +130,8 @@ function NotificationCard(props: {
     <column
       ref={ref}
       testId={id("shell")}
+      data-critical={critical() ? "true" : "false"}
+      data-toast={toast() ? "true" : "false"}
       layout="size"
       class={cx(
         toast() ? styles.toastShell : styles.panelShell,
@@ -155,7 +157,7 @@ function NotificationCard(props: {
               ? () => dispatch("default")
               : undefined
         }
-        class={cx(styles.card, !toast() && styles.panelCard)}
+        class={cx("zs-notification-card", styles.card, !toast() && styles.panelCard)}
       >
         <row class={styles.topRow}>
           <box class={styles.iconWrapper} testId={id("leading")}>
@@ -257,10 +259,13 @@ function NotificationCard(props: {
                 </Button>
               </M3CardAction>
             </row>
-            <text class={styles.summary}>{item().summary}</text>
+            <text class={cx("zs-notification-title", styles.summary)}>{item().summary}</text>
             <Show when={body()}>
               <column layout="size" class={cx(styles.bodyClip, !full() && styles.clamped)}>
-                <text testId={id("body")} class={cx(styles.bodyText, "notification-body")}>
+                <text
+                  testId={id("body")}
+                  class={cx("zs-notification-body", styles.bodyText, "notification-body")}
+                >
                   {body()}
                 </text>
               </column>
@@ -380,7 +385,7 @@ export function NotificationGroup(props: GroupProps) {
   const showDeck = createMemo(() => stacked() && deck.settled() && deck() === 1);
   return (
     <column
-      class={cx(styles.group, bottom() && styles.bottom)}
+      class={cx("zs-notification-group", styles.group, bottom() && styles.bottom)}
       layout="position"
       testId={`${prefix()}-group-${head().id}`}
     >

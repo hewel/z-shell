@@ -1,4 +1,5 @@
 import {
+  cx,
   For,
   Show,
   createEffect,
@@ -130,7 +131,7 @@ export function BarZoneTrack(props: {
             ariaHidden
             testId={`bar-separator-${key()}`}
             data-vertical={vertical()}
-            class={styles.layoutSeparator}
+            class={cx("zs-bar-divider", styles.layoutSeparator)}
           />
         </Show>
         <Show when={live() && !isPrimitive()}>
@@ -149,7 +150,7 @@ export function BarZoneTrack(props: {
       data-align={props.zone === "right" ? "end" : props.zone === "center" ? "center" : "start"}
       data-fill={props.zone !== "center" || (props.vertical && props.centerFills) ? "true" : null}
       data-measuring={props.fit?.measuring ? "true" : null}
-      class={styles.group}
+      class={cx("zs-bar-zone", styles.group)}
       style={zoneStyle()}
     >
       <For each={props.groups} keyed={groupMountKey}>

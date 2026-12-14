@@ -314,7 +314,7 @@ export function WallpaperLibraryView(props: {
             <ShellIcon name="search" size={14} color={filterFocused() ? primary : muted} />
             <TextField
               testId="wp-library-filter"
-              class={cx("shell-composite-field", styles.searchField)}
+              class={cx("zs-input", "shell-composite-field", styles.searchField)}
               ariaLabel="Filter wallpapers by filename"
               placeholder="Filter wallpapers by filename..."
               ariaActiveDescendant={virtualFocus.activeNode()}
@@ -408,7 +408,7 @@ export function WallpaperLibraryView(props: {
                     setAddFolderOpen(false);
                   }
                 }}
-                class={cx(styles.folderInput)}
+                class={cx("zs-input", styles.folderInput)}
               />
             </box>
             <M3Button

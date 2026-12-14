@@ -1,254 +1,256 @@
-.page {
-  gap: 12px;
-  width: 100%;
-  color: var(--color-on-surface);
-  font-family: var(--font-sans);
-}
-
-.headerCard {
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
-  padding: 14px;
-}
-
-.growCol {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 3px;
-}
-
-.cardTitle {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-}
-
-.headerSubtitle {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-on-surface-variant);
-}
-
-.headerActions {
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.reapplyBtn {
-  gap: 4px;
-}
-
-.reapplyBtnIcon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  --zgui-fill: transparent;
-  --zgui-stroke: var(--color-on-primary);
-  --zgui-stroke-width: 1.5px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-}
-
-.errorText {
-  color: var(--color-error);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.targetsStack {
-  width: 100%;
-  gap: 12px;
-}
-
-.targetCard {
-  width: 100%;
-  gap: 10px;
-  padding: 14px;
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
-}
-
-.targetHeader {
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-}
-
-.targetIconWell {
-  display: flex;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-pill);
-  --zgui-corner-shape: none;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--color-primary-container);
-  color: var(--color-on-primary-container);
-
-  &[data-tone="tertiary"] {
-    background-color: var(--color-tertiary-container);
-    color: var(--color-on-tertiary-container);
+@layer z-shell.components {
+  .page {
+    gap: 12px;
+    width: 100%;
+    color: var(--color-on-surface);
+    font-family: var(--font-sans);
   }
-}
 
-.targetIcon {
-  width: 18px;
-  height: 18px;
-  --zgui-fill: transparent;
-  --zgui-stroke: var(--color-on-primary-container);
-  --zgui-stroke-width: 1.5px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-
-  &[data-tone="tertiary"] {
-    --zgui-stroke: var(--color-on-tertiary-container);
+  .headerCard {
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-radius: var(--radius-card);
+    background-color: var(--color-surface-container-high);
+    padding: 14px;
   }
-}
 
-.targetInfoCol {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 2px;
-}
+  .growCol {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+    gap: 3px;
+  }
 
-.targetTitleRow {
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
+  .cardTitle {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+  }
 
-.targetName {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-}
+  .headerSubtitle {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-on-surface-variant);
+  }
 
-.targetDescription {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-on-surface-variant);
-}
+  .headerActions {
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
 
-.statusBadge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  --zgui-corner-shape: none;
-  background-color: var(--color-surface-container-highest);
-  color: var(--color-on-surface-variant);
+  .reapplyBtn {
+    gap: 4px;
+  }
 
-  &[data-state="applied"] {
+  .reapplyBtnIcon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    --zgui-fill: transparent;
+    --zgui-stroke: var(--color-on-primary);
+    --zgui-stroke-width: 1.5px;
+    --zgui-stroke-linecap: round;
+    --zgui-stroke-linejoin: round;
+  }
+
+  .errorText {
+    color: var(--color-error);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .targetsStack {
+    width: 100%;
+    gap: 12px;
+  }
+
+  .targetCard {
+    width: 100%;
+    gap: 10px;
+    padding: 14px;
+    border-radius: var(--radius-card);
+    background-color: var(--color-surface-container-high);
+  }
+
+  .targetHeader {
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .targetIconWell {
+    display: flex;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-pill);
+    --zgui-corner-shape: none;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
     background-color: var(--color-primary-container);
     color: var(--color-on-primary-container);
+
+    &[data-tone="tertiary"] {
+      background-color: var(--color-tertiary-container);
+      color: var(--color-on-tertiary-container);
+    }
   }
 
-  &[data-state="failed"] {
-    background-color: var(--color-error-container);
-    color: var(--color-on-error-container);
-  }
-}
+  .targetIcon {
+    width: 18px;
+    height: 18px;
+    --zgui-fill: transparent;
+    --zgui-stroke: var(--color-on-primary-container);
+    --zgui-stroke-width: 1.5px;
+    --zgui-stroke-linecap: round;
+    --zgui-stroke-linejoin: round;
 
-.statusBadgeText {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-}
-
-.fieldHeaderRow {
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-}
-
-.fieldLabel {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
-  color: var(--color-on-surface-variant);
-}
-
-.savedBadge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  --zgui-corner-shape: none;
-  background-color: var(--color-secondary-container);
-  color: var(--color-on-secondary-container);
-  flex-shrink: 0;
-}
-
-.savedBadgeText {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-}
-
-.compositeInput {
-  gap: 6px;
-  align-items: center;
-  width: 100%;
-  height: 38px;
-  border-radius: var(--radius-md);
-  padding: 3px 4px 3px 10px;
-  background-color: var(--color-surface-container);
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-
-  &[data-focused="true"] {
-    border: 2px solid var(--color-primary);
+    &[data-tone="tertiary"] {
+      --zgui-stroke: var(--color-on-tertiary-container);
+    }
   }
 
-  & > .saveBtn {
+  .targetInfoCol {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+    gap: 2px;
+  }
+
+  .targetTitleRow {
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .targetName {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+  }
+
+  .targetDescription {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-on-surface-variant);
+  }
+
+  .statusBadge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+    --zgui-corner-shape: none;
+    background-color: var(--color-surface-container-highest);
+    color: var(--color-on-surface-variant);
+
+    &[data-state="applied"] {
+      background-color: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+    }
+
+    &[data-state="failed"] {
+      background-color: var(--color-error-container);
+      color: var(--color-on-error-container);
+    }
+  }
+
+  .statusBadgeText {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+  }
+
+  .fieldHeaderRow {
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .fieldLabel {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--color-on-surface-variant);
+  }
+
+  .savedBadge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+    --zgui-corner-shape: none;
+    background-color: var(--color-secondary-container);
+    color: var(--color-on-secondary-container);
+    flex-shrink: 0;
+  }
+
+  .savedBadgeText {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+  }
+
+  .compositeInput {
+    gap: 6px;
+    align-items: center;
+    width: 100%;
+    height: 38px;
+    border-radius: var(--radius-md);
+    padding: 3px 4px 3px 10px;
+    background-color: var(--color-surface-container);
+    border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+
+    &[data-focused="true"] {
+      border: 2px solid var(--color-primary);
+    }
+
+    & > .saveBtn {
+      height: 30px;
+      min-height: 30px;
+    }
+  }
+
+  .pathInput {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
     height: 30px;
-    min-height: 30px;
+    padding: 4px 2px;
+    background-color: transparent;
+    color: var(--color-on-surface);
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
-}
 
-.pathInput {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  height: 30px;
-  padding: 4px 2px;
-  background-color: transparent;
-  color: var(--color-on-surface);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
+  .saveBtn {
+    height: 30px;
+    flex-shrink: 0;
+  }
 
-.saveBtn {
-  height: 30px;
-  flex-shrink: 0;
-}
+  .targetPath {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--color-on-surface-variant);
+  }
 
-.targetPath {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--color-on-surface-variant);
-}
+  .statusMessage {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-on-surface-variant);
 
-.statusMessage {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-on-surface-variant);
-
-  &[data-failed="true"] {
-    color: var(--color-error);
+    &[data-failed="true"] {
+      color: var(--color-error);
+    }
   }
 }

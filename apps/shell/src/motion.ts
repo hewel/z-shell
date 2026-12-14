@@ -51,7 +51,7 @@ export interface MotionStyle {
   readonly transformOrigin: string;
 }
 
-export const SHELL_MOTION_CSS = `
+export const SHELL_MOTION_CSS = `@layer z-shell.motion {
 [data-dock-visual] {
   transition-property: transform, background-color;
   transition-duration: var(--motion-duration-short3);
@@ -97,7 +97,7 @@ export const SHELL_MOTION_CSS = `
 [data-switch-root]:active [data-switch-thumb] {
   width: 20px;
 }
-`;
+}`;
 
 export function createEnterProgress(
   role: SpringRole = "defaultSpatial",
@@ -175,10 +175,8 @@ export function popoverContentMotionStyle(
   };
 }
 
-export function scrimBackdrop(maxPercent: number, progress: number, dark = true): string {
-  const effectiveMax = dark ? maxPercent : Math.min(28, Math.round(maxPercent * 0.5));
-  const pct = (effectiveMax * Math.max(0, Math.min(1, progress))).toFixed(1);
-  return `color-mix(in srgb, var(--color-scrim) ${pct}%, transparent)`;
+export function scrimMotionStyle(progress: number) {
+  return { "--scrim-progress": `${Math.max(0, Math.min(1, progress)) * 100}%` };
 }
 
 export function dialogMotionStyle(

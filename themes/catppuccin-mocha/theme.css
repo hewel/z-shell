@@ -1,0 +1,63 @@
+:root {
+  --mocha-rim: color-mix(in srgb, var(--color-primary) 22%, var(--color-outline-variant));
+  --mocha-inlay: color-mix(in srgb, var(--color-primary-container) 65%, var(--color-surface));
+}
+
+.zs-bar[data-bar-style="floating"] .zs-bar-segment,
+.zs-dock-capsule,
+.zs-popover,
+.zs-launcher,
+.zs-notification-card,
+.zs-osd {
+  border: 1px solid var(--mocha-rim);
+}
+
+.zs-bar-clock,
+.zs-calendar-clock,
+.zs-notification-title {
+  color: var(--color-tertiary);
+}
+
+.zs-bar-workspace[data-active="true"],
+.zs-calendar-day[data-today="true"] {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  border-radius: 999px;
+}
+
+.zs-dock-indicator,
+.zs-switch[data-checked="true"] {
+  background-color: var(--color-secondary);
+}
+
+.zs-switch-thumb[data-checked="true"] {
+  background-color: var(--color-on-secondary);
+}
+
+.zs-window-sidebar {
+  background-color: var(--color-surface-container-low);
+}
+
+.zs-qs-tile[data-active="true"],
+.zs-window-nav-item[data-active="true"],
+.zs-launcher-row[data-selected="true"] {
+  background-color: var(--mocha-inlay);
+  color: var(--color-on-primary-container);
+  border: 1px solid var(--mocha-rim);
+}
+
+.zs-button,
+.zs-launcher-search {
+  border-radius: 16px;
+}
+
+.zs-button[data-variant="filled"] {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.zs-osd-icon[data-muted="true"],
+.zs-bar-workspace[data-urgent="true"] {
+  background-color: var(--color-error-container);
+  color: var(--color-on-error-container);
+}

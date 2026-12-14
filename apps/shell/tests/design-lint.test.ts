@@ -65,6 +65,14 @@ function runOxlintBatch(files: Readonly<Record<string, string>>): readonly Oxlin
 }
 
 describe("zshell oxlint design plugin", () => {
+  test("design rules inspect declarations inside the shell component layer", () => {
+    const diagnostics = runOxlintBatch({
+      "Layered.tsx": `import styles from "./Layered.module.css"; export const card = <box class={styles.card} />;`,
+      "Layered.module.css": `@layer z-shell.components { .card { background-color: #254777; } }`,
+    });
+    expect(diagnostics.some(({ code }) => code.includes("no-raw-colors"))).toBe(true);
+  });
+
   test("every zshell/* rule fires on its targeted bad TSX and CSS Module fixtures in one batch run", () => {
     const badFiles: Record<string, string> = {
       "apps/shell/src/surfaces/LayerBad.tsx": `

@@ -14,7 +14,7 @@ import {
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import { useShellStore } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   clampOverlayPosition,
   isSessionLockActive,
@@ -39,7 +39,7 @@ function CandidateButtons(props: { table: ImeLookupTable; vertical?: boolean }) 
             data-active={active() ? "true" : "false"}
             data-layout={props.vertical ? "vertical" : "horizontal"}
             onClick={() => void invokePublic("ime.select-candidate", { index })}
-            class={styles.candidateButton}
+            class={cx("zs-kimpanel-candidate", styles.candidateButton)}
           >
             <text
               data-tabular="true"
@@ -66,7 +66,7 @@ function CandidateCard(props: {
   cardRef?: (node: NativeNode | null) => void;
 }) {
   const { theme, backdropBlurEnabled, invokePublic } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
   onCleanup(() => props.cardRef?.(null));
   const table = () => props.panel().lookup_table;
   const preedit = createMemo(() => {
@@ -96,7 +96,8 @@ function CandidateCard(props: {
       ref={(node) => props.cardRef?.(node)}
       testId="kimpanel-root"
       data-layout={props.vertical() ? "vertical" : "horizontal"}
-      class={styles.card}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-kimpanel", styles.card)}
       style={{ width: `${props.width}px`, height: `${props.height}px` }}
       onWheel={(event) => {
         if (event.delta.y !== 0) page(event.delta.y > 0);

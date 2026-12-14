@@ -1,4 +1,6 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
+  cx,
   For,
   Match,
   MotionConfig,
@@ -186,7 +188,7 @@ function WidgetTile(props: {
         role="group"
         ariaLabel={WIDGETS[props.placement.id].label}
         testId={`widget-${props.placement.id}`}
-        class={styles.tile}
+        class={cx("zs-widget-tile", styles.tile)}
         data-material={props.material}
         data-active={props.active ? "true" : null}
         data-editing={props.editing ? "true" : null}
@@ -316,7 +318,8 @@ function OutputWidgets(props: {
       blurRegion={frosted() ? tileRegions.nodes() : "none"}
     >
       <box
-        class={styles.root}
+        {...shellThemeRootAttrs(store.theme.data(), store.backdropBlurEnabled())}
+        class={cx("zs-widgets-layer", styles.root)}
         onKeyDown={(event) => {
           if (!props.editing || event.key !== "Escape") return;
           const current = activeDrag();

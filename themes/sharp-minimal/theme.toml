@@ -1,0 +1,14 @@
+schema_version = 1
+name = "Sharp Minimal"
+description = "Crisp architectural surfaces that adapt to your wallpaper and mode"
+author = "z-shell"
+version = "1.0.0"
+license = "MIT"
+selector_api = 1
+modes = ["dark", "light"]
+
+[stylesheets]
+base = "theme.css"
+
+[palette]
+mode = "adaptive"

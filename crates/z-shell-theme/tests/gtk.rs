@@ -6,6 +6,41 @@ use tempfile::TempDir;
 use z_shell_config::ThemeVariant;
 use z_shell_theme::{ColorScheme, GtkLinkStatus, GtkLinker, parse_seed};
 
+#[tokio::test]
+async fn static_theme_exports_overrides_to_both_gtk_versions() {
+    use z_shell_config::{ThemeDirSource, ThemeSearchDir, ThemeSettings};
+    use z_shell_theme::ThemeEngine;
+    if !in_isolated_gsettings("static_theme_exports_overrides_to_both_gtk_versions", None) {
+        return;
+    }
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("night");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("theme.toml"), "schema_version=1\nmodes=['dark']\n[palette]\nmode='static'\n[palette.dark]\nprimary='#cba6f7'").unwrap();
+    fs::write(root.join("theme.css"), ".bar {}").unwrap();
+    let engine = ThemeEngine::with_theme_search_dirs(
+        GtkLinker::new(temp.path().join("config"), temp.path().join("state")),
+        vec![ThemeSearchDir {
+            source: ThemeDirSource::User,
+            path: temp.path().into(),
+        }],
+    );
+    let settings = ThemeSettings {
+        gtk_linking: true,
+        user_theme: Some("night".into()),
+        ..Default::default()
+    };
+    engine.apply_settings(&settings, None).await.unwrap();
+    assert_eq!(engine.snapshot().await.gtk_status, GtkLinkStatus::Linked);
+    for version in ["gtk-3.0", "gtk-4.0"] {
+        assert!(
+            fs::read_to_string(temp.path().join("config").join(version).join("gtk.css"))
+                .unwrap()
+                .contains("#cba6f7")
+        );
+    }
+}
+
 #[test]
 fn gtk_link_detects_external_edits_and_reverts_original_files() {
     if !in_isolated_gsettings(

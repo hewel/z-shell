@@ -1,4 +1,5 @@
 import {
+  cx,
   For,
   Show,
   TextField,
@@ -19,7 +20,6 @@ import {
   M3Switch,
 } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
-import { scrimBackdrop } from "../../motion.ts";
 import { useShellStore } from "../../store.ts";
 import { describePluginBusPermissions, describePluginHostCapabilities } from "../../topics.ts";
 import type {
@@ -47,8 +47,6 @@ function PluginDialogModal(props: {
   readonly onClose: () => void;
   readonly children: NativeChild;
 }): NativeChild {
-  const { theme } = useShellStore();
-  const dark = () => theme.data()?.dark ?? true;
   const [cardNode, setCardNode] = createSignal<NativeNode | null>(null);
 
   const requestClose = () => {
@@ -72,8 +70,7 @@ function PluginDialogModal(props: {
   return (
     <box
       testId={`${props.testId}-backdrop`}
-      class={styles.backdrop}
-      style={{ backgroundColor: scrimBackdrop(52, 1, dark()) }}
+      class={cx("zs-overlay-backdrop", styles.backdrop)}
       onClick={requestClose}
     >
       <M3DialogShell
@@ -476,7 +473,7 @@ export function InstallCustomDialog(props: {
           }
           value={location()}
           onInput={(ev) => setLocation(ev.value)}
-          class={styles.input}
+          class={cx("zs-input", styles.input)}
         />
       </column>
 
@@ -491,7 +488,7 @@ export function InstallCustomDialog(props: {
               placeholder="main"
               value={refName()}
               onInput={(ev) => setRefName(ev.value)}
-              class={styles.input}
+              class={cx("zs-input", styles.input)}
             />
           </column>
           <column class={styles.fieldGroupGrow}>
@@ -503,7 +500,7 @@ export function InstallCustomDialog(props: {
               placeholder="plugins/demo"
               value={subdir()}
               onInput={(ev) => setSubdir(ev.value)}
-              class={styles.input}
+              class={cx("zs-input", styles.input)}
             />
           </column>
         </row>
@@ -519,7 +516,7 @@ export function InstallCustomDialog(props: {
             placeholder="sha256:..."
             value={sha256()}
             onInput={(ev) => setSha256(ev.value)}
-            class={styles.input}
+            class={cx("zs-input", styles.input)}
           />
         </column>
       </Show>
@@ -704,7 +701,7 @@ export function SourcesDialog(props: {
                 placeholder="slug-id"
                 value={newId()}
                 onInput={(ev) => setNewId(ev.value)}
-                class={styles.input}
+                class={cx("zs-input", styles.input)}
               />
             </box>
             <box class={styles.grow}>
@@ -715,7 +712,7 @@ export function SourcesDialog(props: {
                 placeholder="Display name"
                 value={newName()}
                 onInput={(ev) => setNewName(ev.value)}
-                class={styles.input}
+                class={cx("zs-input", styles.input)}
               />
             </box>
           </row>
@@ -726,7 +723,7 @@ export function SourcesDialog(props: {
             placeholder="https://... or /path/to/catalog-v1.json"
             value={newUrl()}
             onInput={(ev) => setNewUrl(ev.value)}
-            class={styles.input}
+            class={cx("zs-input", styles.input)}
           />
           <row class={styles.dialogActions}>
             <M3Button variant="text" size="sm" disabled={busy()} onClick={() => setAdding(false)}>

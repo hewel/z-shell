@@ -1,3 +1,4 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
   For,
   LayoutGroup,
@@ -58,7 +59,7 @@ function ToastSurface(props: {
   spatial: M3Spring;
   opacity: M3Spring;
 }): NativeChild {
-  const { publicClient, invokePublic, backdropBlurEnabled } = useShellStore();
+  const { theme, publicClient, invokePublic, backdropBlurEnabled } = useShellStore();
   const [trackedNodes, setTrackedNodes] = createSignal<readonly NativeNode[]>([]);
   const [blurNodes, setBlurNodes] = createSignal<readonly NativeNode[]>([]);
   const expansion = createNotificationExpansion(() => props.groups);
@@ -197,7 +198,8 @@ function ToastSurface(props: {
         inert={!props.visible()}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
-        class={cx(styles.toastSurfaceRoot, bottom() && styles.bottom)}
+        {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+        class={cx("zs-notification-toasts", styles.toastSurfaceRoot, bottom() && styles.bottom)}
       >
         <M3Motion role="fastSpatial" bounded>
           <scroll

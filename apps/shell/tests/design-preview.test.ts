@@ -29,6 +29,7 @@ import {
   makeSolidPngBytes,
   makeTrayItem,
   makeTrayMenuNode,
+  emptyThemeList,
   makeWallpaperCatalog,
   makeWallpaperTopic,
   makeWindow,
@@ -250,6 +251,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                 atMs: wpListAt,
                 result: { total: 0, items: [] },
               },
+              emptyThemeList(wpListAt),
               {
                 name: "launcher.query",
                 payload: { query: "", query_id: 1, limit: 48 },
@@ -786,6 +788,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                 atMs: wpListAt,
                 result: { total: 0, items: [] },
               },
+              emptyThemeList(wpListAt),
               {
                 name: "launcher.query",
                 payload: { query: "", query_id: 1, limit: 48 },
@@ -1666,6 +1669,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                 atMs: appListAt,
                 result: { data: { total: catalogItems.length, items: catalogItems } },
               },
+              emptyThemeList(appListAt),
               {
                 name: "wallpaper.list",
                 payload: {},
@@ -1834,7 +1838,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         capAll("default-off");
 
         tl.wheel("settings-window", "settings-appearance-pane", 300);
-        tl.advance("scroll", 40);
+        tl.advance("scroll", 300);
         const [onPatchAt, onTopicAt] = [tl.after(15), tl.after(20)];
         tl.click("settings-window", "settings-backdrop-blur-toggle");
         tl.advance("glass", 180);
@@ -1884,6 +1888,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                 atMs: wpAt,
                 result: { total: 0, items: [] },
               },
+              emptyThemeList(wpAt),
               {
                 socket: "host",
                 name: "settings.patch",
@@ -2277,8 +2282,10 @@ describe("apps/shell design geometry & pixel lint", () => {
         );
         t.capture("settings-window", "settings-app-rest", 400);
         t.hover("settings-window", "settings-nav-bar", "settings-nav-hover");
-        t.hover("settings-window", "settings-motion-expressive", "settings-seg-hover");
         t.hover("settings-window", "settings-wp-wp-2", "settings-wp-hover");
+        t.wheel("settings-window", "settings-appearance-pane", 300);
+        t.capture("settings-window", "settings-seg-rest", 240);
+        t.hover("settings-window", "settings-motion-expressive", "settings-seg-hover");
 
         const wpEntry = {
           source_path: catalogItems[0]!.source_path,
@@ -2366,11 +2373,12 @@ describe("apps/shell design geometry & pixel lint", () => {
                 atMs: wpListAt,
                 result: { data: { total: catalogItems.length, items: catalogItems } },
               },
+              emptyThemeList(wpListAt),
             ],
           },
           t.steps,
         );
-        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 27, 0);
+        expectCleanPreview(runPreview(published.dist, fixture, scenario, out), 28, 0);
 
         const cap = (s: string, id: string) => readCapture(out, s, id);
         const calR = cap("panel-calendar", "cal-rest");
@@ -2461,7 +2469,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         ).toBeGreaterThan(20);
         expect(
           diffNode(
-            appR,
+            cap("settings-window", "settings-seg-rest"),
             cap("settings-window", "settings-seg-hover"),
             "settings-motion-expressive",
           ),
@@ -3149,9 +3157,9 @@ describe("apps/shell design geometry & pixel lint", () => {
               ),
             },
             publicTopicSubscriptions: [
-              { topic: "plugins", id: 30, atMs: subPluginsAt, data: storePlugins },
+              { topic: "plugins", id: 31, atMs: subPluginsAt, data: storePlugins },
             ],
-            publicTopicUnsubscribes: [{ topic: "plugins", id: 35, atMs: unsubAt }],
+            publicTopicUnsubscribes: [{ topic: "plugins", id: 36, atMs: unsubAt }],
             topicUpdates: [
               {
                 atMs: replacedAt,
@@ -3201,22 +3209,23 @@ describe("apps/shell design geometry & pixel lint", () => {
                 atMs: wpAt,
                 result: { data: { items: [], total: 0 } },
               },
+              { ...emptyThemeList(wpAt), id: 30 },
               {
-                id: 31,
+                id: 32,
                 name: "plugins.catalog.list",
                 payload: { query: "", offset: 0, limit: 30 },
                 atMs: cat1At,
                 result: { data: { total: 2, offset: 0, limit: 30, items: catItems } },
               },
               {
-                id: 32,
+                id: 33,
                 name: "plugins.catalog.list",
                 payload: { query: "", offset: 0, limit: 30 },
                 atMs: cat2At,
                 result: { data: { total: 2, offset: 0, limit: 30, items: catItems } },
               },
               {
-                id: 33,
+                id: 34,
                 name: "plugins.catalog.detail",
                 payload: { id: "acme/weather" },
                 atMs: detailAt,
@@ -3265,7 +3274,7 @@ describe("apps/shell design geometry & pixel lint", () => {
                 },
               },
               {
-                id: 34,
+                id: 35,
                 name: "plugins.audit",
                 payload: { id: "acme/weather" },
                 atMs: auditAt,

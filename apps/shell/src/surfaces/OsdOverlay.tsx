@@ -1,4 +1,6 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
+  cx,
   For,
   Match,
   Show,
@@ -66,7 +68,7 @@ function OsdPill(props: {
       role="status"
       data-mode={mode()}
       ariaLabel={isMuted() ? "Audio muted" : props.osd().label}
-      class={styles.osdPill}
+      class={cx("zs-osd", styles.osdPill)}
       style={{
         opacity: Math.max(0, Math.min(1, props.opacity())),
         transform:
@@ -75,7 +77,7 @@ function OsdPill(props: {
             : `translateY(${((1 - props.spatial()) * 12).toFixed(2)}px) scale(${(0.94 + props.spatial() * 0.06).toFixed(4)})`,
       }}
     >
-      <box data-muted={isMuted() ? "true" : "false"} class={styles.iconWell}>
+      <box data-muted={isMuted() ? "true" : "false"} class={cx("zs-osd-icon", styles.iconWell)}>
         <ShellIcon
           name={icon()}
           size={18}
@@ -123,6 +125,7 @@ function IdleScrim(props: {
   warning: Accessor<WarningFade>;
   seconds: Accessor<number>;
 }): NativeChild {
+  const { theme, backdropBlurEnabled } = useShellStore();
   const scheme = useMotionScheme();
   const ramp = createLinearProgress(() => props.warning().fade_seconds * 1000, scheme);
   const scrimOpacity = () => Math.max(0.25, Math.min(0.78, 0.25 + ramp() * 0.53));
@@ -137,7 +140,7 @@ function IdleScrim(props: {
     return Math.max(0, Math.min(100, (1 - ramp()) * 100));
   };
   return (
-    <box class={styles.idleRoot}>
+    <box {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())} class={styles.idleRoot}>
       <box
         ariaHidden
         testId={`idle-scrim-${props.monitorId}`}
@@ -148,7 +151,7 @@ function IdleScrim(props: {
         testId={`idle-warning-${props.monitorId}`}
         role="status"
         ariaLabel={`${ruleSummary()} in ${props.seconds()} seconds. Move pointer or press any key to cancel.`}
-        class={styles.idleWarningCard}
+        class={cx("zs-idle-warning", styles.idleWarningCard)}
       >
         <row class={styles.idleRuleBadge}>
           <ShellIcon name="sleep" size={14} color="var(--color-primary)" />
@@ -227,7 +230,7 @@ function IdleWarning(props: {
 }
 
 export function OsdOverlay(): NativeChild {
-  const { activeOsd, monitors, idle, backdropBlurEnabled } = useShellStore();
+  const { theme, activeOsd, monitors, idle, backdropBlurEnabled } = useShellStore();
   const scheme = useMotionScheme();
   const pinnedOutput = usePinnedOutput(() => (activeOsd() !== null ? true : null));
   const osdTarget = createMemo(() => {
@@ -267,7 +270,10 @@ export function OsdOverlay(): NativeChild {
               inputRegion="empty"
               blurRegion={backdropBlurEnabled() && pillNode() ? [pillNode()!] : "none"}
             >
-              <box class={styles.osdContainer}>
+              <box
+                {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+                class={styles.osdContainer}
+              >
                 <Show when={osdPresence.value()}>
                   {(entry) => (
                     <OsdPill

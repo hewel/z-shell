@@ -1,3 +1,4 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
   For,
   createEffect,
@@ -14,7 +15,14 @@ import styles from "./BarPopoverBackdrop.module.css";
 
 /** Transparent top-layer outside-click & Escape catcher for ungrabbed bar popup handoffs. */
 export function BarPopoverBackdrop(): NativeChild {
-  const { monitors, outputs, ungrabbedBarPopupMonitorId, dismissOverlay } = useShellStore();
+  const {
+    theme,
+    backdropBlurEnabled,
+    monitors,
+    outputs,
+    ungrabbedBarPopupMonitorId,
+    dismissOverlay,
+  } = useShellStore();
   const anyUngrabbed = createMemo(() => ungrabbedBarPopupMonitorId() !== null);
   return (
     <For each={monitors()} keyed={(monitor) => monitor.id}>
@@ -61,6 +69,7 @@ export function BarPopoverBackdrop(): NativeChild {
                   dismissOverlay();
                 }
               }}
+              {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
               class={cx(styles.backdrop)}
             />
           </ShellLayerSurface>

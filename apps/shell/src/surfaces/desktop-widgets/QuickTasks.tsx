@@ -99,7 +99,7 @@ function TasksContent(props: {
         data-focused={focused() ? "true" : null}
       >
         <TextField
-          class={cx(styles.taskInput, "shell-composite-field")}
+          class={cx("zs-input", styles.taskInput, "shell-composite-field")}
           testId="widget-task-input"
           ariaLabel="New task"
           placeholder={full() ? "Task limit reached" : "Add a task…"}

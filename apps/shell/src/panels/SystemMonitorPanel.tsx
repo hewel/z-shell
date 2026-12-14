@@ -181,7 +181,7 @@ export function SystemMonitorPanel(): NativeChild {
   return (
     <scroll
       testId="panel-system-monitor"
-      class={styles.panelScroll}
+      class={cx("zs-sysmon-panel", styles.panelScroll)}
       style={{ maxHeight: `${PANEL_MAX_HEIGHTS["system-monitor"]}px` }}
     >
       <column class={styles.panelBody}>

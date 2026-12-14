@@ -1,0 +1,49 @@
+schema_version = 1
+name = "Catppuccin Mocha"
+description = "Soothing pastel dark theme with synced GTK and compositor colors"
+author = "z-shell"
+version = "1.0.0"
+license = "MIT"
+selector_api = 1
+modes = ["dark"]
+
+[stylesheets]
+base = "theme.css"
+
+[palette]
+mode = "static"
+seed_color = "#cba6f7"
+variant = "tonal"
+
+[palette.dark]
+primary = "#cba6f7"
+on_primary = "#11111b"
+primary_container = "#3b2c59"
+on_primary_container = "#f5e0dc"
+secondary = "#89b4fa"
+on_secondary = "#11111b"
+secondary_container = "#273552"
+on_secondary_container = "#dce8ff"
+tertiary = "#f5c2e7"
+on_tertiary = "#11111b"
+tertiary_container = "#4a2c44"
+on_tertiary_container = "#ffe4f6"
+error = "#f38ba8"
+on_error = "#11111b"
+error_container = "#4d2331"
+on_error_container = "#ffd9e2"
+surface = "#1e1e2e"
+surface_dim = "#181825"
+surface_bright = "#313244"
+surface_container_lowest = "#11111b"
+surface_container_low = "#181825"
+surface_container = "#1e1e2e"
+surface_container_high = "#28283d"
+surface_container_highest = "#313244"
+on_surface = "#cdd6f4"
+on_surface_variant = "#a6adc8"
+inverse_surface = "#cdd6f4"
+inverse_on_surface = "#1e1e2e"
+outline = "#6c7086"
+outline_variant = "#45475a"
+scrim = "#000000"

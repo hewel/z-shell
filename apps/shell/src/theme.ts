@@ -4,9 +4,11 @@ import {
   getSessionGeneration,
   mountShellStylesheet,
   onCleanup,
+  runWithOwner,
   type Accessor,
 } from "@hewel/zgui";
 import { SHELL_MOTION_CSS } from "./motion.ts";
+import type { ShellStore } from "./store.ts";
 
 export const SHELL_DEFAULT_SCHEME = Object.freeze({
   surface: "#111318",
@@ -55,12 +57,63 @@ export const THEME_SEED_SWATCHES = [
 
 export type ThemeColorScheme = Readonly<Record<keyof typeof SHELL_DEFAULT_SCHEME, string>>;
 
+export interface ActiveUserThemeSnapshot {
+  readonly id: string;
+  readonly name: string;
+  readonly source: "user" | "system";
+  readonly palette_mode: "adaptive" | "seed" | "static";
+  readonly mode_coerced: boolean;
+  readonly revision: number;
+  readonly css_sha256: string;
+  readonly css_bytes: number;
+  readonly warnings: readonly string[];
+}
+
+export interface UserThemeSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly author: string | null;
+  readonly version: string | null;
+  readonly source: "user" | "system";
+  readonly shadows_system: boolean;
+  readonly modes: readonly ("dark" | "light")[];
+  readonly palette_mode: "adaptive" | "seed" | "static";
+  readonly preview_colors: readonly string[];
+  readonly valid: boolean;
+  readonly error: string | null;
+}
+
+export interface ThemeCatalogSnapshot {
+  readonly themes: readonly UserThemeSummary[];
+  readonly search_dirs: readonly string[];
+}
+
+export interface ThemeStylesheetPayload {
+  readonly id: string;
+  readonly revision: number;
+  readonly css_sha256: string;
+  readonly css: string;
+}
+
 export interface ThemeTopicSnapshot {
+  readonly user_theme?: ActiveUserThemeSnapshot | null;
   readonly scheme: ThemeColorScheme;
   readonly dark: boolean;
   readonly variant?: string;
   readonly backend?: string;
   readonly last_error?: string | null;
+}
+
+export function shellThemeRootAttrs(
+  theme: ThemeTopicSnapshot | undefined,
+  backdropBlurEnabled: boolean,
+) {
+  return {
+    "data-theme-mode": (theme?.dark ?? true) ? "dark" : "light",
+    "data-user-theme": theme?.user_theme?.id ?? null,
+    "data-backdrop-blur": backdropBlurEnabled ? "true" : "false",
+  };
 }
 
 const hexColor = /^#[0-9a-fA-F]{6}$/;
@@ -140,7 +193,11 @@ export function buildThemeStylesheet(
     : dark
       ? SHELL_SURFACE_MATERIALS.glassDark
       : SHELL_SURFACE_MATERIALS.glassLight;
-  let css = `:root { color-scheme: ${dark ? "dark" : "light"}; --zgui-ring: var(--color-primary);`;
+  let css = `@layer z-shell.tokens { :root { color-scheme: ${dark ? "dark" : "light"}; --zgui-ring: var(--color-primary);`;
+  css += ` --surface-overlay-scrim: color-mix(in srgb, var(--color-scrim) ${dark ? 45 : 23}%, transparent);`;
+  css += ` --surface-overview-scrim: color-mix(in srgb, var(--color-scrim) ${dark ? 48 : 24}%, transparent);`;
+  css += ` --surface-dialog-scrim: color-mix(in srgb, var(--color-scrim) ${dark ? 55 : 28}%, transparent);`;
+  css += ` --surface-plugin-scrim: color-mix(in srgb, var(--color-scrim) ${dark ? 52 : 26}%, transparent);`;
   css += ` --shadow-level-1: ${shadows.level1}; --shadow-level-2: ${shadows.level2}; --shadow-level-3: ${shadows.level3};`;
   css += ` --surface-dock: ${material.dock}; --border-dock: ${material.dockBorder};`;
   css += ` --surface-bar-floating: ${material.barFloating}; --surface-bar-floating-active: ${material.barFloatingActive}; --border-bar-floating: ${material.barFloatingBorder};`;
@@ -152,13 +209,68 @@ export function buildThemeStylesheet(
     const value = scheme?.[role];
     css += ` ${property}: ${typeof value === "string" && hexColor.test(value) ? value : fallback};`;
   }
-  return `${css} }`;
+  return `${css} } }`;
+}
+
+// zgui otherwise ties a sheet to the first surface's reactive owner.
+function mountSessionSheet(name: string, css: string) {
+  return runWithOwner(null, () => mountShellStylesheet(name, css));
+}
+
+let cachedStylesheet: ThemeStylesheetPayload | undefined;
+
+function createUserThemeSheet(
+  theme: Accessor<ThemeTopicSnapshot | undefined>,
+  invokePublic: ShellStore["invokePublic"],
+) {
+  let currentHash: string | undefined;
+  let request = 0;
+  let dispose: (() => void) | undefined;
+
+  function update(active: ActiveUserThemeSnapshot | null | undefined) {
+    const hash = active?.css_sha256;
+    // Revision and ID can change without changing the compiled stylesheet.
+    if (hash && currentHash === hash) return;
+    currentHash = hash;
+    const ticket = ++request;
+    if (!hash) {
+      dispose?.();
+      dispose = undefined;
+      return;
+    }
+
+    function apply(payload: ThemeStylesheetPayload | null | undefined) {
+      if (ticket !== request || theme()?.user_theme?.css_sha256 !== hash) return;
+      if (!payload || payload.css_sha256 !== hash) {
+        currentHash = undefined;
+        return;
+      }
+      cachedStylesheet = payload;
+      // Installing under the same name replaces the previous sheet without a gap.
+      if (payload.css) {
+        dispose = mountSessionSheet("z-shell-user-theme", payload.css);
+      } else {
+        dispose?.();
+        dispose = undefined;
+      }
+    }
+
+    if (cachedStylesheet?.css_sha256 === hash) {
+      apply(cachedStylesheet);
+    } else {
+      void invokePublic<ThemeStylesheetPayload | null>("theme.stylesheet", {}).then((result) =>
+        apply(result?.data),
+      );
+    }
+  }
+  return update;
 }
 
 const sessionThemes = new Map<
   number,
   {
     users: number;
+    updateUserTheme: (active: ActiveUserThemeSnapshot | null | undefined) => void;
     snapshot?: ThemeTopicSnapshot | undefined;
     blurSupported?: boolean | undefined;
     css?: string;
@@ -170,11 +282,16 @@ const sessionThemes = new Map<
 export function useShellTheme(
   theme: Accessor<ThemeTopicSnapshot | undefined>,
   backdropBlurEnabled: Accessor<boolean>,
+  invokePublic: ShellStore["invokePublic"],
 ): void {
   const generation = getSessionGeneration();
   let session = sessionThemes.get(generation);
   if (session === undefined) {
-    session = { users: 0, disposeMotion: mountShellStylesheet("z-shell-motion", SHELL_MOTION_CSS) };
+    session = {
+      users: 0,
+      updateUserTheme: createUserThemeSheet(theme, invokePublic),
+      disposeMotion: mountSessionSheet("z-shell-motion", SHELL_MOTION_CSS),
+    };
     sessionThemes.set(generation, session);
   }
   const registration = session;
@@ -184,6 +301,7 @@ export function useShellTheme(
   onCleanup(() => {
     if (--registration.users !== 0) return;
     sessionThemes.delete(generation);
+    registration.updateUserTheme(null);
     registration.dispose?.();
     registration.disposeMotion?.();
   });
@@ -197,13 +315,14 @@ export function useShellTheme(
       ) {
         return;
       }
+      registration.updateUserTheme(snapshot?.user_theme);
       const css = buildThemeStylesheet(
         snapshot?.scheme ?? SHELL_DEFAULT_SCHEME,
         snapshot?.dark ?? true,
         blurSupported,
       );
       if (css !== registration.css) {
-        registration.dispose = mountShellStylesheet("z-shell-theme", css);
+        registration.dispose = mountSessionSheet("z-shell-theme", css);
         registration.css = css;
       }
       registration.snapshot = snapshot;

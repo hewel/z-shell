@@ -1,4 +1,5 @@
 import {
+  cx,
   Button,
   For,
   LayoutGroup,
@@ -15,7 +16,7 @@ import {
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
 import { M3_DURATIONS } from "../motion.ts";
 import { useShellStore, type SettingsSubpage } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import { AppearancePane } from "./settings/AppearancePane.tsx";
 import { BarLayoutEditorView } from "./settings/BarLayoutEditorView.tsx";
 import { BarLayoutPane } from "./settings/BarLayoutPane.tsx";
@@ -125,7 +126,7 @@ function SettingsWindowContent(): NativeChild {
     closeSettingsWindow,
     invokePublic,
   } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
   const [pluginDialog, setPluginDialog] = createSignal<SettingsPluginDialog>({ kind: "none" });
   const [pluginCatalogRefreshRev, setPluginCatalogRefreshRev] = createSignal(0);
   const dialogOpen = () => pluginDialog().kind !== "none";
@@ -339,7 +340,8 @@ function SettingsWindowContent(): NativeChild {
     <box
       testId="settings-window-root"
       data-theme-rev={String(theme.revision())}
-      class={styles.windowRoot}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-window", "zs-settings-window", styles.windowRoot)}
     >
       <row
         testId="settings-window-shell"
@@ -349,7 +351,7 @@ function SettingsWindowContent(): NativeChild {
         }}
         class={styles.root}
       >
-        <column testId="settings-sidebar" class={styles.sidebar}>
+        <column testId="settings-sidebar" class={cx("zs-window-sidebar", styles.sidebar)}>
           <row class={styles.brandHeader}>
             <box ariaHidden class={styles.brandBadge}>
               <ShellIcon name="shellEmblem" size={16} color="var(--color-on-primary-container)" />
@@ -378,7 +380,7 @@ function SettingsWindowContent(): NativeChild {
                               data-qs-tile="true"
                               data-active={active() ? "true" : "false"}
                               selected={active()}
-                              class={styles.navItem}
+                              class={cx("zs-window-nav-item", styles.navItem)}
                               onClick={() => openSettingsWindow(tab().id)}
                             >
                               <ShellIcon
@@ -427,7 +429,7 @@ function SettingsWindowContent(): NativeChild {
                                 data-qs-tile="true"
                                 data-active={active() ? "true" : "false"}
                                 selected={active()}
-                                class={styles.navItem}
+                                class={cx("zs-window-nav-item", styles.navItem)}
                                 onClick={() => openSettingsWindow(page().id)}
                               >
                                 <ShellIcon
@@ -467,7 +469,7 @@ function SettingsWindowContent(): NativeChild {
           </Button>
         </column>
 
-        <column testId="settings-content-pane" class={styles.contentPane}>
+        <column testId="settings-content-pane" class={cx("zs-window-content", styles.contentPane)}>
           <Transition
             value={pageRoute().subpage}
             mode={pageRoute().mode}

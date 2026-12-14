@@ -1,453 +1,455 @@
-.group {
-  width: 100%;
-  overflow: visible;
-}
-
-.headerSlot {
-  padding-bottom: 6px;
-}
-
-.header {
-  height: 32px;
-  padding: 0 8px 0 12px;
-  gap: 6px;
-  align-items: center;
-  border-radius: 14px;
-  background-color: var(--color-surface-container);
-  color: var(--color-on-surface);
-}
-
-.headerName {
-  min-width: 0px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-
-.clear {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.count {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-  background-color: var(--color-secondary-container);
-  color: var(--color-on-secondary-container);
-}
-
-.cornerCount {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  background-color: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.time {
-  margin-left: auto;
-  flex-shrink: 0;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-on-surface-variant);
-}
-
-.iconWrapper {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-}
-
-.iconFallback {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  &[data-tone="default"] {
-    background-color: var(--color-surface-container-high);
+@layer z-shell.components {
+  .group {
+    width: 100%;
+    overflow: visible;
   }
 
-  &[data-tone="image"] {
-    background-color: var(--color-primary-container);
+  .headerSlot {
+    padding-bottom: 6px;
   }
 
-  &[data-tone="critical"] {
-    background-color: var(--color-error-container);
-  }
-}
-
-.iconBox {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.leadingImage {
-  width: 100%;
-  height: 100%;
-  min-width: 0px;
-  min-height: 0px;
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 10px;
-  object-fit: cover;
-}
-
-.badgeBox {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--surface-popover);
-  border: 2px solid var(--surface-popover);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.badgeImage {
-  width: 100%;
-  height: 100%;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  object-fit: cover;
-}
-
-.textColumn {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 2px;
-}
-
-.appMetaRow {
-  align-items: center;
-  gap: 4px;
-  min-width: 0px;
-}
-
-.appName {
-  flex-grow: 1;
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-on-surface-variant);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
-
-  &[data-critical="true"] {
-    color: var(--color-error);
-    font-weight: 600;
-  }
-}
-
-.criticalTag {
-  flex-shrink: 0;
-  color: var(--color-error);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 600;
-}
-
-.summary {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.bodyText {
-  color: var(--color-on-surface-variant);
-  font-size: 12px;
-  line-height: 17px;
-  flex-shrink: 0;
-}
-
-.clamped {
-  max-height: 52px;
-}
-
-.bodyClip {
-  overflow: hidden;
-}
-
-.deckStage {
-  position: relative;
-  width: 100%;
-  gap: 0px;
-  overflow: visible;
-}
-
-.deckCardBack {
-  transform: translateY(12px);
-  position: absolute;
-  top: 0px;
-  bottom: 0px;
-  left: 22px;
-  right: 22px;
-  border-radius: 22px;
-  --zgui-corner-shape: superellipse(2.83);
-  background-color: var(--color-surface-container-lowest);
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 42%, transparent);
-  pointer-events: none;
-}
-
-.deckCardMiddle {
-  transform: translateY(6px);
-  position: absolute;
-  top: 0px;
-  bottom: 0px;
-  left: 11px;
-  right: 11px;
-  border-radius: 22px;
-  --zgui-corner-shape: superellipse(2.83);
-  background-color: var(--color-surface-container-low);
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-  pointer-events: none;
-
-  /* In the scrolling panel, use tonal separation like the head card. */
-  &[data-toast="true"] {
-    box-shadow: var(--shadow-level-1);
-  }
-}
-
-.bottom .deckCardBack {
-  transform: translateY(-12px);
-}
-
-.bottom .deckCardMiddle {
-  transform: translateY(-6px);
-}
-
-.deckReservation {
-  position: relative;
-  height: 6px;
-  flex-shrink: 0;
-
-  &[data-depth="2"] {
-    height: 12px;
-  }
-}
-
-.deckPeekHit {
-  position: absolute;
-  left: 11px;
-  right: 11px;
-  top: 0;
-  bottom: 0;
-  cursor: pointer;
-}
-
-.toastShell,
-.panelShell {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-.toastShell {
-  border-radius: 22px;
-  --zgui-corner-shape: superellipse(2.83);
-  background-color: var(--surface-popover);
-  border: 1px solid var(--border-popover);
-  box-shadow: var(--shadow-level-2);
-}
-
-.panelShell {
-  border-radius: 14px;
-  background-color: var(--color-surface-container-high);
-}
-
-.criticalShell {
-  border: 1px solid var(--color-error);
-}
-
-.card {
-  padding: 14px;
-  gap: 10px;
-  border-radius: 22px;
-  color: var(--color-on-surface);
-}
-
-.panelCard {
-  padding: 10px;
-  gap: 8px;
-  border-radius: 14px;
-}
-
-.panelCard .iconWrapper,
-.panelCard .iconBox,
-.panelCard .iconFallback {
-  width: 36px;
-  height: 36px;
-}
-
-.panelCard .badgeBox {
-  width: 16px;
-  height: 16px;
-}
-
-.panelCard .iconFallback[data-tone="default"],
-.panelCard .iconButton {
-  background-color: var(--color-surface-container-highest);
-}
-
-.topRow {
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.cardActionShrink {
-  flex-shrink: 0;
-}
-
-.iconButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  padding: 0;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  background-color: var(--color-surface-container-high);
-  color: var(--color-on-surface-variant);
-}
-
-.previewFrame {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  background-color: var(--color-surface-container-lowest);
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 42%, transparent);
-  height: 120px;
-
-  &[data-fit="contain"] {
-    height: 136px;
-  }
-}
-
-.panelCard .previewFrame {
-  height: 104px;
-
-  &[data-fit="contain"] {
-    height: 132px;
-  }
-}
-
-.previewImage {
-  width: 100%;
-  height: 100%;
-  min-width: 0px;
-  min-height: 0px;
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 12px;
-  object-fit: cover;
-
-  &[data-fit="contain"] {
-    object-fit: contain;
-  }
-}
-
-.actionsRow {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.actionSlot {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-}
-
-.actionButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  border-radius: 10px;
-  padding: 6px 10px;
-  min-height: 30px;
-  font-size: 12px;
-  font-weight: 500;
-  width: 100%;
-  background-color: var(--color-secondary-container);
-  color: var(--color-on-secondary-container);
-
-  &[data-tone="critical-primary"] {
-    background-color: var(--color-error-container);
-    color: var(--color-on-error-container);
-    font-weight: 600;
-  }
-
-  &[data-tone="critical-secondary"] {
-    background-color: var(--color-surface-container-high);
+  .header {
+    height: 32px;
+    padding: 0 8px 0 12px;
+    gap: 6px;
+    align-items: center;
+    border-radius: 14px;
+    background-color: var(--color-surface-container);
     color: var(--color-on-surface);
   }
-}
 
-.clipped {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+  .headerName {
+    min-width: 0px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
 
-.expandedRest {
-  width: 100%;
-  gap: 8px;
-  padding-top: 8px;
-}
+  .clear {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
 
-.bottom,
-.bottom .expandedRest {
-  flex-direction: column-reverse;
-}
+  .count {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    background-color: var(--color-secondary-container);
+    color: var(--color-on-secondary-container);
+  }
 
-.bottom .expandedRest {
-  padding-top: 0px;
-  padding-bottom: 8px;
-}
+  .cornerCount {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    background-color: var(--color-primary);
+    color: var(--color-on-primary);
+  }
 
-.bottom .headerSlot {
-  padding-bottom: 2px;
-  padding-top: 4px;
+  .time {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-on-surface-variant);
+  }
+
+  .iconWrapper {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  .iconFallback {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    &[data-tone="default"] {
+      background-color: var(--color-surface-container-high);
+    }
+
+    &[data-tone="image"] {
+      background-color: var(--color-primary-container);
+    }
+
+    &[data-tone="critical"] {
+      background-color: var(--color-error-container);
+    }
+  }
+
+  .iconBox {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .leadingImage {
+    width: 100%;
+    height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 10px;
+    object-fit: cover;
+  }
+
+  .badgeBox {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--surface-popover);
+    border: 2px solid var(--surface-popover);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .badgeImage {
+    width: 100%;
+    height: 100%;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    object-fit: cover;
+  }
+
+  .textColumn {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+    gap: 2px;
+  }
+
+  .appMetaRow {
+    align-items: center;
+    gap: 4px;
+    min-width: 0px;
+  }
+
+  .appName {
+    flex-grow: 1;
+    min-width: 0px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--color-on-surface-variant);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+
+    &[data-critical="true"] {
+      color: var(--color-error);
+      font-weight: 600;
+    }
+  }
+
+  .criticalTag {
+    flex-shrink: 0;
+    color: var(--color-error);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+  }
+
+  .summary {
+    min-width: 0px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .bodyText {
+    color: var(--color-on-surface-variant);
+    font-size: 12px;
+    line-height: 17px;
+    flex-shrink: 0;
+  }
+
+  .clamped {
+    max-height: 52px;
+  }
+
+  .bodyClip {
+    overflow: hidden;
+  }
+
+  .deckStage {
+    position: relative;
+    width: 100%;
+    gap: 0px;
+    overflow: visible;
+  }
+
+  .deckCardBack {
+    transform: translateY(12px);
+    position: absolute;
+    top: 0px;
+    bottom: 0px;
+    left: 22px;
+    right: 22px;
+    border-radius: 22px;
+    --zgui-corner-shape: superellipse(2.83);
+    background-color: var(--color-surface-container-lowest);
+    border: 1px solid color-mix(in srgb, var(--color-outline-variant) 42%, transparent);
+    pointer-events: none;
+  }
+
+  .deckCardMiddle {
+    transform: translateY(6px);
+    position: absolute;
+    top: 0px;
+    bottom: 0px;
+    left: 11px;
+    right: 11px;
+    border-radius: 22px;
+    --zgui-corner-shape: superellipse(2.83);
+    background-color: var(--color-surface-container-low);
+    border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+    pointer-events: none;
+
+    /* In the scrolling panel, use tonal separation like the head card. */
+    &[data-toast="true"] {
+      box-shadow: var(--shadow-level-1);
+    }
+  }
+
+  .bottom .deckCardBack {
+    transform: translateY(-12px);
+  }
+
+  .bottom .deckCardMiddle {
+    transform: translateY(-6px);
+  }
+
+  .deckReservation {
+    position: relative;
+    height: 6px;
+    flex-shrink: 0;
+
+    &[data-depth="2"] {
+      height: 12px;
+    }
+  }
+
+  .deckPeekHit {
+    position: absolute;
+    left: 11px;
+    right: 11px;
+    top: 0;
+    bottom: 0;
+    cursor: pointer;
+  }
+
+  .toastShell,
+  .panelShell {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .toastShell {
+    border-radius: 22px;
+    --zgui-corner-shape: superellipse(2.83);
+    background-color: var(--surface-popover);
+    border: 1px solid var(--border-popover);
+    box-shadow: var(--shadow-level-2);
+  }
+
+  .panelShell {
+    border-radius: 14px;
+    background-color: var(--color-surface-container-high);
+  }
+
+  .criticalShell {
+    border: 1px solid var(--color-error);
+  }
+
+  .card {
+    padding: 14px;
+    gap: 10px;
+    border-radius: 22px;
+    color: var(--color-on-surface);
+  }
+
+  .panelCard {
+    padding: 10px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .panelCard .iconWrapper,
+  .panelCard .iconBox,
+  .panelCard .iconFallback {
+    width: 36px;
+    height: 36px;
+  }
+
+  .panelCard .badgeBox {
+    width: 16px;
+    height: 16px;
+  }
+
+  .panelCard .iconFallback[data-tone="default"],
+  .panelCard .iconButton {
+    background-color: var(--color-surface-container-highest);
+  }
+
+  .topRow {
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .cardActionShrink {
+    flex-shrink: 0;
+  }
+
+  .iconButton {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    padding: 0;
+    width: 24px;
+    height: 24px;
+    min-height: 24px;
+    background-color: var(--color-surface-container-high);
+    color: var(--color-on-surface-variant);
+  }
+
+  .previewFrame {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    border-radius: 12px;
+    overflow: hidden;
+    background-color: var(--color-surface-container-lowest);
+    border: 1px solid color-mix(in srgb, var(--color-outline-variant) 42%, transparent);
+    height: 120px;
+
+    &[data-fit="contain"] {
+      height: 136px;
+    }
+  }
+
+  .panelCard .previewFrame {
+    height: 104px;
+
+    &[data-fit="contain"] {
+      height: 132px;
+    }
+  }
+
+  .previewImage {
+    width: 100%;
+    height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 12px;
+    object-fit: cover;
+
+    &[data-fit="contain"] {
+      object-fit: contain;
+    }
+  }
+
+  .actionsRow {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .actionSlot {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+  }
+
+  .actionButton {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-radius: 10px;
+    padding: 6px 10px;
+    min-height: 30px;
+    font-size: 12px;
+    font-weight: 500;
+    width: 100%;
+    background-color: var(--color-secondary-container);
+    color: var(--color-on-secondary-container);
+
+    &[data-tone="critical-primary"] {
+      background-color: var(--color-error-container);
+      color: var(--color-on-error-container);
+      font-weight: 600;
+    }
+
+    &[data-tone="critical-secondary"] {
+      background-color: var(--color-surface-container-high);
+      color: var(--color-on-surface);
+    }
+  }
+
+  .clipped {
+    min-width: 0px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .expandedRest {
+    width: 100%;
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .bottom,
+  .bottom .expandedRest {
+    flex-direction: column-reverse;
+  }
+
+  .bottom .expandedRest {
+    padding-top: 0px;
+    padding-bottom: 8px;
+  }
+
+  .bottom .headerSlot {
+    padding-bottom: 2px;
+    padding-top: 4px;
+  }
 }

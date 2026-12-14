@@ -1,4 +1,4 @@
-import { For, LayoutGroup, Show, Transition, createMemo } from "@hewel/zgui";
+import { cx, For, LayoutGroup, Show, Transition, createMemo } from "@hewel/zgui";
 import { M3Button, M3Motion, M3Switch } from "@z-shell/sdk/primitives";
 import {
   NotificationGroup,
@@ -32,7 +32,7 @@ export function NotificationsPanel() {
   const now = createNotificationClock(() => items().length > 0);
 
   return (
-    <column testId="panel-notifications" class={styles.panel}>
+    <column testId="panel-notifications" class={cx("zs-notifications-panel", styles.panel)}>
       <row class={styles.notifHeaderRow}>
         <text class={styles.notifHeading}>Notifications</text>
         <Show when={items().length > 0}>

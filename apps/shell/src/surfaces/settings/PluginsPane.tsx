@@ -1,4 +1,5 @@
 import {
+  cx,
   Button,
   For,
   Image,
@@ -275,7 +276,7 @@ export function PluginsPane(props: {
           placeholder="Search plugins by name or id…"
           value={query()}
           onInput={(ev) => setQuery(ev.value)}
-          class={styles.searchInput}
+          class={cx("zs-input", styles.searchInput)}
         />
       </row>
 

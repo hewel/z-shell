@@ -530,7 +530,7 @@ export function MediaPanel() {
   const sourcePillAccent = () => drawer() !== "sinks";
 
   return (
-    <column testId="panel-media" class={styles.panel}>
+    <column testId="panel-media" class={cx("zs-media-panel", styles.panel)}>
       <column class={styles.card}>
         <M3Motion role="fastSpatial">
           <column>

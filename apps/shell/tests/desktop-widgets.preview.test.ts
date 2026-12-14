@@ -92,7 +92,7 @@ import { DesktopWidgetsLayer } from "./surfaces/DesktopWidgetsLayer.tsx";
 import { useShellTheme } from "./theme.ts";
 function Preview() {
   const store = createShellStore();
-  useShellTheme(store.theme.data, store.backdropBlurEnabled);
+  useShellTheme(store.theme.data, store.backdropBlurEnabled, store.invokePublic);
   return <ShellProvider value={store}>
     <M3Motion role="defaultSpatial"><DesktopWidgetsLayer /></M3Motion>
     <LayerSurface name="widget-preview-controls" output="dp-1" layer="overlay" width={120} height={40} anchor={["bottom", "right"]} exclusiveZone={-1}>

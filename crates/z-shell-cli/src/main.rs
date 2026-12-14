@@ -28,11 +28,13 @@ const PENDING_APPLY_STATIC_BUILD_NOTE: &str = "Desired plugin state updated in z
 
 enum ParsedCommand {
     Help,
+    ValidateTheme(PathBuf),
     Bus(BusCommand),
     Plugin(PluginAction, PluginOptions),
 }
 
 enum BusCommand {
+    Theme(CommandInvokeParams),
     Status,
     Topics,
     Commands,
@@ -173,6 +175,22 @@ async fn main() -> ExitCode {
                 }
             };
         }
+        ParsedCommand::ValidateTheme(path) => {
+            return match z_shell_theme::validate_theme_dir(&path) {
+                Ok(theme) => {
+                    if parsed.json_output {
+                        print_json(&theme);
+                    } else {
+                        println!("Valid theme: {} ({})", theme.name, theme.id);
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    emit_error(parsed.json_output, "invalid_theme", &error.to_string());
+                    ExitCode::FAILURE
+                }
+            };
+        }
         ParsedCommand::Bus(command) => command,
     };
 
@@ -206,6 +224,24 @@ async fn main() -> ExitCode {
     };
 
     let result = match command {
+        BusCommand::Theme(params) => {
+            let catalog = matches!(params.name.as_str(), "theme.list" | "theme.rescan");
+            client.invoke_command(params).await.map(|res| {
+                let data = res.data.unwrap_or(Value::Null);
+                if parsed.json_output {
+                    print_json(&data);
+                } else if catalog {
+                    print_theme_catalog(&data);
+                } else if let Some(message) = res.message {
+                    println!("{message}");
+                } else {
+                    println!(
+                        "Active theme: {}",
+                        data["user_theme"]["id"].as_str().unwrap_or("default")
+                    );
+                }
+            })
+        }
         BusCommand::Status => client
             .invoke_command(CommandInvokeParams {
                 name: CommandName::try_new("status").expect("valid status command"),
@@ -362,6 +398,78 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<CliArgs, (bool, Stri
             "--config-dir, --state-dir, --cache-dir and --offline require the plugin command"
                 .to_owned(),
         ));
+    }
+
+    if subcommand == "theme" {
+        let mut args = Vec::new();
+        let mut runtime = false;
+        while let Some(arg) = iter.next() {
+            match arg.as_str() {
+                "--json" => json_output = true,
+                "--host" => use_host_socket = true,
+                "--socket" => {
+                    socket_override =
+                        Some(PathBuf::from(iter.next().ok_or_else(|| {
+                            (json_output, "--socket requires a path".into())
+                        })?))
+                }
+                "--runtime" => runtime = true,
+                "--help" | "-h" => {
+                    return Ok(CliArgs {
+                        socket_override,
+                        use_host_socket,
+                        json_output,
+                        command: ParsedCommand::Help,
+                    });
+                }
+                _ => args.push(arg),
+            }
+        }
+        let invoke = |name: &str, payload| {
+            ParsedCommand::Bus(BusCommand::Theme(CommandInvokeParams {
+                name: CommandName::try_new(name).expect("static theme command"),
+                args: Vec::new(),
+                payload,
+            }))
+        };
+        let command = match args.as_slice() {
+            [action] if action == "list" && !runtime => invoke("theme.list", None),
+            [action] if action == "reload" && !runtime => invoke("theme.rescan", None),
+            [action, path] if action == "validate" && !runtime => {
+                ParsedCommand::ValidateTheme(path.into())
+            }
+            [action, ..]
+                if (action == "reset" && args.len() == 1)
+                    || (action == "use" && args.len() == 2) =>
+            {
+                let id = args.get(1);
+                if id.is_some_and(|id| !z_shell_config::valid_theme_id(id)) {
+                    return Err((
+                        json_output,
+                        "invalid theme ID; use 'theme reset' for the default".into(),
+                    ));
+                }
+                let patch = json!({"user_theme":id});
+                if runtime {
+                    invoke("theme.set", Some(patch))
+                } else {
+                    use_host_socket = true;
+                    invoke("settings.patch", Some(json!({"theme":patch})))
+                }
+            }
+            _ => {
+                return Err((
+                    json_output,
+                    "expected theme list, use <id>, reset, reload or validate <path>".into(),
+                ));
+            }
+        };
+        return Ok(CliArgs {
+            socket_override,
+            use_host_socket,
+            json_output,
+            command,
+        });
     }
 
     let command = match subcommand.as_str() {
@@ -1561,6 +1669,31 @@ fn emit_error(json_output: bool, code: &str, message: &str) {
     }
 }
 
+fn print_theme_catalog(data: &Value) {
+    for path in data["search_dirs"].as_array().into_iter().flatten() {
+        if let Some(path) = path.as_str() {
+            println!("Search: {path}");
+        }
+    }
+    for theme in data["themes"].as_array().into_iter().flatten() {
+        let modes = theme["modes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("/");
+        println!(
+            "{}  {}  [{}; {}]  {}",
+            theme["id"].as_str().unwrap_or_default(),
+            theme["name"].as_str().unwrap_or_default(),
+            theme["source"].as_str().unwrap_or_default(),
+            modes,
+            theme["error"].as_str().unwrap_or("valid")
+        );
+    }
+}
+
 fn print_help() {
     println!(
         "\
@@ -1573,6 +1706,11 @@ Commands:
   watch <topic>                           Stream subscription snapshot and live updates as NDJSON
   msg <name> [args...] [--payload JSON | --payload-stdin] [-- <args...>]
                                           Invoke a core or plugin control command
+  theme list [--json]                     List installed shell themes and diagnostics
+  theme use <id> [--runtime]              Select a theme (host socket unless temporary)
+  theme reset [--runtime]                 Restore the built-in theme
+  theme reload                            Rescan and reload the active theme
+  theme validate <path> [--json]          Validate a theme directory offline
   plugin [--config-dir PATH] [--state-dir PATH] [--cache-dir PATH] [--offline] [--json] <action>
     list                                  List installed plugins
     add --path DIR | --git URL [--ref REF] [--subdir DIR] | --archive URL_OR_PATH --sha256 DIGEST

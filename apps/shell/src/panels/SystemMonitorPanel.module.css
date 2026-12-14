@@ -1,354 +1,356 @@
-.clipped {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.panelScroll {
-  width: 100%;
-  overflow: hidden auto;
-  background-color: transparent;
-  color: var(--color-on-surface);
-  font-family: var(--font-sans);
-  font-size: 13px;
-}
-
-.panelBody {
-  padding: 12px 14px;
-  gap: 0px;
-  width: 100%;
-}
-
-.headerStrip {
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.headerMetrics {
-  align-items: center;
-  gap: 10px;
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-}
-
-.emblemWell {
-  display: flex;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background-color: var(--color-primary-container);
-}
-
-.metricChip {
-  align-items: center;
-  gap: 4px;
-  min-width: 0px;
-  flex-shrink: 1;
-}
-
-.headerLoadText {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  color: var(--color-on-surface);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.headerMetaText {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 15px;
-  font-weight: 500;
-  color: var(--color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-}
-
-.headerActions {
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.pollPill {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-surface-container-high);
-}
-
-.pollDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-primary);
-  flex-shrink: 0;
-}
-
-.pollText {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 600;
-  color: var(--color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-}
-
-.band {
-  width: 100%;
-  padding: 12px 0;
-  gap: 8px;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.bandHeaderRow {
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-}
-
-.specGroup {
-  align-items: center;
-  gap: 12px;
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-}
-
-.specPrimaryText {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  color: var(--color-on-surface);
-  font-variant-numeric: tabular-nums;
-}
-
-.specMetaText {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 15px;
-  font-weight: 500;
-  color: var(--color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-}
-
-.cpuPercent {
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 22px;
-  color: var(--color-primary);
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.chartWell {
-  width: 100%;
-  border-radius: 10px;
-  background-color: var(--color-surface-container-low);
-  padding: 4px 6px;
-  overflow: hidden;
-}
-
-.memoryPercent {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 18px;
-  color: var(--color-on-surface);
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.memoryBarTrack {
-  width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-surface-container-highest);
-  overflow: hidden;
-  gap: 3px;
-}
-
-.memoryBarActive {
-  height: 100%;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-primary);
-}
-
-.memoryBarCache {
-  height: 100%;
-  border-radius: 2px;
-  background-color: var(--color-primary-container);
-}
-
-.legendGroup {
-  align-items: center;
-  gap: 12px;
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-}
-
-.legendItem {
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
-
-.activeDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-primary);
-  flex-shrink: 0;
-}
-
-.cacheDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-primary-container);
-  flex-shrink: 0;
-}
-
-.matrix {
-  width: 100%;
-  padding-top: 12px;
-  gap: 0px;
-}
-
-.matrixRow {
-  width: 100%;
-  gap: 0px;
-}
-
-.matrixRowTop {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.matrixRowBottom {
-  padding-top: 10px;
-}
-
-.matrixCell {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 7px;
-}
-
-.matrixCellLeft {
-  padding-right: 12px;
-  border-right: 1px solid var(--border-hairline);
-}
-
-.matrixCellRight {
-  padding-left: 12px;
-}
-
-.matrixValue {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 18px;
-  color: var(--color-on-surface);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-
-  &[data-accent="true"] {
-    color: var(--color-primary);
+@layer z-shell.components {
+  .clipped {
+    min-width: 0px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-}
 
-.matrixRate {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 16px;
-  color: var(--color-on-surface);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-
-  &[data-accent="true"] {
-    color: var(--color-primary);
+  .panelScroll {
+    width: 100%;
+    overflow: hidden auto;
+    background-color: transparent;
+    color: var(--color-on-surface);
+    font-family: var(--font-sans);
+    font-size: 13px;
   }
-}
 
-.miniBarTrack {
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-surface-container-highest);
-  overflow: hidden;
-}
+  .panelBody {
+    padding: 12px 14px;
+    gap: 0px;
+    width: 100%;
+  }
 
-.miniBarPrimary {
-  height: 100%;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-primary);
-}
+  .headerStrip {
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
 
-.sensorList {
-  justify-content: space-between;
-}
+  .headerMetrics {
+    align-items: center;
+    gap: 10px;
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+  }
 
-.matrixDetailRow {
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-}
+  .emblemWell {
+    display: flex;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background-color: var(--color-primary-container);
+  }
 
-.detailChip {
-  align-items: center;
-  gap: 4px;
-  min-width: 0px;
-  flex-shrink: 1;
-}
+  .metricChip {
+    align-items: center;
+    gap: 4px;
+    min-width: 0px;
+    flex-shrink: 1;
+  }
 
-.detailChipEnd {
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
+  .headerLoadText {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--color-on-surface);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
 
-.detailText {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
-  color: var(--color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-}
+  .headerMetaText {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 15px;
+    font-weight: 500;
+    color: var(--color-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
 
-.detailIface {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--color-on-surface-variant);
-  text-align: right;
+  .headerActions {
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .pollPill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-surface-container-high);
+  }
+
+  .pollDot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-primary);
+    flex-shrink: 0;
+  }
+
+  .pollText {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    color: var(--color-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .band {
+    width: 100%;
+    padding: 12px 0;
+    gap: 8px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .bandHeaderRow {
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .specGroup {
+    align-items: center;
+    gap: 12px;
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+  }
+
+  .specPrimaryText {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--color-on-surface);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .specMetaText {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 15px;
+    font-weight: 500;
+    color: var(--color-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cpuPercent {
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 22px;
+    color: var(--color-primary);
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chartWell {
+    width: 100%;
+    border-radius: 10px;
+    background-color: var(--color-surface-container-low);
+    padding: 4px 6px;
+    overflow: hidden;
+  }
+
+  .memoryPercent {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 18px;
+    color: var(--color-on-surface);
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .memoryBarTrack {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-surface-container-highest);
+    overflow: hidden;
+    gap: 3px;
+  }
+
+  .memoryBarActive {
+    height: 100%;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-primary);
+  }
+
+  .memoryBarCache {
+    height: 100%;
+    border-radius: 2px;
+    background-color: var(--color-primary-container);
+  }
+
+  .legendGroup {
+    align-items: center;
+    gap: 12px;
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+  }
+
+  .legendItem {
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .activeDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-primary);
+    flex-shrink: 0;
+  }
+
+  .cacheDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-primary-container);
+    flex-shrink: 0;
+  }
+
+  .matrix {
+    width: 100%;
+    padding-top: 12px;
+    gap: 0px;
+  }
+
+  .matrixRow {
+    width: 100%;
+    gap: 0px;
+  }
+
+  .matrixRowTop {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .matrixRowBottom {
+    padding-top: 10px;
+  }
+
+  .matrixCell {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+    gap: 7px;
+  }
+
+  .matrixCellLeft {
+    padding-right: 12px;
+    border-right: 1px solid var(--border-hairline);
+  }
+
+  .matrixCellRight {
+    padding-left: 12px;
+  }
+
+  .matrixValue {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 18px;
+    color: var(--color-on-surface);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+
+    &[data-accent="true"] {
+      color: var(--color-primary);
+    }
+  }
+
+  .matrixRate {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 16px;
+    color: var(--color-on-surface);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+
+    &[data-accent="true"] {
+      color: var(--color-primary);
+    }
+  }
+
+  .miniBarTrack {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-surface-container-highest);
+    overflow: hidden;
+  }
+
+  .miniBarPrimary {
+    height: 100%;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-primary);
+  }
+
+  .sensorList {
+    justify-content: space-between;
+  }
+
+  .matrixDetailRow {
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .detailChip {
+    align-items: center;
+    gap: 4px;
+    min-width: 0px;
+    flex-shrink: 1;
+  }
+
+  .detailChipEnd {
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .detailText {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    color: var(--color-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .detailIface {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--color-on-surface-variant);
+    text-align: right;
+  }
 }

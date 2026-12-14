@@ -1,4 +1,5 @@
 import {
+  cx,
   PopupSurface,
   Show,
   Transition,
@@ -19,7 +20,7 @@ import {
   type M3Spring,
 } from "../motion.ts";
 import { useShellStore } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   PANEL_MAX_HEIGHTS,
   POPOVER_SHADOW_INSETS,
@@ -149,8 +150,8 @@ function PanelContent(props: {
   cardRef: (node: NativeNode) => void;
   notificationsRef: (node: NativeNode) => void;
 }) {
-  const { theme, backdropBlurEnabled, closePanels } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  const { invokePublic, theme, backdropBlurEnabled, closePanels } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
   const scheme = useMotionScheme();
   const motion = createMemo(() =>
     panelMotionStyle(props.spatial(), props.position, props.centered, {
@@ -176,7 +177,7 @@ function PanelContent(props: {
         ref={card.cardRef}
         testId={`panel-root-${card.id}`}
         data-theme-rev={String(theme.revision())}
-        class={styles.popoverFrame}
+        class={cx("zs-popover", styles.popoverFrame)}
         style={{ ...dimensions(), ...motion() }}
       >
         <Transition
@@ -184,7 +185,7 @@ function PanelContent(props: {
           mode="fade-through"
           duration={M3_DURATIONS.short4}
           layout="size"
-          class={styles.popoverContent}
+          class={cx("zs-popover-content", styles.popoverContent)}
           data-paired={props.layout ? "true" : null}
           style={contentMotion()}
         >
@@ -201,6 +202,7 @@ function PanelContent(props: {
   return (
     <box
       inert={props.inert}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
       class={styles.popoverBleed}
       style={
         props.layout ? { flexDirection: props.layout.direction, gap: `${CLOCK_PANEL_GAP}px` } : {}

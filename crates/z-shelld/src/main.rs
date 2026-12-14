@@ -65,10 +65,11 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<ShellPaths> {
     }
 
     // If all roots are supplied explicitly (for tests/containers without XDG_RUNTIME_DIR),
-    // skip consulting environment variables.
+    // only theme discovery needs XDG data roots.
     if let (Some(cfg), Some(st), Some(rt)) = (&config_dir, &state_dir, &runtime_dir) {
         let sock = socket_path.unwrap_or_else(|| rt.join("bus.sock"));
-        let mut paths = ShellPaths::from_roots(cfg.clone(), st.clone(), rt.clone(), sock);
+        let mut paths = ShellPaths::from_roots(cfg.clone(), st.clone(), rt.clone(), sock)
+            .with_theme_search_dirs(z_shell_config::xdg_theme_search_dirs());
         if let Some(host_sock) = host_socket_path {
             paths = paths.with_host_socket_path(host_sock);
         }
@@ -92,7 +93,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<ShellPaths> {
         state_dir.unwrap_or_else(|| base.state_dir().to_path_buf()),
         resolved_runtime,
         resolved_socket,
-    );
+    )
+    .with_theme_search_dirs(base.theme_search_dirs().to_vec());
     if let Some(host_sock) = host_socket_path {
         paths = paths.with_host_socket_path(host_sock);
     } else if paths.runtime_dir() == base.runtime_dir() {

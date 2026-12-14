@@ -150,6 +150,14 @@ Avoid: candidate bar, kimpanel window, IME popup.
 The session authentication agent registered with `polkitd` that brokers authorization prompts over the host control channel using `polkit-agent-helper-1` without exposing cookies or credentials on the public bus channel.
 Avoid: sudo dialog, auth daemon.
 
+**[User theme](docs/specs/theming.md)**
+A selectable set of shell styles and optional palette preferences, installed for one user or system-wide.
+Avoid: plugin, wallpaper, color scheme.
+
+**[Selector API](docs/specs/theming.md#selector-api-v1)**
+The versioned set of stable classes and state attributes that User themes use to target shell surfaces and controls.
+Avoid: internal class names, CSS Modules.
+
 **Wallpaper**
 The daemon-managed background catalog, global and per-output assignments, bounded runtime cache, and optional slideshow feeding `WallpaperLayer` and dynamic theme seed extraction.
 Avoid: background daemon, desktop image.

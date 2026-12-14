@@ -1,0 +1,33 @@
+.zs-bar-segment,
+.zs-bar-workspace,
+.zs-bar-workspaces [data-active-indicator="true"] {
+  --zgui-corner-shape: none;
+  border-radius: 4px;
+}
+
+.zs-bar[data-bar-style="floating"] .zs-bar-segment,
+.zs-dock-capsule,
+.zs-popover,
+.zs-launcher,
+.zs-notification-card,
+.zs-osd {
+  --zgui-corner-shape: none;
+  border: 1px solid var(--sharp-rule);
+  border-radius: 6px;
+}
+
+.zs-bar-workspace[data-active="true"] {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.zs-bar-divider {
+  background-color: var(--sharp-rule);
+}
+
+.zs-launcher-search[data-focused="true"],
+.zs-popover .zs-menu-item[data-active="true"] {
+  border-radius: 4px;
+  background-color: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}

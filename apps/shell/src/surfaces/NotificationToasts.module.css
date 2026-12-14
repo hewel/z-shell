@@ -1,34 +1,36 @@
-.toastSurfaceRoot {
-  width: 100%;
-  height: 100%;
-  padding: 0px;
-}
+@layer z-shell.components {
+  .toastSurfaceRoot {
+    width: 100%;
+    height: 100%;
+    padding: 0px;
+  }
 
-.scrollArea {
-  width: 100%;
-  overflow-y: auto;
-}
+  .scrollArea {
+    width: 100%;
+    overflow-y: auto;
+  }
 
-.toastList {
-  width: 100%;
-  padding: 20px 28px 38px 28px;
-  gap: 8px;
-}
+  .toastList {
+    width: 100%;
+    padding: 20px 28px 38px 28px;
+    gap: 8px;
+  }
 
-.toastGroup {
-  width: 100%;
-  gap: 0px;
-  overflow: visible;
-}
+  .toastGroup {
+    width: 100%;
+    gap: 0px;
+    overflow: visible;
+  }
 
-.headerInset {
-  padding-bottom: 0px;
-}
+  .headerInset {
+    padding-bottom: 0px;
+  }
 
-.bottom {
-  justify-content: flex-end;
-}
+  .bottom {
+    justify-content: flex-end;
+  }
 
-.bottom .toastList {
-  flex-direction: column-reverse;
+  .bottom .toastList {
+    flex-direction: column-reverse;
+  }
 }

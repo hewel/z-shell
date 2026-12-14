@@ -1971,6 +1971,7 @@ dependencies = [
  "z-shell-config",
  "z-shell-plugins",
  "z-shell-protocol",
+ "z-shell-theme",
 ]
 
 [[package]]
@@ -2122,6 +2123,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml",
  "tracing",
  "z-shell-bus",
  "z-shell-config",

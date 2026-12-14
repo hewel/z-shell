@@ -12,6 +12,8 @@ All tables enforce `deny_unknown_fields`. On invalid TOML or failed validation, 
 
 The public `settings` topic redacts plugin settings and exposes only `configured_plugins`. Host-only `settings.get-plugin` and `settings.patch-plugin` read and write `[plugin_settings."<author/plugin>"]`.
 
+`[theme].user_theme` selects a directory ID, not a path. Omit it for the built-in Material 3 appearance. The daemon searches `$XDG_DATA_HOME/z-shell/themes` (default `~/.local/share/z-shell/themes`) before `z-shell/themes` under each absolute `$XDG_DATA_DIRS` entry (default `/usr/local/share:/usr/share`). See [User themes](theming.md) for precedence and live CSS reload.
+
 ### Default schema reference
 
 ```toml
@@ -43,6 +45,7 @@ default_action = "show"				# "show" | "collapse"
 rules = {}							# up to 256 per-app rules ("show" | "collapse" | "hide")
 
 [theme]
+# user_theme = "catppuccin-mocha"
 mode = "dark"						# "dark" | "light" | "auto"
 variant = "tonal"					# "tonal" | "vibrant" | "expressive" | "fidelity" | "neutral" | "mono"
 # seed_color = "#1976d2"			# optional #rrggbb override

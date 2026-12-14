@@ -1,601 +1,603 @@
-.morphDot {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  color: var(--color-on-surface);
-  transform-origin: center;
+@layer z-shell.components {
+  .morphDot {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--color-on-surface);
+    transform-origin: center;
 
-  &[data-error="true"] {
-    color: var(--color-error);
-  }
-}
-
-.lockRoot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  padding: 28px 36px 36px;
-  position: fixed;
-  top: 0px;
-  left: 0px;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background-color: var(--color-surface);
-  font-family: var(--font-sans);
-  color: var(--color-on-surface);
-}
-
-.backdropImage {
-  position: absolute;
-  inset: 0px;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
-
-  &[data-fit="cover"] {
-    object-fit: cover;
+    &[data-error="true"] {
+      color: var(--color-error);
+    }
   }
 
-  &[data-fit="contain"] {
-    object-fit: contain;
+  .lockRoot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 28px 36px 36px;
+    position: fixed;
+    top: 0px;
+    left: 0px;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--color-surface);
+    font-family: var(--font-sans);
+    color: var(--color-on-surface);
   }
 
-  &[data-fit="fill"] {
-    object-fit: fill;
+  .backdropImage {
+    position: absolute;
+    inset: 0px;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+
+    &[data-fit="cover"] {
+      object-fit: cover;
+    }
+
+    &[data-fit="contain"] {
+      object-fit: contain;
+    }
+
+    &[data-fit="fill"] {
+      object-fit: fill;
+    }
+
+    &[data-fit="none"] {
+      object-fit: none;
+    }
   }
 
-  &[data-fit="none"] {
-    object-fit: none;
+  .backdropBlurImage {
+    filter: blur(18px);
   }
-}
 
-.backdropBlurImage {
-  filter: blur(18px);
-}
+  .backdropScrim,
+  .backdropScrimAuth {
+    position: absolute;
+    inset: 0px;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 1;
+  }
 
-.backdropScrim,
-.backdropScrimAuth {
-  position: absolute;
-  inset: 0px;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 1;
-}
+  .backdropScrim {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--color-surface) 32%, transparent),
+      color-mix(in srgb, var(--color-surface) 16%, transparent) 24%,
+      color-mix(in srgb, var(--color-surface) 68%, transparent)
+    );
+  }
 
-.backdropScrim {
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--color-surface) 32%, transparent),
-    color-mix(in srgb, var(--color-surface) 16%, transparent) 24%,
-    color-mix(in srgb, var(--color-surface) 68%, transparent)
-  );
-}
+  .backdropScrimAuth {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--color-surface) 48%, transparent),
+      color-mix(in srgb, var(--color-surface) 74%, transparent)
+    );
+  }
 
-.backdropScrimAuth {
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--color-surface) 48%, transparent),
-    color-mix(in srgb, var(--color-surface) 74%, transparent)
-  );
-}
+  .topRail {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    align-items: flex-start;
+  }
 
-.topRail {
-  position: relative;
-  z-index: 3;
-  width: 100%;
-  align-items: flex-start;
-}
+  .topClockSlot {
+    flex-shrink: 0;
+    transform-origin: top center;
+  }
 
-.topClockSlot {
-  flex-shrink: 0;
-  transform-origin: top center;
-}
+  .clockCompact {
+    gap: 4px;
 
-.clockCompact {
-  gap: 4px;
+    .clockTime {
+      font-size: 64px;
+      line-height: 68px;
+    }
+
+    .clockDate {
+      font-size: 14px;
+      line-height: 20px;
+    }
+  }
+
+  .ambientLayer,
+  .authLayer {
+    position: absolute;
+    inset: 0px;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    padding: 96px 36px 36px;
+
+    &[data-interactive="false"] {
+      pointer-events: none;
+    }
+  }
+
+  .authLayer {
+    padding-top: 132px;
+    padding-bottom: 32px;
+  }
+
+  .leftSlot,
+  .rightSlot {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .leftSlot {
+    justify-content: flex-start;
+  }
+
+  .rightSlot {
+    justify-content: flex-end;
+  }
+
+  .pill,
+  .summary,
+  .prompt,
+  .media,
+  .powerRail {
+    align-items: center;
+    background-color: color-mix(in srgb, var(--color-surface-container) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-on-surface) 12%, transparent);
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    padding: 0 14px;
+    gap: 8px;
+  }
+
+  .pill {
+    height: 36px;
+  }
+
+  .summary {
+    height: 30px;
+  }
+
+  .prompt {
+    height: 28px;
+  }
+
+  .small,
+  .hint,
+  .handle,
+  .readout {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .handle,
+  .readout {
+    font-family: var(--font-mono);
+  }
+
+  .battery {
+    gap: 6px;
+    align-items: center;
+  }
+
+  .hero {
+    display: flex;
+    flex: 1;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 64px;
+    transform-origin: center;
+  }
+
+  .clockSection {
+    align-items: center;
+    gap: 10px;
+  }
 
   .clockTime {
-    font-size: 64px;
-    line-height: 68px;
+    font-size: 144px;
+    font-weight: 300;
+    line-height: 144px;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
   }
 
   .clockDate {
-    font-size: 14px;
-    line-height: 20px;
-  }
-}
-
-.ambientLayer,
-.authLayer {
-  position: absolute;
-  inset: 0px;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  align-items: center;
-  padding: 96px 36px 36px;
-
-  &[data-interactive="false"] {
-    pointer-events: none;
-  }
-}
-
-.authLayer {
-  padding-top: 132px;
-  padding-bottom: 32px;
-}
-
-.leftSlot,
-.rightSlot {
-  flex: 1;
-  min-width: 0;
-}
-
-.leftSlot {
-  justify-content: flex-start;
-}
-
-.rightSlot {
-  justify-content: flex-end;
-}
-
-.pill,
-.summary,
-.prompt,
-.media,
-.powerRail {
-  align-items: center;
-  background-color: color-mix(in srgb, var(--color-surface-container) 78%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-on-surface) 12%, transparent);
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  padding: 0 14px;
-  gap: 8px;
-}
-
-.pill {
-  height: 36px;
-}
-
-.summary {
-  height: 30px;
-}
-
-.prompt {
-  height: 28px;
-}
-
-.small,
-.hint,
-.handle,
-.readout {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.handle,
-.readout {
-  font-family: var(--font-mono);
-}
-
-.battery {
-  gap: 6px;
-  align-items: center;
-}
-
-.hero {
-  display: flex;
-  flex: 1;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  padding-bottom: 64px;
-  transform-origin: center;
-}
-
-.clockSection {
-  align-items: center;
-  gap: 10px;
-}
-
-.clockTime {
-  font-size: 144px;
-  font-weight: 300;
-  line-height: 144px;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.clockDate {
-  font-size: 22px;
-  line-height: 28px;
-}
-
-.authSection {
-  flex: 1;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  padding-bottom: 24px;
-  transform-origin: center;
-}
-
-.identity {
-  align-items: center;
-  gap: 4px;
-}
-
-.handle,
-.hint,
-.artist {
-  color: var(--color-on-surface-variant);
-}
-
-.avatarBox {
-  width: 104px;
-  height: 104px;
-  flex-shrink: 0;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.avatarRosette {
-  position: absolute;
-  inset: 0px;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
-  color: var(--color-primary-container);
-}
-
-.avatarFallback {
-  position: relative;
-  z-index: 1;
-}
-
-.avatarImage {
-  position: relative;
-  z-index: 1;
-  width: 104px;
-  height: 104px;
-  object-fit: cover;
-}
-
-.username {
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 28px;
-}
-
-.passwordCapsule {
-  position: relative;
-  width: 368px;
-  max-width: 100%;
-  height: 56px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: color-mix(in srgb, var(--color-surface-container-highest) 84%, transparent);
-  box-shadow: var(--shadow-level-2);
-  border: 1px solid color-mix(in srgb, var(--color-on-surface) 24%, transparent);
-  padding: 0px 12px 0px 20px;
-
-  &[data-focused="true"] {
-    border: 2px solid var(--color-primary);
-    padding: 0px 11px 0px 19px;
+    font-size: 22px;
+    line-height: 28px;
   }
 
-  &[data-error="true"] {
-    background-color: color-mix(in srgb, var(--color-error-container) 72%, transparent);
-    border: 2px solid var(--color-error);
-    padding: 0px 11px 0px 19px;
+  .authSection {
+    flex: 1;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding-bottom: 24px;
+    transform-origin: center;
   }
-}
 
-.morphDots {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  pointer-events: none;
-
-  &[data-dense="true"] {
+  .identity {
+    align-items: center;
     gap: 4px;
-
-    .morphDot {
-      width: 10px;
-      height: 10px;
-    }
   }
-}
 
-.passwordPlaceholder {
-  font-size: 14px;
-  color: var(--color-on-surface-variant);
-  opacity: 0.78;
-}
-
-.passwordField {
-  position: absolute;
-  left: 12px;
-  top: 4px;
-  right: 92px;
-  bottom: 4px;
-  padding: 0px;
-  border: 0px;
-  background-color: transparent;
-  color: transparent;
-  opacity: 0;
-  font-size: 14px;
-  box-shadow: none;
-}
-
-.capsuleTrailing {
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  position: relative;
-  z-index: 2;
-}
-
-.imeBadge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 38px;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 12px;
-  background-color: color-mix(in srgb, var(--color-on-surface) 14%, transparent);
-}
-
-.imeText {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-}
-
-.submitButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 0px;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  border: 0px;
-  background-color: var(--color-primary);
-  opacity: 1;
-
-  &:disabled {
-    opacity: 0.45;
+  .handle,
+  .hint,
+  .artist {
+    color: var(--color-on-surface-variant);
   }
-}
 
-.statusSlot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  min-height: 28px;
-  gap: 8px;
-}
+  .avatarBox {
+    width: 104px;
+    height: 104px;
+    flex-shrink: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
 
-.capsLockPill {
-  height: 28px;
-  padding: 0 12px;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-secondary-container);
-  border: 1px solid color-mix(in srgb, var(--color-secondary) 40%, transparent);
-  color: var(--color-on-secondary-container);
-}
+  .avatarRosette {
+    position: absolute;
+    inset: 0px;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+    color: var(--color-primary-container);
+  }
 
-.capsLockText {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-}
+  .avatarFallback {
+    position: relative;
+    z-index: 1;
+  }
 
-.hint {
-  height: 28px;
-  line-height: 28px;
-}
+  .avatarImage {
+    position: relative;
+    z-index: 1;
+    width: 104px;
+    height: 104px;
+    object-fit: cover;
+  }
 
-.verifyingPill {
-  height: 28px;
-  padding: 0 16px;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  --zgui-corner-shape: none;
-  background-color: color-mix(in srgb, var(--color-primary-container) 55%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 45%, transparent);
-  color: var(--color-on-primary-container);
-}
+  .username {
+    font-size: 22px;
+    font-weight: 500;
+    line-height: 28px;
+  }
 
-.verifyingDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  --zgui-corner-shape: none;
-  background-color: var(--color-primary);
-  flex-shrink: 0;
-}
-
-.verifyingText {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-}
-
-.errorText {
-  color: var(--color-error);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.ambientDock {
-  width: 100%;
-  align-items: center;
-  gap: 16px;
-  flex-shrink: 0;
-  transform-origin: bottom center;
-}
-
-.authDock {
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-shrink: 0;
-  transform-origin: bottom center;
-}
-
-.powerRail {
-  height: 44px;
-  padding: 0 6px;
-  gap: 4px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.iconButton {
-  display: flex;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-on-surface);
-  background-color: transparent;
-}
-
-.iconButton:hover,
-.imeBadge:hover {
-  background-color: color-mix(in srgb, var(--color-on-surface) 20%, transparent);
-}
-
-.submitButton:hover {
-  background-color: color-mix(in srgb, var(--color-primary) 90%, var(--color-on-primary));
-}
-
-.media {
-  width: 404px;
-  max-width: 100%;
-  border-radius: 16px;
-  --zgui-corner-shape: superellipse(2.83);
-  padding: 12px;
-  gap: 0;
-  box-shadow: var(--shadow-level-2);
-
-  &[data-compact="true"] {
-    width: auto;
-    max-width: 50%;
-    height: 44px;
+  .passwordCapsule {
+    position: relative;
+    width: 368px;
+    max-width: 100%;
+    height: 56px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     border-radius: 999px;
     --zgui-corner-shape: none;
-    padding: 0 6px 0 8px;
-    justify-content: center;
+    background-color: color-mix(in srgb, var(--color-surface-container-highest) 84%, transparent);
+    box-shadow: var(--shadow-level-2);
+    border: 1px solid color-mix(in srgb, var(--color-on-surface) 24%, transparent);
+    padding: 0px 12px 0px 20px;
 
-    .cover {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
+    &[data-focused="true"] {
+      border: 2px solid var(--color-primary);
+      padding: 0px 11px 0px 19px;
     }
 
-    .track {
-      flex: 0 1 auto;
+    &[data-error="true"] {
+      background-color: color-mix(in srgb, var(--color-error-container) 72%, transparent);
+      border: 2px solid var(--color-error);
+      padding: 0px 11px 0px 19px;
     }
   }
-}
 
-.mediaRow,
-.progress {
-  width: 100%;
-  align-items: center;
-  gap: 12px;
-}
+  .morphDots {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    pointer-events: none;
 
-.cover {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border-radius: 10px;
-  overflow: hidden;
-  background-color: var(--color-primary-container);
-  color: var(--color-on-primary-container);
-}
+    &[data-dense="true"] {
+      gap: 4px;
 
-.art {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
+      .morphDot {
+        width: 10px;
+        height: 10px;
+      }
+    }
+  }
 
-.track {
-  flex: 1;
-  min-width: 0;
-}
+  .passwordPlaceholder {
+    font-size: 14px;
+    color: var(--color-on-surface-variant);
+    opacity: 0.78;
+  }
 
-.title {
-  gap: 6px;
-  align-items: center;
-}
+  .passwordField {
+    position: absolute;
+    left: 12px;
+    top: 4px;
+    right: 92px;
+    bottom: 4px;
+    padding: 0px;
+    border: 0px;
+    background-color: transparent;
+    color: transparent;
+    opacity: 0;
+    font-size: 14px;
+    box-shadow: none;
+  }
 
-.transport {
-  gap: 4px;
-  flex-shrink: 0;
-}
+  .capsuleTrailing {
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 2;
+  }
 
-.progress {
-  margin-top: 6px;
-  height: 14px;
-}
+  .imeBadge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 38px;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 12px;
+    background-color: color-mix(in srgb, var(--color-on-surface) 14%, transparent);
+  }
 
-.playingText {
-  font-size: 14px;
-  line-height: 18px;
-  font-weight: 600;
-}
+  .imeText {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+  }
 
-.artist {
-  font-size: 12px;
-  line-height: 16px;
-}
+  .submitButton {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0px;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    border: 0px;
+    background-color: var(--color-primary);
+    opacity: 1;
 
-.playingText,
-.artist {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+    &:disabled {
+      opacity: 0.45;
+    }
+  }
+
+  .statusSlot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 28px;
+    gap: 8px;
+  }
+
+  .capsLockPill {
+    height: 28px;
+    padding: 0 12px;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-secondary-container);
+    border: 1px solid color-mix(in srgb, var(--color-secondary) 40%, transparent);
+    color: var(--color-on-secondary-container);
+  }
+
+  .capsLockText {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+  }
+
+  .hint {
+    height: 28px;
+    line-height: 28px;
+  }
+
+  .verifyingPill {
+    height: 28px;
+    padding: 0 16px;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    --zgui-corner-shape: none;
+    background-color: color-mix(in srgb, var(--color-primary-container) 55%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-primary) 45%, transparent);
+    color: var(--color-on-primary-container);
+  }
+
+  .verifyingDot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    --zgui-corner-shape: none;
+    background-color: var(--color-primary);
+    flex-shrink: 0;
+  }
+
+  .verifyingText {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+  }
+
+  .errorText {
+    color: var(--color-error);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .ambientDock {
+    width: 100%;
+    align-items: center;
+    gap: 16px;
+    flex-shrink: 0;
+    transform-origin: bottom center;
+  }
+
+  .authDock {
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-shrink: 0;
+    transform-origin: bottom center;
+  }
+
+  .powerRail {
+    height: 44px;
+    padding: 0 6px;
+    gap: 4px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .iconButton {
+    display: flex;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-on-surface);
+    background-color: transparent;
+  }
+
+  .iconButton:hover,
+  .imeBadge:hover {
+    background-color: color-mix(in srgb, var(--color-on-surface) 20%, transparent);
+  }
+
+  .submitButton:hover {
+    background-color: color-mix(in srgb, var(--color-primary) 90%, var(--color-on-primary));
+  }
+
+  .media {
+    width: 404px;
+    max-width: 100%;
+    border-radius: 16px;
+    --zgui-corner-shape: superellipse(2.83);
+    padding: 12px;
+    gap: 0;
+    box-shadow: var(--shadow-level-2);
+
+    &[data-compact="true"] {
+      width: auto;
+      max-width: 50%;
+      height: 44px;
+      border-radius: 999px;
+      --zgui-corner-shape: none;
+      padding: 0 6px 0 8px;
+      justify-content: center;
+
+      .cover {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+      }
+
+      .track {
+        flex: 0 1 auto;
+      }
+    }
+  }
+
+  .mediaRow,
+  .progress {
+    width: 100%;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .cover {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background-color: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+  }
+
+  .art {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .track {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .title {
+    gap: 6px;
+    align-items: center;
+  }
+
+  .transport {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .progress {
+    margin-top: 6px;
+    height: 14px;
+  }
+
+  .playingText {
+    font-size: 14px;
+    line-height: 18px;
+    font-weight: 600;
+  }
+
+  .artist {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .playingText,
+  .artist {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

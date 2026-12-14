@@ -40,7 +40,7 @@ import {
   type TrayMenuTarget,
   type TrayOverflowTarget,
 } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   hasTrayMenu,
   isImeTrayItem,
@@ -138,19 +138,23 @@ function PopupContent(props: {
   onDismiss: () => void;
   children: NativeChild;
 }) {
-  const { theme, backdropBlurEnabled } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  const { invokePublic, theme, backdropBlurEnabled } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
   const scheme = useMotionScheme();
   return (
     <MenuRootPrimitive open onDismiss={props.onDismiss}>
-      <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
+      <box
+        inert={props.inert}
+        {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+        class={shellPanelsStyles.popoverBleed}
+      >
         <box
           layout="size"
           ref={props.cardRef}
           testId={props.cardTestId ?? null}
           data-theme-rev={String(theme.revision())}
           data-radius="card"
-          class={cx(shellPanelsStyles.popoverFrame, styles.menuCard)}
+          class={cx("zs-popover", "zs-menu", shellPanelsStyles.popoverFrame, styles.menuCard)}
           style={{
             ...panelMotionStyle(props.spatial(), props.position, false, {
               opacity: props.opacity(),
@@ -159,7 +163,7 @@ function PopupContent(props: {
           }}
         >
           <scroll
-            class={styles.menuScroll}
+            class={cx("zs-popover-content", styles.menuScroll)}
             style={popoverContentMotionStyle(
               props.spatial(),
               props.opacity(),
@@ -231,7 +235,7 @@ function MenuButton(props: {
       onSelect={() => {
         if (!props.disabled) props.activate();
       }}
-      class={styles.menuItem}
+      class={cx("zs-menu-item", styles.menuItem)}
     >
       <box ariaHidden class={styles.menuIndicator}>
         <Show when={props.checked}>
@@ -372,17 +376,26 @@ function OverflowCard(props: {
   readonly cardRef: (node: NativeNode) => void;
   readonly children: NativeChild;
 }): NativeChild {
-  const { theme, backdropBlurEnabled } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  const { invokePublic, theme, backdropBlurEnabled } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
   const scheme = useMotionScheme();
   return (
-    <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
+    <box
+      inert={props.inert}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={shellPanelsStyles.popoverBleed}
+    >
       <box
         ref={props.cardRef}
         testId={`${props.name}-card`}
         data-theme-rev={String(theme.revision())}
         data-radius="card"
-        class={cx(shellPanelsStyles.popoverFrame, styles.trayOverflowCard)}
+        class={cx(
+          "zs-popover",
+          "zs-tray-overflow",
+          shellPanelsStyles.popoverFrame,
+          styles.trayOverflowCard,
+        )}
         style={{
           ...panelMotionStyle(props.spatial(), props.position, false, {
             opacity: props.opacity(),
@@ -391,7 +404,7 @@ function OverflowCard(props: {
         }}
       >
         <box
-          class={styles.trayOverflowContent}
+          class={cx("zs-popover-content", styles.trayOverflowContent)}
           style={popoverContentMotionStyle(
             props.spatial(),
             props.opacity(),

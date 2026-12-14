@@ -6,7 +6,7 @@ pub mod settings;
 pub mod state;
 pub mod store;
 
-pub use paths::{PathError, ShellPaths};
+pub use paths::{PathError, ShellPaths, ThemeDirSource, ThemeSearchDir, xdg_theme_search_dirs};
 pub use settings::{
     BarBuiltin, BarLayoutItem, BarLayoutPlugin, BarLayoutSettings, BarPluginInstance,
     BarPluginSlot, BarPluginsSettings, BarPosition, BarSettings, BarStyle, BarTraySettings,
@@ -20,7 +20,7 @@ pub use settings::{
     SpacerWidth, ThemeBackend, ThemeMode, ThemeSettings, ThemeVariant, TrayDefaultAction,
     TrayItemRule, UserSettings, WallpaperFit, WallpaperSettings, WidgetOutputLayout,
     WidgetPlacement, WidgetSide, WorkspaceDirection, WorkspaceStyle,
-    default_clipboard_excluded_apps,
+    default_clipboard_excluded_apps, valid_theme_id,
 };
 pub use state::{
     KeepAwakeLease, KeepAwakePreset, PublicStateSummary, RuntimeState, read_kernel_boot_id,

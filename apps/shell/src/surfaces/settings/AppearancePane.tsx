@@ -14,7 +14,7 @@ import { M3SegmentedControl, M3Switch } from "@z-shell/sdk/primitives";
 import { formatBackgroundBlurMode, useBackgroundBlurMode, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
-import { THEME_SEED_SWATCHES } from "../../theme.ts";
+import { THEME_SEED_SWATCHES, type UserThemeSummary } from "../../theme.ts";
 import { resolveMonitorWallpaper, type CatalogEntry, type MotionScheme } from "../../topics.ts";
 import styles from "./AppearancePane.module.css";
 import { muted, onPrimary } from "./shared.tsx";
@@ -74,6 +74,60 @@ function WallpaperCardTile(props: {
   );
 }
 
+function ThemeOption(props: {
+  item?: UserThemeSummary;
+  selected: boolean;
+  onClick: () => void;
+}): NativeChild {
+  const name = createMemo(() => props.item?.name ?? "Default");
+  const mode = () => {
+    const modes = props.item?.modes;
+    if (!modes?.length) return "Invalid";
+    if (modes.length > 1) return "Adaptive";
+    return modes[0] === "dark" ? "Dark" : "Light";
+  };
+  return (
+    <Button
+      testId={`settings-theme-${props.item?.id ?? "default"}`}
+      ariaLabel={name()}
+      selected={props.selected}
+      disabled={props.item?.valid === false}
+      data-selected={props.selected ? "true" : null}
+      onClick={props.onClick}
+      class={cx(styles.themeOption)}
+    >
+      <row data-press-visual="card" class={cx(styles.themeContent)}>
+        <column class={cx(styles.cardMeta)}>
+          <text class={cx(styles.themeName)}>{name()}</text>
+          <text class={cx(styles.themeDetail)}>
+            {props.item
+              ? [
+                  props.item.author,
+                  props.item.version,
+                  props.item.source === "user" ? "User" : "System",
+                  mode(),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "Material 3"}
+          </text>
+          <Show when={props.item?.error}>
+            {(error) => <text class={cx(styles.themeError)}>{error()}</text>}
+          </Show>
+        </column>
+        <For each={props.item?.preview_colors.slice(0, 5) ?? []} keyed={false}>
+          {(color) => (
+            <box ariaHidden class={cx(styles.themeDot)} style={{ backgroundColor: color() }} />
+          )}
+        </For>
+        <Show when={props.selected}>
+          <ShellIcon name="check" size={16} />
+        </Show>
+      </row>
+    </Button>
+  );
+}
+
 export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }): NativeChild {
   const {
     hostClient,
@@ -83,6 +137,10 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
     wallpaperCatalogKey,
     loadWallpaperCatalog,
     rescanWallpaperCatalog,
+    publicClient,
+    themeCatalog,
+    loadThemeCatalog,
+    rescanThemeCatalog,
     theme,
     settings,
     invokePublic,
@@ -104,6 +162,16 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
     if (!key) return;
     void loadWallpaperCatalog();
   });
+
+  createEffect(publicClient, (client) => {
+    if (client) void loadThemeCatalog();
+  });
+
+  const configuredTheme = () => settings.data()?.theme.user_theme ?? null;
+  const activeTheme = () => theme.data()?.user_theme;
+  function selectTheme(user_theme: string | null) {
+    patchTheme({ user_theme }, { user_theme });
+  }
 
   function patchTheme(
     patch: Record<string, unknown>,
@@ -274,6 +342,61 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
         </Show>
       </column>
 
+      <column layout="size" class={cx(styles.card)}>
+        <row class={cx(styles.cardHeaderRow)}>
+          <column class={cx(styles.cardMeta)}>
+            <text class={cx(styles.sectionTitle)}>Shell theme</text>
+            <text class={cx(styles.cardSubtitle)}>
+              {`${activeTheme()?.name ?? "Default · Material 3"} · ${themeCatalog()?.themes.length ?? 0} discovered`}
+            </text>
+          </column>
+          <Button
+            testId="settings-rescan-themes"
+            ariaLabel="Rescan shell themes"
+            onClick={() => void rescanThemeCatalog()}
+            class={cx(styles.compactButton)}
+          >
+            <text>Rescan</text>
+          </Button>
+        </row>
+        <Show when={configuredTheme() && theme.data()?.last_error}>
+          {(error) => (
+            <row class={cx(styles.themeAlert)}>
+              <column class={cx(styles.cardMeta)}>
+                <text>{error()}</text>
+              </column>
+              <Button
+                testId="settings-reset-theme"
+                onClick={() => selectTheme(null)}
+                class={cx(styles.compactButton)}
+              >
+                <text>Reset to default</text>
+              </Button>
+            </row>
+          )}
+        </Show>
+        <column class={cx(styles.themeList)}>
+          <ThemeOption selected={configuredTheme() === null} onClick={() => selectTheme(null)} />
+          <For each={themeCatalog()?.themes ?? []} keyed={(item) => item.id}>
+            {(item) => (
+              <ThemeOption
+                item={item()}
+                selected={configuredTheme() === item().id}
+                onClick={() => selectTheme(item().id)}
+              />
+            )}
+          </For>
+        </column>
+        <Show when={activeTheme()?.mode_coerced}>
+          <text class={cx(styles.themeHint)}>
+            {`${activeTheme()?.name} only supports ${theme.data()?.dark ? "dark" : "light"} mode. Your mode preference is saved.`}
+          </text>
+        </Show>
+        <Show when={themeCatalog()?.search_dirs[0]}>
+          {(path) => <text class={cx(styles.wallpaperMeta)}>{path()}</text>}
+        </Show>
+      </column>
+
       <row layout="position" class={cx(styles.splitRow)}>
         <column class={cx(styles.growCard)}>
           <row class={cx(styles.cardHeaderRow)}>
@@ -298,6 +421,9 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
               </Button>
             </Show>
           </row>
+          <Show when={activeTheme()?.palette_mode === "static"}>
+            <text class={cx(styles.emptyText)}>{`Palette set by ${activeTheme()?.name}`}</text>
+          </Show>
           <row class={cx(styles.swatchRow)}>
             <For each={THEME_SEED_SWATCHES} keyed={(seed) => seed}>
               {(seed) => {

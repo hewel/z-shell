@@ -1,4 +1,5 @@
 import {
+  cx,
   For,
   Show,
   Transition,
@@ -180,7 +181,7 @@ export function EditToolbar(props: {
   return (
     <M3Motion role="fastSpatial">
       <column
-        class={styles.editor}
+        class={cx("zs-widget-editor", styles.editor)}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !drawerOpen()) return;
           event.stopPropagation();

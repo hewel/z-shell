@@ -24,7 +24,7 @@ import { useShellTheme } from "./theme.ts";
 
 function ShellApp() {
   const store = createShellStore();
-  useShellTheme(store.theme.data, store.backdropBlurEnabled);
+  useShellTheme(store.theme.data, store.backdropBlurEnabled, store.invokePublic);
   return (
     <ShellProvider value={store}>
       <M3Motion role="defaultSpatial">

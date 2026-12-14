@@ -1,3 +1,4 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
   Button,
   For,
@@ -32,7 +33,7 @@ import {
   createPresence,
   createRetainedPresence,
   dialogMotionStyle,
-  scrimBackdrop,
+  scrimMotionStyle,
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
@@ -99,7 +100,7 @@ function LauncherRow(props: {
         selected={props.selected}
         data-selected={props.selected ? "true" : null}
         onClick={() => props.activate(props.item())}
-        class={styles.row}
+        class={cx("zs-launcher-row", styles.row)}
       >
         <row data-press-visual="card" class={styles.rowInner}>
           <Show
@@ -254,7 +255,6 @@ function LauncherContent(props: {
     useShellStore();
   const blurMode = useBackgroundBlurMode();
   const blurActive = () => backdropBlurEnabled() && blurMode() !== "none";
-  const dark = () => theme.data()?.dark ?? true;
   const [query, setQuery] = createSignal("");
   const [refreshTick, setRefreshTick] = createSignal(0);
   const [results, setResults] = createSignal<LauncherQueryResponse>();
@@ -556,8 +556,9 @@ function LauncherContent(props: {
       testId="launcher-backdrop"
       inert={props.inert}
       onClick={dismiss}
-      class={styles.backdrop}
-      style={{ backgroundColor: scrimBackdrop(45, props.opacity(), dark()) }}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-overlay-backdrop", styles.backdrop)}
+      style={scrimMotionStyle(props.opacity())}
     >
       <box
         ref={(node) => {
@@ -570,7 +571,7 @@ function LauncherContent(props: {
         ariaModal
         onClick={(event) => event.stopPropagation()}
         onKeyDown={handleKeyDown}
-        class={styles.card}
+        class={cx("zs-launcher", styles.card)}
         style={{
           ...dialogMotionStyle(props.spatial(), {
             opacity: props.opacity(),
@@ -584,7 +585,7 @@ function LauncherContent(props: {
           testId="launcher-search-bar"
           data-composite-input="true"
           data-focused={searchFocused() ? "true" : "false"}
-          class={styles.searchBar}
+          class={cx("zs-launcher-search", styles.searchBar)}
         >
           <ShellIcon
             name={mode().icon}
@@ -610,7 +611,7 @@ function LauncherContent(props: {
             </Show>
             <TextField
               testId="launcher-search"
-              class={cx(styles.searchField, "shell-composite-field")}
+              class={cx("zs-input", styles.searchField, "shell-composite-field")}
               placeholder={mode().placeholder}
               value={query()}
               ariaActiveDescendant={virtualFocus.activeNode()}

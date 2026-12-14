@@ -46,6 +46,47 @@ pub enum PathError {
     },
 }
 
+/// Origin of a shell theme directory, in XDG lookup order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeDirSource {
+    User,
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThemeSearchDir {
+    pub source: ThemeDirSource,
+    pub path: PathBuf,
+}
+
+/// Resolves absolute data roots, retaining the first occurrence of each directory.
+pub fn xdg_theme_search_dirs() -> Vec<ThemeSearchDir> {
+    let absolute = |key| {
+        env::var_os(key)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    let home =
+        absolute("XDG_DATA_HOME").or_else(|| absolute("HOME").map(|p| p.join(".local/share")));
+    let system = env::var_os("XDG_DATA_DIRS")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let mut seen = std::collections::HashSet::new();
+    home.into_iter()
+        .map(|p| (ThemeDirSource::User, p))
+        .chain(
+            env::split_paths(&system)
+                .filter(|p| p.is_absolute())
+                .map(|p| (ThemeDirSource::System, p)),
+        )
+        .filter_map(|(source, root)| {
+            let path = root.join(APP_DIR_NAME).join("themes");
+            seen.insert(root).then_some(ThemeSearchDir { source, path })
+        })
+        .collect()
+}
+
 /// Resolved filesystem locations for a single shell daemon instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellPaths {
@@ -58,6 +99,7 @@ pub struct ShellPaths {
     host_socket_path: PathBuf,
     media_socket_path: PathBuf,
     daemon_lock_path: PathBuf,
+    theme_dirs: Vec<ThemeSearchDir>,
 }
 
 impl ShellPaths {
@@ -86,6 +128,7 @@ impl ShellPaths {
         let daemon_lock_path = runtime_dir.join(format!("daemon-{display}.lock"));
 
         Ok(Self {
+            theme_dirs: xdg_theme_search_dirs(),
             config_dir,
             state_dir,
             cache_dir,
@@ -117,6 +160,7 @@ impl ShellPaths {
         let socket = runtime.join("bus.sock");
         Ok(Self::from_roots(config_dir, state_dir, runtime, socket)
             .with_cache_dir(cache_dir)
+            .with_theme_search_dirs(xdg_theme_search_dirs())
             .with_display(display))
     }
 
@@ -142,6 +186,7 @@ impl ShellPaths {
             .join("daemon.lock");
         let cache_dir = state_dir.join("cache");
         Self {
+            theme_dirs: Vec::new(),
             config_dir,
             state_dir,
             cache_dir,
@@ -152,6 +197,17 @@ impl ShellPaths {
             media_socket_path,
             daemon_lock_path,
         }
+    }
+
+    /// Ordered theme roots. Explicit layouts start empty unless configured.
+    pub fn theme_search_dirs(&self) -> &[ThemeSearchDir] {
+        &self.theme_dirs
+    }
+
+    #[must_use]
+    pub fn with_theme_search_dirs(mut self, dirs: Vec<ThemeSearchDir>) -> Self {
+        self.theme_dirs = dirs;
+        self
     }
 
     /// Returns a copy with an overridden cache directory (`$XDG_CACHE_HOME/z-shell`).

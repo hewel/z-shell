@@ -44,7 +44,7 @@ import { SplitDualArcGauge } from "../charts/TelemetryCharts.tsx";
 import { MediaEqIcon, ShellIcon } from "../icons.tsx";
 import { M3_DURATIONS, createEnterProgress, createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore, type PluginBarWidgetSlot } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   DEFAULT_BAR_SETTINGS,
   computeMemoryBreakdown,
@@ -103,7 +103,7 @@ function Divider(props: { vertical: boolean; short?: boolean; layout?: "position
       ariaHidden
       data-vertical={props.vertical ? "true" : "false"}
       data-short={props.short ? "true" : "false"}
-      class={styles.divider}
+      class={cx("zs-bar-divider", styles.divider)}
     />
   );
 }
@@ -176,7 +176,9 @@ function WorkspaceButton(props: {
         data-vertical={props.vertical ? "true" : "false"}
         data-docked={props.docked ? "true" : "false"}
         data-wide-active={!props.vertical && props.active && label().length > 1 ? "true" : "false"}
-        class={styles.wsButton}
+        data-urgent={props.workspace.urgent ? "true" : "false"}
+        data-active={props.active ? "true" : "false"}
+        class={cx("zs-bar-workspace", styles.wsButton)}
       >
         <box data-press-visual="compact" ariaHidden class={styles.wsButtonInner}>
           <Show
@@ -431,7 +433,13 @@ function ActiveWindowPill(props: {
       ariaLabel={props.window().title}
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
-      class={cx(styles.segment, styles.segmentSurface, styles.activeWindow)}
+      class={cx(
+        "zs-bar-window",
+        "zs-bar-segment",
+        styles.segment,
+        styles.segmentSurface,
+        styles.activeWindow,
+      )}
     >
       <Show
         when={src()}
@@ -571,7 +579,7 @@ function NotificationBadgePill(props: {
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
       data-on-active={props.onActiveContainer ? "true" : "false"}
-      class={styles.notificationBadge}
+      class={cx("zs-bar-badge", styles.notificationBadge)}
       style={{
         transform: scheme() === "reduced" ? "none" : `scale(${(0.7 + pop() * 0.3).toFixed(4)})`,
       }}
@@ -637,7 +645,7 @@ function ClockPill(props: {
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
       data-has-badge={hasBadge() ? "true" : "false"}
-      class={cx(styles.segment, styles.clockButton)}
+      class={cx("zs-bar-clock", "zs-bar-segment", styles.segment, styles.clockButton)}
       onClick={(event) => {
         event.stopPropagation();
         togglePanel("calendar", {
@@ -712,7 +720,7 @@ function SystemMonitorTrigger(
       data-active={props.active ? "true" : null}
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
-      class={cx(styles.segment, styles.sysmonButton)}
+      class={cx("zs-bar-segment", styles.segment, styles.sysmonButton)}
       onClick={(event) => {
         event.stopPropagation();
         togglePanel("system-monitor", {
@@ -1114,7 +1122,7 @@ function PluginSlotIsland(props: {
       data-vertical={props.vertical ? "true" : "false"}
       data-docked={props.docked ? "true" : "false"}
       onClick={(event) => event.stopPropagation()}
-      class={cx(styles.segment, styles.segmentSurface, styles.pluginSlot)}
+      class={cx("zs-bar-segment", styles.segment, styles.segmentSurface, styles.pluginSlot)}
     >
       {props.slot.render({
         get vertical() {
@@ -1140,7 +1148,7 @@ function BarContent(props: {
 }) {
   const store = useShellStore();
   const { activePanel, togglePanel, dismissOverlay, invokePublic } = store;
-  useShellTheme(store.theme.data, store.backdropBlurEnabled);
+  useShellTheme(store.theme.data, store.backdropBlurEnabled, store.invokePublic);
   const vertical = createMemo(() => props.layout.isVertical);
   const docked = createMemo(() => props.layout.style === "docked");
   // Wait for the first configured layout on this edge, without remounting live plugins.
@@ -1442,7 +1450,7 @@ function BarContent(props: {
             data-active={activePanel() === panel ? "true" : null}
             data-vertical={vertical() ? "true" : "false"}
             data-docked={docked() ? "true" : "false"}
-            class={cx(styles.segment, styles.launcherButton)}
+            class={cx("zs-bar-segment", styles.segment, styles.launcherButton)}
             onClick={(event) => {
               event.stopPropagation();
               togglePanel(panel, { monitorId: props.monitor.id });
@@ -1484,7 +1492,13 @@ function BarContent(props: {
             testId="bar-workspaces"
             data-vertical={vertical() ? "true" : "false"}
             data-docked={docked() ? "true" : "false"}
-            class={cx(styles.segment, styles.segmentSurface, styles.workspacesIsland)}
+            class={cx(
+              "zs-bar-workspaces",
+              "zs-bar-segment",
+              styles.segment,
+              styles.segmentSurface,
+              styles.workspacesIsland,
+            )}
             onWheel={(event) => {
               const direction = wheelDirection(event);
               const items = workspaces();
@@ -1607,7 +1621,7 @@ function BarContent(props: {
                   data-active={activePanel() === "media" ? "true" : null}
                   data-vertical={vertical() ? "true" : "false"}
                   data-docked={docked() ? "true" : "false"}
-                  class={cx(styles.segment, styles.mediaButton)}
+                  class={cx("zs-bar-media", "zs-bar-segment", styles.segment, styles.mediaButton)}
                   onClick={(event) => {
                     event.stopPropagation();
                     togglePanel("media", {
@@ -1682,7 +1696,13 @@ function BarContent(props: {
             testId="bar-tray"
             data-vertical={vertical() ? "true" : "false"}
             data-docked={docked() ? "true" : "false"}
-            class={cx(styles.segment, styles.segmentSurface, styles.trayIsland)}
+            class={cx(
+              "zs-bar-tray",
+              "zs-bar-segment",
+              styles.segment,
+              styles.segmentSurface,
+              styles.trayIsland,
+            )}
             {...secondaryAction(() => store.openSettingsWindow("bar", "tray-rules"))}
           >
             <Show when={trayPartition().collapsed.length > 0}>
@@ -1793,7 +1813,8 @@ function BarContent(props: {
       onClick={() => {
         dismissOverlay();
       }}
-      class={styles.barRoot}
+      {...shellThemeRootAttrs(store.theme.data(), store.backdropBlurEnabled())}
+      class={cx("zs-bar", styles.barRoot)}
       style={rootStyle()}
     >
       <MotionConfig reducedMotion={placed() && !fit()?.measuring ? undefined : true}>
@@ -1841,7 +1862,12 @@ function BarContent(props: {
                         data-bar-segment={docked() ? "docked" : "floating"}
                         data-docked={String(docked())}
                         data-active={moreActive() ? "true" : null}
-                        class={cx(styles.segment, styles.launcherButton, styles.moreButton)}
+                        class={cx(
+                          "zs-bar-segment",
+                          styles.segment,
+                          styles.launcherButton,
+                          styles.moreButton,
+                        )}
                         onClick={(event) => {
                           event.stopPropagation();
                           const anchor = event.currentTarget;
@@ -1889,7 +1915,13 @@ function SystemCapsule(props: {
       data-vertical={String(props.vertical)}
       data-docked={String(props.docked)}
       data-has-ime={String(props.hasIme)}
-      class={cx(styles.segment, styles.segmentSurface, styles.systemPill)}
+      class={cx(
+        "zs-bar-system",
+        "zs-bar-segment",
+        styles.segment,
+        styles.segmentSurface,
+        styles.systemPill,
+      )}
     >
       {props.children}
     </box>

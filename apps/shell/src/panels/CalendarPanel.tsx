@@ -36,10 +36,15 @@ export function CalendarPanel() {
   }
 
   return (
-    <scroll testId="panel-calendar" role="scrollView" ariaLabel="Calendar" class={styles.panel}>
+    <scroll
+      testId="panel-calendar"
+      role="scrollView"
+      ariaLabel="Calendar"
+      class={cx("zs-calendar-panel", styles.panel)}
+    >
       <column class={styles.body}>
         <column class={styles.clockCol}>
-          <row class={styles.clockRow}>
+          <row class={cx("zs-calendar-clock", styles.clockRow)}>
             <text testId="cal-clock-hm" class={styles.clockHm}>
               {`${clock().hours}:${clock().minutes}`}
             </text>
@@ -78,7 +83,7 @@ export function CalendarPanel() {
               <ShellIcon name="chevronRight" size={14} />
             </Button>
           </row>
-          <column class={styles.calendarGrid}>
+          <column class={cx("zs-calendar-grid", styles.calendarGrid)}>
             <row>
               <For each={weekdays} keyed={false}>
                 {(day) => (
@@ -105,7 +110,7 @@ export function CalendarPanel() {
                   }),
                 );
                 return (
-                  <column class={styles.calendarGrid}>
+                  <column class={cx("zs-calendar-grid", styles.calendarGrid)}>
                     <For each={rowStarts} keyed={false}>
                       {(start) => (
                         <row>
@@ -119,7 +124,7 @@ export function CalendarPanel() {
                                   data-muted={!cell().inMonth ? "true" : "false"}
                                 >
                                   <box
-                                    class={styles.dayBadge}
+                                    class={cx("zs-calendar-day", styles.dayBadge)}
                                     data-today={cell().isToday ? "true" : "false"}
                                   >
                                     <text>{cell().day}</text>

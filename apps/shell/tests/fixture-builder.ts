@@ -88,6 +88,15 @@ export interface FixtureCommandExpectation {
   readonly result?: unknown;
 }
 
+export function emptyThemeList(atMs: number): FixtureCommandExpectation {
+  return {
+    name: "theme.list",
+    payload: {},
+    atMs,
+    result: { data: { themes: [], search_dirs: [] } },
+  };
+}
+
 export interface FixtureTopicUpdate {
   readonly topic: ShellTopic | "plugins" | (string & {});
   readonly topicInstanceId?: number;

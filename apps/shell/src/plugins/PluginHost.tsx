@@ -32,7 +32,7 @@ import {
   shellPanelsStyles,
 } from "../panels/ShellPanels.tsx";
 import { useShellStore, type ShellStore } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   PANEL_MAX_HEIGHTS,
   barPluginOutputMatches,
@@ -145,6 +145,7 @@ function GuardedPluginMount(props: {
 }
 
 function PluginPanelFrame(props: {
+  invokePublic: ShellStore["invokePublic"];
   theme: ShellStore["theme"];
   backdropBlurEnabled: ShellStore["backdropBlurEnabled"];
   position: BarPosition;
@@ -157,16 +158,26 @@ function PluginPanelFrame(props: {
   useShellTheme(
     () => props.theme.data(),
     () => props.backdropBlurEnabled(),
+    (name, payload) => props.invokePublic(name, payload),
   );
   const scheme = useMotionScheme();
   return (
-    <box inert={props.inert} class={shellPanelsStyles.popoverBleed}>
+    <box
+      inert={props.inert}
+      {...shellThemeRootAttrs(props.theme.data(), props.backdropBlurEnabled())}
+      class={shellPanelsStyles.popoverBleed}
+    >
       <box
         layout="size"
         ref={props.cardRef}
         testId="plugin-panel-root"
         data-theme-rev={String(props.theme.revision())}
-        class={cx(shellPanelsStyles.popoverFrame, styles.pluginPanelFrame)}
+        class={cx(
+          "zs-popover",
+          "zs-plugin-panel",
+          shellPanelsStyles.popoverFrame,
+          styles.pluginPanelFrame,
+        )}
         style={{
           ...panelMotionStyle(props.spatial(), props.position, false, {
             opacity: props.opacity(),
@@ -175,7 +186,7 @@ function PluginPanelFrame(props: {
         }}
       >
         <scroll
-          class={styles.pluginPanelScroll}
+          class={cx("zs-popover-content", styles.pluginPanelScroll)}
           style={popoverContentMotionStyle(
             props.spatial(),
             props.opacity(),
@@ -224,6 +235,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
     monitors,
     outputs,
     settings,
+    invokePublic,
     theme,
     backdropBlurEnabled,
     sessionLock,
@@ -469,7 +481,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
                       ref={(node) => {
                         slotNode = node;
                       }}
-                      class={styles.widgetSlot}
+                      class={cx("zs-plugin-widget", styles.widgetSlot)}
                       data-vertical={slotProps.vertical ? "true" : null}
                     >
                       <GuardedPluginMount
@@ -556,6 +568,7 @@ function ActivePluginHost(props: { readonly bundle: ComposedPluginBundle }): Nat
               onDismiss={dismissPluginPanelInstant}
             >
               <PluginPanelFrame
+                invokePublic={invokePublic}
                 theme={theme}
                 backdropBlurEnabled={backdropBlurEnabled}
                 position={current().position}

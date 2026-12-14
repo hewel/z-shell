@@ -1,3 +1,4 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
   Button,
   For,
@@ -23,7 +24,7 @@ import {
   createM3Spring,
   createRetainedPresence,
   dialogMotionStyle,
-  scrimBackdrop,
+  scrimMotionStyle,
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
@@ -41,8 +42,7 @@ function PolkitContent(props: {
   spatial: M3Spring;
   opacity: M3Spring;
 }): NativeChild {
-  const { invokeHostResult, theme } = useShellStore();
-  const dark = () => theme.data()?.dark ?? true;
+  const { invokeHostResult, theme, backdropBlurEnabled } = useShellStore();
   const scheme = useMotionScheme();
   const [response, setResponse] = createSignal("");
   const [localError, setLocalError] = createSignal<string>();
@@ -156,19 +156,17 @@ function PolkitContent(props: {
   return (
     <box
       inert={props.inert}
-      class={styles.backdrop}
-      style={{ backgroundColor: scrimBackdrop(55, props.opacity(), dark()) }}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-overlay-backdrop", styles.backdrop)}
+      style={scrimMotionStyle(props.opacity())}
     >
       <M3DialogShell
+        class={cx("zs-polkit-dialog", styles.dialog)}
         testId="polkit-card"
         ariaLabel="Authentication required"
         error={Boolean(errorText())}
         ref={setCardNode}
-        style={{
-          padding: "18px",
-          gap: "12px",
-          ...cardMotion(),
-        }}
+        style={{ ...cardMotion() }}
       >
         <row class={styles.headerRow}>
           <box ariaHidden class={styles.headerBadge}>
@@ -258,7 +256,7 @@ function PolkitContent(props: {
           >
             <TextField
               testId="polkit-input"
-              class={cx(styles.textField, "shell-composite-field")}
+              class={cx("zs-input", styles.textField, "shell-composite-field")}
               ariaLabel={prompt()}
               placeholder={prompt()}
               secure={!props.active().echo_on && !revealSecret()}

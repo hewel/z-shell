@@ -1,9 +1,10 @@
-import { Show, type NativeChild } from "@hewel/zgui";
+import { shellThemeRootAttrs } from "../theme.ts";
+import { cx, Show, type NativeChild } from "@hewel/zgui";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import {
   createRetainedPresence,
   dialogMotionStyle,
-  scrimBackdrop,
+  scrimMotionStyle,
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
@@ -17,8 +18,7 @@ function ClipboardOverlayContent(props: {
   readonly spatial: M3Spring;
   readonly opacity: M3Spring;
 }): NativeChild {
-  const { closePanels, theme } = useShellStore();
-  const dark = () => theme.data()?.dark ?? true;
+  const { closePanels, theme, backdropBlurEnabled } = useShellStore();
   const scheme = useMotionScheme();
 
   return (
@@ -26,8 +26,9 @@ function ClipboardOverlayContent(props: {
       testId="clipboard-backdrop"
       inert={props.inert}
       onClick={closePanels}
-      class={styles.backdrop}
-      style={{ backgroundColor: scrimBackdrop(45, props.opacity(), dark()) }}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-overlay-backdrop", styles.backdrop)}
+      style={scrimMotionStyle(props.opacity())}
     >
       <box
         testId="clipboard-card"
@@ -35,7 +36,7 @@ function ClipboardOverlayContent(props: {
         ariaLabel="Clipboard"
         ariaModal
         onClick={(event) => event.stopPropagation()}
-        class={styles.card}
+        class={cx("zs-clipboard", styles.card)}
         style={{
           ...dialogMotionStyle(props.spatial(), {
             opacity: props.opacity(),

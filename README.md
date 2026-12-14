@@ -90,7 +90,7 @@ sudo install -Dm644 "${XDG_DATA_HOME:-$HOME/.local/share}/z-shell/pam.d/z-shell"
 Default install paths (override the prefix with `--prefix <DIR>`):
 
 - Binaries: `${XDG_BIN_HOME:-~/.local/bin}/{z-shelld,z-shell,z-shell-pam-helper,z-shell-session}`
-- Data: `${XDG_DATA_HOME:-~/.local/share}/z-shell/{bundle,libexec/zgui-host,bundled-plugins,pam.d/z-shell}`
+- Data: `${XDG_DATA_HOME:-~/.local/share}/z-shell/{bundle,libexec/zgui-host,bundled-plugins,themes,pam.d/z-shell}`
 - User units: `${XDG_CONFIG_HOME:-~/.config}/systemd/user/{z-shelld.service,z-shell-ui.service}`
 
 <details>
@@ -188,6 +188,12 @@ z-shell plugin list
 
 After changing enabled plugins, run `./install.sh` or `bun run build:shell` to rebuild `apps/shell/dist`.
 
+## Choose a shell theme
+
+Open **Settings → Appearance → Shell theme**. **Sharp Minimal** follows your wallpaper and mode. **Catppuccin Mocha** supplies a dark palette. Choose **Default** to return to Material 3, or run `z-shell theme reset`.
+
+To [write a User theme](docs/specs/theming.md), put `theme.css` in a new directory under `~/.local/share/z-shell/themes/` and click **Rescan**. Use a distinct directory name: updates replace `sharp-minimal` and `catppuccin-mocha` using GNU `mv --exchange`, and uninstall removes those two bundled directories.
+
 ## Update and uninstall
 
 Use `./install.sh` to update or remove an installation:
@@ -241,6 +247,7 @@ Every contract for `z-shell` lives in these documents:
 - [Config and state specification](docs/specs/config-and-state.md): `settings.toml` schema, `state.toml` persistence, encrypted histories, and boot-scoped Keep awake leases.
 - [Desktop and session specification](docs/specs/desktop-and-session.md): Wayland protocols, system hardware services, desktop services, theme and wallpaper, and session lock, idle, PAM, and Polkit invariants.
 - [Plugin specification](docs/specs/plugins.md): `plugin.toml` manifest, SHA-256 content digest, `registry.json` v2, catalog sources, build-time composition, KDL bus service, and first-party plugins.
+- [User themes](docs/specs/theming.md): authoring guide, palette modes, Selector API, and CLI.
 - [UI design specification](DESIGN.md): Material 3 color tokens, typography, layout tiers, elevation, shapes, icons, component primitives, motion physics, and Wayland surface chrome.
 - [Development guide](docs/guides/development.md): local `zgui-host` resolution, headless previews, visual comparison, and embedded runtime pitfalls.
 - [Coding standards](CODING_STANDARDS.md): review rules that static linters do not enforce.

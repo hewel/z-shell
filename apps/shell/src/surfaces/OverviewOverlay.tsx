@@ -1,4 +1,6 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
+  cx,
   Button,
   For,
   Image,
@@ -16,7 +18,7 @@ import { ShellIcon } from "../icons.tsx";
 import {
   createRetainedPresence,
   dialogMotionStyle,
-  scrimBackdrop,
+  scrimMotionStyle,
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
@@ -67,7 +69,7 @@ function MiniWindowTile(props: {
       }}
       data-focused={focused() ? "true" : "false"}
       data-urgent={props.urgent ? "true" : "false"}
-      class={styles.miniWindowTile}
+      class={cx("zs-overview-window", styles.miniWindowTile)}
     >
       <row class={styles.miniWindowHeader}>
         <text
@@ -129,7 +131,7 @@ function WorkspacePreviewCard(props: {
       onClick={props.onActivateWorkspace}
       data-active={active() ? "true" : "false"}
       data-urgent={urgent() ? "true" : "false"}
-      class={styles.workspaceCard}
+      class={cx("zs-overview-workspace", styles.workspaceCard)}
     >
       <row class={styles.workspaceHeader}>
         <row class={styles.workspaceTitleGroup}>
@@ -215,10 +217,10 @@ function OverviewContent(props: {
     apps,
     wallpaper,
     theme,
+    backdropBlurEnabled,
     invokePublic,
     closePanels,
   } = useShellStore();
-  const dark = () => theme.data()?.dark ?? true;
   const scheme = useMotionScheme();
   const monitorName = () => props.monitor()?.name ?? props.monitor()?.id ?? "Display";
   const monitorWorkspaces = createMemo(() =>
@@ -296,8 +298,9 @@ function OverviewContent(props: {
       testId="overview-backdrop"
       inert={props.inert}
       onClick={closePanels}
-      class={styles.backdrop}
-      style={{ backgroundColor: scrimBackdrop(48, props.opacity(), dark()) }}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-overlay-backdrop", styles.backdrop)}
+      style={scrimMotionStyle(props.opacity())}
     >
       <column
         layout
@@ -307,7 +310,7 @@ function OverviewContent(props: {
         ariaModal
         onClick={(event) => event.stopPropagation()}
         onKeyDown={handleKeyDown}
-        class={styles.card}
+        class={cx("zs-overview", styles.card)}
         style={{
           ...dialogMotionStyle(props.spatial(), {
             opacity: props.opacity(),

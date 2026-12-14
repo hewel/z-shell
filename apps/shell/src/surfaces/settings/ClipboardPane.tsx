@@ -353,7 +353,7 @@ export function ClipboardPane(): NativeChild {
                     void addExcludedApp();
                   }
                 }}
-                class={cx(styles.excludedAppInput)}
+                class={cx("zs-input", styles.excludedAppInput)}
               />
             </box>
             <M3Button

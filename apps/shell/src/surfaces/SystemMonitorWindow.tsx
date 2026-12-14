@@ -15,7 +15,7 @@ import { AreaLineChart, DualLineChart, PerCoreBarChart } from "../charts/Telemet
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
 import { M3_DURATIONS } from "../motion.ts";
 import { useShellStore, type SystemMonitorTab } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   computeMemoryBreakdown,
   formatBytesDecimalGB,
@@ -886,6 +886,7 @@ const MONITOR_PANES = {
 
 function SystemMonitorWindowContent(): NativeChild {
   const {
+    invokePublic,
     theme,
     backdropBlurEnabled,
     telemetry,
@@ -893,7 +894,7 @@ function SystemMonitorWindowContent(): NativeChild {
     openSystemMonitorWindow,
     closeSystemMonitorWindow,
   } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
 
   const [timeRange, setTimeRange] = createSignal<TelemetryRangeKey>("60s");
 
@@ -958,9 +959,14 @@ function SystemMonitorWindowContent(): NativeChild {
   });
 
   return (
-    <row testId="sysmon-window-root" data-theme-rev={String(theme.revision())} class={styles.root}>
+    <row
+      testId="sysmon-window-root"
+      data-theme-rev={String(theme.revision())}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-window", "zs-sysmon-window", styles.root)}
+    >
       {/* Left 216px Sidebar */}
-      <column testId="sysmon-sidebar" class={styles.sidebar}>
+      <column testId="sysmon-sidebar" class={cx("zs-window-sidebar", styles.sidebar)}>
         <column class={styles.sidebarTop}>
           <row class={styles.brandHeader}>
             <box ariaHidden class={styles.brandBadge}>
@@ -988,7 +994,7 @@ function SystemMonitorWindowContent(): NativeChild {
                           data-qs-tile="true"
                           data-active={active() ? "true" : "false"}
                           selected={active()}
-                          class={styles.navItem}
+                          class={cx("zs-window-nav-item", styles.navItem)}
                           onClick={() => openSystemMonitorWindow(item().id)}
                         >
                           <ShellIcon
@@ -1028,7 +1034,7 @@ function SystemMonitorWindowContent(): NativeChild {
       </column>
 
       {/* Right 604px Detail Pane */}
-      <column testId="sysmon-content-pane" class={styles.contentPane}>
+      <column testId="sysmon-content-pane" class={cx("zs-window-content", styles.contentPane)}>
         <row class={styles.contentHeader}>
           <column class={styles.headerTextCol}>
             <text role="heading" class={styles.headerTitle}>

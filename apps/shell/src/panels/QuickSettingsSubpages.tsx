@@ -130,7 +130,7 @@ function Page(props: {
 }): NativeChild {
   return (
     <QuickSettingsScroll testId={`qs-page-${props.page}`} label={titles[props.page]}>
-      <column class={styles.pageBody}>
+      <column class={cx("zs-qs-subpage", styles.pageBody)}>
         <row class={styles.row}>
           <QuickSettingsIconButton
             testId="qs-back"
@@ -189,7 +189,7 @@ function WifiPassword(props: {
         placeholder="Wi-Fi password"
         value={password()}
         onInput={(event) => setPassword(event.value)}
-        class={styles.passwordInput}
+        class={cx("zs-input", styles.passwordInput)}
       />
       <row class={cx(styles.row, styles.passwordActions)}>
         <Action

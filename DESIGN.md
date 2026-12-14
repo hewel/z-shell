@@ -118,7 +118,7 @@ components:
 
 `z-shell` uses Material Design 3 color roles, tonal elevation, state layers, and spring motion adapted to Linux tiling desktop density and WCAG 2.2 accessibility thresholds.
 
-- All 31 semantic color roles are computed at runtime by `crates/z-shell-theme` in Material 3 HCT from the active wallpaper or `[theme].seed_color`.
+- By default, `crates/z-shell-theme` computes 31 Material 3 HCT roles from the wallpaper or `[theme].seed_color`. A [User theme](docs/specs/theming.md) can supply a seed or override roles. Keep component styles in `z-shell.components` and preserve Selector API v1 hooks so unlayered theme CSS can override the defaults.
 - Information architecture assigns one owner per area: the clock opens Calendar and Notifications together, with Do Not Disturb in Notifications. Hardware quick controls live in Control Center, and multi-field settings and plugin `settings_page` entries live in the `820x600` `SettingsWindow`.
 - Expressive shapes are reserved for the lock screen password dots, the `z-shell` brand mark, and avatar badges. The shared wavy progress track is reserved for media playback.
 

@@ -1,227 +1,229 @@
-.page {
-  gap: 12px;
-  width: 100%;
-  color: var(--color-on-surface);
-  font-family: var(--font-sans);
-}
-
-.card {
-  border-radius: var(--radius-card);
-  background-color: var(--color-surface-container-high);
-  padding: 14px;
-  gap: 12px;
-}
-
-.sectionHeader {
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.titleRow {
-  align-items: center;
-  gap: 8px;
-  min-width: 0px;
-}
-
-.growCol {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  gap: 2px;
-}
-
-.sectionTitle {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-}
-
-.sectionDesc {
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--color-on-surface-variant);
-}
-
-.countBadge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  --zgui-corner-shape: none;
-  background-color: var(--color-surface-container-highest);
-  color: var(--color-on-surface-variant);
-
-  &[data-active="true"] {
-    background-color: var(--color-primary-container);
-    color: var(--color-on-primary-container);
+@layer z-shell.components {
+  .page {
+    gap: 12px;
+    width: 100%;
+    color: var(--color-on-surface);
+    font-family: var(--font-sans);
   }
-}
 
-.countBadgeText {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.quotaGrid {
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.quotaTile {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 180px;
-  border-radius: var(--radius-tile);
-  background-color: var(--color-surface-container);
-  padding: 10px 12px;
-  gap: 4px;
-}
-
-.quotaRow {
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.quotaProvider {
-  min-width: 0px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-}
-
-.quotaValue {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--color-primary);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.quotaLabel {
-  min-width: 0px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-on-surface-variant);
-}
-
-.divider {
-  width: 100%;
-  height: 1px;
-  background-color: var(--border-hairline);
-}
-
-.settingRow {
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.settingLabel {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-}
-
-.settingMeta {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-}
-
-.savedBadge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  --zgui-corner-shape: none;
-  background-color: var(--color-secondary-container);
-  color: var(--color-on-secondary-container);
-  flex-shrink: 0;
-}
-
-.savedBadgeText {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-}
-
-.compositeInput {
-  gap: 6px;
-  align-items: center;
-  height: 38px;
-  border-radius: var(--radius-md);
-  padding: 3px 4px 3px 10px;
-  background-color: var(--color-surface-container);
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
-
-  &[data-focused="true"] {
-    border: 2px solid var(--color-primary);
+  .card {
+    border-radius: var(--radius-card);
+    background-color: var(--color-surface-container-high);
+    padding: 14px;
+    gap: 12px;
   }
-}
 
-.urlInput {
-  flex-grow: 1;
-  flex-basis: 0px;
-  min-width: 0px;
-  height: 30px;
-  padding: 4px 2px;
-  background-color: transparent;
-  color: var(--color-on-surface);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
+  .sectionHeader {
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
 
-.saveBtn {
-  height: 30px;
-  min-height: 30px;
-  gap: 4px;
-  flex-shrink: 0;
-}
+  .titleRow {
+    align-items: center;
+    gap: 8px;
+    min-width: 0px;
+  }
 
-.saveBtnIcon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  --zgui-fill: transparent;
-  --zgui-stroke: var(--color-on-primary);
-  --zgui-stroke-width: 1.5px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
-}
+  .growCol {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+    gap: 2px;
+  }
 
-.errorText {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-error);
-}
+  .sectionTitle {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+  }
 
-.feedHintRow {
-  align-items: center;
-  gap: 6px;
-}
+  .sectionDesc {
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--color-on-surface-variant);
+  }
 
-.hintIcon {
-  width: 13px;
-  height: 13px;
-  flex-shrink: 0;
-  --zgui-fill: transparent;
-  --zgui-stroke: var(--color-on-surface-variant);
-  --zgui-stroke-width: 1.25px;
-  --zgui-stroke-linecap: round;
-  --zgui-stroke-linejoin: round;
+  .countBadge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    --zgui-corner-shape: none;
+    background-color: var(--color-surface-container-highest);
+    color: var(--color-on-surface-variant);
+
+    &[data-active="true"] {
+      background-color: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+    }
+  }
+
+  .countBadgeText {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .quotaGrid {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .quotaTile {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 180px;
+    border-radius: var(--radius-tile);
+    background-color: var(--color-surface-container);
+    padding: 10px 12px;
+    gap: 4px;
+  }
+
+  .quotaRow {
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .quotaProvider {
+    min-width: 0px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  .quotaValue {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--color-primary);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .quotaLabel {
+    min-width: 0px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-on-surface-variant);
+  }
+
+  .divider {
+    width: 100%;
+    height: 1px;
+    background-color: var(--border-hairline);
+  }
+
+  .settingRow {
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .settingLabel {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  .settingMeta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--color-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .savedBadge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+    --zgui-corner-shape: none;
+    background-color: var(--color-secondary-container);
+    color: var(--color-on-secondary-container);
+    flex-shrink: 0;
+  }
+
+  .savedBadgeText {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+  }
+
+  .compositeInput {
+    gap: 6px;
+    align-items: center;
+    height: 38px;
+    border-radius: var(--radius-md);
+    padding: 3px 4px 3px 10px;
+    background-color: var(--color-surface-container);
+    border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+
+    &[data-focused="true"] {
+      border: 2px solid var(--color-primary);
+    }
+  }
+
+  .urlInput {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+    height: 30px;
+    padding: 4px 2px;
+    background-color: transparent;
+    color: var(--color-on-surface);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .saveBtn {
+    height: 30px;
+    min-height: 30px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .saveBtnIcon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    --zgui-fill: transparent;
+    --zgui-stroke: var(--color-on-primary);
+    --zgui-stroke-width: 1.5px;
+    --zgui-stroke-linecap: round;
+    --zgui-stroke-linejoin: round;
+  }
+
+  .errorText {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-error);
+  }
+
+  .feedHintRow {
+    align-items: center;
+    gap: 6px;
+  }
+
+  .hintIcon {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    --zgui-fill: transparent;
+    --zgui-stroke: var(--color-on-surface-variant);
+    --zgui-stroke-width: 1.25px;
+    --zgui-stroke-linecap: round;
+    --zgui-stroke-linejoin: round;
+  }
 }

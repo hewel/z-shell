@@ -261,6 +261,81 @@ async fn wait_backend(public: &mut BusClient, expected: &str) -> TopicUpdate {
     .await
 }
 
+#[tokio::test]
+async fn user_theme_watches_missing_roots_imports_and_atomic_replacements() {
+    use z_shell_config::{ThemeDirSource, ThemeSearchDir};
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("data/z-shell/themes");
+    fs::create_dir_all(root.parent().unwrap()).unwrap();
+    let paths = isolated_paths(temp.path()).with_theme_search_dirs(vec![ThemeSearchDir {
+        source: ThemeDirSource::User,
+        path: root.clone(),
+    }]);
+    fs::write(
+        paths.settings_file(),
+        "[theme]\nmode = 'light'\nuser_theme = 'night'\n",
+    )
+    .unwrap();
+    let daemon = TestDaemon::boot(paths);
+    let mut public = daemon.public().await;
+    let host = daemon.host().await;
+    sub_until(&mut public, "theme", |v| v["last_error"].is_string()).await;
+    let theme = root.join("night");
+    fs::create_dir_all(theme.join("parts")).unwrap();
+    fs::write(theme.join("theme.toml"), "schema_version=1\nmodes=['dark']\n[palette]\nmode='static'\n[palette.dark]\nprimary='#112233'").unwrap();
+    fs::write(theme.join("parts/bar.css"), ".first {}").unwrap();
+    fs::write(theme.join("theme.css"), "@import 'parts/bar.css';").unwrap();
+    let loaded = wait_topic(&mut public, "theme", |v| {
+        v["scheme"]["primary"] == "#112233"
+    })
+    .await;
+    assert_eq!(loaded.data["user_theme"]["mode_coerced"], true);
+    assert!(loaded.data["user_theme"].get("css").is_none());
+    let css = ok(&public, "theme.stylesheet", json!({})).await;
+    assert!(css["css"].as_str().unwrap().contains(".first"));
+    assert_eq!(css["css_sha256"], loaded.data["user_theme"]["css_sha256"]);
+    fs::write(theme.join("parts/bar.css"), "a {").unwrap();
+    let failed = wait_topic(&mut public, "theme", |v| v["last_error"].is_string()).await;
+    assert_eq!(failed.data["scheme"], loaded.data["scheme"]);
+    assert_eq!(ok(&public, "theme.stylesheet", json!({})).await, css);
+    fs::write(theme.join("parts/tmp"), ".second {}").unwrap();
+    fs::rename(theme.join("parts/tmp"), theme.join("parts/bar.css")).unwrap();
+    let fixed = wait_topic(&mut public, "theme", |v| v["last_error"].is_null()).await;
+    assert_ne!(fixed.data["user_theme"]["css_sha256"], css["css_sha256"]);
+    let catalog = ok(&public, "theme.rescan", json!({})).await;
+    assert_eq!(catalog, ok(&public, "theme.list", json!({})).await);
+    assert_eq!(catalog["themes"][0]["valid"], true);
+    let observer = daemon.public().await;
+    assert_eq!(
+        observer.subscribe(topic("theme")).await.unwrap().revision,
+        fixed.revision
+    );
+    ok(
+        &host,
+        "settings.patch",
+        json!({"theme":{"user_theme":null}}),
+    )
+    .await;
+    let reset = ok(&public, "theme.get", json!({})).await;
+    assert_eq!(reset["dark"], false);
+    assert!(ok(&public, "theme.stylesheet", json!({})).await.is_null());
+    let preview = ok(&public, "theme.stylesheet", json!({"id":"night"})).await;
+    assert!(preview["css"].as_str().unwrap().contains(".second"));
+    ok(&public, "theme.set", json!({"user_theme":"night"})).await;
+    let kept = ok(&public, "theme.set", json!({"mode":"light"})).await;
+    assert_eq!(kept["user_theme"]["id"], "night");
+    let cleared = ok(&public, "theme.set", json!({"user_theme":null})).await;
+    assert!(cleared["user_theme"].is_null());
+    ok(
+        &host,
+        "settings.patch",
+        json!({"theme":{"user_theme":"night"}}),
+    )
+    .await;
+    assert_eq!(ok(&public, "theme.get", json!({})).await["dark"], true);
+    daemon.stop().await;
+}
+
 // 1. Host trust, atomic state persistence, settings.patch / patch-plugin, and deduped settings reload.
 #[tokio::test]
 async fn enforces_host_trust_atomic_state_settings_patch_and_deduped_reload() {

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PublishedApplication } from "@z-shell/composer";
 import {
+  emptyThemeList,
   makeClipboardEntry,
   makeClipboardTopic,
   makeMonitor,
@@ -1050,6 +1051,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         t.click(surface, "settings-wp-browse");
         t.capture(surface, "subview-wallpaper", 240);
         t.click(surface, "wp-library-back");
+        const themeBackAt = t.after(15);
         t.advance("back-from-wp", 160);
 
         // 3. BarLayoutEditorView sub-view
@@ -1092,6 +1094,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
                 atMs: wpList1At,
                 result: { data: { items: [], total: 0 } },
               },
+              emptyThemeList(wpList1At),
               {
                 socket: "public",
                 name: "wallpaper.list",
@@ -1099,6 +1102,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
                 atMs: wpList2At,
                 result: { data: { items: [], total: 0 } },
               },
+              emptyThemeList(themeBackAt),
             ],
           },
           t.steps,
@@ -1166,6 +1170,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         t.text(surface, "Aurora");
         t.capture(surface, "filtered-library", 120);
         t.click(surface, "wp-library-back");
+        const themeListAt = t.after(15);
         t.capture(surface, "back-to-appearance", 240);
         t.click(surface, "settings-nav-bar");
         t.advance("bar-pane-ready", 240);
@@ -1194,6 +1199,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
         t.click(quickSettings, "qs-open-settings");
         t.capture(surface, "gear-reopened-library", 240);
         t.click(surface, "wp-library-back");
+        const themeReopenAt = t.after(15);
         t.capture(surface, "back-after-reopen", 240);
 
         const config = (slideshow_seconds: number, seed_color: string | null = null) =>
@@ -1217,6 +1223,8 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
                 atMs: listAt,
                 result: { data: { items, total: items.length } },
               },
+              emptyThemeList(themeListAt),
+              emptyThemeList(themeReopenAt),
               {
                 socket: "host",
                 name: "settings.patch",
@@ -1370,6 +1378,7 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
                 atMs: appListAt,
                 result: { data: { items, total: items.length } },
               },
+              emptyThemeList(appListAt),
               {
                 socket: "public",
                 name: "wallpaper.set",
@@ -1384,6 +1393,8 @@ describe("Wave 2 Track D1 — Settings window modal host, notifications, clipboa
                 atMs: libListAt,
                 result: { data: { items, total: items.length } },
               },
+              emptyThemeList(backAt + 15),
+              emptyThemeList(tabBackAt + 15),
             ],
             images: { filesBase64 },
           },

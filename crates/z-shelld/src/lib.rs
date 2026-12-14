@@ -4,6 +4,7 @@ mod display_power;
 mod kdl;
 mod media;
 mod plugins;
+mod theme_watch;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use z_shell_bus::{
 };
 use z_shell_clipboard::{ClipboardService, History as ClipboardHistory, LockedState};
 use z_shell_config::{
-    ConfigStore, RuntimeState, ShellPaths, ThemeBackend, UserSettings,
+    ConfigStore, RuntimeState, ShellPaths, UserSettings,
     encrypted::{KeyProvider, SecretServiceKeyProvider},
     read_kernel_boot_id,
 };
@@ -338,6 +339,7 @@ pub struct DaemonApp {
     server: BusServer,
     media_server: media::MediaServer,
     wallpaper_theme: WallpaperThemeBridge,
+    initial_theme_wallpaper: Option<PathBuf>,
     wayland: Option<Arc<WaylandHandle>>,
     display_power: Arc<DisplayPower>,
     _system: Option<SystemHandle>,
@@ -459,31 +461,18 @@ impl DaemonApp {
             .parent()
             .unwrap_or_else(|| paths.state_dir())
             .to_path_buf();
-        let theme = ThemeEngine::with_initial_settings(
+        let theme = ThemeEngine::with_initial_settings_and_dirs(
             GtkLinker::new(config_home, state_home),
             &settings.theme,
+            paths.theme_search_dirs().to_vec(),
         );
         theme.install_on_bus(&hub);
-        if settings.theme.backend == ThemeBackend::Matugen
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            let init_theme = theme.clone();
-            let init_theme_settings = settings.theme.clone();
-            let init_wallpaper =
-                if settings.theme.seed_color.is_none() && settings.wallpaper.sync_theme {
-                    runtime_state.last_wallpaper.clone()
-                } else {
-                    None
-                };
-            runtime.spawn(async move {
-                if let Err(error) = init_theme
-                    .apply_settings(&init_theme_settings, init_wallpaper)
-                    .await
-                {
-                    tracing::warn!(%error, "initial Matugen theme generation failed");
-                }
-            });
-        }
+        let initial_theme_wallpaper =
+            if settings.theme.seed_color.is_none() && settings.wallpaper.sync_theme {
+                runtime_state.last_wallpaper.clone()
+            } else {
+                None
+            };
 
         let (wallpaper_changes, updates) = watch::channel(None);
         let wallpaper = Arc::new(
@@ -727,6 +716,7 @@ impl DaemonApp {
             server,
             media_server,
             wallpaper_theme,
+            initial_theme_wallpaper,
             wayland,
             display_power,
             _system: system,
@@ -764,9 +754,16 @@ impl DaemonApp {
     pub async fn run(mut self) -> Result<()> {
         self.wallpaper_theme.start();
         self.kdl.start(&self.hub);
+        let engine = self.wallpaper_theme.theme.clone();
+        let watcher = theme_watch::run(
+            engine,
+            self.paths.theme_search_dirs(),
+            self.initial_theme_wallpaper,
+        );
         let media_shutdown = self.server.shutdown_handle();
         let media_task = tokio::spawn(self.media_server.serve());
         let result = tokio::select! {
+            never = watcher => match never {},
             result = self.server.serve() => result.context("serving z-shelld bus"),
             () = self.display_power.monitor(self.plugins.subscribe_registry_updates()) => {
                 unreachable!("display power monitor owns its hub and daemon owns plugin service")
@@ -870,6 +867,7 @@ async fn apply_and_publish_settings(
     let notif_persistence_changed = guard.notifications.history_persistence() != notif_settings;
     let palette_changed = guard.theme.mode != fresh.theme.mode
         || guard.theme.variant != fresh.theme.variant
+        || guard.theme.user_theme != fresh.theme.user_theme
         || guard.theme.seed_color != fresh.theme.seed_color
         || guard.theme.backend != fresh.theme.backend
         || guard.theme.gtk_linking != fresh.theme.gtk_linking;

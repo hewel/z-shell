@@ -13,7 +13,7 @@ import type { MediaRef } from "@z-shell/sdk";
 import { ShellLayerSurface, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { createM3Spring, useMotionScheme } from "../motion.ts";
 import { useShellStore } from "../store.ts";
-import { useShellTheme } from "../theme.ts";
+import { shellThemeRootAttrs, useShellTheme } from "../theme.ts";
 import {
   formatSurfaceName,
   resolveMonitorLogicalSize,
@@ -35,8 +35,8 @@ function WallpaperContent(props: {
   readonly monitor: Accessor<Monitor>;
   readonly active: Accessor<ActiveWallpaper | null>;
 }): NativeChild {
-  const { theme, backdropBlurEnabled, mediaClient } = useShellStore();
-  useShellTheme(theme.data, backdropBlurEnabled);
+  const { invokePublic, theme, backdropBlurEnabled, mediaClient } = useShellStore();
+  useShellTheme(theme.data, backdropBlurEnabled, invokePublic);
   const scheme = useMotionScheme();
 
   const requested = createMemo<WallpaperRequest | null>((previous) => {
@@ -100,6 +100,7 @@ function WallpaperContent(props: {
             <Image
               testId={`wallpaper-${isCurrent() ? "image" : "previous"}-${props.monitor().id}`}
               src={media.src()}
+              {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
               class={styles.wallpaperImage}
               data-fit={objectFit()}
               style={{ opacity: opacity() }}

@@ -289,7 +289,7 @@ export function BatteryPanel(): NativeChild {
   return (
     <scroll
       testId="panel-battery"
-      class={styles.panelScroll}
+      class={cx("zs-battery-panel", styles.panelScroll)}
       style={{ maxHeight: `${PANEL_MAX_HEIGHTS.battery}px` }}
     >
       <column class={styles.panelBody}>

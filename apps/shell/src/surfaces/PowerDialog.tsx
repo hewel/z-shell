@@ -1,4 +1,6 @@
+import { shellThemeRootAttrs } from "../theme.ts";
 import {
+  cx,
   Show,
   createEffect,
   createMemo,
@@ -15,7 +17,7 @@ import { ShellIcon } from "../icons.tsx";
 import {
   createRetainedPresence,
   dialogMotionStyle,
-  scrimBackdrop,
+  scrimMotionStyle,
   useMotionScheme,
   type M3Spring,
 } from "../motion.ts";
@@ -34,8 +36,8 @@ function PowerDialogContent(props: {
   spatial: M3Spring;
   opacity: M3Spring;
 }): NativeChild {
-  const { closePowerDialog, invokeHost, invokePublic, theme } = useShellStore();
-  const dark = () => theme.data()?.dark ?? true;
+  const { closePowerDialog, invokeHost, invokePublic, theme, backdropBlurEnabled } =
+    useShellStore();
   const copy = createMemo(() => POWER_DIALOG_COPY[props.action()]);
 
   function confirm(): void {
@@ -75,10 +77,12 @@ function PowerDialogContent(props: {
       testId="power-dialog-backdrop"
       inert={props.inert}
       onClick={closePowerDialog}
-      class={styles.backdrop}
-      style={{ backgroundColor: scrimBackdrop(55, props.opacity(), dark()) }}
+      {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
+      class={cx("zs-overlay-backdrop", styles.backdrop)}
+      style={scrimMotionStyle(props.opacity())}
     >
       <M3DialogShell
+        class={cx("zs-power-dialog", styles.dialog)}
         testId="power-dialog-card"
         ariaLabel={copy().title}
         centered
@@ -98,8 +102,6 @@ function PowerDialogContent(props: {
           ),
         }}
         style={{
-          padding: "24px",
-          gap: "14px",
           ...dialogMotionStyle(props.spatial(), {
             opacity: props.opacity(),
             reduced: scheme() === "reduced",

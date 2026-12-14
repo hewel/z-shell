@@ -153,6 +153,7 @@ export interface PublicSettingsSummary {
   readonly desktop_widgets?: DesktopWidgetsSettings;
   readonly theme: {
     readonly mode: "dark" | "light" | "auto";
+    readonly user_theme?: string | null;
     readonly variant: string;
     readonly seed_color: string | null;
     readonly backend: string;

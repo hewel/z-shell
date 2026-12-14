@@ -156,7 +156,7 @@ function RuleEditorCard(props: {
               }));
             }}
             onBlur={props.onCommitField}
-            class={cx(styles.commandInput)}
+            class={cx("zs-input", styles.commandInput)}
             data-missing={(customCommandOf(props.rule().action)?.length ?? 0) === 0 ? "true" : null}
           />
         </column>
@@ -243,7 +243,7 @@ function RuleEditorCard(props: {
             }));
           }}
           onBlur={props.onCommitField}
-          class={cx(styles.inputField)}
+          class={cx("zs-input", styles.inputField)}
         />
       </column>
 

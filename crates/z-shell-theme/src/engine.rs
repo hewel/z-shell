@@ -1,17 +1,20 @@
 //! Palette backends and committed-only request sequencing.
 
+use crate::{ActiveUserThemeSnapshot, ThemeCatalog, ThemeStylesheetPayload, user_theme};
 use crate::{
     ColorScheme, GtkLinkStatus, GtkLinker, Rgb, ThemeError, dominant_color,
     dominant_color_from_path, is_dark_at, parse_seed,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, Weak};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, watch};
 use z_shell_bus::{BusHub, UpdateKind};
-use z_shell_config::{ThemeBackend, ThemeMode, ThemeSettings, ThemeVariant};
+use z_shell_config::{
+    ThemeBackend, ThemeMode, ThemeSearchDir, ThemeSettings, ThemeVariant, xdg_theme_search_dirs,
+};
 use z_shell_protocol::TopicName;
 
 /// Seed or wallpaper input used to generate a palette.
@@ -24,6 +27,8 @@ pub enum ThemeSource {
     WallpaperPath(PathBuf),
     /// Encoded in-memory PNG, JPEG, or WebP bytes.
     WallpaperBytes(Vec<u8>),
+    /// Theme-owned seed or static palette.
+    UserTheme(String),
 }
 
 impl Default for ThemeSource {
@@ -68,6 +73,9 @@ impl Default for GenerationRequest {
 /// Last committed palette and its export diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeSnapshot {
+    /// Committed stylesheet identity, never the stylesheet itself.
+    #[serde(default)]
+    pub user_theme: Option<ActiveUserThemeSnapshot>,
     /// Last successfully generated and committed color scheme.
     pub scheme: ColorScheme,
     /// Whether the committed scheme is dark.
@@ -97,15 +105,38 @@ pub enum GenerationOutcome {
     Superseded,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct Selection {
+    pub id: Option<String>,
+    pub explicit_source: bool,
+}
+
+#[derive(Debug)]
+struct ActiveStylesheet {
+    payload: ThemeStylesheetPayload,
+    watched_dirs: BTreeSet<PathBuf>,
+}
+
+struct Generated {
+    request: GenerationRequest,
+    scheme: ColorScheme,
+    dark: bool,
+    stylesheet: Option<(ActiveUserThemeSnapshot, ThemeStylesheetPayload)>,
+}
+
 #[derive(Debug)]
 struct State {
     snapshot: ThemeSnapshot,
     latest_requested: Option<u64>,
     last_request: GenerationRequest,
+    selection: Selection,
+    stylesheet: Option<ActiveStylesheet>,
 }
 
 pub(crate) struct EngineInner {
     state: AsyncMutex<State>,
+    dirs: Vec<ThemeSearchDir>,
+    targets: watch::Sender<BTreeSet<PathBuf>>,
     gtk: GtkLinker,
     hub: Mutex<Option<BusHub>>,
 }
@@ -168,6 +199,20 @@ impl ThemeEngine {
     /// Creates an engine seeded synchronously from startup [`ThemeSettings`].
     #[must_use]
     pub fn with_initial_settings(gtk: GtkLinker, settings: &ThemeSettings) -> Self {
+        Self::with_initial_settings_and_dirs(gtk, settings, xdg_theme_search_dirs())
+    }
+
+    /// Constructs an isolated engine with explicitly ordered search directories.
+    pub fn with_theme_search_dirs(gtk: GtkLinker, dirs: Vec<ThemeSearchDir>) -> Self {
+        Self::with_initial_settings_and_dirs(gtk, &ThemeSettings::default(), dirs)
+    }
+
+    /// Seeds the built-in fallback. Call `initialize` in the runtime to load external inputs.
+    pub fn with_initial_settings_and_dirs(
+        gtk: GtkLinker,
+        settings: &ThemeSettings,
+        dirs: Vec<ThemeSearchDir>,
+    ) -> Self {
         let mut last_request = GenerationRequest {
             mode: settings.mode,
             variant: settings.variant,
@@ -191,6 +236,7 @@ impl ThemeEngine {
             GtkLinkStatus::Disabled
         };
         let snapshot = ThemeSnapshot {
+            user_theme: None,
             scheme,
             dark,
             source: last_request.source.clone(),
@@ -201,9 +247,16 @@ impl ThemeEngine {
         };
         Self {
             inner: Arc::new(EngineInner {
+                dirs,
+                targets: watch::Sender::new(BTreeSet::new()),
                 state: AsyncMutex::new(State {
                     snapshot,
                     latest_requested: None,
+                    selection: Selection {
+                        id: settings.user_theme.clone(),
+                        explicit_source: settings.seed_color.is_some(),
+                    },
+                    stylesheet: None,
                     last_request,
                 }),
                 gtk,
@@ -211,6 +264,71 @@ impl ThemeEngine {
             }),
             matugen_program: PathBuf::from("matugen"),
         }
+    }
+
+    /// Loads external startup inputs unless a newer request already took precedence.
+    pub async fn initialize(&self, wallpaper: Option<PathBuf>) -> Result<(), ThemeError> {
+        let (request, selection) = {
+            let mut state = self.inner.state.lock().await;
+            if state.latest_requested.is_some()
+                || (state.selection.id.is_none()
+                    && state.last_request.backend != ThemeBackend::Matugen)
+            {
+                return Ok(());
+            }
+            if !state.selection.explicit_source
+                && let Some(path) = wallpaper
+            {
+                state.last_request.source = ThemeSource::WallpaperPath(path);
+                state.selection.explicit_source = true;
+            }
+            state.latest_requested = Some(0);
+            (state.last_request.clone(), state.selection.clone())
+        };
+        self.generate_started(request, selection, false)
+            .await
+            .map(|_| ())
+    }
+
+    /// Active and pending import directories, including paths needed to recover from errors.
+    pub fn active_theme_watch_targets(&self) -> watch::Receiver<BTreeSet<PathBuf>> {
+        self.inner.targets.subscribe()
+    }
+
+    pub async fn list_themes(&self) -> Result<ThemeCatalog, ThemeError> {
+        let engine = self.clone();
+        tokio::task::spawn_blocking(move || user_theme::discover_themes(&engine.inner.dirs))
+            .await
+            .map_err(|e| ThemeError::GenerationTask(e.to_string()))
+    }
+
+    /// Re-resolves the selected ID, retaining the last good commit on error.
+    pub async fn rescan_and_reload(&self) -> Result<(), ThemeError> {
+        self.generate_next_inner(|_, _| {}, true).await.map(|_| ())
+    }
+
+    /// Reads the committed CSS or validates an inactive theme for preview (revision zero).
+    pub async fn stylesheet(
+        &self,
+        id: Option<String>,
+    ) -> Result<Option<ThemeStylesheetPayload>, ThemeError> {
+        let state = self.inner.state.lock().await;
+        if let Some(active) = &state.stylesheet
+            && id.as_ref().is_none_or(|id| *id == active.payload.id)
+        {
+            return Ok(Some(active.payload.clone()));
+        }
+        let Some(id) = id else { return Ok(None) };
+        let dark = is_dark_at(state.last_request.mode, state.last_request.local_hour);
+        drop(state);
+        let engine = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (_, theme) = user_theme::load(&engine.inner.dirs, &id, &mut BTreeSet::new())?;
+            let dark = theme.effective_dark(dark);
+            Ok(Some(theme.stylesheet(dark, 0)))
+        })
+        .await
+        .map_err(|e| ThemeError::GenerationTask(e.to_string()))?
     }
 
     /// Overrides the Matugen executable, primarily for hermetic diagnostics.
@@ -241,7 +359,7 @@ impl ThemeEngine {
         &self,
         request: GenerationRequest,
     ) -> Result<GenerationOutcome, ThemeError> {
-        {
+        let selection = {
             let mut state = self.inner.state.lock().await;
             if state
                 .latest_requested
@@ -251,8 +369,10 @@ impl ThemeEngine {
             }
             state.latest_requested = Some(request.request_seq);
             state.last_request = request.clone();
-        }
-        self.generate_started(request).await
+            state.selection.explicit_source = true;
+            state.selection.clone()
+        };
+        self.generate_started(request, selection, false).await
     }
 
     /// Generates a palette for a wallpaper using the current theme settings.
@@ -267,7 +387,8 @@ impl ThemeEngine {
         path: PathBuf,
         settings: &ThemeSettings,
     ) -> Result<GenerationOutcome, ThemeError> {
-        self.generate_next(|request| {
+        self.generate_next(|request, selection| {
+            selection.explicit_source = true;
             request.source = ThemeSource::WallpaperPath(path);
             request.mode = settings.mode;
             request.variant = settings.variant;
@@ -291,7 +412,8 @@ impl ThemeEngine {
         settings: &ThemeSettings,
         wallpaper_fallback: Option<PathBuf>,
     ) -> Result<GenerationOutcome, ThemeError> {
-        self.generate_next(|request| {
+        self.generate_next(|request, selection| {
+            selection.id.clone_from(&settings.user_theme);
             request.mode = settings.mode;
             request.variant = settings.variant;
             request.backend = settings.backend;
@@ -303,6 +425,8 @@ impl ThemeEngine {
                     .map(ThemeSource::WallpaperPath)
                     .unwrap_or_default();
             }
+            selection.explicit_source =
+                settings.seed_color.is_some() || !matches!(request.source, ThemeSource::Seed(_));
         })
         .await
     }
@@ -310,10 +434,16 @@ impl ThemeEngine {
     async fn generate_started(
         &self,
         request: GenerationRequest,
+        selection: Selection,
+        reload: bool,
     ) -> Result<GenerationOutcome, ThemeError> {
         let engine = self.clone();
         let request_seq = request.request_seq;
-        match tokio::task::spawn_blocking(move || engine.generate_and_commit(request)).await {
+        match tokio::task::spawn_blocking(move || {
+            engine.generate_and_commit(request, selection, reload)
+        })
+        .await
+        {
             Ok(result) => result,
             Err(error) => {
                 let error = ThemeError::GenerationTask(error.to_string());
@@ -324,24 +454,122 @@ impl ThemeEngine {
         }
     }
 
+    fn prepare(
+        &self,
+        mut request: GenerationRequest,
+        selection: Selection,
+        watched: &mut BTreeSet<PathBuf>,
+    ) -> Result<Generated, ThemeError> {
+        let requested = is_dark_at(request.mode, request.local_hour);
+        let mut dark = requested;
+        let mut scheme = None;
+        let mut stylesheet = None;
+        if let Some(id) = selection.id {
+            let (source, mut theme) = user_theme::load(&self.inner.dirs, &id, watched)?;
+            dark = theme.effective_dark(requested);
+            scheme = theme.scheme(&mut request, dark, selection.explicit_source)?;
+            if scheme.is_some() {
+                request.source = ThemeSource::UserTheme(id.clone());
+            }
+            let name = user_theme::compact(std::mem::take(&mut theme.name));
+            let palette_mode = theme.palette_mode;
+            let revision = request.request_seq;
+            let payload = theme.stylesheet(dark, revision);
+            stylesheet = Some((
+                ActiveUserThemeSnapshot {
+                    id,
+                    name,
+                    source,
+                    palette_mode,
+                    mode_coerced: requested != dark,
+                    revision,
+                    css_sha256: payload.css_sha256.clone(),
+                    css_bytes: payload.css.len(),
+                    warnings: vec![],
+                },
+                payload,
+            ));
+        }
+        let scheme = match scheme {
+            Some(scheme) => scheme,
+            None => generate_scheme(&request, dark, &self.matugen_program)?,
+        };
+        Ok(Generated {
+            request,
+            dark,
+            scheme,
+            stylesheet,
+        })
+    }
+
     fn generate_and_commit(
         &self,
         request: GenerationRequest,
+        selection: Selection,
+        reload: bool,
     ) -> Result<GenerationOutcome, ThemeError> {
         let request_seq = request.request_seq;
-        let generated = generate_scheme(request, &self.matugen_program);
+        let mut watched = BTreeSet::new();
+        let generated = self.prepare(request, selection, &mut watched);
         // Sequence export and publication with the commit. A stale generation must not
         // overwrite GTK assets or publish after a newer commit.
         let mut state = self.inner.state.blocking_lock();
-        let (scheme, dark, request) = match generated {
+        if state.latest_requested != Some(request_seq) {
+            return Ok(GenerationOutcome::Superseded);
+        }
+        if generated.is_err()
+            && let Some(active) = &state.stylesheet
+        {
+            watched.extend(active.watched_dirs.iter().cloned());
+        }
+        self.inner.targets.send_if_modified(|dirs| {
+            if *dirs == watched {
+                return false;
+            }
+            dirs.clone_from(&watched);
+            true
+        });
+        let Generated {
+            scheme,
+            dark,
+            request,
+            stylesheet,
+        } = match generated {
             Ok(generated) => generated,
             Err(error) => {
                 self.record_failure(&mut state, &error, request_seq);
                 return Err(error);
             }
         };
-        if state.latest_requested != Some(request_seq) {
-            return Ok(GenerationOutcome::Superseded);
+        let user_theme = stylesheet.map(|(mut meta, mut payload)| {
+            if let Some(old) = &state.snapshot.user_theme {
+                // Compare metadata independently of the generation sequence.
+                meta.revision = old.revision;
+                if meta == *old {
+                    payload.revision = old.revision;
+                } else {
+                    meta.revision = payload.revision;
+                }
+            }
+            state.stylesheet = Some(ActiveStylesheet {
+                payload,
+                watched_dirs: watched,
+            });
+            meta
+        });
+        if user_theme.is_none() {
+            state.stylesheet = None;
+        }
+        if reload
+            && state.snapshot.last_error.is_none()
+            && state.snapshot.dark == dark
+            && state.snapshot.variant == request.variant
+            && state.snapshot.backend == request.backend
+            && state.snapshot.source == request.source
+            && state.snapshot.user_theme == user_theme
+            && state.snapshot.scheme == scheme
+        {
+            return Ok(GenerationOutcome::Committed(state.snapshot.clone()));
         }
         let gtk_status = if request.gtk_linking {
             self.inner.gtk.link(&scheme, dark)
@@ -352,6 +580,7 @@ impl ThemeEngine {
             }
         };
         state.snapshot = ThemeSnapshot {
+            user_theme,
             scheme,
             dark,
             source: request.source,
@@ -365,29 +594,43 @@ impl ThemeEngine {
     }
 
     fn record_failure(&self, state: &mut State, error: &ThemeError, request_seq: u64) {
-        if state.latest_requested == Some(request_seq) {
-            state.snapshot.last_error = Some(error.to_string());
+        let message = error.to_string();
+        if state.latest_requested == Some(request_seq)
+            && state.snapshot.last_error.as_ref() != Some(&message)
+        {
+            state.snapshot.last_error = Some(message);
             self.publish(&state.snapshot, UpdateKind::Live);
         }
     }
 
     pub(crate) async fn generate_next(
         &self,
-        update: impl FnOnce(&mut GenerationRequest),
+        update: impl FnOnce(&mut GenerationRequest, &mut Selection),
     ) -> Result<GenerationOutcome, ThemeError> {
-        let request = {
+        self.generate_next_inner(update, false).await
+    }
+
+    async fn generate_next_inner(
+        &self,
+        update: impl FnOnce(&mut GenerationRequest, &mut Selection),
+        reload: bool,
+    ) -> Result<GenerationOutcome, ThemeError> {
+        let (request, selection) = {
             let mut state = self.inner.state.lock().await;
+            if reload && state.selection.id.is_none() {
+                return Ok(GenerationOutcome::Superseded);
+            }
             let Some(sequence) = state.latest_requested.unwrap_or_default().checked_add(1) else {
                 return Ok(GenerationOutcome::Superseded);
             };
             let mut request = state.last_request.clone();
-            update(&mut request);
+            update(&mut request, &mut state.selection);
             request.request_seq = sequence;
             state.latest_requested = Some(sequence);
             state.last_request = request.clone();
-            request
+            (request, state.selection.clone())
         };
-        self.generate_started(request).await
+        self.generate_started(request, selection, reload).await
     }
 
     pub(crate) fn downgrade(&self) -> WeakThemeEngine {
@@ -418,31 +661,22 @@ impl ThemeEngine {
 }
 
 fn generate_scheme(
-    request: GenerationRequest,
+    request: &GenerationRequest,
+    dark: bool,
     program: &Path,
-) -> Result<(ColorScheme, bool, GenerationRequest), ThemeError> {
-    let dark = is_dark_at(request.mode, request.local_hour);
-    let scheme = match request.backend {
-        ThemeBackend::Builtin => {
-            let seed = match &request.source {
-                ThemeSource::Seed(seed) => parse_seed(seed)?,
-                ThemeSource::WallpaperPath(path) => dominant_color_from_path(path)?,
-                ThemeSource::WallpaperBytes(bytes) => dominant_color(bytes)?,
-            };
-            ColorScheme::generate(seed, request.variant, dark)
+) -> Result<ColorScheme, ThemeError> {
+    if request.backend == ThemeBackend::Matugen {
+        return generate_matugen(request, dark, program);
+    }
+    let seed = match &request.source {
+        ThemeSource::Seed(seed) => parse_seed(seed)?,
+        ThemeSource::WallpaperPath(path) => dominant_color_from_path(path)?,
+        ThemeSource::WallpaperBytes(bytes) => dominant_color(bytes)?,
+        ThemeSource::UserTheme(_) => {
+            return Err(ThemeError::UserTheme("select a theme by ID".into()));
         }
-        ThemeBackend::Matugen => generate_matugen(&request, dark, program)?,
-        _ => ColorScheme::generate(
-            match &request.source {
-                ThemeSource::Seed(seed) => parse_seed(seed)?,
-                ThemeSource::WallpaperPath(path) => dominant_color_from_path(path)?,
-                ThemeSource::WallpaperBytes(bytes) => dominant_color(bytes)?,
-            },
-            request.variant,
-            dark,
-        ),
     };
-    Ok((scheme, dark, request))
+    Ok(ColorScheme::generate(seed, request.variant, dark))
 }
 
 #[derive(Debug, Deserialize)]
@@ -485,6 +719,9 @@ fn generate_matugen(
         .args(["--source-color-index", "0", "--json", "hex", "--quiet"])
         .args(["--include-image-in-json", "false"]);
     match &request.source {
+        ThemeSource::UserTheme(_) => {
+            return Err(ThemeError::UserTheme("select a theme by ID".into()));
+        }
         ThemeSource::Seed(seed) => {
             let seed = parse_seed(seed)?.to_hex();
             command.args(["color", "hex", &seed]);

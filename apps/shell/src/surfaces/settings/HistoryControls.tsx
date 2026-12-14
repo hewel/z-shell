@@ -145,7 +145,7 @@ export function RetentionRow(props: {
             onKeyDown={(ev) => {
               if (ev.key === "Enter") commitDraft();
             }}
-            class={cx(styles.maxInput)}
+            class={cx("zs-input", styles.maxInput)}
           />
         </box>
       </row>

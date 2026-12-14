@@ -7,12 +7,14 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
 use z_shell_bus::{BusHub, CommandCall, CommandHandler, UpdateKind};
-use z_shell_config::{ThemeBackend, ThemeMode, ThemeVariant};
+use z_shell_config::{ThemeBackend, ThemeMode, ThemeVariant, valid_theme_id};
 use z_shell_protocol::{CommandInvokeResult, CommandName, ErrorCode, RpcError};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct ThemeSetParams {
+    #[serde(deserialize_with = "theme_change")]
+    user_theme: Option<Option<String>>,
     mode: Option<ThemeMode>,
     variant: Option<ThemeVariant>,
     seed: Option<String>,
@@ -22,15 +24,28 @@ struct ThemeSetParams {
     local_hour: Option<u8>,
 }
 
+fn theme_change<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    if value.as_deref().is_some_and(|id| !valid_theme_id(id)) {
+        return Err(serde::de::Error::custom("invalid user_theme ID"));
+    }
+    Ok(Some(value))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StylesheetParams {
+    id: Option<String>,
+}
+
 impl ThemeEngine {
     /// Publishes the current theme baseline and registers core theme commands.
     pub async fn register_bus(&self, hub: &BusHub) {
         self.attach_hub(hub.clone());
         self.publish(&self.snapshot().await, UpdateKind::SourceBaseline);
-        let weak = self.downgrade();
-        register_get(hub, weak.clone());
-        register_set(hub, weak.clone());
-        register_retry(hub, weak);
+        self.register_commands(hub);
     }
 
     /// Synchronously installs a freshly constructed [`ThemeEngine`] onto `hub` before serving clients.
@@ -39,10 +54,57 @@ impl ThemeEngine {
         if let Some(snapshot) = self.try_snapshot() {
             self.publish(&snapshot, UpdateKind::SourceBaseline);
         }
+        self.register_commands(hub);
+    }
+
+    fn register_commands(&self, hub: &BusHub) {
         let weak = self.downgrade();
         register_get(hub, weak.clone());
         register_set(hub, weak.clone());
-        register_retry(hub, weak);
+        register_retry(hub, weak.clone());
+        for (name, description) in [
+            (
+                "theme.list",
+                "List installed shell themes and validation diagnostics",
+            ),
+            (
+                "theme.rescan",
+                "Rescan shell themes and reload the selected theme",
+            ),
+            (
+                "theme.stylesheet",
+                "Fetch committed shell CSS or preview a theme by ID",
+            ),
+        ] {
+            let weak = weak.clone();
+            hub.register_core_command(
+                command(name),
+                description,
+                Arc::new(move |call| {
+                    let engine = upgrade(&weak);
+                    Box::pin(async move {
+                        let engine = engine?;
+                        if name == "theme.stylesheet" {
+                            let params: StylesheetParams = parse_params(call.params.payload)?;
+                            let payload = engine
+                                .stylesheet(params.id)
+                                .await
+                                .map_err(theme_rpc_error)?;
+                            return result(serde_json::json!(payload));
+                        }
+                        if name == "theme.rescan"
+                            && let Err(error) = engine.rescan_and_reload().await
+                        {
+                            // Broken themes still appear in the catalog with their diagnostics.
+                            tracing::warn!(%error, "theme reload failed");
+                        }
+                        result(serde_json::json!(
+                            engine.list_themes().await.map_err(theme_rpc_error)?
+                        ))
+                    })
+                }),
+            );
+        }
     }
 }
 
@@ -84,7 +146,13 @@ fn register_set(hub: &BusHub, engine: WeakThemeEngine) {
                 ));
             }
             let outcome = engine
-                .generate_next(|request| {
+                .generate_next(|request, selection| {
+                    if let Some(id) = params.user_theme {
+                        selection.id = id;
+                    }
+                    if params.seed.is_some() || params.wallpaper.is_some() {
+                        selection.explicit_source = true;
+                    }
                     if let Some(mode) = params.mode {
                         request.mode = mode;
                     }
@@ -123,7 +191,7 @@ fn register_retry(hub: &BusHub, engine: WeakThemeEngine) {
         let engine = engine.clone();
         Box::pin(async move {
             let engine = upgrade(&engine)?;
-            let outcome = engine.generate_next(|_| {}).await;
+            let outcome = engine.generate_next(|_, _| {}).await;
             let snapshot = outcome_snapshot(&engine, outcome).await?;
             result(snapshot_json(snapshot)?)
         })
@@ -164,7 +232,9 @@ fn parse_params<T: serde::de::DeserializeOwned>(payload: Option<Value>) -> Resul
 
 fn theme_rpc_error(error: ThemeError) -> RpcError {
     let code = match &error {
-        ThemeError::InvalidSeed(_) | ThemeError::InvalidPalette(_) => ErrorCode::InvalidParams,
+        ThemeError::InvalidSeed(_) | ThemeError::InvalidPalette(_) | ThemeError::UserTheme(_) => {
+            ErrorCode::InvalidParams
+        }
         ThemeError::MatugenUnavailable => ErrorCode::Disabled,
         _ => ErrorCode::Internal,
     };

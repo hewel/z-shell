@@ -1,91 +1,93 @@
-.pane {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius-card);
-  --zgui-corner-shape: superellipse(2.83);
-  background-color: var(--color-surface-container-high);
-}
-
-.actionRow {
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sectionHeader {
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.sectionTitle {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-on-surface);
-}
-
-.hint {
-  font-size: 11px;
-  color: var(--color-on-surface-variant);
-}
-
-.countBadge {
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-surface-container-highest);
-  color: var(--color-on-surface-variant);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.widgetGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.widgetRow {
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-tile);
-  --zgui-corner-shape: superellipse(2.83);
-  background-color: var(--color-surface-container);
-  border: 1px solid transparent;
-
-  &[data-active="true"] {
-    border-color: color-mix(in srgb, var(--color-primary) 28%, transparent);
+@layer z-shell.components {
+  .pane {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
   }
-}
 
-.widgetInfo {
-  flex: 1 1 0px;
-  min-width: 0;
-  gap: 1px;
-}
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--radius-card);
+    --zgui-corner-shape: superellipse(2.83);
+    background-color: var(--color-surface-container-high);
+  }
 
-.widgetLabel {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-on-surface);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+  .actionRow {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 
-.widgetSpan {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--color-on-surface-variant);
-  font-variant-numeric: tabular-nums;
+  .sectionHeader {
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .sectionTitle {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-on-surface);
+  }
+
+  .hint {
+    font-size: 11px;
+    color: var(--color-on-surface-variant);
+  }
+
+  .countBadge {
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface-container-highest);
+    color: var(--color-on-surface-variant);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .widgetGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .widgetRow {
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-tile);
+    --zgui-corner-shape: superellipse(2.83);
+    background-color: var(--color-surface-container);
+    border: 1px solid transparent;
+
+    &[data-active="true"] {
+      border-color: color-mix(in srgb, var(--color-primary) 28%, transparent);
+    }
+  }
+
+  .widgetInfo {
+    flex: 1 1 0px;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .widgetLabel {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .widgetSpan {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-on-surface-variant);
+    font-variant-numeric: tabular-nums;
+  }
 }

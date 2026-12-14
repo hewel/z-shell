@@ -4,6 +4,9 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum ThemeError {
+    /// Discovery, manifest, or stylesheet validation failed.
+    #[error("user theme: {0}")]
+    UserTheme(String),
     /// A seed was not an opaque six-digit RGB color.
     #[error("invalid seed color `{0}`; expected #rrggbb")]
     InvalidSeed(String),

@@ -406,6 +406,20 @@ render_template_atomic() {
   mv -f "$tmp" "$dest"
 }
 
+install_theme() (
+  local src="$1" dest="$DATADIR/themes/${1##*/}" stage
+  stage="$(mktemp -d "$DATADIR/themes/.stage.XXXXXXXX")"
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -R "$src/." "$stage/"
+  chmod 0755 "$stage"
+  if [[ -e "$dest" || -L "$dest" ]]; then
+    # Exchange just this ID; the trap removes the old tree, not its siblings.
+    mv -T --exchange --no-copy "$stage" "$dest"
+  else
+    mv -T "$stage" "$dest"
+  fi
+)
+
 run_uninstall() {
   if command -v systemctl >/dev/null 2>&1; then
     systemctl --user disable --now z-shell-ui.service z-shelld.service >/dev/null 2>&1 || true
@@ -423,7 +437,13 @@ run_uninstall() {
     rm -f "$PAM_DIR_OVERRIDE/z-shell"
   fi
 
-  rm -rf "$DATADIR"
+  rm -rf "$DATADIR/bundle" "$DATADIR/bundled-plugins"
+  rm -f "$DATADIR/libexec/zgui-host" "$DATADIR/pam.d/z-shell"
+  for theme in "$REPO_ROOT"/themes/*; do
+    [[ -d "$theme" ]] || continue
+    rm -rf -- "$DATADIR/themes/${theme##*/}"
+  done
+  rmdir "$DATADIR/themes" "$DATADIR/libexec" "$DATADIR/pam.d" "$DATADIR" 2>/dev/null || true
 
   if command -v systemctl >/dev/null 2>&1; then
     systemctl --user daemon-reload >/dev/null 2>&1 || true
@@ -685,6 +705,12 @@ if [[ -e "$DATADIR/bundled-plugins" || -L "$DATADIR/bundled-plugins" ]]; then
 fi
 mv "$STAGE_PLUGINS" "$DATADIR/bundled-plugins"
 rm -rf "$OLD_PLUGINS"
+
+mkdir -p "$DATADIR/themes"
+for theme in "$REPO_ROOT"/themes/*; do
+  [[ -d "$theme" ]] || continue
+  install_theme "$theme"
+done
 
 if (( INSTALL_SYSTEMD == 1 )); then
   install -d -m 0755 "$SYSTEMD_USER_DIR"
