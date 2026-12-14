@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  cx,
   getWindowRect,
   observeGeometry,
   type NativeNode,
@@ -54,11 +55,9 @@ export function WavyProgressTrack(props: WavyProgressTrackProps) {
       Math.max(2, width() * Math.max(0.03, Math.min(0.97, props.fraction ?? 0))),
     );
   const restWidth = () => Math.max(0, width() - thumbX() - restThumbGap);
-  const wavePath = createMemo(() => {
-    const end =
-      props.fraction === null ? waveWidth() - endClearance : thumbX() - vectorInset - waveThumbGap;
-    return buildMediaWavePath(end, amplitude(), phase());
-  });
+  const waveEnd = () =>
+    props.fraction === null ? waveWidth() - endClearance : thumbX() - vectorInset - waveThumbGap;
+  const wavePath = createMemo(() => buildMediaWavePath(waveEnd(), amplitude(), phase()));
 
   return (
     <control
@@ -72,7 +71,7 @@ export function WavyProgressTrack(props: WavyProgressTrackProps) {
       ariaValueMin={0}
       ariaValueMax={props.lengthUs}
       ariaValueNow={props.lengthUs !== null ? props.positionUs : null}
-      class={styles.progressControl}
+      class={cx("zs-wavy-progress", styles.progressControl)}
       onPointerDown={(event) => {
         if (
           !scrubbable() ||
@@ -92,11 +91,12 @@ export function WavyProgressTrack(props: WavyProgressTrackProps) {
       }}
     >
       <Show when={wavePath().length > 0}>
+        <box ariaHidden class={styles.flatFill} style={{ width: `${waveEnd()}px` }} />
         <vector
           ariaHidden
           d={wavePath()}
           viewBox={`0 0 ${waveWidth()} 28`}
-          class={styles.wavyVector}
+          class={cx("zs-wavy-wave", styles.wavyVector)}
           data-flat={flat() ? "true" : "false"}
           style={{ width: `${waveWidth()}px` }}
         />

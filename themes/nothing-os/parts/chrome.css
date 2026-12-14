@@ -1,0 +1,206 @@
+.zs-bar[data-bar-style="docked"] {
+  background-color: var(--color-surface-container);
+  border-color: var(--border-hairline);
+}
+
+.zs-bar-segment,
+.zs-bar-workspace,
+.zs-bar [data-active-indicator="true"],
+.zs-dock-capsule,
+.zs-dock-launcher,
+.zs-dock-item [data-tint] {
+  --zgui-corner-shape: round;
+  border-radius: 999px;
+}
+
+.zs-bar [data-active-indicator="true"],
+.zs-bar-badge,
+.zs-dock-item[data-active="true"] + .zs-dock-indicator {
+  background-color: var(--nothing-red);
+}
+
+.zs-bar-workspace[data-active="true"],
+.zs-bar-badge {
+  --color-on-primary: #ffffff;
+  --color-on-primary-container: #ffffff;
+  color: #ffffff;
+}
+
+.zs-bar-clock text {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.zs-bar-badge text {
+  font-family: var(--font-mono);
+  color: #ffffff;
+}
+
+.zs-bar-divider {
+  background-color: var(--color-outline-variant);
+}
+
+.zs-dock-item [data-tint] {
+  background-color: var(--color-surface-container-highest);
+  color: var(--color-on-surface);
+}
+
+.zs-popover,
+.zs-menu,
+.zs-tray-overflow {
+  --zgui-corner-shape: round;
+  background-color: var(--color-surface-container);
+  border: 1px solid var(--border-hairline);
+}
+
+.zs-popover {
+  border-radius: var(--radius-panel);
+}
+
+.zs-menu,
+.zs-tray-overflow {
+  border-radius: 20px;
+}
+
+.zs-menu-item,
+.zs-kimpanel-candidate {
+  border-radius: 12px;
+  --zgui-corner-shape: round;
+}
+
+.zs-qs-header {
+  padding-bottom: 8px;
+  border-bottom: 1px dotted var(--color-outline);
+}
+
+.zs-qs-header text,
+.zs-qs-tile-detail {
+  font-family: var(--font-mono);
+}
+
+.zs-qs-header text {
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.zs-qs-header control,
+.zs-qs-tile,
+.zs-qs-tile [data-has-open],
+.zs-qs-tile-icon,
+.zs-qs-tile-expand,
+.zs-qs-battery {
+  border-radius: 999px;
+  --zgui-corner-shape: round;
+}
+
+.zs-qs-tile,
+.zs-qs-battery {
+  background-color: var(--nothing-key);
+  border: 1px solid var(--border-hairline);
+}
+
+.zs-qs-avatar {
+  border-radius: 999px;
+  --zgui-corner-shape: round;
+  background-color: var(--color-primary-container);
+}
+
+.zs-qs-power[data-active="true"] {
+  border-color: var(--color-primary);
+}
+
+.zs-qs-tile-label {
+  font-weight: 650;
+}
+
+.zs-qs-tile-detail {
+  font-size: 10px;
+}
+
+.zs-qs-tile-icon {
+  background-color: var(--color-surface);
+}
+
+/* Invert the whole key, then light only its circular function indicator. */
+.zs-qs-tile[data-active="true"] {
+  --color-on-primary-container: var(--color-on-primary);
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.zs-qs-tile-icon[data-active="true"] {
+  --color-primary: #ffffff;
+  background-color: var(--nothing-red);
+}
+
+.zs-qs-tile-divider {
+  height: 16px;
+  background-color: var(--color-outline);
+}
+
+.zs-qs-tile[data-expanded="true"],
+.zs-qs-tile:hover,
+.zs-qs-battery:hover {
+  border-color: var(--color-outline);
+}
+
+.zs-qs-sliders {
+  border-radius: 22px;
+  --zgui-corner-shape: round;
+  background-color: var(--nothing-panel);
+}
+
+.zs-qs-sliders .zs-slider-icon {
+  background-color: var(--nothing-key);
+}
+
+.zs-calendar-clock text:first-child {
+  font-weight: 850;
+  letter-spacing: 0;
+}
+
+.zs-calendar-day[data-today="true"],
+.zs-widget-calendar [data-today="true"] {
+  --color-on-primary: #ffffff;
+  background-color: var(--nothing-red);
+  color: #ffffff;
+  border-radius: 999px;
+  --zgui-corner-shape: round;
+}
+
+.zs-notification-card {
+  --zgui-corner-shape: round;
+  border-radius: 18px;
+  background-color: var(--nothing-panel);
+  border: 1px solid var(--border-hairline);
+}
+
+.zs-notification-card[data-critical="true"],
+[data-critical="true"] .zs-notification-card {
+  border-color: var(--nothing-red);
+}
+
+.zs-notification-title {
+  font-weight: 650;
+}
+
+.zs-notification-body {
+  color: var(--color-on-surface-variant);
+}
+
+.zs-media-panel control:not([data-slider]):not([data-progress]),
+.zs-battery-panel .zs-progress {
+  --zgui-corner-shape: round;
+  border-radius: 999px;
+}
+
+.zs-battery-panel,
+.zs-sysmon-panel,
+.zs-qs-subpage {
+  --color-surface-container-high: var(--nothing-panel);
+}
+
+.zs-sysmon-panel [data-tabular="true"] {
+  font-family: var(--font-mono);
+}

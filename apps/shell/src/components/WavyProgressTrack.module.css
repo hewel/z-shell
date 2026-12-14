@@ -7,6 +7,15 @@
     position: relative;
   }
 
+  .flatFill {
+    display: var(--wavy-flat-display, none);
+    position: absolute;
+    left: 6px;
+    height: 4px;
+    border-radius: 2px;
+    background-color: var(--color-primary);
+  }
+
   .wavyVector {
     position: absolute;
     top: 0;

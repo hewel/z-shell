@@ -27,6 +27,10 @@
       {
         "family": "JetBrains Mono",
         "path": "assets/fonts/JetBrainsMono-Variable.ttf"
+      },
+      {
+        "family": "Doto",
+        "path": "assets/fonts/Doto-Variable.ttf"
       }
     ],
     "capabilities": {

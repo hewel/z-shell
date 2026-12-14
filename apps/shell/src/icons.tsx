@@ -42,14 +42,14 @@ function VectorGlyph(props: {
       ariaHidden={props.label ? null : true}
       ariaLabel={props.label ?? null}
       testId={props.testId ?? null}
-      class={useFilled() ? styles.icon : cx(styles.icon, styles.outline)}
+      class={cx("zs-icon", styles.icon, !useFilled() && styles.outline)}
       style={{
         width: resolvedSize(),
         height: resolvedSize(),
         color: props.color,
         ...(useFilled() ? { "--zgui-fill": props.color } : {}),
         "--zgui-stroke": useFilled() ? "transparent" : props.color,
-        "--zgui-stroke-width": useFilled()
+        "--_icon-stroke-width": useFilled()
           ? "0px"
           : resolveIconStrokeWidthPx(props.size, props.strokeWidth),
       }}

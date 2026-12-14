@@ -73,6 +73,8 @@
   }
 
   .clockTime {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
     color: var(--widget-ink);
     font-size: 39px;
     font-weight: 600;

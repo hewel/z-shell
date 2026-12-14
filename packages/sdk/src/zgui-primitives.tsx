@@ -397,7 +397,7 @@ export function M3Slider(props: M3SliderProps): NativeChild {
             <box
               ariaHidden
               data-disabled={props.disabled ? "true" : null}
-              class={styles.sliderStopDot}
+              class={cx("zs-slider-stop", styles.sliderStopDot)}
             />
           </Show>
         </box>
@@ -436,7 +436,7 @@ export function M3SliderRow(props: M3SliderRowProps): NativeChild {
         fallback={
           <box
             ariaHidden
-            class={styles.sliderIconWell}
+            class={cx("zs-slider-icon", styles.sliderIconWell)}
             data-dragging={dragging() ? "true" : null}
             data-disabled={disabled() ? "true" : null}
           >
@@ -448,7 +448,7 @@ export function M3SliderRow(props: M3SliderRowProps): NativeChild {
           ariaLabel={props.iconLabel ?? props.label}
           disabled={disabled()}
           onClick={() => props.onIconClick?.()}
-          class={styles.sliderIconWell}
+          class={cx("zs-slider-icon", styles.sliderIconWell)}
           data-dragging={dragging() ? "true" : null}
           data-disabled={disabled() ? "true" : null}
         >
@@ -470,7 +470,7 @@ export function M3SliderRow(props: M3SliderRowProps): NativeChild {
           data-tabular="true"
           data-dragging={dragging() ? "true" : null}
           data-disabled={disabled() ? "true" : null}
-          class={styles.sliderValueText}
+          class={cx("zs-slider-value", styles.sliderValueText)}
         >
           {props.valueLabel ?? `${Math.round(clampPercent(props.value))}%`}
         </text>
@@ -681,7 +681,7 @@ export function M3LinearProgress(props: M3LinearProgressProps): NativeChild {
           style={{ flexGrow: Math.max(0.01, 100 - clamped()) }}
         >
           <Show when={showStopDot()}>
-            <box ariaHidden class={styles.sliderStopDot} />
+            <box ariaHidden class={cx("zs-slider-stop", styles.sliderStopDot)} />
           </Show>
         </box>
       </Show>

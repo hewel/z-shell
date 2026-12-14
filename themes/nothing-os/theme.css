@@ -1,0 +1,91 @@
+@import "./parts/chrome.css";
+@import "./parts/widgets.css";
+@import "./parts/overlays.css";
+
+:root {
+  --font-display: "Doto", "JetBrains Mono", monospace;
+  --font-display-numeric: var(--font-display);
+  --zgui-corner-shape: round;
+  --radius-panel: 28px;
+  --radius-card: 20px;
+  --radius-tile: 24px;
+  --border-hairline: var(--color-outline-variant);
+  --surface-popover: var(--color-surface-container);
+  --surface-dock: var(--color-surface-container);
+  --surface-bar-floating: var(--color-surface-container);
+  --surface-bar-floating-active: var(--color-surface-container-highest);
+  --border-popover: var(--border-hairline);
+  --border-dock: var(--border-hairline);
+  --border-bar-floating: var(--border-hairline);
+  /* Reserve the bridge palette's signal ink for markers, not body text or RAM charts. */
+  --nothing-red: #d71921;
+  --nothing-on-red: #ffffff;
+  --color-tertiary: var(--color-secondary);
+}
+
+.zs-icon {
+  --icon-stroke-width: 1.5px;
+}
+
+.zs-card,
+.zs-input {
+  --zgui-corner-shape: round;
+  border-radius: 16px;
+}
+
+.zs-button,
+.zs-icon-button,
+.zs-chip,
+.zs-segmented,
+.zs-segmented-indicator,
+.zs-switch,
+.zs-switch-thumb,
+.zs-slider-icon,
+.zs-progress {
+  --zgui-corner-shape: round;
+  border-radius: 999px;
+}
+
+.zs-chip[data-selected="true"] {
+  --color-primary-container: var(--color-primary);
+  --color-on-primary-container: var(--color-on-primary);
+}
+
+.zs-switch[data-checked="true"]:not(:disabled) {
+  background-color: var(--nothing-red);
+  border-color: var(--nothing-red);
+}
+
+.zs-switch-thumb[data-checked="true"]:not([data-disabled="true"]) {
+  --color-on-primary-container: var(--nothing-red);
+  background-color: var(--nothing-on-red);
+}
+
+.zs-slider-track {
+  height: 6px;
+  --zgui-corner-shape: round;
+  border-radius: 999px;
+}
+
+.zs-slider-thumb {
+  border-radius: 999px;
+  height: 20px;
+}
+
+.zs-slider-stop {
+  width: 4px;
+  height: 4px;
+}
+
+.zs-slider-value {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.zs-wavy-progress {
+  --wavy-flat-display: flex;
+}
+
+.zs-wavy-wave {
+  display: none;
+}

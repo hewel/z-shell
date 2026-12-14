@@ -1,4 +1,4 @@
-import { Show, createMemo } from "@hewel/zgui";
+import { Show, createMemo, cx } from "@hewel/zgui";
 import { isTopicMissing, useTopic, type TopicState } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import type { ShellStore } from "../../store.ts";
@@ -62,16 +62,16 @@ export function AiQuota(props: { readonly quota: DesktopQuota }) {
   const percent = () => (remaining() === null ? "—" : `${Math.round(remaining()!)}%`);
   return (
     <column class={styles.stack}>
-      <row class={styles.inline}>
+      <row class={cx("zs-widget-header", styles.inline)}>
         <ShellIcon name="gauge" size={16} color="var(--widget-accent)" />
-        <text class={styles.title}>AI quota</text>
+        <text class={cx("zs-widget-title", styles.title)}>AI quota</text>
       </row>
       <box class={styles.ring}>
         <vector ariaHidden class={styles.ringTrack} viewBox="0 0 24 24" d={ring} />
         <Show when={(remaining() ?? 0) > 0}>
           <vector ariaHidden class={styles.ringArc} viewBox="0 0 24 24" d={arc(remaining()!)} />
         </Show>
-        <text class={styles.ringValue} data-tabular="true">
+        <text class={cx("zs-widget-metric", styles.ringValue)} data-tabular="true">
           {percent()}
         </text>
       </box>

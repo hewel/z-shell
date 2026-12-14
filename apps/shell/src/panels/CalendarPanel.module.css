@@ -22,6 +22,7 @@
   }
 
   .clockHm {
+    font-family: var(--font-display);
     font-size: 44px;
     font-weight: 400;
     line-height: 52px;

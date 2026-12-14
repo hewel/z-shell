@@ -190,9 +190,9 @@ After changing enabled plugins, run `./install.sh` or `bun run build:shell` to r
 
 ## Choose a shell theme
 
-Open **Settings → Appearance → Shell theme**. **Sharp Minimal** follows your wallpaper and mode. **Catppuccin Mocha** supplies a dark palette. Choose **Default** to return to Material 3, or run `z-shell theme reset`.
+Open **Settings → Appearance → Shell theme**. **Sharp Minimal** follows your wallpaper and mode. **Catppuccin Mocha** supplies a dark palette. [**Nothing OS**](themes/nothing-os/) pairs light or dark monochrome surfaces with red indicators and bundled Doto dot-matrix clocks (`z-shell theme use nothing-os`). Choose **Default** to return to Material 3, or run `z-shell theme reset`.
 
-To [write a User theme](docs/specs/theming.md), put `theme.css` in a new directory under `~/.local/share/z-shell/themes/` and click **Rescan**. Use a distinct directory name: updates replace `sharp-minimal` and `catppuccin-mocha` using GNU `mv --exchange`, and uninstall removes those two bundled directories.
+To [write a User theme](docs/specs/theming.md), put `theme.css` in a new directory under `~/.local/share/z-shell/themes/` and click **Rescan**. Use a distinct directory name: updates replace `sharp-minimal`, `catppuccin-mocha` and `nothing-os` using GNU `mv --exchange`, and uninstall removes those bundled directories. The [Selector API v1](docs/specs/theming.md#selector-api-v1) covers widget IDs, Lock Screen, Quick Settings, sliders and icons. Set `--font-display` to change hero clocks independently of body text.
 
 ## Update and uninstall
 

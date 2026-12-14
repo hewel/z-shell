@@ -1,4 +1,4 @@
-import { Show, createSignal } from "@hewel/zgui";
+import { Show, createSignal, cx } from "@hewel/zgui";
 import { M3Button } from "@z-shell/sdk/primitives";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
@@ -40,7 +40,7 @@ export function KeepAwake() {
   }
   return (
     <column class={styles.stack}>
-      <row class={styles.between}>
+      <row class={cx("zs-widget-header", styles.between)}>
         <ShellIcon name="coffee" size={19} color="var(--widget-accent)" />
         <M3Button
           size="sm"
@@ -59,7 +59,9 @@ export function KeepAwake() {
             {expiry() == null ? "Forever" : formatKeepAwakeRemaining(expiry(), now())}
           </text>
         </Show>
-        <text class={active() ? styles.secondary : styles.title}>Keep awake</text>
+        <text class={cx("zs-widget-title", active() ? styles.secondary : styles.title)}>
+          Keep awake
+        </text>
       </column>
       <row class={styles.between}>
         <text role="status" class={styles.leaseReason}>

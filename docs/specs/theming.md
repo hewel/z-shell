@@ -111,8 +111,10 @@ Normal declarations have the following precedence, lowest first. Leave your rule
 For each role use `--color-` plus the key with underscores replaced by hyphens, e.g. `var(--color-on-primary-container)`. Other `:root` tokens (braces denote alternatives):
 
 - `--surface-{dock,bar-floating,bar-floating-active,popover,widget-glass}`, `--surface-{overlay,overview,dialog,plugin}-scrim`, `--border-{dock,bar-floating,popover,widget-glass,hairline}`
-- `--shadow-level-{1,2,3}`, `--radius-{xs,sm,md,tile,card,panel,pill}`, `--zgui-corner-shape`, `--font-{sans,mono}`
+- `--shadow-level-{1,2,3}`, `--radius-{xs,sm,md,tile,card,panel,pill}`, `--zgui-corner-shape`, `--font-{sans,mono,display,display-numeric}`
 - `--state-{hover,focus,pressed,dragged}`, `--disabled-{ink,container}`
+
+`--font-display` defaults to `var(--font-sans)` for the Lock Screen, Calendar and Clock & weather clocks. Battery and OSD readouts use `--font-display-numeric` (default `var(--font-mono)`). For a dot-matrix face, set `--font-display: "Doto", "JetBrains Mono", monospace; --font-display-numeric: var(--font-display);` on `:root`. Doto ships with the shell under the SIL Open Font License.
 
 Use top-level `@import "./parts/chrome.css";` with a single quoted path and a semicolon, without conditions. The daemon expands imports in place relative to the importing file. Use regular UTF-8 files. Absolute paths, `..`, colons, backslashes, control characters, `*/` in paths, cycles and symlink escapes outside the canonical theme root are rejected. Limits per mode: 8 nested imports, 32 import statements, 128 KiB per file and 256 KiB assembled including source comments and newlines.
 
@@ -131,7 +133,7 @@ Theme-aware surface roots expose `data-theme-mode="dark"` or `"light"`, `data-us
 | Bar modules | `.zs-bar-window`, `.zs-bar-media`, `.zs-bar-tray`, `.zs-bar-system`, `.zs-bar-clock`, `.zs-bar-divider`, `.zs-bar-badge` | `data-density`, `data-has-ime`, `data-has-badge`, `data-short`, `data-on-active` |
 | Dock | `.zs-dock`, `.zs-dock-capsule`, `.zs-dock-item`, `.zs-dock-icon`, `.zs-dock-indicator`, `.zs-dock-launcher` | Item `data-active`, fallback well `data-tint` |
 | Popovers | `.zs-popover`, `.zs-popover-content`, `.zs-menu`, `.zs-menu-item`, `.zs-tray-overflow` | Frame `data-radius`, `data-theme-rev`; item `data-active`, `data-destructive`, `data-depth`, `data-expanded` |
-| Quick Settings | `.zs-quick-settings`, `.zs-qs-header`, `.zs-qs-avatar`, `.zs-qs-tile`, `.zs-qs-tile-icon`, `.zs-qs-subpage`, `.zs-qs-sliders`, `.zs-qs-power` | Tile `data-active`, `data-expanded`; icon and power `data-active`; inner controls `data-disabled`, `data-has-open`, `data-open`, `data-tone`, `data-layout` |
+| Quick Settings | `.zs-quick-settings`, `.zs-qs-header`, `.zs-qs-avatar`, `.zs-qs-tile`, `.zs-qs-tile-icon`, `.zs-qs-tile-label`, `.zs-qs-tile-detail`, `.zs-qs-tile-divider`, `.zs-qs-tile-expand`, `.zs-qs-battery`, `.zs-qs-subpage`, `.zs-qs-sliders`, `.zs-qs-power` | Tile `data-active`, `data-expanded`; icon and power `data-active`; inner controls `data-disabled`, `data-has-open`, `data-open`, `data-tone`, `data-layout` |
 | Notifications | `.zs-notifications-panel`, `.zs-notification-toasts`, `.zs-notification-group`, `.zs-notification-card`, `.zs-notification-title`, `.zs-notification-body` | Card context `data-critical`, `data-toast`; stack `data-depth` |
 | Calendar | `.zs-calendar-panel`, `.zs-calendar-clock`, `.zs-calendar-grid`, `.zs-calendar-day` | Day `data-today`, cell `data-muted`, paired layout `data-paired` |
 | Status panels | `.zs-media-panel`, `.zs-battery-panel`, `.zs-sysmon-panel` | Child `data-charging`, `data-active`, `data-disabled`, `data-tabular` |
@@ -139,15 +141,17 @@ Theme-aware surface roots expose `data-theme-mode="dark"` or `"light"`, `data-us
 | Overview | `.zs-overview`, `.zs-overview-workspace`, `.zs-overview-window` | Workspace `data-active`, window `data-focused`, child `data-state`, `data-urgent` |
 | Clipboard | `.zs-clipboard`, `.zs-clipboard-row`, `.zs-clipboard-preview` | Row `data-selected` |
 | Dialogs | `.zs-dialog`, `.zs-polkit-dialog`, `.zs-power-dialog` | Dialog `data-error`; child `data-tone`, `data-focused`, `data-error`, `data-selected` |
-| Lock screen | `.zs-lock`, `.zs-lock-scrim`, `.zs-lock-hero`, `.zs-lock-clock`, `.zs-lock-auth`, `.zs-lock-avatar`, `.zs-lock-input`, `.zs-lock-power` | Root `data-stage` (ambient, auth), `data-motion`; layers `data-interactive`; field wrapper `data-focused`, `data-error` |
+| Lock screen | `.zs-lock`, `.zs-lock-scrim`, `.zs-lock-hero`, `.zs-lock-clock`, `.zs-lock-auth`, `.zs-lock-avatar`, `.zs-lock-input`, `.zs-lock-capsule`, `.zs-lock-date`, `.zs-lock-status`, `.zs-lock-media`, `.zs-lock-dot`, `.zs-lock-power` | Root `data-stage` (ambient, auth), `data-motion`; layers `data-interactive`; visible capsule `data-focused`, `data-error`; media `data-compact`; dot `data-error` |
 | OSD | `.zs-osd`, `.zs-osd-icon`, `.zs-idle-warning` | Pill `data-mode`, icon `data-muted` |
-| Desktop widgets | `.zs-widgets-layer`, `.zs-widget-tile`, `.zs-widget-editor` | Tile `data-material`, `data-active`, `data-editing`, `data-dragging` |
+| Desktop widgets | `.zs-widgets-layer`, `.zs-widget-tile`, `.zs-widget-editor`, `.zs-widget-header`, `.zs-widget-title`, `.zs-widget-clock`, `.zs-widget-metric`, `.zs-widget-media`, `.zs-widget-calendar` | Tile `data-widget-id` (e.g. `clock-weather`, `system-telemetry`, `now-playing`, `calendar-agenda`), `data-material`, `data-active`, `data-editing`, `data-dragging` |
 | Input method | `.zs-kimpanel`, `.zs-kimpanel-candidate` | `data-layout` (vertical, horizontal), candidate `data-active` |
 | Windows | `.zs-window`, `.zs-window-sidebar`, `.zs-window-nav-item`, `.zs-window-content`, `.zs-settings-window`, `.zs-sysmon-window` | Navigation item `data-active` |
 | Buttons | `.zs-button`, `.zs-icon-button`, `.zs-chip` | `data-variant`, `data-size`, `data-neutral`, `data-danger`, `data-selected` |
 | Switch | `.zs-switch`, `.zs-switch-thumb` | `data-checked`, `data-switch-root`, `data-switch-thumb`, thumb `data-disabled` |
-| Slider | `.zs-slider`, `.zs-slider-track`, `.zs-slider-thumb` | `data-slider`, `data-progress`, `data-compact`, `data-disabled`, `data-percent-fill`, `data-slider-thumb`, `data-dragging` |
+| Slider | `.zs-slider`, `.zs-slider-track`, `.zs-slider-thumb`, `.zs-slider-stop`, `.zs-slider-icon`, `.zs-slider-value` | `data-slider`, `data-progress`, `data-compact`, `data-disabled`, `data-percent-fill`, `data-slider-thumb`, `data-dragging` |
 | Other controls | `.zs-segmented`, `.zs-segmented-indicator`, `.zs-progress`, `.zs-card`, `.zs-input` | `data-compact`, `data-recessed`, `data-interactive`; child `data-selected`, `data-tone`; composite wrapper `data-focused` |
+| Media scrubber | `.zs-wavy-progress`, `.zs-wavy-wave` | Wave `data-flat`; for a straight fill use `.zs-wavy-progress { --wavy-flat-display: flex; } .zs-wavy-wave { display: none; }` |
+| Vector icons | `.zs-icon` | `--icon-stroke-width` accepts a length such as `1.5px`; omit it for size-relative strokes |
 | Plugins | `.zs-plugin-widget`, `.zs-plugin-panel` | Widget `data-vertical` |
 
 ## Bus and CLI
@@ -176,5 +180,6 @@ z-shell theme validate themes/sharp-minimal --json
 
 - [Sharp Minimal](../../themes/sharp-minimal/theme.toml) uses adaptive color, a relative import and narrow primary-tinted edges in both modes.
 - [Catppuccin Mocha](../../themes/catppuccin-mocha/theme.toml) sets all 31 dark roles and pairs mauve accents with blue switches and pink highlights.
+- [Nothing OS](../../themes/nothing-os/theme.toml) sets all 31 roles in both modes. It pairs Doto clocks with monochrome controls, red signals and flat media tracks. Select it with `z-shell theme use nothing-os`.
 
 `install.sh` replaces each bundled directory individually under `$DATADIR/themes`. Copy an example to a different ID before customizing it so that updates and uninstall preserve your version.

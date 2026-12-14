@@ -1,0 +1,128 @@
+.zs-launcher,
+.zs-overview,
+.zs-clipboard,
+.zs-dialog,
+.zs-kimpanel,
+.zs-idle-warning {
+  --zgui-corner-shape: round;
+  border-radius: var(--radius-panel);
+  background-color: var(--color-surface-container);
+  border: 1px solid var(--border-hairline);
+}
+
+.zs-launcher-search,
+.zs-clipboard-preview,
+.zs-overview-workspace {
+  --zgui-corner-shape: round;
+  background-color: var(--nothing-panel);
+  border-radius: 18px;
+}
+
+.zs-launcher-row,
+.zs-clipboard-row,
+.zs-window-nav-item,
+.zs-overview-window {
+  --zgui-corner-shape: round;
+  border-radius: 14px;
+}
+
+.zs-launcher-search[data-focused="true"],
+.zs-overview-window[data-focused="true"],
+.zs-overview-workspace[data-active="true"] {
+  border-color: var(--color-primary);
+}
+
+.zs-dialog[data-error="true"],
+.zs-dialog [data-error="true"] {
+  border-color: var(--nothing-red);
+}
+
+.zs-window,
+.zs-window-content {
+  background-color: var(--color-surface-container);
+}
+
+.zs-window-sidebar {
+  background-color: var(--color-surface);
+  border-right: 1px solid var(--border-hairline);
+}
+
+.zs-window-nav-item[data-active="true"] {
+  font-weight: 650;
+}
+
+.zs-lock {
+  background-color: var(--nothing-dial);
+}
+
+.zs-lock-scrim {
+  background: color-mix(in srgb, var(--nothing-dial) 84%, transparent);
+}
+
+.zs-lock-clock {
+  font-weight: 850;
+  letter-spacing: 0;
+  color: var(--color-primary);
+}
+
+.zs-lock-date {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--color-on-surface-variant);
+}
+
+.zs-lock-status,
+.zs-lock-power,
+.zs-lock-media,
+.zs-lock-capsule,
+.zs-osd {
+  --zgui-corner-shape: round;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--nothing-panel);
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+.zs-lock-status {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.zs-lock-media[data-compact="false"] {
+  border-radius: 24px;
+  padding: 16px;
+}
+
+.zs-lock-power control,
+.zs-lock-media control:not([data-slider]):not([data-progress]),
+.zs-osd-icon {
+  --zgui-corner-shape: round;
+  border-radius: 999px;
+}
+
+.zs-lock-capsule[data-focused="true"] {
+  border-color: var(--color-primary);
+}
+
+.zs-lock-capsule[data-error="true"] {
+  border-color: var(--nothing-red);
+}
+
+.zs-lock-dot[data-error="true"] {
+  color: var(--nothing-red);
+}
+
+.zs-osd-icon[data-muted="true"] {
+  --color-on-error-container: var(--nothing-on-red);
+  background-color: var(--nothing-red);
+  color: var(--nothing-on-red);
+}
+
+.zs-osd [data-tabular="true"] {
+  font-weight: 900;
+  font-size: 14px;
+}

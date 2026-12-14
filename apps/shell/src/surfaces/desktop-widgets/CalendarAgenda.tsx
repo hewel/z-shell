@@ -1,4 +1,4 @@
-import { For, createMemo } from "@hewel/zgui";
+import { For, createMemo, cx } from "@hewel/zgui";
 import { buildMonthCalendarGrid, formatMonthYear } from "../../topics.ts";
 import { useWidgetClock } from "./clock.ts";
 import styles from "./Widgets.module.css";
@@ -22,8 +22,8 @@ export function CalendarAgenda() {
   });
   return (
     <row class={styles.split}>
-      <column class={styles.calendar}>
-        <text class={styles.title}>{month()}</text>
+      <column class={cx("zs-widget-calendar", styles.calendar)}>
+        <text class={cx("zs-widget-header", "zs-widget-title", styles.title)}>{month()}</text>
         <box class={styles.monthGrid} ariaLabel={month()}>
           <For each={weekdays} keyed={false}>
             {(day) => (
@@ -48,7 +48,7 @@ export function CalendarAgenda() {
         </box>
       </column>
       <column class={styles.agenda}>
-        <text class={styles.title}>Today</text>
+        <text class={cx("zs-widget-header", "zs-widget-title", styles.title)}>Today</text>
         <text class={styles.secondary}>{today()}</text>
         <text class={styles.secondary}>No agenda provider</text>
       </column>

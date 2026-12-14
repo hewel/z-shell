@@ -74,7 +74,7 @@ const SHADOW_BLACK_RGBA_RE = /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0?\.\d+\s*\)$/i;
 const COLOR_VAR_RE = /var\(\s*--color-([a-z0-9-]+)\s*(?:,[^)]*)?\)/g;
 const MOBILE_COPY_RE = /\b(?:tap\s+to|long[- ]press)\b/i;
 const SUPPRESSION_RE = /\b(?:oxlint|eslint)-disable(?:-next-line|-line)?\b/;
-const FONT_TOKEN_RE = /^(?:var\(--font-(?:sans|mono)\)|inherit)$/;
+const FONT_TOKEN_RE = /^(?:var\(--font-(?:sans|mono|display|display-numeric)\)|inherit)$/;
 const OUTLINE_NONE_RE = /^(?:none|0(?:px)?)$/i;
 const WAVY_TRACK_FILE = "WavyProgressTrack.tsx";
 const SCALLOP_ALLOWED_FILES = new Set([
@@ -1532,8 +1532,7 @@ const rules = {
     meta: {
       type: "problem",
       docs: {
-        description:
-          "Disallow hardcoded system-ui fontFamily; use var(--font-sans) or var(--font-mono)",
+        description: "Use shell font tokens instead of hardcoded font families",
       },
       schema: [],
     },
@@ -1549,7 +1548,7 @@ const rules = {
                 if (!FONT_TOKEN_RE.test(decl.value.trim())) {
                   context.report({
                     node: mod.importNode,
-                    message: `${mod.basename} (${block.selectors.join(", ")}): do not hardcode font-family "${decl.value}". Use var(--font-sans), var(--font-mono), or inherit from :root.`,
+                    message: `${mod.basename} (${block.selectors.join(", ")}): do not hardcode font-family "${decl.value}". Use a shell font token (sans, mono, display, display-numeric) or inherit from :root.`,
                   });
                 }
               }
@@ -1564,7 +1563,7 @@ const rules = {
             if (val !== null && !FONT_TOKEN_RE.test(val.trim())) {
               context.report({
                 node: branch,
-                message: `Do not hardcode fontFamily "${val}". Use var(--font-sans), var(--font-mono), or inherit from :root.`,
+                message: `Do not hardcode fontFamily "${val}". Use a shell font token (sans, mono, display, display-numeric) or inherit from :root.`,
               });
             }
           });

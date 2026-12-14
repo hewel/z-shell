@@ -1,4 +1,4 @@
-import { createMemo } from "@hewel/zgui";
+import { createMemo, cx } from "@hewel/zgui";
 import { THROUGHPUT_SCALE_FLOOR_BPS } from "../../charts.ts";
 import { DualLineChart } from "../../charts/TelemetryCharts.tsx";
 import { ShellIcon, type ShellIconName } from "../../icons.tsx";
@@ -27,7 +27,7 @@ function Metric(props: {
   return (
     <row class={styles.inline} ariaLabel={`${props.label}: ${value()}`}>
       <ShellIcon name={props.icon} size={14} color={props.accent ?? "var(--widget-muted)"} />
-      <text class={styles.metric} data-tabular="true">
+      <text class={cx("zs-widget-metric", styles.metric)} data-tabular="true">
         {value()}
       </text>
     </row>
@@ -56,7 +56,7 @@ export function SystemTelemetry() {
   const net = createMemo(() => selectNetworkDisplay(snap()?.network, history()));
   return (
     <column class={styles.stack}>
-      <row class={styles.between} ariaLabel="System telemetry">
+      <row class={cx("zs-widget-header", styles.between)} ariaLabel="System telemetry">
         <Metric
           icon="cpu"
           label="CPU"

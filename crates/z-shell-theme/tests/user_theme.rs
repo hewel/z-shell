@@ -20,7 +20,7 @@ fn bundled_themes_validate() {
             ids.push(theme.id);
         }
     }
-    for expected in ["sharp-minimal", "catppuccin-mocha"] {
+    for expected in ["sharp-minimal", "catppuccin-mocha", "nothing-os"] {
         assert!(ids.iter().any(|id| id == expected), "missing {expected}");
     }
 }

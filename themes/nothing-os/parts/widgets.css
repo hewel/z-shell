@@ -1,0 +1,67 @@
+.zs-widget-tile {
+  --zgui-corner-shape: round;
+  border-radius: 28px;
+}
+
+.zs-widget-tile:not([data-material="minimal"]) {
+  --widget-ink: var(--color-on-surface);
+  --widget-muted: var(--color-on-surface-variant);
+  --widget-accent: var(--color-primary);
+  background-color: var(--color-surface-container);
+}
+
+.zs-widget-tile[data-widget-id="clock-weather"]:not([data-material="minimal"]) {
+  background-color: var(--nothing-dial);
+}
+
+.zs-widget-tile[data-widget-id="clock-weather"] .zs-widget-header,
+.zs-widget-title {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.zs-widget-clock,
+.zs-widget-metric {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.zs-widget-tile[data-widget-id="system-telemetry"] .zs-widget-metric {
+  font-size: 16px;
+}
+
+.zs-widget-tile[data-widget-id="system-telemetry"] .zs-widget-header {
+  padding-bottom: 5px;
+  border-bottom: 1px dotted var(--color-outline);
+}
+
+.zs-widget-tile[data-widget-id="now-playing"]:not([data-material="minimal"]) {
+  background-color: var(--nothing-panel);
+}
+
+.zs-widget-media .zs-widget-title {
+  font-family: var(--font-sans);
+  text-transform: none;
+  font-size: 16px;
+  letter-spacing: 0;
+}
+
+.zs-widget-media [data-tabular="true"],
+.zs-widget-calendar [data-tabular="true"] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.zs-widget-tile[data-widget-id="calendar-agenda"] .zs-widget-calendar {
+  padding-right: 12px;
+  border-right: 1px dashed var(--color-outline-variant);
+}
+
+.zs-widget-calendar [data-outside="true"] {
+  color: var(--color-outline);
+}

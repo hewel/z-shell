@@ -90,7 +90,7 @@
   }
 
   .heroPercent {
-    font-family: var(--font-mono);
+    font-family: var(--font-display-numeric);
     font-size: 34px;
     font-weight: 600;
     line-height: 38px;

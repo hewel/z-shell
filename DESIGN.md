@@ -134,6 +134,8 @@ The theme engine generates 31 semantic CSS custom properties (`--color-*`) acros
 
 ## Typography
 
+Hero clocks use `--font-display` (Roboto Flex by default). Battery and OSD readouts preserve JetBrains Mono through `--font-display-numeric`. [Nothing OS](themes/nothing-os/theme.toml) selects the bundled SIL OFL Doto face for both, plus Bar time and widget metrics. Its light and dark surfaces use round corners, technical rules and red state markers. Use the [Selector API v1](docs/specs/theming.md#selector-api-v1) hooks for widget IDs, Lock Screen capsules, Quick Settings tiles, sliders, media tracks and vector icons rather than targeting private module classes.
+
 Use `var(--font-sans)` (`Roboto Flex`, fallback `sans-serif`) for UI copy and `var(--font-mono)` (`JetBrains Mono`, fallback `monospace`) with `tabular-nums` for live percentages, timers, paths, IDs, and shortcut hints.
 
 | Role | Font, weight, size, line height, tracking | Usage |

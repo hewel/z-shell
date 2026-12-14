@@ -179,9 +179,11 @@ function QuickTile(props: {
             <ShellIcon name={props.icon} size={16} color={props.active ? primary : muted} />
           </box>
           <column class={cx(styles.grow, styles.qsTileTextCol)}>
-            <text class={cx(styles.clipped, styles.qsTileLabel)}>{props.label}</text>
+            <text class={cx("zs-qs-tile-label", styles.clipped, styles.qsTileLabel)}>
+              {props.label}
+            </text>
             <text
-              class={cx(styles.clipped, styles.qsTileDetail)}
+              class={cx("zs-qs-tile-detail", styles.clipped, styles.qsTileDetail)}
               data-active={props.active ? "true" : "false"}
             >
               {props.detail}
@@ -194,7 +196,7 @@ function QuickTile(props: {
           ariaHidden
           data-split-divider="true"
           data-active={props.active ? "true" : "false"}
-          class={styles.splitDivider}
+          class={cx("zs-qs-tile-divider", styles.splitDivider)}
         />
         <Show
           when={isExpand()}
@@ -218,7 +220,7 @@ function QuickTile(props: {
             disabled={splitDisabled()}
             data-disabled={splitDisabled() ? "true" : "false"}
             onClick={() => props.open?.()}
-            class={styles.expandBtn}
+            class={cx("zs-qs-tile-expand", styles.expandBtn)}
           >
             <box
               data-press-visual="compact"
@@ -329,7 +331,7 @@ function BatteryCompactRow(props: { openBattery: () => void }): NativeChild {
             layout="position"
             ariaLabel="Open battery and power sub-panel"
             onClick={props.openBattery}
-            class={styles.batteryRow}
+            class={cx("zs-qs-battery", styles.batteryRow)}
           >
             <box ariaHidden class={styles.batteryIconWell}>
               <ShellIcon

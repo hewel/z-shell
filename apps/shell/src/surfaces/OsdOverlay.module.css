@@ -52,7 +52,7 @@
   }
 
   .valueText {
-    font-family: var(--font-mono);
+    font-family: var(--font-display-numeric);
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;
@@ -173,7 +173,7 @@
 
   .idleSeconds {
     color: var(--color-on-surface);
-    font-family: var(--font-mono);
+    font-family: var(--font-display-numeric);
     font-size: 44px;
     line-height: 48px;
     font-weight: 700;

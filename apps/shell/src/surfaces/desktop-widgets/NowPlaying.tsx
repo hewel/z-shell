@@ -1,4 +1,4 @@
-import { Image, Show, createMemo } from "@hewel/zgui";
+import { Image, Show, createMemo, cx } from "@hewel/zgui";
 import { M3IconButton } from "@z-shell/sdk/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { WavyProgressTrack } from "../../components/WavyProgressTrack.tsx";
@@ -51,15 +51,15 @@ export function NowPlaying() {
     <Show
       when={player()}
       fallback={
-        <column class={styles.empty}>
+        <column class={cx("zs-widget-media", styles.empty)}>
           <ShellIcon name="musicNote" size={28} color="var(--widget-muted)" />
-          <text class={styles.title}>Nothing playing</text>
+          <text class={cx("zs-widget-title", styles.title)}>Nothing playing</text>
         </column>
       }
     >
       {(active) => (
-        <column class={styles.stack}>
-          <row class={styles.mediaHeader}>
+        <column class={cx("zs-widget-media", styles.stack)}>
+          <row class={cx("zs-widget-header", styles.mediaHeader)}>
             <box class={styles.artwork}>
               <Show
                 when={src()}
@@ -69,7 +69,7 @@ export function NowPlaying() {
               </Show>
             </box>
             <column class={styles.mediaText}>
-              <text class={styles.title}>{title()}</text>
+              <text class={cx("zs-widget-title", styles.title)}>{title()}</text>
               <Show when={byline()}>
                 {(label) => <text class={styles.ellipsis}>{label()}</text>}
               </Show>

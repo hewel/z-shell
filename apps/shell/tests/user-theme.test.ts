@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createSignal, flush } from "@hewel/zgui";
 import { mountOwned } from "@hewel/zgui/renderer";
+import { DEFAULT_DESKTOP_WIDGETS } from "../src/desktop-widget-layout.ts";
 import { SHELL_MOTION_CSS } from "../src/motion.ts";
 import {
   buildThemeStylesheet,
@@ -13,7 +14,16 @@ import {
   type ThemeStylesheetPayload,
 } from "../src/theme.ts";
 import {
+  makeAudioTopic,
+  makeLockTopic,
+  makeMediaPlayer,
+  makeMediaTopic,
   makeMonitor,
+  makeNetworkTopic,
+  makeOutput,
+  makeOutputsTopic,
+  makePowerTopic,
+  makeWorkspacesTopic,
   makeSettings,
   makeSampleThemeSnapshot,
   writePreviewScenario,
@@ -37,10 +47,14 @@ bar bar-zone bar-segment bar-workspaces bar-workspace bar-window bar-media bar-t
 dock dock-capsule dock-item dock-icon dock-indicator dock-launcher
 popover popover-content menu menu-item tray-overflow
 quick-settings qs-header qs-avatar qs-tile qs-tile-icon qs-subpage qs-sliders qs-power
+qs-tile-label qs-tile-detail qs-tile-divider qs-tile-expand qs-battery
 notifications-panel notification-toasts notification-group notification-card notification-title notification-body
 calendar-panel calendar-clock calendar-grid calendar-day media-panel battery-panel sysmon-panel
 overlay-backdrop launcher launcher-search launcher-row overview overview-workspace overview-window clipboard clipboard-row clipboard-preview dialog polkit-dialog power-dialog
 lock lock-scrim lock-hero lock-clock lock-auth lock-avatar lock-input lock-power
+lock-capsule lock-date lock-status lock-media lock-dot
+widget-header widget-title widget-clock widget-metric widget-media widget-calendar
+slider-stop slider-icon slider-value wavy-progress wavy-wave icon
 osd osd-icon idle-warning widgets-layer widget-tile widget-editor kimpanel kimpanel-candidate
 window window-sidebar window-nav-item window-content settings-window sysmon-window
 button icon-button switch switch-thumb slider slider-track slider-thumb segmented segmented-indicator chip progress card input
@@ -62,6 +76,116 @@ test("Selector API v1 hooks remain on shell and SDK components", () => {
   }
   expect([...missing]).toEqual([]);
 });
+
+test("the display face ships with the shell and its license", () => {
+  const { zgui } = JSON.parse(readFileSync(resolve(root, "apps/shell/package.json"), "utf8"));
+  expect(zgui.fonts).toContainEqual({ family: "Doto", path: "assets/fonts/Doto-Variable.ttf" });
+  expect(readFileSync(resolve(root, "apps/shell/assets/fonts/Doto-OFL.txt"), "utf8")).toContain(
+    "SIL OPEN FONT LICENSE",
+  );
+});
+
+previewTest(
+  "Nothing OS renders the bundled palette, mode sheet and signal controls in both modes",
+  async () => {
+    const { dist } = await buildPublishedShell();
+    const id = "nothing-os";
+    const dir = resolve(root, "themes", id);
+    const manifest = Bun.TOML.parse(readFileSync(resolve(dir, "theme.toml"), "utf8")) as {
+      name: string;
+      stylesheets: Record<"base" | "dark" | "light", string>;
+      palette: Record<"dark" | "light", ThemeTopicSnapshot["scheme"]>;
+    };
+    const { stylesheets, palette } = manifest;
+    const compiled = await Bun.build({ entrypoints: [resolve(dir, stylesheets.base)] });
+    expect(compiled.success, compiled.logs.join("\n")).toBe(true);
+    const base = await compiled.outputs[0]!.text();
+    for (const mode of ["dark", "light"] as const) {
+      const { workspace, out, cleanup } = createPreviewWorkspace(`nothing-os-${mode}`);
+      try {
+        const dark = mode === "dark";
+        const css = `${base}\n${readFileSync(resolve(dir, stylesheets[mode]), "utf8")}`;
+        expect(Buffer.byteLength(css)).toBeLessThan(256 * 1024);
+        const css_sha256 = new Bun.CryptoHasher("sha256").update(css).digest("hex");
+        const sheet = { id, revision: 1, css_sha256, css };
+        const t = createVirtualTimeline();
+        t.boot([makeMonitor("dp-1", "DP-1", 1440, 900)]);
+        const atMs = t.after();
+        t.capture("bar-dp-1", "bar", 250);
+        t.capture("widgets-dp-1", "widgets");
+        t.click("bar-dp-1", "bar-quick-settings");
+        t.capture("panel-quick-settings", "qs", 450);
+        const lockAt = t.after();
+        t.capture("lock-dp-1", "lock", 750);
+        const { fixture, scenario } = writePreviewScenario(
+          workspace,
+          id,
+          {
+            sessionLock: { outcome: "locked" },
+            initialTopics: {
+              settings: makeSettings({
+                theme: { user_theme: id, mode },
+                bar: { style: "docked", gaps: 0 },
+                desktop_widgets: {
+                  ...DEFAULT_DESKTOP_WIDGETS,
+                  enabled: true,
+                  items: DEFAULT_DESKTOP_WIDGETS.items.filter(({ row }) => row < 2),
+                },
+              }),
+              theme: {
+                scheme: palette[mode],
+                dark,
+                user_theme: {
+                  ...snapshot(css_sha256).user_theme,
+                  id,
+                  name: manifest.name,
+                  palette_mode: "static",
+                  css_bytes: Buffer.byteLength(css),
+                },
+              },
+              "wayland.outputs": makeOutputsTopic(makeOutput()),
+              "wayland.workspaces": makeWorkspacesTopic([
+                { id: 1, active: true },
+                { id: 2 },
+                { id: 3 },
+              ]),
+              "desktop.media": makeMediaTopic([makeMediaPlayer()]),
+              "system.audio": makeAudioTopic(),
+              "system.network": makeNetworkTopic(),
+              "system.power": makePowerTopic(),
+            },
+            commands: [{ name: "theme.stylesheet", payload: {}, atMs, result: { data: sheet } }],
+            topicUpdates: [
+              {
+                topic: "session.lock",
+                revision: 2,
+                atMs: lockAt,
+                data: makeLockTopic("locked", 1),
+              },
+            ],
+          },
+          t.steps,
+        );
+        expectCleanPreview(runPreview(dist, fixture, scenario, out), 4, 0);
+        const bar = readCapture(out, "bar-dp-1", "bar");
+        const indicator = treeNode(bar.tree, "bar-workspace-indicator").boundsDevice!;
+        expect(pixel(bar.image, indicator.x + 5, indicator.y + 12)).toEqual([215, 25, 33, 255]);
+        const qs = readCapture(out, "panel-quick-settings", "qs");
+        expect(pixel(qs.image, 226, 27)).toEqual(dark ? [12, 12, 13, 255] : [255, 255, 255, 255]);
+        const wifi = treeNode(qs.tree, "qs-tile-card-wifi").boundsDevice!;
+        expect(pixel(qs.image, wifi.x + 16, wifi.y + 25)).toEqual([215, 25, 33, 255]);
+        const widgets = readCapture(out, "widgets-dp-1", "widgets");
+        const media = treeNode(widgets.tree, "widget-now-playing").boundsDevice!;
+        expect(pixel(widgets.image, media.x + 40, media.y + 6)).toEqual(
+          dark ? [20, 20, 22, 255] : [243, 243, 245, 255],
+        );
+      } finally {
+        cleanup();
+      }
+    }
+  },
+  30000,
+);
 
 test("shell, SDK and plugin modules use the component layer", () => {
   for (const tree of ["apps/shell", "packages/sdk", "plugins/*"]) {

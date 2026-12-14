@@ -1,4 +1,4 @@
-import { createMemo } from "@hewel/zgui";
+import { createMemo, cx } from "@hewel/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
 import { formatBarClock } from "../../topics.ts";
@@ -20,13 +20,17 @@ export function ClockWeather() {
   return (
     <row class={styles.split}>
       <column class={styles.clockFace}>
-        <row class={styles.inline}>
+        <row class={cx("zs-widget-header", styles.inline)}>
           <text class={styles.secondary}>{formatted().dateShort}</text>
           <text class={styles.accent} data-tabular="true">
             W{isoWeek(date())}
           </text>
         </row>
-        <text class={styles.clockTime} data-seconds={seconds() ? "true" : null} data-tabular="true">
+        <text
+          class={cx("zs-widget-clock", styles.clockTime)}
+          data-seconds={seconds() ? "true" : null}
+          data-tabular="true"
+        >
           {time()}
         </text>
         <text class={styles.secondary} data-tabular="true">
@@ -35,7 +39,7 @@ export function ClockWeather() {
       </column>
       <column class={styles.weather}>
         <ShellIcon name="brightness" size={20} color="var(--widget-accent)" />
-        <text class={styles.title}>Weather</text>
+        <text class={cx("zs-widget-title", styles.title)}>Weather</text>
         <text class={styles.provider}>No weather provider</text>
       </column>
     </row>

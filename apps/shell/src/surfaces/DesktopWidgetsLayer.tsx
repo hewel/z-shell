@@ -189,6 +189,7 @@ function WidgetTile(props: {
         ariaLabel={WIDGETS[props.placement.id].label}
         testId={`widget-${props.placement.id}`}
         class={cx("zs-widget-tile", styles.tile)}
+        data-widget-id={props.placement.id}
         data-material={props.material}
         data-active={props.active ? "true" : null}
         data-editing={props.editing ? "true" : null}

@@ -112,7 +112,7 @@ function MorphPasswordDot(props: {
         d={props.d}
         viewBox={props.viewBox}
         data-error={props.error?.() ? "true" : "false"}
-        class={styles.morphDot}
+        class={cx("zs-lock-dot", styles.morphDot)}
         style={{
           opacity: Math.max(0, Math.min(1, presence.opacity())),
           transform:
@@ -243,7 +243,10 @@ function LockMedia(props: {
     props.refocus();
   }
   return (
-    <column class={styles.media} data-compact={props.compact ? "true" : "false"}>
+    <column
+      class={cx("zs-lock-media", styles.media)}
+      data-compact={props.compact ? "true" : "false"}
+    >
       <row class={styles.mediaRow}>
         <box class={styles.cover}>
           <Show when={props.cover()} fallback={<ShellIcon name="musicNote" size={18} />}>
@@ -331,7 +334,7 @@ function StatusCluster(props: {
         power.data()?.battery
       }
     >
-      <row class={styles.pill}>
+      <row class={cx("zs-lock-status", styles.pill)}>
         <Show when={props.dnd || props.count > 0}>
           <ShellIcon name={props.dnd ? "bellOff" : "bell"} size={16} />
           <Show when={!props.dnd}>
@@ -477,7 +480,7 @@ function LockScreen(props: {
       >
         {props.clock().time}
       </text>
-      <text class={styles.clockDate}>{props.clock().date}</text>
+      <text class={cx("zs-lock-date", styles.clockDate)}>{props.clock().date}</text>
       <Show when={!compact && (dnd() || count() > 0)}>
         <row class={styles.summary}>
           <ShellIcon name={dnd() ? "bellOff" : "bell"} size={14} />
@@ -550,7 +553,7 @@ function LockScreen(props: {
       </Show>
       <row class={styles.topRail}>
         <row class={styles.leftSlot}>
-          <row class={styles.pill}>
+          <row class={cx("zs-lock-status", styles.pill)}>
             <ShellIcon name="lock" size={14} />
             <text class={styles.small}>
               {props.auth()
@@ -655,7 +658,7 @@ function LockScreen(props: {
               data-composite-input="true"
               data-focused={passwordFocused() ? "true" : "false"}
               data-error={props.controls.error() ? "true" : null}
-              class={styles.passwordCapsule}
+              class={cx("zs-lock-capsule", styles.passwordCapsule)}
               style={{
                 transform:
                   scheme() === "reduced" || Math.abs(shakeX()) < SPRING_EPSILON.px

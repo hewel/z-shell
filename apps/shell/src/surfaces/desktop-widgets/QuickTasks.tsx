@@ -44,8 +44,8 @@ function TasksContent(props: {
   }
   return (
     <>
-      <row class={styles.between}>
-        <text class={styles.title}>Quick Tasks</text>
+      <row class={cx("zs-widget-header", styles.between)}>
+        <text class={cx("zs-widget-title", styles.title)}>Quick Tasks</text>
         <Show when={taskCount() > 0}>
           <text class={styles.secondary} data-tabular="true">
             {completed()} / {taskCount()} completed
@@ -157,7 +157,7 @@ export function QuickTasks(props: {
         when={!props.locked && props.model.available() && props.model.list()}
         fallback={
           <column class={styles.empty}>
-            <text class={styles.title}>Quick Tasks</text>
+            <text class={cx("zs-widget-title", styles.title)}>Quick Tasks</text>
             <text role="status" class={styles.secondary}>
               {props.locked
                 ? "Tasks hidden while locked"

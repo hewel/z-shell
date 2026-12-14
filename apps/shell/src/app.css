@@ -46,6 +46,8 @@
       --zgui-scrollbar-mode: overlay;
       --font-sans: "Roboto Flex", sans-serif;
       --font-mono: "JetBrains Mono", monospace;
+      --font-display: var(--font-sans);
+      --font-display-numeric: var(--font-mono);
       --radius-xs: 6px;
       --radius-sm: 8px;
       --radius-md: 10px;

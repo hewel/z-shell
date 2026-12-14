@@ -1,5 +1,6 @@
 @layer z-shell.components {
   .icon {
+    --zgui-stroke-width: var(--icon-stroke-width, var(--_icon-stroke-width));
     --zgui-stroke-linecap: round;
     --zgui-stroke-linejoin: round;
     flex-shrink: 0;
