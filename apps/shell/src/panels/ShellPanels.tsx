@@ -22,6 +22,7 @@ import { useShellStore } from "../store.ts";
 import { useShellTheme } from "../theme.ts";
 import {
   PANEL_MAX_HEIGHTS,
+  POPOVER_SHADOW_INSETS,
   isSessionLockActive,
   resolveBarLayout,
   resolveMonitorLogicalSize,
@@ -58,10 +59,7 @@ type PopupPanelId = keyof typeof panels;
 // Keep the surface ceiling stable while a taller outgoing card is still being painted.
 const popupMaxHeight = Math.max(...Object.values(panels).map((panel) => panel.maxHeight));
 
-/** Outer drawable shadow bleed for Level 2 popovers (`--shadow-level-2`: `0 10px 24px`). */
-export const POPOVER_SHADOW_INSETS = { top: 20, right: 28, bottom: 38, left: 28 } as const;
-
-export { styles as shellPanelsStyles };
+export { POPOVER_SHADOW_INSETS, styles as shellPanelsStyles };
 
 export function resolvePopoverGeometry(
   position: BarPosition,

@@ -17,12 +17,14 @@ import {
   type NativeEvent,
   type NativeKeyEvent,
   type NativeNode,
+  type NativeRef,
   type NativeStyle,
 } from "@hewel/zgui";
 import { RadioGroupPrimitive, RadioItemPrimitive } from "@hewel/zgui/primitives";
 import {
   M3_DURATIONS,
   SPRING_EPSILON,
+  boundedSpringSpec,
   resolveSpringSpec,
   createSpringPhysics,
   type SpringRole,
@@ -35,10 +37,14 @@ const CHECK_ICON_PATH = "M5 12l5 5l10 -10";
 /** Sets layout physics without introducing a box or overriding a host request to reduce motion. */
 export function M3Motion(props: {
   readonly role: Extract<SpringRole, `${string}Spatial`>;
+  readonly bounded?: boolean;
   readonly children?: NativeChild;
 }): NativeChild {
   const scheme = useGlobalMotionScheme();
-  const spec = createMemo(() => resolveSpringSpec(scheme(), props.role));
+  const spec = createMemo(() => {
+    const spring = resolveSpringSpec(scheme(), props.role);
+    return props.bounded ? boundedSpringSpec(spring) : spring;
+  });
   const physics = createSpringPhysics(spec, SPRING_EPSILON.px);
   return (
     <MotionConfig spring={physics} reducedMotion={scheme() === "reduced" ? true : undefined}>
@@ -607,6 +613,8 @@ export function M3FilterChip(props: M3FilterChipProps): NativeChild {
 }
 
 export interface M3CollapsibleProps {
+  readonly bounded?: boolean;
+  readonly ref?: NativeRef;
   readonly open: boolean;
   /** Row gap of the containing column, in px. A closed slot consumes no extra gap. */
   readonly gap?: number;
@@ -615,8 +623,9 @@ export interface M3CollapsibleProps {
 
 export function M3Collapsible(props: M3CollapsibleProps): NativeChild {
   return (
-    <M3Motion role="fastSpatial">
+    <M3Motion role="fastSpatial" bounded={props.bounded ?? false}>
       <Transition
+        ref={props.ref}
         value={props.open}
         layout="size"
         mode="fade"
@@ -724,6 +733,7 @@ export function M3DialogShell(props: M3DialogShellProps): NativeChild {
 }
 
 export interface M3InteractiveCardProps {
+  readonly bounded?: boolean;
   readonly layout?: "row" | "column";
   readonly motionLayout?: NativeElementProps["layout"];
   readonly layoutId?: string;
@@ -754,7 +764,7 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
   const renderHitLayer = () => (
     <Show when={props.onClick !== undefined}>
       <Button
-        layout={props.motionLayout === false ? false : "size"}
+        layout={props.motionLayout === false || props.motionLayout === "position" ? false : "size"}
         testId={props.actionTestId ?? null}
         ariaLabel={props.ariaLabel ?? null}
         selected={props.selected ?? null}
@@ -767,7 +777,7 @@ export function M3InteractiveCard(props: M3InteractiveCardProps): NativeChild {
   );
 
   return (
-    <M3Motion role="fastSpatial">
+    <M3Motion role="fastSpatial" bounded={props.bounded ?? false}>
       <Show
         when={props.layout === "row"}
         fallback={

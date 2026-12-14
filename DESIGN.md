@@ -154,7 +154,7 @@ Desktop spacing follows the `[bar].gaps = 14` (`14px`) tiling margin. Popovers m
 | Bar strut (docked, default) | Top `100% x 38px`, vertical `44px x 100%` | Flush `wlr-layer-shell` exclusive strut, `1px` inner hairline | `StatusBar` docked top and vertical |
 | Bar strut (floating) | Top `100% x 46px` (`32px` islands + `14px` margin), vertical `54px x 100%` (`40px` islands + `14px` margin) | Exclusive `wlr-layer-shell` strut | `StatusBar` floating top and vertical |
 | Compact popover | `50px` to `360px` wide | Fit-content, no scroll | Tray overflow (`50px` to `170px`, 1 to 4 columns), `PowerDialog`, `PolkitDialog` (`360px`) |
-| Standard popover | `396px` wide | Max height `760px`, no scroll at `1440x900` | `QuickSettingsPanel`, `QuickSettingsSubpages`, `BatteryPanel`, `SystemMonitorPanel`, `NotificationToasts` (max 3 app groups), `CalendarPanel`, `NotificationsPanel`, `MediaPanel`, plugin panels |
+| Standard popover | `396px` wide (`NotificationToasts`: `360px` card in `416px` shadow-bleed layer) | Max height `760px`, no scroll at `1440x900` (`NotificationToasts` expands up to `availableHeight`) | `QuickSettingsPanel`, `QuickSettingsSubpages`, `BatteryPanel`, `SystemMonitorPanel`, `NotificationToasts` (max 3 app groups), `CalendarPanel`, `NotificationsPanel`, `MediaPanel`, plugin panels |
 | Centered modal | `652px` to `760px` wide | Centered over dimmed scrim | `ClipboardOverlay` (`760px x 520px` split pane), `LauncherOverlay` (`652x452px` command palette), `OverviewOverlay` (`684px`) |
 | Toplevel windows | `820px x 600px` | `216px` sidebar + `604px` content pane | `SettingsWindow`, `SystemMonitorWindow` |
 | Fullscreen lock | `100% x 100%` | Exclusive `ext-session-lock-v1` | `SessionLockOverlay` |
@@ -264,6 +264,8 @@ State-layer opacities follow `material-web` `v0.192` (`_md-sys-state.scss`):
 ## Motion system
 
 Motion tokens and the shared frame scheduler live in `packages/sdk/src/motion.ts` and `packages/sdk/src/zgui-motion.ts`.
+
+Use the same bounded spatial spring for a reveal, its resizing container, and its scrollport. Keep the scheme’s stiffness and use at least critical damping so collapse never clips the remaining content through overshoot.
 
 - **Spatial compared to effects springs:** `*.spatial` springs animate position, scale, size, and rotation. `*.effects` springs animate opacity and color and are always critically damped (`dampingRatio = 1.0`) so opacity and color never overshoot.
 - **Motion schemes (`[theme].motion_scheme`):** `standard` (default, crisp `0.9` spatial damping), `expressive` (lower spatial damping `0.6` to `0.8`), and `reduced` (WCAG 2.2 SC 2.3.3: zero spatial displacement, opacity fades of at most `120ms`, flat static media wave). Host reduced-motion (`isHostReducedMotion()`) overrides the configured scheme to `reduced`. Even under `standard`, Lock Screen password shape entry and auth failure shake use `expressive.fastSpatial`.

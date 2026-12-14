@@ -755,6 +755,8 @@ describe("apps/shell preview", () => {
         ts.capture("notification-toasts", "scrolled-after-update", 450);
         ts.wheel("notification-toasts", "toast-expanded-scroll", 720);
         ts.capture("notification-toasts", "returned-to-bottom", 450);
+        ts.click("notification-toasts", "toast-group-toggle-101");
+        ts.capture("notification-toasts", "closed-again", 450);
         const [clearAt, resumeAt] = [ts.after(10), ts.after(20)];
         ts.advance("clear", 300);
 
@@ -791,7 +793,7 @@ describe("apps/shell preview", () => {
           ts.steps,
           { fixtureName: "scroll-fixture.json", scenarioName: "scroll-scenario.json" },
         );
-        expectCleanPreview(runPreview(run2.fixture, run2.scenario, outScroll), 5, 0);
+        expectCleanPreview(runPreview(run2.fixture, run2.scenario, outScroll), 6, 0);
 
         const [collapsed, expanded, scrolled, updated, returned] = [
           "collapsed",
@@ -819,6 +821,9 @@ describe("apps/shell preview", () => {
           ),
         ).toBeLessThanOrEqual(1);
         expect(Math.abs(headGap(returned, 101) - baseGap)).toBeLessThanOrEqual(1);
+        const closed = readCapture(outScroll, "notification-toasts", "closed-again");
+        expect(sm(closed).overflowY).toBe(false);
+        expect(Math.abs(headGap(closed, 101) - baseGap)).toBeLessThanOrEqual(1);
       } finally {
         cleanup();
       }
@@ -1841,7 +1846,7 @@ describe("apps/shell preview", () => {
             !hasText(critical.tree, "Charge estimate") &&
             hasText(ordinary.tree, "Charge estimate"),
         ).toBe(true);
-        const critCard = treeNode(critical.tree, "toast-card-2").boundsLogical!;
+        const critCard = treeNode(critical.tree, "toast-shell-2").boundsLogical!;
         expect(ordinary.frame.layer!.margin.top).toBeGreaterThanOrEqual(
           critical.frame.layer!.margin.top + critCard.y + critCard.height,
         );
@@ -1857,10 +1862,11 @@ describe("apps/shell preview", () => {
 
         const topCrit = cap(urgent, "top-critical");
         expect(
-          topCrit.frame.layer!.margin.top + treeNode(topCrit.tree, "toast-card-2").boundsLogical!.y,
+          topCrit.frame.layer!.margin.top +
+            treeNode(topCrit.tree, "toast-shell-2").boundsLogical!.y,
         ).toBeGreaterThanOrEqual(topBar.frame.layer!.exclusiveZone);
         const sideCrit = cap(urgent, "side-critical");
-        const sideCard = treeNode(sideCrit.tree, "toast-card-2").boundsLogical!;
+        const sideCard = treeNode(sideCrit.tree, "toast-shell-2").boundsLogical!;
         const sideBar = cap("bar-external", "side-bar").frame.layer!;
         expect(sideCrit.frame.layer!.anchor).toContain("right");
         expect(
@@ -1871,8 +1877,8 @@ describe("apps/shell preview", () => {
           const { frame, image, tree } = cap(normal, pos);
           const { anchor, margin } = frame.layer!;
           const [first, second] = [
-            treeNode(tree, "toast-card-1").boundsLogical!,
-            treeNode(tree, "toast-card-3").boundsLogical!,
+            treeNode(tree, "toast-shell-1").boundsLogical!,
+            treeNode(tree, "toast-shell-3").boundsLogical!,
           ];
           const left =
             (anchor.includes("right") ? external.width - margin.right - image.width : margin.left) +
@@ -1893,7 +1899,7 @@ describe("apps/shell preview", () => {
             expect(second.y + second.height).toBeLessThanOrEqual(first.y);
             if (pos === "bottom-left") {
               const botCrit = cap(urgent, "bottom-critical");
-              const head = treeNode(botCrit.tree, "toast-card-2").boundsLogical!;
+              const head = treeNode(botCrit.tree, "toast-shell-2").boundsLogical!;
               const edgeGap =
                 botCrit.frame.layer!.margin.bottom + botCrit.image.height - head.y - head.height;
               expect(edgeGap).toBeGreaterThanOrEqual(0);
@@ -2027,11 +2033,11 @@ describe("apps/shell preview", () => {
           expect([c.image.width, c.image.height], `${surface} ${stage}`).toEqual([w, h]);
           return c.tree;
         };
-        expectNodes(checkSize("notification-toasts", "initial", 396, 760), [
+        expectNodes(checkSize("notification-toasts", "initial", 416, 864), [
           "toast-expanded-scroll",
         ]);
-        expectNodes(checkSize("notification-toasts", "pinned", 396, 760), ["toast-card-3"]);
-        expectNodes(checkSize("notification-toasts", "next", 792, 912), ["toast-card-4"]);
+        expectNodes(checkSize("notification-toasts", "pinned", 416, 864), ["toast-card-3"]);
+        expectNodes(checkSize("notification-toasts", "next", 832, 912), ["toast-card-4"]);
         expect([
           treeNode(checkSize("osd-overlay", "initial", 344, 108), "osd-value").text,
           treeNode(checkSize("osd-overlay", "pinned", 344, 108), "osd-value").text,

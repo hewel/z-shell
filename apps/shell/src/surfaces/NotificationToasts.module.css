@@ -133,6 +133,8 @@
 .deckStage {
   position: relative;
   width: 100%;
+  gap: 0px;
+  overflow: visible;
 }
 
 .deckCardBack {
@@ -164,54 +166,60 @@
   pointer-events: none;
 }
 
-.deckPeekHit {
+.deckReservation {
   position: relative;
-  z-index: 2;
-  align-self: stretch;
-  margin: 0 11px;
   height: 6px;
   flex-shrink: 0;
-  cursor: pointer;
 
   &[data-depth="2"] {
     height: 12px;
   }
 }
 
-.toastCard {
+.deckPeekHit {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  top: 0;
+  bottom: 0;
+  cursor: pointer;
+}
+
+.toastShell {
   position: relative;
   z-index: 1;
+  width: 100%;
+  flex-shrink: 0;
+  gap: 0px;
+  overflow: hidden;
   border-radius: 22px;
   --zgui-corner-shape: superellipse(2.83);
   background-color: var(--surface-popover);
   border: 1px solid var(--border-popover);
   box-shadow: var(--shadow-level-2);
+}
+
+.toastShellCritical {
+  border-color: var(--color-error);
+}
+
+.toastCard {
+  position: relative;
+  background-color: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
   padding: 14px;
   gap: 10px;
   color: var(--color-on-surface);
 }
 
 .toastCardCritical {
-  border-color: var(--color-error);
+  background-color: color-mix(in srgb, var(--color-error) 5%, transparent);
 }
 
-.toastCardExpandedStart {
-  border-radius: 22px 22px 0 0;
-  border-bottom: none;
-  box-shadow: none;
-}
-
-.toastCardExpandedMiddle {
-  border-radius: 0;
+.toastCardRest {
   border-top: 1px solid var(--border-hairline);
-  border-bottom: none;
-  box-shadow: none;
-}
-
-.toastCardExpandedEnd {
-  border-radius: 0 0 22px 22px;
-  border-top: 1px solid var(--border-hairline);
-  box-shadow: none;
 }
 
 .topRow {
@@ -355,7 +363,7 @@
 
 .toastList {
   width: 100%;
-  padding: 12px 14px 28px 22px;
+  padding: 20px 28px 38px 28px;
   gap: 8px;
 }
 
@@ -363,22 +371,12 @@
   width: 100%;
   gap: 0px;
   transform-origin: top right;
-
-  &[data-expanded="true"] {
-    border-radius: 22px;
-    --zgui-corner-shape: superellipse(2.83);
-    box-shadow: var(--shadow-level-2);
-  }
+  overflow: visible;
 }
 
 .expandedRest {
   width: 100%;
   gap: 0px;
-}
-
-.presetList {
-  padding-left: 18px;
-  padding-right: 18px;
 }
 
 .bottom {
@@ -387,6 +385,7 @@
 
 .bottom .toastList,
 .bottom .toastGroup,
+.bottom .toastShell,
 .bottom .expandedRest {
   flex-direction: column-reverse;
 }
@@ -403,24 +402,7 @@
   transform: translateY(-12px);
 }
 
-.bottom .toastCardExpandedStart {
-  border-radius: 0 0 22px 22px;
-  border-top: none;
-  border-bottom: 1px solid var(--border-popover);
-}
-
-.bottom .toastCardExpandedMiddle {
-  border-radius: 0;
+.bottom .toastCardRest {
   border-top: none;
   border-bottom: 1px solid var(--border-hairline);
-}
-
-.bottom .toastCardExpandedEnd {
-  border-radius: 22px 22px 0 0;
-  border-top: 1px solid var(--border-popover);
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.bottom .toastCardCritical {
-  border-color: var(--color-error);
 }

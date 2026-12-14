@@ -1763,6 +1763,9 @@ export const VERTICAL_BAR_WIDTH = 40;
 export const DOCKED_TOP_BAR_HEIGHT = 38;
 export const DOCKED_VERTICAL_BAR_WIDTH = 44;
 
+/** Outer drawable shadow bleed for Level 2 popovers and notification toasts (`--shadow-level-2`: `0 10px 24px`). */
+export const POPOVER_SHADOW_INSETS = { top: 20, right: 28, bottom: 38, left: 28 } as const;
+
 export const PANEL_MAX_HEIGHTS = {
   "quick-settings": 760,
   calendar: 760,

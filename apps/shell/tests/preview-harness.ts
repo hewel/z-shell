@@ -383,6 +383,30 @@ export function expectCleanPreview(
   }
 }
 
+export function createBlurProfile(
+  workspace: string,
+  options: { blurShapes?: boolean } = {},
+): string {
+  const basePath = join(shellDir, "preview/profile.json");
+  const base = JSON.parse(readFileSync(basePath, "utf8")) as {
+    readonly fonts: { readonly manifest: string };
+  };
+  const outPath = join(workspace, "profile-blur.json");
+  writeFileSync(
+    outPath,
+    JSON.stringify({
+      ...base,
+      backgroundBlur: true,
+      ...options,
+      fonts: {
+        ...base.fonts,
+        manifest: relative(workspace, resolve(dirname(basePath), base.fonts.manifest)),
+      },
+    }),
+  );
+  return outPath;
+}
+
 export type RecordedBlurRegion = "none" | "full" | readonly DeviceBounds[];
 
 export function readCaptureFrame(out: string, surface: string, captureId: string) {
@@ -391,6 +415,10 @@ export function readCaptureFrame(out: string, surface: string, captureId: string
   ) as {
     readonly renderer: { readonly alphaMode: string };
     readonly blurRegion?: RecordedBlurRegion;
+    readonly blurShapes?: readonly (DeviceBounds & {
+      readonly radii: readonly number[];
+      readonly cornerExponent: number;
+    })[];
     readonly windowGeometry?: DeviceBounds;
     readonly layer?: {
       readonly anchor: readonly string[];

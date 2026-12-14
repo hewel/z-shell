@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { join } from "node:path";
 
 import type { PublishedApplication } from "@hewel/zgui-build";
 import {
@@ -48,6 +47,7 @@ import {
   blurRegionCoversPoint,
   blurRegionIntersectsRect,
   buildPublishedShell,
+  createBlurProfile,
   centerPixel,
   createPreviewWorkspace,
   createVirtualTimeline,
@@ -63,7 +63,6 @@ import {
   previewTest,
   readCapture,
   runPreview,
-  shellDir,
   treeNode,
   type DeviceBounds,
 } from "./preview-harness.ts";
@@ -184,27 +183,6 @@ const makeShowcaseTopics = (overrides: Record<string, unknown> = {}) => ({
   settings: makeSettings({ bar: { style: "floating" }, theme: { backdrop_blur: true } }),
   ...overrides,
 });
-
-function createBlurProfile(workspace: string): string {
-  const basePath = join(shellDir, "preview/profile.json");
-  const base = JSON.parse(readFileSync(basePath, "utf8")) as {
-    readonly fonts: { readonly manifest: string; readonly [k: string]: unknown };
-    readonly [k: string]: unknown;
-  };
-  const outPath = join(workspace, "profile-blur.json");
-  writeFileSync(
-    outPath,
-    JSON.stringify({
-      ...base,
-      backgroundBlur: true,
-      fonts: {
-        ...base.fonts,
-        manifest: relative(workspace, resolve(dirname(basePath), base.fonts.manifest)),
-      },
-    }),
-  );
-  return outPath;
-}
 
 describe("apps/shell design geometry & pixel lint", () => {
   beforeAll(async () => {
@@ -1347,7 +1325,7 @@ describe("apps/shell design geometry & pixel lint", () => {
         expect(pixel(toast.image, Math.floor(ib.x), Math.floor(ib.y))[2]).toBeLessThan(150);
         assertRoundedBlurStrips(
           toast.frame.blurRegion,
-          treeNode(toast.tree, "toast-card-101").boundsLogical!,
+          treeNode(toast.tree, "toast-shell-101").boundsLogical!,
           22,
           "toast blur",
         );
@@ -2114,7 +2092,7 @@ describe("apps/shell design geometry & pixel lint", () => {
 
         const colSet = capN("notification-toasts", "toast-collapsed-settled");
         const [colCard, colPeek] = [
-          treeNode(colSet.tree, "toast-card-501").boundsLogical!,
+          treeNode(colSet.tree, "toast-shell-501").boundsLogical!,
           treeNode(colSet.tree, "toast-deck-peek-501").boundsLogical!,
         ];
         expect(

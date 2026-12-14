@@ -1,5 +1,6 @@
 import type { NativeWindowRect } from "@hewel/zgui";
 import {
+  POPOVER_SHADOW_INSETS,
   groupNotificationPopups,
   type NotificationFullscreenPolicy,
   type NotificationItem,
@@ -7,6 +8,10 @@ import {
   type NotificationPosition,
   type ResolvedBarLayout,
 } from "./topics.ts";
+
+export const TOAST_CARD_WIDTH = 360;
+export const TOAST_SURFACE_WIDTH =
+  TOAST_CARD_WIDTH + POPOVER_SHADOW_INSETS.left + POPOVER_SHADOW_INSETS.right;
 
 export function notificationDecks(
   popups: readonly NotificationItem[],
@@ -42,7 +47,6 @@ export interface ToastPlacement {
   readonly verticalMargin: number;
   readonly width: number;
   readonly availableHeight: number;
-  readonly preset: boolean;
 }
 
 export function notificationPlacement(
@@ -56,7 +60,7 @@ export function notificationPlacement(
     const barLeft = bar.position === "left" ? Math.min(bar.exclusiveZone, size.width - 1) : 0;
     const barRight = bar.position === "right" ? Math.min(bar.exclusiveZone, size.width - 1) : 0;
     const barTop = bar.position === "top" ? Math.min(bar.exclusiveZone, size.height - 1) : 0;
-    const width = Math.min(396, size.width - barLeft - barRight);
+    const width = Math.min(TOAST_SURFACE_WIDTH, size.width - barLeft - barRight);
     const bottom = position.startsWith("bottom-");
     const right = position.endsWith("-right");
     const horizontalMargin = right
@@ -74,11 +78,10 @@ export function notificationPlacement(
       verticalMargin: bottom ? 0 : barTop,
       width,
       availableHeight: Math.max(1, size.height - barTop - 8),
-      preset: true,
     };
   }
 
-  const width = Math.min(396, size.width);
+  const width = Math.min(TOAST_SURFACE_WIDTH, size.width);
   if (!clock || clock.width <= 0 || clock.height <= 0) {
     return {
       horizontal: "left",
@@ -87,7 +90,6 @@ export function notificationPlacement(
       verticalMargin: 0,
       width,
       availableHeight: Math.max(1, size.height - 8),
-      preset: false,
     };
   }
   // The clock rectangle is local to its bar surface; layer margins are output-relative.
@@ -97,9 +99,12 @@ export function notificationPlacement(
     bar.position === "top"
       ? bar.margin.left + clock.x + clock.width / 2 - width / 2
       : bar.position === "left"
-        ? beside - 22
-        : size.width - width - beside + 14;
-  const y = bar.position === "top" ? beside - 12 : bar.margin.top + clock.y - 12;
+        ? beside - POPOVER_SHADOW_INSETS.left
+        : size.width - width - beside + POPOVER_SHADOW_INSETS.right;
+  const y =
+    bar.position === "top"
+      ? beside - POPOVER_SHADOW_INSETS.top
+      : bar.margin.top + clock.y - POPOVER_SHADOW_INSETS.top;
   const top = Math.round(Math.max(0, Math.min(size.height - 240, y)));
   return {
     horizontal: "left",
@@ -108,6 +113,5 @@ export function notificationPlacement(
     verticalMargin: top,
     width,
     availableHeight: Math.max(1, size.height - top - 8),
-    preset: false,
   };
 }

@@ -98,6 +98,10 @@ export function resolveSpringSpec(
   return M3_SPRINGS[activeScheme][role];
 }
 
+export function boundedSpringSpec(spec: SpringSpec): SpringSpec {
+  return spec.dampingRatio >= 1 ? spec : { stiffness: spec.stiffness, dampingRatio: 1 };
+}
+
 /** Share M3 physics between native layout projection and imperative springs. */
 export function createSpringPhysics(spec: () => SpringSpec, precision: number) {
   return {

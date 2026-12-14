@@ -46,7 +46,6 @@ import styles from "./NotificationToasts.module.css";
 const NOTIFICATION_BLOB_COMMAND = "notifications.fetch-blob";
 
 type TrackNode = (node: NativeNode) => () => void;
-type ExpandedCardPos = "standalone" | "start" | "middle" | "end";
 
 function useTrackedRef(track: TrackNode): (node: NativeNode) => void {
   let detach: (() => void) | undefined;
@@ -63,9 +62,9 @@ function useTrackedRef(track: TrackNode): (node: NativeNode) => void {
 function ToastCard(props: {
   toast: Accessor<NotificationItem>;
   track: TrackNode;
-  trackBlur: TrackNode;
   bottom: boolean;
-  expandedPos?: ExpandedCardPos;
+  rest?: boolean;
+  criticalShell: boolean;
   groupCount?: Accessor<number> | number;
   groupExpanded?: Accessor<boolean> | boolean;
   onToggleGroup?: () => void;
@@ -158,16 +157,14 @@ function ToastCard(props: {
   );
 
   const inputRef = useTrackedRef((node) => props.track(node));
-  const blurRef = useTrackedRef((node) => props.trackBlur(node));
 
   return (
     <M3InteractiveCard
       layout="column"
       layoutId={`toast-${props.toast().id}`}
-      ref={(node) => {
-        inputRef(node);
-        blurRef(node);
-      }}
+      motionLayout="position"
+      bounded
+      ref={inputRef}
       testId={`toast-card-${props.toast().id}`}
       actionTestId={`toast-default-${props.toast().id}`}
       ariaLabel={
@@ -189,10 +186,8 @@ function ToastCard(props: {
       }
       class={cx(
         styles.toastCard,
-        critical() && styles.toastCardCritical,
-        props.expandedPos === "start" && styles.toastCardExpandedStart,
-        props.expandedPos === "middle" && styles.toastCardExpandedMiddle,
-        props.expandedPos === "end" && styles.toastCardExpandedEnd,
+        critical() && !props.criticalShell && styles.toastCardCritical,
+        props.rest && styles.toastCardRest,
       )}
     >
       <row class={styles.topRow}>
@@ -291,7 +286,6 @@ function ToastCard(props: {
 
 function ToastDeckPeekHit(props: {
   headId: number;
-  count: number;
   track: TrackNode;
   onExpand: () => void;
 }): NativeChild {
@@ -300,8 +294,6 @@ function ToastDeckPeekHit(props: {
     <box
       ref={inputRef}
       testId={`toast-deck-peek-${props.headId}`}
-      layout
-      data-depth={props.count >= 3 ? "2" : "1"}
       onClick={() => props.onExpand()}
       class={styles.deckPeekHit}
     />
@@ -325,15 +317,58 @@ function ToastGroupAssembly(props: {
   const head = () => props.group().items[0]!;
   const rest = createMemo(() => props.group().items.slice(1));
   const count = () => props.group().items.length;
-  const isMulti = () => count() > 1;
-  const showDeck = () => isMulti() && !props.expanded();
+  const criticalShell = createMemo(() => props.group().items.every((item) => item.urgency === 2));
+  const reserveDeckSpace = () => count() > 1 && !props.expanded();
+  const [closedPresentationReached, setClosedPresentationReached] = createSignal(true);
+  const deckVisible = () => reserveDeckSpace() && closedPresentationReached();
+  const blurRef = useTrackedRef((node) => props.trackBlur(node));
+  const [stage, setStage] = createSignal<NativeNode>();
+  const [shell, setShell] = createSignal<NativeNode>();
+  const [slot, setSlot] = createSignal<NativeNode>();
+
+  // The stage takes the target height immediately. Wait for both projected boxes
+  // before painting the deck or exposing its hit strip over the outgoing tail.
+  createEffect(
+    () =>
+      [props.expanded(), scheme(), closedPresentationReached(), stage(), shell(), slot()] as const,
+    ([expanded, motion, closed, stageNode, shellNode, slotNode]) => {
+      if (expanded || motion === "reduced") {
+        setClosedPresentationReached(!expanded);
+        return;
+      }
+      if (closed || !stageNode || !shellNode || !slotNode) return;
+      let targetHeight = Number.NaN;
+      let shellHeight = Number.NaN;
+      let slotHeight = Number.NaN;
+      const check = () => {
+        if (slotHeight <= 0.5 && Math.abs(shellHeight - targetHeight) <= 0.5)
+          setClosedPresentationReached(true);
+      };
+      const stopStage = observeGeometry(stageNode, "borderSize", ({ height }) => {
+        targetHeight = height;
+        check();
+      });
+      const stopShell = observeGeometry(shellNode, "borderSize", ({ height }) => {
+        shellHeight = height;
+        check();
+      });
+      const stopSlot = observeGeometry(slotNode, "borderSize", ({ height }) => {
+        slotHeight = height;
+        check();
+      });
+      return () => {
+        stopStage();
+        stopShell();
+        stopSlot();
+      };
+    },
+  );
   const combinedOpacity = () => Math.max(0, Math.min(1, groupFade() * props.stackOpacity()));
 
   return (
     <column
       testId={`toast-group-${head().id}`}
-      layout
-      data-expanded={props.expanded() ? "true" : "false"}
+      layout="position"
       class={styles.toastGroup}
       style={{
         opacity: combinedOpacity(),
@@ -343,8 +378,8 @@ function ToastGroupAssembly(props: {
             : `translateX(${((1 - props.stackSpatial()) * 24).toFixed(2)}px) scale(${(0.96 + props.stackSpatial() * 0.04).toFixed(4)})`,
       }}
     >
-      <column class={styles.deckStage}>
-        <Show when={showDeck() && count() >= 3}>
+      <column ref={setStage} class={styles.deckStage}>
+        <Show when={deckVisible() && count() >= 3}>
           <box
             ariaHidden
             layout="size"
@@ -352,7 +387,7 @@ function ToastGroupAssembly(props: {
             class={styles.deckCardBack}
           />
         </Show>
-        <Show when={showDeck()}>
+        <Show when={deckVisible()}>
           <box
             ariaHidden
             layout="size"
@@ -360,47 +395,59 @@ function ToastGroupAssembly(props: {
             class={styles.deckCardMiddle}
           />
         </Show>
-        <For each={[head()]} keyed={(item) => item.id}>
-          {(item) => (
-            <ToastCard
-              toast={item}
-              track={props.track}
-              trackBlur={props.trackBlur}
-              bottom={props.bottom()}
-              expandedPos={props.expanded() ? "start" : "standalone"}
-              groupCount={count}
-              groupExpanded={props.expanded}
-              onToggleGroup={props.onToggleGroup}
-              onDismissGroup={props.onDismissGroup}
-              onActionDispatch={props.onActionDispatch}
-            />
-          )}
-        </For>
-      </column>
-      <Show when={showDeck()}>
-        <ToastDeckPeekHit
-          headId={head().id}
-          count={count()}
-          track={props.track}
-          onExpand={props.onToggleGroup}
-        />
-      </Show>
-      <M3Collapsible open={props.expanded()}>
-        <column class={styles.expandedRest}>
-          <For each={rest()} keyed={(item) => item.id}>
-            {(item, itemIndex) => (
+        <column
+          ref={(node) => {
+            setShell(node);
+            blurRef(node);
+          }}
+          testId={`toast-shell-${head().id}`}
+          layout="both"
+          class={cx(styles.toastShell, criticalShell() && styles.toastShellCritical)}
+        >
+          <For each={[head()]} keyed={(item) => item.id}>
+            {(item) => (
               <ToastCard
                 toast={item}
                 track={props.track}
-                trackBlur={props.trackBlur}
+                criticalShell={criticalShell()}
                 bottom={props.bottom()}
-                expandedPos={itemIndex() === rest().length - 1 ? "end" : "middle"}
+                groupCount={count}
+                groupExpanded={props.expanded}
+                onToggleGroup={props.onToggleGroup}
+                onDismissGroup={props.onDismissGroup}
                 onActionDispatch={props.onActionDispatch}
               />
             )}
           </For>
+          <M3Collapsible open={props.expanded()} bounded ref={setSlot}>
+            <column class={styles.expandedRest}>
+              <For each={rest()} keyed={(item) => item.id}>
+                {(item) => (
+                  <ToastCard
+                    toast={item}
+                    track={props.track}
+                    criticalShell={criticalShell()}
+                    bottom={props.bottom()}
+                    rest
+                    onActionDispatch={props.onActionDispatch}
+                  />
+                )}
+              </For>
+            </column>
+          </M3Collapsible>
         </column>
-      </M3Collapsible>
+      </column>
+      <Show when={reserveDeckSpace()}>
+        <box class={styles.deckReservation} data-depth={count() >= 3 ? "2" : "1"}>
+          <Show when={deckVisible()}>
+            <ToastDeckPeekHit
+              headId={head().id}
+              track={props.track}
+              onExpand={props.onToggleGroup}
+            />
+          </Show>
+        </box>
+      </Show>
     </column>
   );
 }
@@ -536,16 +583,13 @@ function ToastSurface(props: {
       setBlurNodes((nodes) => nodes.filter((candidate) => candidate !== node));
     };
   };
-  const surfaceHeight = createMemo(() =>
-    Math.max(
-      1,
-      Math.min(
-        props.availableHeight,
-        expandedKeys().length > 0 || props.groups.length > 1 ? 760 : 456,
-      ),
-    ),
-  );
-  const scrollMaxHeight = createMemo(() => Math.max(1, surfaceHeight() - (bottom() ? 0 : 12)));
+  const surfaceHeight = createMemo(() => {
+    const budget =
+      props.groups.length > 1 || props.groups.some((group) => group.items.length > 1)
+        ? props.availableHeight
+        : Math.min(props.availableHeight, 456);
+    return Math.max(1, budget);
+  });
 
   return (
     <ShellLayerSurface
@@ -562,8 +606,10 @@ function ToastSurface(props: {
       height={surfaceHeight()}
       exclusiveZone={-1}
       keyboard="none"
-      inputRegion={trackedNodes()}
-      blurRegion={backdropBlurEnabled() && blurNodes().length > 0 ? blurNodes() : "none"}
+      inputRegion={props.visible() ? trackedNodes() : "empty"}
+      blurRegion={
+        props.visible() && backdropBlurEnabled() && blurNodes().length > 0 ? blurNodes() : "none"
+      }
     >
       <column
         inert={!props.visible()}
@@ -571,17 +617,18 @@ function ToastSurface(props: {
         onPointerLeave={() => setHovered(false)}
         class={cx(styles.toastSurfaceRoot, bottom() && styles.bottom)}
       >
-        <scroll
-          ref={setScrollNode}
-          testId="toast-expanded-scroll"
-          role="scrollView"
-          ariaLabel="Active notifications"
-          class={styles.scrollArea}
-          style={{ maxHeight: `${scrollMaxHeight()}px` }}
-        >
-          <M3Motion role="fastSpatial">
+        <M3Motion role="fastSpatial" bounded>
+          <scroll
+            layout="both"
+            ref={setScrollNode}
+            testId="toast-expanded-scroll"
+            role="scrollView"
+            ariaLabel="Active notifications"
+            class={styles.scrollArea}
+            style={{ maxHeight: `${surfaceHeight()}px` }}
+          >
             <LayoutGroup>
-              <column class={cx(styles.toastList, props.placement.preset && styles.presetList)}>
+              <column class={styles.toastList}>
                 <For each={props.groups} keyed={(group) => group.appKey}>
                   {(group) => {
                     const isExpanded = () =>
@@ -606,8 +653,8 @@ function ToastSurface(props: {
                 </For>
               </column>
             </LayoutGroup>
-          </M3Motion>
-        </scroll>
+          </scroll>
+        </M3Motion>
       </column>
     </ShellLayerSurface>
   );
@@ -684,7 +731,6 @@ export function NotificationToasts(): NativeChild {
               verticalMargin: 0,
               width: 1,
               availableHeight: 1,
-              preset: false,
             };
           }
           const desktopOutputs = outputs.data();
