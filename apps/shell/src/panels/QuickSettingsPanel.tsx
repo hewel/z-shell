@@ -35,7 +35,7 @@ import {
 } from "../topics.ts";
 import { POWER_PROFILE_META } from "./BatteryPanel.tsx";
 import styles from "./QuickSettingsPanel.module.css";
-import { QuickSettingsIconButton, quickSettingsSubpages } from "./QuickSettingsSubpages.tsx";
+import { quickSettingsSubpages } from "./QuickSettingsSubpages.tsx";
 
 const primary = "var(--color-primary)";
 const onPrimaryContainer = "var(--color-on-primary-container)";
@@ -174,6 +174,7 @@ function BentoControls(props: { controls: Record<QuickSettingsTileId, QuickTileP
                 box={rect()}
                 appearance={store.resolvedAppearance()}
                 align="stretch"
+                inset="none"
               >
                 {renderFaceSafely(
                   "control.tile",
@@ -294,44 +295,27 @@ function QuickTile(props: QuickTileProps): NativeChild {
           data-active={props.active ? "true" : "false"}
           class={cx("zs-qs-tile-divider", styles.splitDivider)}
         />
-        <Show
-          when={isExpand()}
-          fallback={
-            <QuickSettingsIconButton
-              testId={`qs-open-${props.id}`}
-              label={`Open ${props.label}`}
-              icon="chevronRight"
-              size={26}
-              tone="transparent"
-              disabled={splitDisabled()}
-              color={props.active ? onPrimaryContainer : muted}
-              onClick={() => props.open?.()}
-            />
-          }
+        <Button
+          testId={`qs-open-${props.id}`}
+          ariaLabel={`${isExpand() ? (props.expanded ? "Collapse" : "Expand") : "Open"} ${props.label}`}
+          expanded={isExpand() ? (props.expanded ?? false) : null}
+          disabled={splitDisabled()}
+          data-disabled={splitDisabled() ? "true" : "false"}
+          onClick={() => props.open?.()}
+          class={cx("zs-qs-tile-expand", styles.expandBtn)}
         >
-          <Button
-            testId={`qs-open-${props.id}`}
-            ariaLabel={props.expanded ? `Collapse ${props.label}` : `Expand ${props.label}`}
-            expanded={props.expanded ?? false}
-            disabled={splitDisabled()}
-            data-disabled={splitDisabled() ? "true" : "false"}
-            onClick={() => props.open?.()}
-            class={cx("zs-qs-tile-expand", styles.expandBtn)}
+          <box
+            data-press-visual="compact"
+            class={styles.pressVisualCompact}
+            style={{ transform: isExpand() ? chevronRotation() : "none" }}
           >
-            <box
-              data-press-visual="compact"
-              class={styles.pressVisualCompact}
-              style={{ transform: chevronRotation() }}
-            >
-              <ShellIcon
-                name="expandMore"
-                size={16}
-                color={props.active ? onPrimaryContainer : muted}
-              />
-            </box>
-          </Button>
-        </Show>
-        <box class={styles.splitTrailingPad} />
+            <ShellIcon
+              name={isExpand() ? "expandMore" : "chevronRight"}
+              size={16}
+              color={props.active ? onPrimaryContainer : muted}
+            />
+          </box>
+        </Button>
       </Show>
     </row>
   );

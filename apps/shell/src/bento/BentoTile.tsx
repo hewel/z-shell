@@ -14,6 +14,7 @@ export interface BentoTileProps {
   readonly appearance: ResolvedShellAppearance;
   readonly box: LogicalSize;
   readonly align?: "center" | "stretch";
+  readonly inset?: "outer" | "none";
   readonly interactive?: boolean;
   readonly onClick?: () => void;
   readonly ariaLabel?: string;
@@ -31,7 +32,8 @@ export function BentoTile(props: BentoTileProps): NativeChild {
     return {
       width: `${width}px`,
       height: `${height}px`,
-      padding: `${resolveBentoSafeInset(props.shape, width, height)}px`,
+      padding:
+        props.inset === "none" ? "0px" : `${resolveBentoSafeInset(props.shape, width, height)}px`,
       "--radius-bento": shape.radius,
       "--zgui-corner-shape": shape.cornerShape,
       backgroundColor: cutout ? "transparent" : palette.surface,

@@ -13,8 +13,12 @@ export function BentoControl(props: ControlTilePropsV1) {
     <TileControls face={props}>
       <box
         data-press-visual="card"
-        class={cx(styles.body, hero() && styles.hero, props.box.cols === 1 && styles.narrow)}
-        style={{ color: palette().ink }}
+        class={cx(
+          styles.body,
+          hero() && styles.hero,
+          props.box.cols === 1 && styles.narrow,
+          props.expandable && props.box.cols === 2 && !hero() && styles.split,
+        )}
       >
         <box
           class={cx(styles.badge, (hero() || compact()) && styles.large)}

@@ -277,6 +277,7 @@ function PresetStrip(props: { preset: ThemePresetManifest }) {
         appearance={store.resolvedAppearance()}
         box={tileBox()}
         align="stretch"
+        inset="none"
       >
         {renderFaceSafely(
           "control.tile",

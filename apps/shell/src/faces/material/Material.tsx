@@ -39,16 +39,9 @@ export function MaterialClock(props: ClockFacePropsV1) {
 export function MaterialTile(props: ControlTilePropsV1) {
   const active = () => props.state === "on";
   return (
-    <TileControls face={props} material>
-      <box
-        data-press-visual="card"
-        class={cx(styles.tile, active() && styles.active, props.box.rows > 1 && styles.tall)}
-      >
-        <ShellIcon
-          name={props.icon}
-          color={active() ? "var(--color-on-primary-container)" : "var(--color-on-surface-variant)"}
-          size={24}
-        />
+    <TileControls face={props} class={active() ? styles.active : ""}>
+      <box data-press-visual="card" class={cx(styles.tile, props.box.rows > 1 && styles.tall)}>
+        <ShellIcon name={props.icon} color="currentColor" size={24} />
         <Show when={props.box.cols > 1 || props.box.rows > 1}>
           <column class={styles.copy}>
             <text class={styles.title}>{props.label}</text>

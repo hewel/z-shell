@@ -86,9 +86,7 @@
 
 .zs-qs-header control,
 .zs-qs-tile,
-.zs-qs-tile [data-has-open],
 .zs-qs-tile-icon,
-.zs-qs-tile-expand,
 .zs-qs-battery {
   border-radius: 999px;
   --zgui-corner-shape: round;
@@ -125,6 +123,7 @@
 /* Invert the whole key, then light only its circular function indicator. */
 .zs-qs-tile[data-active="true"] {
   --color-on-primary-container: var(--color-on-primary);
+  color: var(--color-on-primary);
   background-color: var(--color-primary);
   border-color: var(--color-primary);
 }

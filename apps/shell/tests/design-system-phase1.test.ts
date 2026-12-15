@@ -24,6 +24,7 @@ import {
   writePreviewScenario,
 } from "./fixture-builder.ts";
 import {
+  assertIsolatedHover,
   buildPublishedShell,
   centerPixel,
   createPreviewWorkspace,
@@ -38,6 +39,7 @@ import {
   repoRoot,
   runPreview,
   treeNode,
+  type PreviewCapture,
 } from "./preview-harness.ts";
 
 const id = "nothing-os";
@@ -112,6 +114,138 @@ function capture(out: string, surface: string, name: string) {
 const widgets = "widgets-dp-1",
   qs = "panel-quick-settings",
   screen = "lock-dp-1";
+
+function splitBounds(rest: PreviewCapture, cardId: string, id: string, capWidth: number) {
+  const card = treeNode(rest.tree, cardId).boundsDevice!;
+  const left = treeNode(rest.tree, `qs-tile-${id}`).boundsDevice!;
+  const right = treeNode(rest.tree, `qs-open-${id}`).boundsDevice!;
+  // Only the outer hairline and the divider sit outside the two hit targets.
+  for (const half of [left, right]) {
+    expect(half.y).toBe(card.y + 1);
+    expect(half.height).toBe(card.height - 2);
+  }
+  expect(left.x).toBe(card.x + 1);
+  expect(left.x + left.width + 1).toBe(right.x);
+  expect(right.width).toBe(capWidth);
+  expect(right.x + right.width).toBe(card.x + card.width - 1);
+  return { left, right };
+}
+
+previewTest(
+  "Quick Settings hover reaches the clipped edges and stops at the split",
+  async () => {
+    const { dist } = await buildPublishedShell();
+    const { workspace, out, cleanup } = createPreviewWorkspace("qs-hover-");
+    try {
+      const t = createVirtualTimeline();
+      t.boot([makeMonitor()]);
+      const { theme, sheet } = await kit(t.after());
+      t.advance("theme-ready", 200);
+      t.click("bar-dp-1", "bar-quick-settings");
+      t.capture(qs, "bento-rest", 450);
+      t.hover(qs, "qs-tile-bluetooth", "bento-hover-bt-left");
+      t.hover(qs, "qs-open-bluetooth", "bento-hover-bt-right");
+      t.hover(qs, "qs-tile-wifi", "bento-hover-wifi-paper");
+      t.hover(qs, "qs-tile-keep-awake", "signal-hover");
+      t.move(qs, "qs-open-settings");
+      const themedAt = t.after();
+      t.capture(qs, "themed-rest", 450);
+      t.hover(qs, "qs-tile-wifi", "themed-hover");
+      t.move(qs, "qs-open-settings");
+      const resetAt = t.after();
+      t.capture(qs, "classic-rest", 450);
+      t.hover(qs, "qs-tile-wifi", "classic-m3-hover-left");
+      t.hover(qs, "qs-open-wifi", "classic-m3-hover-right");
+      const { fixture, scenario } = writePreviewScenario(
+        workspace,
+        "qs-hover",
+        {
+          initialTopics: {
+            theme,
+            settings: makeSettings({
+              theme: themeSettings,
+              quick_settings: {
+                layout: "bento",
+                tiles: quick_settings.tiles?.map((tile) =>
+                  tile.id === "bluetooth" ? { ...tile, polarity: "ink" } : tile,
+                ),
+              },
+            }),
+            "system.network": makeNetworkTopic(),
+            "system.bluetooth": {
+              available: true,
+              adapters: [{ path: "/org/bluez/hci0", powered: true, discovering: false }],
+              devices: [],
+            },
+            "system.power": makePowerTopic(),
+            "system.audio": makeAudioTopic(),
+            "session.idle": makeIdleTopic({ caffeine: true }),
+          },
+          commands: [sheet],
+          topicUpdates: [
+            {
+              topic: "settings",
+              revision: 2,
+              atMs: themedAt,
+              data: makeSettings({ theme: themeSettings }),
+            },
+            { topic: "settings", revision: 3, atMs: resetAt, data: makeSettings() },
+            { topic: "theme", revision: 2, atMs: resetAt, data: makeSampleThemeSnapshot() },
+          ],
+        },
+        t.steps,
+      );
+      expectCleanPreview(runPreview(dist, fixture, scenario, out), 10, 0);
+      const bento = readCapture(out, qs, "bento-rest");
+      const classic = readCapture(out, qs, "classic-rest");
+      for (const [rest, card, id, width, prefix] of [
+        [bento, "qs-bento-bluetooth", "bluetooth", 42, "bento-hover-bt"],
+        [classic, "qs-tile-card-wifi", "wifi", 36, "classic-m3-hover"],
+      ] as const) {
+        const { left, right } = splitBounds(rest, card, id, width);
+        const toggle = capture(out, qs, `${prefix}-left`);
+        const open = capture(out, qs, `${prefix}-right`);
+        assertIsolatedHover(rest, toggle, `qs-tile-${id}`, right, prefix);
+        assertIsolatedHover(rest, open, `qs-open-${id}`, left, prefix);
+        const mid = left.y + Math.floor(left.height / 2);
+        for (const [hover, x, edge] of [
+          [toggle, right.x - 3, left.x + 2],
+          [open, right.x + 2, right.x + right.width - 3],
+        ] as const) {
+          const tint = pixel(hover.image, edge, mid);
+          expect(tint[0]!).toBeGreaterThan(pixel(rest.image, edge, mid)[0]!);
+          expect(pixel(hover.image, x, left.y + 2)).toEqual(tint);
+          expect(pixel(hover.image, x, left.y + left.height - 3)).toEqual(tint);
+          if (rest === bento) expect(Math.abs(tint[0]! - (12 + (245 - 12) * 0.08))).toBeLessThan(2);
+        }
+      }
+      splitBounds(classic, "qs-tile-card-profile", "profile", 36);
+      const themed = readCapture(out, qs, "themed-rest");
+      for (const [rest, hover, card, width] of [
+        [bento, capture(out, qs, "bento-hover-wifi-paper"), "qs-bento-wifi", 42],
+        [themed, readCapture(out, qs, "themed-hover"), "qs-tile-card-wifi", 36],
+      ] as const) {
+        const { left, right } = splitBounds(rest, card, "wifi", width);
+        const x = left.x + 3;
+        const y = left.y + Math.floor(left.height / 2);
+        expect(pixel(hover.image, x, y)[0]!).toBeLessThan(pixel(rest.image, x, y)[0]!);
+        expect(pixel(hover.image, right.x + 3, y)).toEqual(pixel(rest.image, right.x + 3, y));
+      }
+      const circle = treeNode(bento.tree, "qs-bento-keep-awake").boundsDevice!;
+      const signal = readCapture(out, qs, "signal-hover");
+      expect(pixel(signal.image, circle.x + 3, circle.y + 42)[1]!).toBeGreaterThan(
+        pixel(bento.image, circle.x + 3, circle.y + 42)[1]!,
+      );
+      expect(pixel(signal.image, circle.x + 3, circle.y + 3)).toEqual(
+        pixel(bento.image, circle.x + 3, circle.y + 3),
+      );
+    } finally {
+      cleanup();
+    }
+  },
+  30000,
+);
+
 previewTest(
   "Nothing OS uses live Bento faces, inherits output grids, and restores classic Quick Settings",
   async () => {

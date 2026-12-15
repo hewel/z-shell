@@ -26,14 +26,24 @@
     flex-shrink: 0;
     border-radius: var(--radius-pill);
   }
+  .split {
+    gap: 6px;
+  }
+  .split .badge {
+    width: 28px;
+    height: 28px;
+  }
+  .split .label {
+    font-size: 13px;
+  }
   .large {
     width: 46px;
     height: 46px;
   }
   .signal {
     position: absolute;
-    top: 4px;
-    right: 4px;
+    top: 0;
+    right: 0;
     width: 7px;
     height: 7px;
     flex-shrink: 0;

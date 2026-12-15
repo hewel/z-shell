@@ -17,13 +17,20 @@ export function ReadoutAction(props: { face: ReadoutFacePropsV1; children: Nativ
 export function TileControls(props: {
   face: ControlTilePropsV1;
   children: NativeChild;
-  material?: boolean;
+  class?: string;
 }) {
   const disabled = () => props.face.pending || props.face.state === "unavailable";
+  const expandable = () =>
+    props.face.expandable &&
+    !!props.face.onExpand &&
+    (props.face.box.cols > 1 || props.face.box.rows > 1);
+  const inset = () => `${props.face.box.safeInset}px`;
   return (
-    <box class={cx(styles.tile, props.face.box.cols === 1 && styles.vertical)}>
+    <box class={cx(styles.controls, props.class)}>
       <Button
+        testId={`qs-tile-${props.face.id}`}
         class={styles.toggle}
+        style={{ padding: `${inset()} ${expandable() ? "10px" : inset()} ${inset()} ${inset()}` }}
         ariaLabel={props.face.label}
         ariaDescription={props.face.detail ?? props.face.state}
         checked={props.face.state === "mixed" ? "mixed" : props.face.state === "on"}
@@ -33,14 +40,10 @@ export function TileControls(props: {
       >
         {props.children}
       </Button>
-      <Show
-        when={
-          props.face.expandable &&
-          props.face.onExpand &&
-          (props.face.box.cols > 1 || props.face.box.rows > 1)
-        }
-      >
+      <Show when={expandable()}>
+        <box ariaHidden class={styles.divider} />
         <Button
+          testId={`qs-open-${props.face.id}`}
           class={styles.expand}
           expanded={props.face.expanded}
           ariaLabel={`${props.face.expanded ? "Collapse" : "Expand"} ${props.face.label}`}
@@ -49,7 +52,7 @@ export function TileControls(props: {
         >
           <ShellIcon
             name={props.face.expanded ? "chevronLeft" : "chevronRight"}
-            color={props.material ? "var(--color-primary)" : props.face.appearance.polarity.ink}
+            color="currentColor"
             size={18}
           />
         </Button>

@@ -25,18 +25,9 @@
     justify-content: center;
     background-color: var(--color-surface-container-highest);
 
-    &[data-size="26"] {
-      width: 26px;
-      height: 26px;
-    }
-
     &[data-size="30"] {
       width: 30px;
       height: 30px;
-    }
-
-    &[data-tone="transparent"] {
-      background-color: transparent;
     }
 
     &[data-tone="accent-subtle"] {

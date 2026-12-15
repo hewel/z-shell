@@ -55,15 +55,14 @@ export function QuickSettingsScroll(props: {
   );
 }
 
-export function QuickSettingsIconButton(props: {
+function QuickSettingsIconButton(props: {
   label: string;
   icon: ShellIconName;
   testId?: string | undefined;
   color?: string;
-  tone?: "default" | "transparent" | "accent-subtle";
-  size?: 26 | 30 | 34;
+  tone?: "default" | "accent-subtle";
+  size?: 30 | 34;
   disabled?: boolean;
-  expanded?: boolean;
   onClick: () => void;
 }): NativeChild {
   return (
@@ -71,7 +70,6 @@ export function QuickSettingsIconButton(props: {
       testId={props.testId ?? null}
       ariaLabel={props.label}
       disabled={props.disabled ?? false}
-      expanded={props.expanded ?? null}
       data-size={String(props.size ?? 34)}
       data-tone={props.tone ?? "default"}
       data-disabled={props.disabled ? "true" : "false"}
