@@ -1,4 +1,20 @@
 @layer z-shell.components {
+  .preview {
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+  .choices {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .choice {
+    flex-basis: 48%;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+  }
+
   .pane {
     display: flex;
     flex-direction: column;

@@ -2,10 +2,77 @@ import type { LayerAnchor, Monitor } from "@hewel/zgui";
 import type { BusPermissions, HostCapabilities } from "@z-shell/plugin-api";
 import type { MediaRef } from "@z-shell/sdk";
 import type { BarLayoutWire } from "./bar-items.ts";
-import type { DesktopWidgetsSettings } from "./desktop-widget-layout.ts";
+import type { MotionProfile } from "@z-shell/sdk/zgui";
+import type {
+  DesktopWidgetsSettings as ClassicDesktopWidgets,
+  DesktopWidgetId,
+  WidgetOutputLayout,
+} from "./desktop-widget-layout.ts";
 
 export type { BarLayoutWire, BarLayoutWireItem } from "./bar-items.ts";
-export type { DesktopWidgetsSettings, WidgetPlacement } from "./desktop-widget-layout.ts";
+export type { WidgetPlacement } from "./desktop-widget-layout.ts";
+export type { MotionProfile };
+
+export type ShapeRecipe = "expressive" | "circle" | "pill" | "squircle" | "sharp";
+export type DesktopWidgetsLayoutMode = "classic" | "bento";
+export type BentoTileShape = "rounded" | "circle" | "pill" | "squircle" | "cutout";
+export type BentoTilePolarity = "auto" | "paper" | "ink" | "signal" | "glass" | "image";
+export type BentoTileContent =
+  | DesktopWidgetId
+  | "clock"
+  | "weather"
+  | "battery"
+  | "photo"
+  | "sticker";
+
+interface BentoPlacement {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly shape: BentoTileShape;
+  readonly polarity: BentoTilePolarity;
+  readonly face?: string;
+}
+export interface BentoTilePlacement extends BentoPlacement {
+  readonly instance_id: string;
+  readonly content: BentoTileContent;
+  readonly asset?: string;
+}
+export interface DesktopWidgetsSettings extends ClassicDesktopWidgets {
+  readonly layout_mode?: DesktopWidgetsLayoutMode;
+  readonly bento_items?: readonly BentoTilePlacement[];
+  readonly outputs: Readonly<
+    Record<string, WidgetOutputLayout & { readonly bento_items?: readonly BentoTilePlacement[] }>
+  >;
+}
+export type QuickSettingsLayoutMode = "classic" | "bento";
+export type QuickSettingsTileId =
+  | "wifi"
+  | "bluetooth"
+  | "keep-awake"
+  | "power-profile"
+  | "wallpaper"
+  | "clipboard"
+  | "dnd"
+  | "night-light";
+export interface QuickSettingsBentoTile extends BentoPlacement {
+  readonly id: QuickSettingsTileId;
+}
+export interface QuickSettingsConfig {
+  readonly layout: QuickSettingsLayoutMode;
+  readonly tiles: readonly QuickSettingsBentoTile[];
+}
+export type LockClockFace = "minimal" | "modular" | "serif" | "dot" | "analog" | "stacked";
+export type LockClockAlign = "center" | "left" | "right";
+export type LockClockWeight = "regular" | "medium" | "bold";
+export type LockWidgetSlot = "date" | "battery" | "media" | "weather";
+export interface LockScreenSettings {
+  readonly clock_face: LockClockFace;
+  readonly clock_align: LockClockAlign;
+  readonly clock_weight: LockClockWeight;
+  readonly widgets: readonly LockWidgetSlot[];
+}
 
 export type WallpaperFit = "cover" | "contain" | "fill" | "center";
 
@@ -151,6 +218,8 @@ export interface PublicSettingsSummary {
   };
   readonly bar: BarSettings;
   readonly desktop_widgets?: DesktopWidgetsSettings;
+  readonly quick_settings?: QuickSettingsConfig;
+  readonly lock?: LockScreenSettings;
   readonly theme: {
     readonly mode: "dark" | "light" | "auto";
     readonly user_theme?: string | null;
@@ -158,6 +227,9 @@ export interface PublicSettingsSummary {
     readonly seed_color: string | null;
     readonly backend: string;
     readonly motion_scheme?: MotionScheme;
+    readonly motion_profile?: MotionProfile;
+    readonly icon_pack?: string;
+    readonly shape_recipe?: ShapeRecipe;
     readonly backdrop_blur?: boolean;
     readonly gtk_linking: boolean;
   };

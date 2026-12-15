@@ -75,7 +75,14 @@ fn strict_manifest_and_bounded_stylesheets() {
     let manifest = root.join("theme.toml");
     for invalid in [
         "",
-        "schema_version=2",
+        "schema_version=3",
+        "schema_version=2\nselector_api=2",
+        "schema_version=2\n[typography]\ndot='a; color:red'",
+        "schema_version=2\n[typography]\nsans='URL(x)'",
+        "schema_version=2\n[icons]\npack='../x'",
+        "schema_version=2\n[preset]\nlock_widgets=['date','date']",
+        "schema_version=2\n[preset]\nquick_settings_tiles=[{id='wifi',x=3,y=0,w=2,h=1}]",
+        "schema_version=2\n[preset]\ndesktop_bento_items=[{instance_id='a',content='clock',x=10,y=11,w=2,h=2}]",
         "schema_version=1\nselector_api=2",
         "schema_version=1\nmodes=[]",
         "schema_version=1\nmodes=['auto']",
@@ -190,6 +197,233 @@ fn imports_are_confined_and_lexed_with_file_line_diagnostics() {
             .to_string()
             .contains("outside theme root")
     );
+}
+
+#[test]
+fn auth_selectors_are_blocked_in_nested_and_imported_rules() {
+    let (_temp, root) = fixture();
+    fs::write(root.join("theme.css"), "@import 'part.css';").unwrap();
+    let part = root.join("part.css");
+    for class in [
+        "zs-polkit-dialog",
+        "zs-lock-auth",
+        "zs-lock-input",
+        "zs-lock-capsule",
+        "zs-lock-status",
+        "zs-lock-dot",
+        "zs-lock-power",
+    ] {
+        fs::write(&part,format!("@layer a {{ @media screen {{ @supports (display:flex) {{ .outer {{\n &:is(.safe, .{class}:focus) {{}} }} }} }} }}")).unwrap();
+        let message = validate_theme_dir(&root).unwrap_err().to_string();
+        assert!(
+            message.contains(&format!(
+                "part.css:2: protected auth selector \".{class}\" is not allowed in user themes"
+            )),
+            "{message}"
+        );
+    }
+    for selector in [
+        r#"[class="zs-lock-auth"]"#,
+        r#"[class*="zs-polkit-dialog"]"#,
+        "[class~=zs-lock-status]",
+        "[class='other zs-lock-dot']",
+        "[class*='ZS-LOCK-POWER' i]",
+        "[class='zs-lock-input']",
+        "[class /* comment */ ^= 'zs-lock-capsule']",
+    ] {
+        fs::write(&part, format!(".outer:is({selector}) {{}}")).unwrap();
+        assert!(
+            validate_theme_dir(&root)
+                .unwrap_err()
+                .to_string()
+                .contains("protected auth selector"),
+            "{selector}"
+        );
+    }
+    fs::write(
+        &part,
+        ".safe { --example: . /* gap */ zs-lock-auth; content: '[zs-lock-dot]'; }",
+    )
+    .unwrap();
+    validate_theme_dir(&root).unwrap();
+    fs::write(&part,"/* .zs-lock-auth */ .zs-lock, .zs-lock-scrim, .zs-lock-hero, .zs-lock-clock, .zs-lock-date, .zs-lock-media, .zs-lock-dot-extra {content:'.zs-polkit-dialog'}").unwrap();
+    validate_theme_dir(&root).unwrap();
+}
+
+#[tokio::test]
+async fn v2_preset_is_fetched_on_demand_and_tracks_committed_revisions() {
+    use serde_json::json;
+    use z_shell_bus::{BusHub, CallerContext};
+    use z_shell_protocol::{ClientRole, CommandInvokeParams, CommandName};
+    let (temp, root) = fixture();
+    let manifest = root.join("theme.toml");
+    for key in [
+        "typography",
+        "icons",
+        "motion",
+        "shapes",
+        "preset",
+        "assets",
+    ] {
+        fs::write(&manifest, format!("schema_version=1\n[{key}]")).unwrap();
+        assert!(
+            validate_theme_dir(&root)
+                .unwrap_err()
+                .to_string()
+                .contains("require schema_version = 2")
+        );
+    }
+    let text = r#"schema_version=2
+name='Sample'
+[defaults]
+backdrop_blur=true
+[typography]
+display_numeric='Doto'
+[icons]
+pack='nothing'
+[motion]
+profile='mechanical'
+[shapes]
+avatar='circle'
+[preset]
+desktop_layout='bento'
+desktop_bento_items=[{instance_id='face',content='clock',face='builtin:material',x=1,y=1,w=2,h=2}]
+quick_settings_layout='bento'
+quick_settings_tiles=[{id='night-light',x=1,y=1,w=2,h=2}]
+lock_clock_face='analog'
+lock_widgets=['media','date']
+"#;
+    fs::write(&manifest, text).unwrap();
+    let engine = ThemeEngine::with_theme_search_dirs(
+        GtkLinker::new(temp.path().join("cfg"), temp.path().join("state")),
+        vec![user(&temp)],
+    );
+    let hub = BusHub::new("test", temp.path().join("media"));
+    engine.register_bus(&hub).await;
+    let preset = async |payload| {
+        hub.invoke_command(
+            CallerContext {
+                client_id: 1,
+                role: ClientRole::Public,
+            },
+            CommandInvokeParams {
+                name: CommandName::try_new("theme.preset").unwrap(),
+                args: vec![],
+                payload: Some(payload),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .unwrap()
+    };
+    assert!(preset(json!({})).await.is_null());
+    let preview = preset(json!({"id":"sample"})).await;
+    assert_eq!(
+        preview["preset"]["quick_settings_tiles"][0]["id"],
+        "night-light"
+    );
+    assert!(engine.list_themes().await.unwrap().themes[0].has_preset);
+    engine
+        .apply_settings(
+            &ThemeSettings {
+                user_theme: Some("sample".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let snap = serde_json::to_value(engine.snapshot().await.user_theme.unwrap()).unwrap();
+    assert_eq!(snap["typography"]["display_numeric"], "Doto");
+    assert_eq!(snap["motion_profile"], "mechanical");
+    assert_eq!(snap["icon_pack"], "nothing");
+    assert_eq!(snap["shapes"]["avatar"], "circle");
+    assert_eq!(snap["defaults_backdrop_blur"], true);
+    assert_eq!(snap["has_preset"], true);
+    assert!(snap.get("preset").is_none());
+    assert_eq!(preset(json!({"id":null})).await, preview);
+    fs::write(&manifest, text.replace("analog", "dot")).unwrap();
+    engine.rescan_and_reload().await.unwrap();
+    assert_ne!(
+        engine.snapshot().await.user_theme.unwrap().revision,
+        snap["revision"].as_u64().unwrap()
+    );
+    fs::write(&manifest, "invalid").unwrap();
+    assert!(engine.rescan_and_reload().await.is_err());
+    assert_eq!(preset(json!({})).await["preset"]["lock_clock_face"], "dot");
+}
+
+#[tokio::test]
+async fn assets_are_content_bound_and_never_follow_symlinks() {
+    let (temp, root) = fixture();
+    let png = root.join("photo.png");
+    let webp = root.join("sticker.webp");
+    let image = image::RgbaImage::new(2, 3);
+    image.save(&png).unwrap();
+    image.save(&webp).unwrap();
+    let manifest = root.join("theme.toml");
+    fs::write(
+        &manifest,
+        "schema_version=2\n[assets]\nphoto='photo.png'\nsticker='sticker.webp'",
+    )
+    .unwrap();
+    let engine = ThemeEngine::with_theme_search_dirs(
+        GtkLinker::new(temp.path().join("cfg"), temp.path().join("state")),
+        vec![user(&temp)],
+    );
+    engine
+        .apply_settings(
+            &ThemeSettings {
+                user_theme: Some("sample".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let assets = serde_json::to_value(engine.snapshot().await.user_theme.unwrap().assets).unwrap();
+    for (id, path, mime) in [
+        ("photo", &png, "image/png"),
+        ("sticker", &webp, "image/webp"),
+    ] {
+        let blob = &assets[id];
+        assert_eq!(blob["kind"], "blob_handle");
+        let (bytes, ty) = engine
+            .fetch_theme_asset(blob["token"].as_str().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(ty, mime);
+        assert_eq!(bytes, fs::read(path).unwrap());
+        assert_eq!(blob["byte_len"], bytes.len());
+    }
+    let token = assets["photo"]["token"].as_str().unwrap();
+    image::RgbaImage::new(3, 2).save(&png).unwrap();
+    assert!(engine.fetch_theme_asset(token).await.is_none());
+    fs::remove_file(&png).unwrap();
+    symlink(&webp, &png).unwrap();
+    assert!(validate_theme_dir(&root).is_err());
+    fs::remove_file(&png).unwrap();
+    fs::copy(&webp, temp.path().join("outside")).unwrap();
+    symlink("../outside", &png).unwrap();
+    assert!(validate_theme_dir(&root).is_err());
+    fs::remove_file(&png).unwrap();
+    image::RgbaImage::new(4097, 1).save(&png).unwrap();
+    assert!(validate_theme_dir(&root).is_err());
+    image::RgbaImage::new(1, 4096).save(&png).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&png).unwrap();
+    file.set_len(8 * 1024 * 1024 - 1).unwrap();
+    validate_theme_dir(&root).unwrap();
+    file.set_len(8 * 1024 * 1024).unwrap();
+    assert!(validate_theme_dir(&root).is_err());
+    fs::write(&png, "<svg/>").unwrap();
+    assert!(validate_theme_dir(&root).is_err());
+    let mut many = String::from("schema_version=2\n[assets]\n");
+    for i in 0..33 {
+        many.push_str(&format!("a{i}='sticker.webp'\n"));
+    }
+    fs::write(manifest, many).unwrap();
+    assert!(validate_theme_dir(&root).is_err());
 }
 
 #[test]

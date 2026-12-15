@@ -53,6 +53,8 @@ Because `z-shelld` and `zgui-host` hold separate Wayland connections, outputs ca
 
 `zgui-host` owns `ext-session-lock-v1` Wayland surfaces while `z-shelld` owns idle tracking (`ext-idle-notify-v1`, `org.freedesktop.ScreenSaver`), `logind` `PrepareForSleep` delay inhibitors, and authentication.
 
+**Ambient customization.** Settings → Appearance → Surfaces & Lock clock selects a trusted built-in face and alignment. The default minimal clock keeps the original date and media layout. Custom configurations display only ordered readouts from `[lock].widgets`. They accept no third-party Face IDs or executable theme code. The password capsule, verification, errors, power actions and Polkit prompts remain host controls, outside the Face registry. See [blocked authentication selectors](theming.md#selector-api-v1).
+
 ### Host registration and lock handshake
 
 1. `host.session-register` binds lock ownership to a specific host control connection and `ui_session_generation`. A predecessor connection cannot mutate or disconnect its replacement even if a generation number is reused.

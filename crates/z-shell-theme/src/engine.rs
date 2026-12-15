@@ -1,6 +1,8 @@
 //! Palette backends and committed-only request sequencing.
 
-use crate::{ActiveUserThemeSnapshot, ThemeCatalog, ThemeStylesheetPayload, user_theme};
+use crate::{
+    ActiveUserThemeSnapshot, ThemeCatalog, ThemePresetPayload, ThemeStylesheetPayload, user_theme,
+};
 use crate::{
     ColorScheme, GtkLinkStatus, GtkLinker, Rgb, ThemeError, dominant_color,
     dominant_color_from_path, is_dark_at, parse_seed,
@@ -113,6 +115,8 @@ pub(crate) struct Selection {
 
 #[derive(Debug)]
 struct ActiveStylesheet {
+    preset: Option<ThemePresetPayload>,
+    assets: BTreeMap<String, user_theme::Asset>,
     payload: ThemeStylesheetPayload,
     watched_dirs: BTreeSet<PathBuf>,
 }
@@ -121,7 +125,7 @@ struct Generated {
     request: GenerationRequest,
     scheme: ColorScheme,
     dark: bool,
-    stylesheet: Option<(ActiveUserThemeSnapshot, ThemeStylesheetPayload)>,
+    stylesheet: Option<(ActiveUserThemeSnapshot, ActiveStylesheet)>,
 }
 
 #[derive(Debug)]
@@ -331,6 +335,50 @@ impl ThemeEngine {
         .map_err(|e| ThemeError::GenerationTask(e.to_string()))?
     }
 
+    /// Reads the committed recommendations or validates an inactive theme by ID.
+    pub async fn preset(
+        &self,
+        id: Option<String>,
+    ) -> Result<Option<ThemePresetPayload>, ThemeError> {
+        let state = self.inner.state.lock().await;
+        if let Some(active) = &state.stylesheet
+            && id.as_ref().is_none_or(|id| *id == active.payload.id)
+        {
+            return Ok(active.preset.clone());
+        }
+        let Some(id) = id else { return Ok(None) };
+        drop(state);
+        let engine = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (_, theme) = user_theme::load(&engine.inner.dirs, &id, &mut BTreeSet::new())?;
+            Ok(theme.preset.map(|preset| ThemePresetPayload {
+                id,
+                name: user_theme::compact(theme.name),
+                preset,
+            }))
+        })
+        .await
+        .map_err(|e| ThemeError::GenerationTask(e.to_string()))?
+    }
+
+    /// Only exact content tokens from the committed theme can resolve to bytes.
+    pub async fn fetch_theme_asset(&self, token: &str) -> Option<(Vec<u8>, &'static str)> {
+        let asset = self
+            .inner
+            .state
+            .lock()
+            .await
+            .stylesheet
+            .as_ref()?
+            .assets
+            .values()
+            .find(|asset| asset.token == token)?
+            .clone();
+        tokio::task::spawn_blocking(move || asset.fetch())
+            .await
+            .ok()?
+    }
+
     /// Overrides the Matugen executable, primarily for hermetic diagnostics.
     #[must_use]
     pub fn with_matugen_program(mut self, program: PathBuf) -> Self {
@@ -474,6 +522,17 @@ impl ThemeEngine {
             let name = user_theme::compact(std::mem::take(&mut theme.name));
             let palette_mode = theme.palette_mode;
             let revision = request.request_seq;
+            let preset = theme.preset.take().map(|preset| ThemePresetPayload {
+                id: id.clone(),
+                name: name.clone(),
+                preset,
+            });
+            let assets = std::mem::take(&mut theme.assets);
+            let typography = theme.typography.take();
+            let icon_pack = theme.icon_pack.take();
+            let motion_profile = theme.motion_profile;
+            let shapes = theme.shapes.take();
+            let defaults_backdrop_blur = theme.backdrop_blur;
             let payload = theme.stylesheet(dark, revision);
             stylesheet = Some((
                 ActiveUserThemeSnapshot {
@@ -486,8 +545,23 @@ impl ThemeEngine {
                     css_sha256: payload.css_sha256.clone(),
                     css_bytes: payload.css.len(),
                     warnings: vec![],
+                    typography,
+                    icon_pack,
+                    motion_profile,
+                    shapes,
+                    defaults_backdrop_blur,
+                    has_preset: preset.is_some(),
+                    assets: assets
+                        .iter()
+                        .map(|(id, asset)| (id.clone(), asset.media_ref()))
+                        .collect(),
                 },
-                payload,
+                ActiveStylesheet {
+                    payload,
+                    preset,
+                    assets,
+                    watched_dirs: BTreeSet::new(),
+                },
             ));
         }
         let scheme = match scheme {
@@ -541,20 +615,23 @@ impl ThemeEngine {
                 return Err(error);
             }
         };
-        let user_theme = stylesheet.map(|(mut meta, mut payload)| {
+        let user_theme = stylesheet.map(|(mut meta, mut active)| {
             if let Some(old) = &state.snapshot.user_theme {
                 // Compare metadata independently of the generation sequence.
                 meta.revision = old.revision;
-                if meta == *old {
-                    payload.revision = old.revision;
+                if meta == *old
+                    && state
+                        .stylesheet
+                        .as_ref()
+                        .is_some_and(|s| s.preset == active.preset)
+                {
+                    active.payload.revision = old.revision;
                 } else {
-                    meta.revision = payload.revision;
+                    meta.revision = active.payload.revision;
                 }
             }
-            state.stylesheet = Some(ActiveStylesheet {
-                payload,
-                watched_dirs: watched,
-            });
+            active.watched_dirs = watched;
+            state.stylesheet = Some(active);
             meta
         });
         if user_theme.is_none() {

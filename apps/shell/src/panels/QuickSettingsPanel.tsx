@@ -16,6 +16,10 @@ import {
 import { M3Collapsible, M3Motion, M3SliderRow } from "@z-shell/sdk/primitives";
 import { useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon, type ShellIconName } from "../icons.tsx";
+import { BentoTile } from "../bento/BentoTile.tsx";
+import { measureBentoBox } from "../bento/grid.ts";
+import { renderFaceSafely } from "../faces/index.ts";
+import { faceAppearance, faceBox } from "../surfaces/desktop-widgets/face-model.ts";
 import { M3_DURATIONS, createM3Spring, useMotionScheme } from "../motion.ts";
 import { SHELL_ROSETTE_CLIP_40, SHELL_ROSETTE_PATH } from "../shapes.ts";
 import { useShellStore, type QuickSettingsPageId } from "../store.ts";
@@ -26,6 +30,8 @@ import {
   supportsTimedKeepAwake,
   type BatteryState,
   type PowerConfirmAction,
+  type QuickSettingsBentoTile,
+  type QuickSettingsTileId,
 } from "../topics.ts";
 import { POWER_PROFILE_META } from "./BatteryPanel.tsx";
 import styles from "./QuickSettingsPanel.module.css";
@@ -110,7 +116,7 @@ export function PrecisionSliderRow(props: {
   );
 }
 
-function QuickTile(props: {
+interface QuickTileProps {
   id: string;
   label: string;
   detail: string;
@@ -124,7 +130,97 @@ function QuickTile(props: {
   openMode?: "navigate" | "expand";
   expanded?: boolean;
   openDisabled?: boolean;
-}): NativeChild {
+}
+
+const defaultTiles: readonly QuickSettingsBentoTile[] = [
+  { id: "wifi", x: 0, y: 0, w: 2, h: 1, shape: "pill", polarity: "auto" },
+  { id: "bluetooth", x: 2, y: 0, w: 2, h: 1, shape: "pill", polarity: "auto" },
+  { id: "keep-awake", x: 0, y: 1, w: 1, h: 1, shape: "circle", polarity: "auto" },
+  { id: "dnd", x: 1, y: 1, w: 1, h: 1, shape: "circle", polarity: "auto" },
+  { id: "power-profile", x: 2, y: 1, w: 2, h: 1, shape: "pill", polarity: "auto" },
+  { id: "wallpaper", x: 0, y: 2, w: 2, h: 1, shape: "pill", polarity: "auto" },
+  { id: "clipboard", x: 2, y: 2, w: 2, h: 1, shape: "pill", polarity: "auto" },
+];
+
+function BentoControls(props: { controls: Record<QuickSettingsTileId, QuickTileProps> }) {
+  const store = useShellStore();
+  const tiles = createMemo(() => {
+    const custom = store.settings.data()?.quick_settings?.tiles;
+    return custom?.length ? custom : defaultTiles;
+  });
+  // 396px panel minus the popover border and main page padding.
+  const grid = { columns: 4, rows: 8, gap: 10, unit: 84 };
+  const height = createMemo(() =>
+    Math.max(...tiles().map(({ y, h }) => (y + h) * (grid.unit + grid.gap) - grid.gap)),
+  );
+  return (
+    <box class={styles.bentoGrid} style={{ height: `${height()}px` }}>
+      <For each={tiles()} keyed={(tile) => tile.id}>
+        {(tile) => {
+          const rect = createMemo(() => {
+            const { x, y, w, h } = tile();
+            return measureBentoBox(x, y, w, h, grid);
+          });
+          const control = props.controls[untrack(tile).id];
+          return (
+            <box
+              class={styles.bentoCell}
+              testId={`qs-bento-${tile().id}`}
+              style={{ left: `${rect().x}px`, top: `${rect().y}px` }}
+            >
+              <BentoTile
+                shape={tile().shape}
+                polarity={tile().polarity}
+                box={rect()}
+                appearance={store.resolvedAppearance()}
+                align="stretch"
+              >
+                {renderFaceSafely(
+                  "control.tile",
+                  tile().face ??
+                    (store.resolvedAppearance().iconPack === "nothing" ||
+                    store.resolvedAppearance().motionProfile === "mechanical"
+                      ? "nothing:bento-tile"
+                      : "material:control-tile"),
+                  {
+                    id: tile().id,
+                    box: faceBox(tile(), rect()),
+                    appearance: faceAppearance(store.resolvedAppearance(), tile().polarity),
+                    label: tile().id === "power-profile" ? "Power" : control.label,
+                    get icon() {
+                      return control.icon;
+                    },
+                    get detail() {
+                      return control.detail;
+                    },
+                    get state() {
+                      return control.disabled
+                        ? "unavailable"
+                        : control.active
+                          ? "on"
+                          : control.checked
+                            ? "mixed"
+                            : "off";
+                    },
+                    pending: false,
+                    expandable: !!control.open,
+                    get expanded() {
+                      return !!control.expanded;
+                    },
+                    onToggle: control.onClick,
+                    ...(control.open ? { onExpand: control.open } : {}),
+                  },
+                )}
+              </BentoTile>
+            </box>
+          );
+        }}
+      </For>
+    </box>
+  );
+}
+
+function QuickTile(props: QuickTileProps): NativeChild {
   const scheme = useMotionScheme();
   const iconPop = createM3Spring(() => 1, "fastSpatial", { scheme, overrideScheme: "expressive" });
   const chevronProgress = createM3Spring(() => (props.expanded ? 1 : 0), "fastSpatial", { scheme });
@@ -503,6 +599,10 @@ function MainPage(props: {
 }): NativeChild {
   const {
     user,
+    settings,
+    resolvedAppearance,
+    notifications,
+    toggleDoNotDisturb,
     mediaClient,
     network,
     bluetooth,
@@ -583,6 +683,152 @@ function MainPage(props: {
     });
   };
 
+  const circleAvatar = () => resolvedAppearance().shapes.avatar === "circle";
+  const bento = () => settings.data()?.quick_settings?.layout === "bento";
+  const controls: Record<QuickSettingsTileId, QuickTileProps> = {
+    wifi: {
+      id: "wifi",
+      label: "Wi-Fi",
+      toggle: true,
+      get detail() {
+        return wifi()?.enabled
+          ? (wifiName() ?? (ethernetConnected() ? "Ethernet · Standby" : "Disconnected"))
+          : "Off";
+      },
+      get icon(): ShellIconName {
+        return wifi()?.enabled ? "wifi" : "wifiOff";
+      },
+      get active() {
+        return wifiConnected();
+      },
+      get checked() {
+        return Boolean(wifi()?.enabled);
+      },
+      get disabled() {
+        return !network.data()?.available || !wifi()?.hardware_enabled;
+      },
+      onClick: () => void invokePublic("network.wifi.set-enabled", { enabled: !wifi()?.enabled }),
+      open: () => props.navigate("wifi"),
+    },
+    bluetooth: {
+      id: "bluetooth",
+      label: "Bluetooth",
+      toggle: true,
+      get detail() {
+        return adapter()?.powered
+          ? connectedBluetooth()?.name || connectedBluetooth()?.address || "On"
+          : "Off";
+      },
+      get icon(): ShellIconName {
+        return adapter()?.powered ? "bluetooth" : "bluetoothOff";
+      },
+      get active() {
+        return adapter()?.powered ?? false;
+      },
+      get disabled() {
+        return !adapter();
+      },
+      onClick: () => {
+        const device = adapter();
+        if (device)
+          void invokePublic("bluetooth.set-power", {
+            adapter: device.path,
+            powered: !device.powered,
+          });
+      },
+      open: () => props.navigate("bluetooth"),
+    },
+    "keep-awake": {
+      id: "caffeine",
+      label: "Keep awake",
+      icon: "coffee",
+      toggle: true,
+      get detail() {
+        return keepAwakeDetail();
+      },
+      get active() {
+        return caffeine();
+      },
+      get checked() {
+        return caffeine();
+      },
+      onClick: () => void invokePublic("idle.caffeine", { enabled: !caffeine() }),
+    },
+    "power-profile": {
+      id: "profile",
+      label: "Power Profile",
+      icon: "gauge",
+      get detail() {
+        return profileDetail();
+      },
+      get active() {
+        return profiles()?.active_profile === "performance";
+      },
+      get disabled() {
+        return !hasProfiles();
+      },
+      onClick: cycleProfile,
+      open: () => props.toggleProfileMenu(),
+      openMode: "expand",
+      get expanded() {
+        return props.profileMenuOpen;
+      },
+      get openDisabled() {
+        return !hasProfiles();
+      },
+    },
+    wallpaper: {
+      id: "wallpaper",
+      label: "Wallpaper",
+      icon: "wallpaper",
+      get detail() {
+        const count = wallpaper.data()?.catalog_count ?? 0;
+        return `${count} ${count === 1 ? "wallpaper" : "wallpapers"}`;
+      },
+      onClick: () => openSettingsWindow("appearance", "wallpaper-library"),
+    },
+    clipboard: {
+      id: "clipboard",
+      label: "Clipboard",
+      get detail() {
+        const snapshot = clipboard.data();
+        const count = snapshot?.entry_count ?? 0;
+        const entries = `${count} ${count === 1 ? "entry" : "entries"}`;
+        if (!snapshot?.incognito) return entries;
+        return snapshot.locked === "locked" ? "Paused" : `Paused · ${entries}`;
+      },
+      get icon(): ShellIconName {
+        return clipboard.data()?.incognito === true ? "visibilityOff" : "copy";
+      },
+      onClick: () => togglePanel("clipboard"),
+    },
+    dnd: {
+      id: "dnd",
+      label: "Do not disturb",
+      icon: "bellOff",
+      toggle: true,
+      get active() {
+        return notifications.data()?.dnd ?? false;
+      },
+      get detail() {
+        return this.active ? "On" : "Off";
+      },
+      get disabled() {
+        return !notifications.data()?.available;
+      },
+      onClick: toggleDoNotDisturb,
+    },
+    // Reserved in the wire format; there is no night light provider yet.
+    "night-light": {
+      id: "night-light",
+      label: "Night light",
+      icon: "brightness",
+      detail: "Unavailable",
+      disabled: true,
+      onClick: () => undefined,
+    },
+  };
+
   const handlePowerSelect = (selected: PowerConfirmAction) => {
     props.closePowerMenu();
     if (selected === "lock") {
@@ -596,13 +842,18 @@ function MainPage(props: {
   return (
     <column testId="qs-main" ariaLabel="Quick settings" class={styles.mainPage}>
       <row class={cx("zs-qs-header", styles.row, styles.mainHeader)}>
-        <box ariaHidden class={cx("zs-qs-avatar", styles.avatarWrap)}>
-          <vector
-            ariaHidden
-            d={SHELL_ROSETTE_PATH}
-            viewBox="0 0 64 64"
-            class={styles.avatarRosette}
-          />
+        <box
+          ariaHidden
+          class={cx("zs-qs-avatar", styles.avatarWrap, circleAvatar() && styles.circleAvatar)}
+        >
+          <Show when={!circleAvatar()}>
+            <vector
+              ariaHidden
+              d={SHELL_ROSETTE_PATH}
+              viewBox="0 0 64 64"
+              class={styles.avatarRosette}
+            />
+          </Show>
           <Show
             when={avatar.src()}
             fallback={
@@ -616,7 +867,9 @@ function MainPage(props: {
                 ariaHidden
                 src={src()}
                 class={styles.avatarImg}
-                style={{ clipPath: SHELL_ROSETTE_CLIP_40 }}
+                style={
+                  circleAvatar() ? { borderRadius: "50%" } : { clipPath: SHELL_ROSETTE_CLIP_40 }
+                }
               />
             )}
           </Show>
@@ -659,73 +912,23 @@ function MainPage(props: {
           <PowerMenuRow onSelect={handlePowerSelect} />
         </M3Collapsible>
         <column layout="position" class={styles.tilesGrid}>
-          <row class={styles.tilesRow}>
-            <QuickTile
-              id="wifi"
-              label="Wi-Fi"
-              detail={
-                wifi()?.enabled
-                  ? (wifiName() ?? (ethernetConnected() ? "Ethernet · Standby" : "Disconnected"))
-                  : "Off"
-              }
-              icon={wifi()?.enabled ? "wifi" : "wifiOff"}
-              active={wifiConnected()}
-              checked={Boolean(wifi()?.enabled)}
-              toggle
-              disabled={!network.data()?.available || !wifi()?.hardware_enabled}
-              onClick={() =>
-                void invokePublic("network.wifi.set-enabled", { enabled: !wifi()?.enabled })
-              }
-              open={() => props.navigate("wifi")}
-            />
-            <QuickTile
-              id="bluetooth"
-              label="Bluetooth"
-              detail={
-                adapter()?.powered
-                  ? connectedBluetooth()?.name || connectedBluetooth()?.address || "On"
-                  : "Off"
-              }
-              icon={adapter()?.powered ? "bluetooth" : "bluetoothOff"}
-              active={adapter()?.powered ?? false}
-              toggle
-              disabled={!adapter()}
-              onClick={() => {
-                const device = adapter();
-                if (device)
-                  void invokePublic("bluetooth.set-power", {
-                    adapter: device.path,
-                    powered: !device.powered,
-                  });
-              }}
-              open={() => props.navigate("bluetooth")}
-            />
-          </row>
-          <row class={styles.tilesRow}>
-            <QuickTile
-              id="caffeine"
-              label="Keep awake"
-              detail={keepAwakeDetail()}
-              icon="coffee"
-              active={caffeine()}
-              checked={caffeine()}
-              toggle
-              onClick={() => void invokePublic("idle.caffeine", { enabled: !caffeine() })}
-            />
-            <QuickTile
-              id="profile"
-              label="Power Profile"
-              detail={profileDetail()}
-              icon="gauge"
-              active={profiles()?.active_profile === "performance"}
-              disabled={!hasProfiles()}
-              onClick={cycleProfile}
-              open={props.toggleProfileMenu}
-              openMode="expand"
-              expanded={props.profileMenuOpen}
-              openDisabled={!hasProfiles()}
-            />
-          </row>
+          <Show
+            when={bento()}
+            fallback={
+              <>
+                <row class={styles.tilesRow}>
+                  <QuickTile {...controls.wifi} />
+                  <QuickTile {...controls.bluetooth} />
+                </row>
+                <row class={styles.tilesRow}>
+                  <QuickTile {...controls["keep-awake"]} />
+                  <QuickTile {...controls["power-profile"]} />
+                </row>
+              </>
+            }
+          >
+            <BentoControls controls={controls} />
+          </Show>
           <M3Collapsible open={props.profileMenuOpen && hasProfiles()} gap={8}>
             <PowerProfileDrawer
               profiles={profiles()?.profiles ?? []}
@@ -735,30 +938,12 @@ function MainPage(props: {
               }}
             />
           </M3Collapsible>
-          <row layout="position" class={styles.tilesRow}>
-            <QuickTile
-              id="wallpaper"
-              label="Wallpaper"
-              detail={`${wallpaper.data()?.catalog_count ?? 0} wallpapers`}
-              icon="wallpaper"
-              onClick={() => openSettingsWindow("appearance", "wallpaper-library")}
-            />
-            <QuickTile
-              id="clipboard"
-              label="Clipboard"
-              detail={(() => {
-                const snapshot = clipboard.data();
-                if (snapshot?.incognito === true) {
-                  return snapshot.locked === "locked"
-                    ? "Paused"
-                    : `Paused · ${snapshot.entry_count} entries`;
-                }
-                return `${snapshot?.entry_count ?? 0} entries`;
-              })()}
-              icon={clipboard.data()?.incognito === true ? "visibilityOff" : "copy"}
-              onClick={() => togglePanel("clipboard")}
-            />
-          </row>
+          <Show when={!bento()}>
+            <row layout="position" class={styles.tilesRow}>
+              <QuickTile {...controls.wallpaper} />
+              <QuickTile {...controls.clipboard} />
+            </row>
+          </Show>
         </column>
         <Sliders openSound={() => props.navigate("sound")} />
         <BatteryCompactRow openBattery={() => props.navigate("battery")} />

@@ -20,7 +20,9 @@ use toml_edit::{
 };
 use z_shell_protocol::PluginId;
 
-const ALLOWED_PATCH_SECTIONS: [&str; 11] = [
+const ALLOWED_PATCH_SECTIONS: [&str; 13] = [
+    "quick_settings",
+    "lock",
     "general",
     "bar",
     "desktop_widgets",
@@ -165,11 +167,16 @@ impl ConfigStore {
                     "settings patch section {section:?} must be an object"
                 )));
             };
+            if section == "quick_settings" {
+                validate_item_array_patch(section_map.get("tiles"))?;
+            }
             if section == "desktop_widgets" {
                 validate_item_array_patch(section_map.get("items"))?;
+                validate_item_array_patch(section_map.get("bento_items"))?;
                 if let Some(outputs) = section_map.get("outputs").and_then(JsonValue::as_object) {
                     for layout in outputs.values() {
                         validate_item_array_patch(layout.get("items"))?;
+                        validate_item_array_patch(layout.get("bento_items"))?;
                     }
                 }
                 merge_json_field(doc.as_table_mut(), section, value)?;

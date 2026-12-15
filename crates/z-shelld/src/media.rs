@@ -63,6 +63,7 @@ pub(crate) enum MediaDomain {
     Clipboard,
     #[serde(rename = "plugins.catalog")]
     PluginsCatalog,
+    ThemeAssets,
 }
 
 impl MediaDomain {
@@ -83,6 +84,7 @@ pub(crate) struct MediaBlobSources {
     pub desktop: Option<Weak<DesktopSlot>>,
     pub clipboard: Weak<ClipboardService>,
     pub plugins: Weak<PluginService>,
+    pub theme: z_shell_theme::ThemeEngine,
 }
 
 impl MediaBlobSources {
@@ -128,6 +130,17 @@ impl MediaBlobSources {
                 Ok(MediaBlob {
                     mime: blob.mime().to_owned(),
                     bytes: blob.bytes_arc(),
+                })
+            }
+            MediaDomain::ThemeAssets => {
+                let (bytes, mime) = self
+                    .theme
+                    .fetch_theme_asset(token)
+                    .await
+                    .ok_or_else(|| RpcError::new(ErrorCode::NotFound, "unknown theme asset"))?;
+                Ok(MediaBlob {
+                    mime: mime.into(),
+                    bytes: Arc::from(bytes),
                 })
             }
             MediaDomain::PluginsCatalog => {
@@ -891,6 +904,7 @@ mod tests {
             desktop: None,
             clipboard: Weak::new(),
             plugins: Weak::new(),
+            theme: z_shell_theme::ThemeEngine::default(),
         }
     }
 

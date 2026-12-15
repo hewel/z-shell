@@ -1,25 +1,13 @@
 import { createDelay, createEffect, createMemo, createSignal, cx, onCleanup } from "@hewel/zgui";
-import { TABLER_ICON_PATHS } from "@z-shell/sdk";
+import { iconStrokeWidthPx, resolveIcon, type ShellIconName } from "./appearance/icon-packs.ts";
 import styles from "./icons.module.css";
 import { createM3Spring, createPhaseLoop, useMotionScheme } from "./motion.ts";
-import { SHELL_ROSETTE_PATH, buildMediaEqWavePath, resolveIconStrokeWidthPx } from "./shapes.ts";
-
-export interface ShellIconDefinition {
-  readonly viewBox: string;
-  readonly d: string;
-  readonly expressiveFilledOnly?: boolean;
-}
-
-export const SHELL_ICON_PATHS = {
-  shellEmblem: {
-    viewBox: "0 0 64 64",
-    d: SHELL_ROSETTE_PATH,
-    expressiveFilledOnly: true,
-  },
-  ...TABLER_ICON_PATHS,
-} as const satisfies Readonly<Record<string, ShellIconDefinition>>;
-
-export type ShellIconName = keyof typeof SHELL_ICON_PATHS;
+import { buildMediaEqWavePath, resolveIconStrokeWidthPx } from "./shapes.ts";
+export {
+  SHELL_ICON_PATHS,
+  type ShellIconDefinition,
+  type ShellIconName,
+} from "./appearance/icon-packs.ts";
 
 export { resolveIconStrokeWidthPx };
 
@@ -51,17 +39,13 @@ function VectorGlyph(props: {
         "--zgui-stroke": useFilled() ? "transparent" : props.color,
         "--_icon-stroke-width": useFilled()
           ? "0px"
-          : resolveIconStrokeWidthPx(props.size, props.strokeWidth),
+          : iconStrokeWidthPx(props.size, props.strokeWidth),
       }}
     />
   );
 }
 
-/**
- * Render a Tier 1 Tabler v3.53 system UI icon (pure 2px round Outline on a 24x24
- * viewBox, scaled proportionally to `size / 24` CSS pixels) or the Tier 2 M3
- * Expressive `shellEmblem` mark.
- */
+/** Resolve semantic glyphs reactively, retaining Tabler for unthemed names. */
 export function ShellIcon(props: {
   name: ShellIconName;
   size?: number | undefined;
@@ -70,7 +54,7 @@ export function ShellIcon(props: {
   testId?: string | undefined;
   label?: string | undefined;
 }) {
-  const icon = (): ShellIconDefinition => SHELL_ICON_PATHS[props.name];
+  const icon = () => resolveIcon(props.name);
   return (
     <VectorGlyph
       d={icon().d}

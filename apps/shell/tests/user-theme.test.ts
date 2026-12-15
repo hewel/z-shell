@@ -50,14 +50,13 @@ quick-settings qs-header qs-avatar qs-tile qs-tile-icon qs-subpage qs-sliders qs
 qs-tile-label qs-tile-detail qs-tile-divider qs-tile-expand qs-battery
 notifications-panel notification-toasts notification-group notification-card notification-title notification-body
 calendar-panel calendar-clock calendar-grid calendar-day media-panel battery-panel sysmon-panel
-overlay-backdrop launcher launcher-search launcher-row overview overview-workspace overview-window clipboard clipboard-row clipboard-preview dialog polkit-dialog power-dialog
-lock lock-scrim lock-hero lock-clock lock-auth lock-avatar lock-input lock-power
-lock-capsule lock-date lock-status lock-media lock-dot
+overlay-backdrop launcher launcher-search launcher-row overview overview-workspace overview-window clipboard clipboard-row clipboard-preview dialog power-dialog
+lock lock-scrim lock-hero lock-clock lock-avatar lock-date lock-media
 widget-header widget-title widget-clock widget-metric widget-media widget-calendar
 slider-stop slider-icon slider-value wavy-progress wavy-wave icon
 osd osd-icon idle-warning widgets-layer widget-tile widget-editor kimpanel kimpanel-candidate
 window window-sidebar window-nav-item window-content settings-window sysmon-window
-button icon-button switch switch-thumb slider slider-track slider-thumb segmented segmented-indicator chip progress card input
+button icon-button switch switch-thumb slider slider-track slider-thumb segmented segmented-indicator segmented-item chip progress card input
 plugin-widget plugin-panel`
   .trim()
   .split(/\s+/);
@@ -75,6 +74,19 @@ test("Selector API v1 hooks remain on shell and SDK components", () => {
     }
   }
   expect([...missing]).toEqual([]);
+});
+
+test("auth controls never publish protected user theme hooks", () => {
+  const protectedHook =
+    /\bzs-(?:polkit-dialog|lock-(?:auth|input|capsule|status|dot|power))(?![\w-])/;
+  for (const file of new Bun.Glob("apps/shell/src/**/*.tsx").scanSync({
+    cwd: root,
+    absolute: true,
+  })) {
+    const source = readFileSync(file, "utf8");
+    expect(source, file).not.toMatch(protectedHook);
+    if (file.endsWith("/PolkitDialog.tsx")) expect(source).not.toContain("zs-dialog");
+  }
 });
 
 test("the display face ships with the shell and its license", () => {
@@ -227,6 +239,13 @@ function snapshot(hash: string, revision = 1): ThemeTopicSnapshot {
       mode_coerced: false,
       revision,
       css_sha256: hash,
+      typography: null,
+      shapes: null,
+      icon_pack: null,
+      motion_profile: null,
+      defaults_backdrop_blur: null,
+      has_preset: false,
+      assets: {},
       css_bytes: 30,
       warnings: [],
     },

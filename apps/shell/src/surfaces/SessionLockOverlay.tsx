@@ -45,6 +45,7 @@ import {
   formatTrackTimeUs,
   resolveMediaProgressFraction,
   resolveMonitorWallpaper,
+  resolveMonitorLogicalSize,
   selectActiveMediaPlayer,
   type ConsumedLockSnapshot,
   type LockSnapshot,
@@ -52,6 +53,14 @@ import {
   type UnlockApproval,
 } from "../topics.ts";
 import { useWidgetClock } from "./desktop-widgets/clock.ts";
+import { TrustedLockClock } from "../faces/lock/TrustedLockClock.tsx";
+import { TrustedLockWidgets } from "../faces/lock/TrustedLockWidgets.tsx";
+import {
+  batteryReadout,
+  clockTime,
+  defaultLock,
+  faceAppearance,
+} from "./desktop-widgets/face-model.ts";
 import styles from "./SessionLockOverlay.module.css";
 
 type LockScope = { readonly lockId: number; readonly daemonId: string };
@@ -112,7 +121,7 @@ function MorphPasswordDot(props: {
         d={props.d}
         viewBox={props.viewBox}
         data-error={props.error?.() ? "true" : "false"}
-        class={cx("zs-lock-dot", styles.morphDot)}
+        class={styles.morphDot}
         style={{
           opacity: Math.max(0, Math.min(1, presence.opacity())),
           transform:
@@ -159,7 +168,7 @@ function PowerRail(props: {
 }) {
   const { invokeHostResult, invokePublic } = useShellStore();
   return (
-    <row class={cx("zs-lock-power", styles.powerRail)} testId="lock-power-rail">
+    <row class={styles.powerRail} testId="lock-power-rail">
       <Show
         when={props.confirming()}
         fallback={
@@ -334,7 +343,7 @@ function StatusCluster(props: {
         power.data()?.battery
       }
     >
-      <row class={cx("zs-lock-status", styles.pill)}>
+      <row class={styles.pill}>
         <Show when={props.dnd || props.count > 0}>
           <ShellIcon name={props.dnd ? "bellOff" : "bell"} size={16} />
           <Show when={!props.dnd}>
@@ -372,6 +381,66 @@ function StatusCluster(props: {
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
+function AmbientClock(props: { monitor: Monitor; player: MediaPlayer | null }) {
+  const { settings, outputs, power, resolvedAppearance } = useShellStore();
+  const lock = () => settings.data()?.lock ?? defaultLock;
+  const format = createMemo(() => ({
+    use24Hour: settings.data()?.bar.clock_24h ?? true,
+    showSeconds: settings.data()?.bar.clock_seconds ?? false,
+  }));
+  const now = useWidgetClock(() =>
+    format().showSeconds || lock().clock_face === "analog" ? 1000 : 60000,
+  );
+  const time = createMemo(() => clockTime(now(), format()));
+  const box = createMemo(() => {
+    const size = resolveMonitorLogicalSize(props.monitor, outputs.data());
+    return {
+      width: Math.min(800, size.width - 72),
+      height: Math.min(300, Math.max(80, size.height - 360)),
+      cols: 4,
+      rows: 2,
+      shape: "rounded" as const,
+      safeInset: 0,
+    };
+  });
+  const media = createMemo(() => {
+    const player = props.player;
+    return player
+      ? {
+          status: player.playback_status === "playing" ? ("playing" as const) : ("paused" as const),
+          title: player.metadata.title?.trim() || player.identity,
+          artist: player.metadata.artists.join(", "),
+        }
+      : undefined;
+  });
+  return (
+    <column
+      testId={`lock-clock-${props.monitor.id}`}
+      class={styles.trustedClock}
+      style={{ width: `${box().width}px` }}
+    >
+      <TrustedLockClock
+        face={lock().clock_face}
+        align={lock().clock_align}
+        weight={lock().clock_weight}
+        time={time()}
+        format={format()}
+        box={box()}
+        appearance={faceAppearance(
+          resolvedAppearance(),
+          resolvedAppearance().dark ? "ink" : "paper",
+        )}
+      />
+      <TrustedLockWidgets
+        slots={lock().widgets}
+        time={time()}
+        battery={batteryReadout(power.data())}
+        {...(media() ? { media: media()! } : {})}
+      />
+    </column>
+  );
+}
+
 function LockScreen(props: {
   readonly monitor: Accessor<Monitor>;
   readonly primary: Accessor<boolean>;
@@ -389,6 +458,7 @@ function LockScreen(props: {
 }): NativeChild {
   const {
     theme,
+    settings,
     backdropBlurEnabled,
     mediaClient,
     wallpaper,
@@ -471,6 +541,15 @@ function LockScreen(props: {
     const effects = clamp01(stageEffects());
     return props.auth() ? Math.max(0.02, effects) : effects;
   };
+  const classic = createMemo(() => {
+    const lock = settings.data()?.lock ?? defaultLock;
+    return (
+      lock.clock_face === "minimal" &&
+      lock.clock_align === "center" &&
+      lock.clock_weight === "regular" &&
+      lock.widgets.join(",") === defaultLock.widgets.join(",")
+    );
+  });
   const clock = (compact: boolean) => (
     <column class={cx(styles.clockSection, compact && styles.clockCompact)}>
       <text
@@ -553,7 +632,7 @@ function LockScreen(props: {
       </Show>
       <row class={styles.topRail}>
         <row class={styles.leftSlot}>
-          <row class={cx("zs-lock-status", styles.pill)}>
+          <row class={styles.pill}>
             <ShellIcon name="lock" size={14} />
             <text class={styles.small}>
               {props.auth()
@@ -587,13 +666,18 @@ function LockScreen(props: {
             class={cx("zs-lock-hero", styles.hero)}
             style={{ opacity: ambientHeroOpacity(), transform: ambientHeroTransform() }}
           >
-            {clock(false)}
+            <Show
+              when={classic()}
+              fallback={<AmbientClock monitor={props.monitor()} player={props.player()} />}
+            >
+              {clock(false)}
+            </Show>
           </box>
           <column
             class={styles.ambientDock}
             style={{ opacity: ambientDockOpacity(), transform: ambientDockTransform() }}
           >
-            <Show when={props.player()}>
+            <Show when={classic() && props.player()}>
               {(player) => (
                 <LockMedia player={player} compact={false} cover={props.cover} refocus={refocus} />
               )}
@@ -608,7 +692,7 @@ function LockScreen(props: {
         <column class={styles.authLayer} data-interactive={props.auth() ? "true" : "false"}>
           <column
             testId="lock-auth-stage"
-            class={cx("zs-lock-auth", styles.authSection)}
+            class={styles.authSection}
             style={{
               opacity: showAuth() ? authOpacity() : 0,
               transform: authStageTransform(),
@@ -658,7 +742,7 @@ function LockScreen(props: {
               data-composite-input="true"
               data-focused={passwordFocused() ? "true" : "false"}
               data-error={props.controls.error() ? "true" : null}
-              class={cx("zs-lock-capsule", styles.passwordCapsule)}
+              class={styles.passwordCapsule}
               style={{
                 transform:
                   scheme() === "reduced" || Math.abs(shakeX()) < SPRING_EPSILON.px
@@ -690,12 +774,7 @@ function LockScreen(props: {
               </row>
               <TextField
                 testId="lock-password"
-                class={cx(
-                  "zs-lock-input",
-                  "zs-input",
-                  styles.passwordField,
-                  "shell-composite-field",
-                )}
+                class={cx(styles.passwordField, "shell-composite-field")}
                 secure
                 placeholder="Password"
                 ariaLabel="Password"

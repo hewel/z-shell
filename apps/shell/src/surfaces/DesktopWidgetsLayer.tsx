@@ -1,4 +1,6 @@
 import { shellThemeRootAttrs } from "../theme.ts";
+import { desktopBentoColumns, migrateLegacyDesktopWidgets } from "../bento/grid.ts";
+import { DesktopBento } from "./desktop-widgets/DesktopBento.tsx";
 import {
   cx,
   For,
@@ -36,6 +38,7 @@ import {
   resolveBarLayout,
   resolveMonitorLogicalSize,
   type BarAnchorBox,
+  type BentoTilePlacement,
   type ResolvedBarLayout,
 } from "../topics.ts";
 import { AiQuota, useDesktopQuota, type DesktopQuota } from "./desktop-widgets/AiQuota.tsx";
@@ -65,6 +68,7 @@ interface OutputView {
   readonly dock: boolean;
   readonly editing: boolean;
   readonly grid: WidgetGrid;
+  readonly bento?: readonly BentoTilePlacement[];
 }
 
 interface ActiveWidgetDrag {
@@ -316,7 +320,7 @@ function OutputWidgets(props: {
       exclusiveZone={-1}
       keyboard={props.editing || (!locked() && taskFocus()) ? "on-demand" : "none"}
       inputRegion={inputRegion()}
-      blurRegion={frosted() ? tileRegions.nodes() : "none"}
+      blurRegion={!props.view().bento && frosted() ? tileRegions.nodes() : "none"}
     >
       <box
         {...shellThemeRootAttrs(store.theme.data(), store.backdropBlurEnabled())}
@@ -377,6 +381,17 @@ function OutputWidgets(props: {
               );
             }}
           </Show>
+        </Show>
+        <Show when={props.view().bento}>
+          {(tiles) => (
+            <DesktopBento
+              tiles={tiles()}
+              metrics={geometry().metrics}
+              quota={props.quota}
+              tasks={props.tasks}
+              track={tileRegions.track}
+            />
+          )}
         </Show>
         <For each={fitted()} keyed={(tile) => tile.placement.id}>
           {(tile) => {
@@ -503,6 +518,7 @@ export function DesktopWidgetsLayer() {
         : undefined;
     if (!settings.enabled && target === undefined) return [];
     const bar = store.settings.data()?.bar;
+    const widgets = store.settings.data()?.desktop_widgets;
     const outputs = store.outputs.data();
     return store
       .monitors()
@@ -513,19 +529,26 @@ export function DesktopWidgetsLayer() {
         const rail = resolveBarLayout(bar, monitor, outputs);
         const editing = monitor.id === target;
         const hasDock = dock();
+        const items = effectiveWidgetLayout(settings, monitor.name);
+        const useBento = !editing && widgets?.layout_mode === "bento";
+        const grid = resolveWidgetGrid(useBento ? [] : items, size, rail, hasDock, editing);
+        const bento = useBento
+          ? (widgets.outputs?.[monitor.name]?.bento_items ??
+            (widgets.bento_items?.length
+              ? widgets.bento_items
+              : migrateLegacyDesktopWidgets(
+                  items,
+                  desktopBentoColumns(grid.metrics.right - grid.metrics.left),
+                )))
+          : undefined;
         return {
           monitor,
           size,
           bar: rail,
           dock: hasDock,
           editing,
-          grid: resolveWidgetGrid(
-            effectiveWidgetLayout(settings, monitor.name),
-            size,
-            rail,
-            hasDock,
-            editing,
-          ),
+          ...(bento ? { bento } : {}),
+          grid,
         };
       });
   });
@@ -534,6 +557,10 @@ export function DesktopWidgetsLayer() {
     let tasks = false;
     for (const view of views()) {
       if (view.editing) continue;
+      for (const tile of view.bento ?? []) {
+        if (tile.content === "ai-quota") quota = true;
+        if (tile.content === "quick-tasks") tasks = true;
+      }
       for (const { placement, rect } of view.grid.tiles) {
         if (!rect) continue;
         if (placement.id === "ai-quota") quota = true;

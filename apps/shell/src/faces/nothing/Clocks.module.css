@@ -1,0 +1,52 @@
+@layer z-shell.components {
+  .dial {
+    position: relative;
+    flex-shrink: 0;
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .center {
+    align-items: center;
+    justify-content: center;
+  }
+  .dots,
+  .block {
+    font-size: var(--_digits);
+    line-height: var(--_digits);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+  }
+  .dots {
+    font-family: var(--font-dot);
+  }
+  .block {
+    font-family: var(--font-display);
+    letter-spacing: -0.04em;
+  }
+  .strip {
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .dim {
+    opacity: 0.65;
+  }
+  .signal {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+  }
+  .meta {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 13px;
+    font-weight: 600;
+  }
+  .seconds {
+    font-weight: 800;
+  }
+}

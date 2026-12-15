@@ -48,6 +48,8 @@
       --font-mono: "JetBrains Mono", monospace;
       --font-display: var(--font-sans);
       --font-display-numeric: var(--font-mono);
+      --font-dot: "Doto", "JetBrains Mono", monospace;
+      --font-serif: "Instrument Serif", serif;
       --radius-xs: 6px;
       --radius-sm: 8px;
       --radius-md: 10px;
@@ -99,6 +101,22 @@
       --state-dragged: 16%;
       --disabled-ink: 38%;
       --disabled-container: 12%;
+    }
+
+    .shell-auth-card {
+      display: flex;
+      flex-direction: column;
+      width: 360px;
+      border-radius: var(--radius-panel);
+      background-color: var(--color-surface-container);
+      border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+      box-shadow: var(--shadow-level-3);
+      font-family: var(--font-sans);
+      color: var(--color-on-surface);
+    }
+
+    .shell-auth-card[data-error="true"] {
+      border-color: var(--color-error);
     }
 
     .shell-composite-field:focus-visible {

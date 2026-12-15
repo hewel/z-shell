@@ -190,6 +190,8 @@ After changing enabled plugins, run `./install.sh` or `bun run build:shell` to r
 
 ## Choose a shell theme
 
+For the full **Nothing OS** layout, select the theme, then open **Look & Feel preset**. Preview the clocks and controls, choose which sections to replace and click **Apply preset**. **Undo preset** restores those settings together during this shell session. Selecting or resetting a theme alone does not overwrite your layouts. **Surfaces & Lock clock** switches Quick Settings and Desktop Widgets between Classic and Bento independently and lets you pick a trusted lock clock and alignment.
+
 Open **Settings → Appearance → Shell theme**. **Sharp Minimal** follows your wallpaper and mode. **Catppuccin Mocha** supplies a dark palette. [**Nothing OS**](themes/nothing-os/) pairs light or dark monochrome surfaces with red indicators and bundled Doto dot-matrix clocks (`z-shell theme use nothing-os`). Choose **Default** to return to Material 3, or run `z-shell theme reset`.
 
 To [write a User theme](docs/specs/theming.md), put `theme.css` in a new directory under `~/.local/share/z-shell/themes/` and click **Rescan**. Use a distinct directory name: updates replace `sharp-minimal`, `catppuccin-mocha` and `nothing-os` using GNU `mv --exchange`, and uninstall removes those bundled directories. The [Selector API v1](docs/specs/theming.md#selector-api-v1) covers widget IDs, Lock Screen, Quick Settings, sliders and icons. Set `--font-display` to change hero clocks independently of body text.

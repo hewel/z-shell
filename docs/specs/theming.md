@@ -35,7 +35,7 @@ ink/
 
 Without a manifest, `theme.css` is required, the name is the ID, both modes are supported and the palette is adaptive. With a manifest, at least one of the three stylesheet paths must exist. Missing entry sheets are skipped; missing imports are errors. All present sheets are validated, even for an inactive mode.
 
-## Manifest v1
+## Manifest v1 and v2
 
 `theme.toml` is UTF-8, at most 64 KiB. Unknown fields are errors. Only `schema_version` is required. Example with a partial static palette:
 
@@ -72,7 +72,7 @@ on_primary = "#ffffff"
 backdrop_blur = false
 ```
 
-- `schema_version` and `selector_api` are integers equal to `1`; the latter defaults to `1`. The five descriptive fields are strings; `name` defaults to the directory ID.
+- `schema_version` is `1` or `2`. `selector_api` remains `1` (the default). The five descriptive fields are strings; `name` defaults to the directory ID.
 - `modes` is a nonempty array of `dark` and/or `light`, defaulting to both. If the requested mode is unsupported, the effective `theme.dark` and appended sheet follow the supported mode. `theme.user_theme.mode_coerced` is true. This never changes the saved preference.
 - `[stylesheets]` contains relative path strings. Each key defaults independently to the filename above. `[defaults].backdrop_blur` is an optional boolean hint, not a change to the user's blur setting.
 - `[palette].mode` is `adaptive` by default. `seed_color` and every role value are `#RRGGBB` strings. `variant` is `tonal`, `vibrant`, `expressive`, `fidelity`, `neutral` or `mono`. `allow_wallpaper_override` is a boolean, default `false`.
@@ -95,6 +95,15 @@ The resulting 31 roles are shared with enabled GTK 3/4 linking, Niri and theme-b
 | Elevation | `surface_container_lowest`, `surface_container_low`, `surface_container`, `surface_container_high`, `surface_container_highest` |
 | Edges | `outline`, `outline_variant`, `scrim` |
 
+### Design system kits (schema_version = 2)
+
+Version 2 adds optional declarative tables. See the complete [Nothing OS manifest](../../themes/nothing-os/theme.toml). Selecting a theme never applies a preset or runs theme code.
+
+- `[typography]`: family names for `sans`, `mono`, `display`, `display_numeric`, `dot` and `serif`. Doto and Instrument Serif ship with the shell alongside Roboto Flex and JetBrains Mono.
+- `[icons].pack`, `[motion].profile` and `[shapes].default` / `avatar` select built-in recipes. Explicit user settings take precedence; reduced motion still wins.
+- `[assets]`: map up to 32 IDs to relative PNG, JPEG or WebP files inside the theme (less than 8 MiB each, at most 4096 pixels per edge). The active snapshot publishes blob handles under `user_theme.assets`, not paths. `theme.fetch-blob` selects `MediaDomain::ThemeAssets` (`theme_assets`) on the media socket. Only committed assets matching their SHA-256 tokens are served.
+- `[preset]`: `backdrop_blur`, `quick_settings_layout`, `quick_settings_tiles`, `desktop_layout`, `desktop_bento_items`, `lock_clock_face`, `lock_clock_align`, `lock_clock_weight` and `lock_widgets` recommend [surface settings](config-and-state.md). `user_theme.has_preset` advertises availability. **Look & Feel preset** previews built-in faces with sample data. Choose Appearance (including pack, profile and default shape), Quick Settings, Desktop Widgets or Lock screen independently. Apply writes one host `settings.patch`; Undo restores only the affected fields in one patch. The last successful snapshot lives in memory for this shell session.
+
 ## CSS and reload
 
 Normal declarations have the following precedence, lowest first. Leave your rules unlayered: a simple public class can then override more specific layered rules. CSS Modules' generated class names are private.
@@ -111,7 +120,8 @@ Normal declarations have the following precedence, lowest first. Leave your rule
 For each role use `--color-` plus the key with underscores replaced by hyphens, e.g. `var(--color-on-primary-container)`. Other `:root` tokens (braces denote alternatives):
 
 - `--surface-{dock,bar-floating,bar-floating-active,popover,widget-glass}`, `--surface-{overlay,overview,dialog,plugin}-scrim`, `--border-{dock,bar-floating,popover,widget-glass,hairline}`
-- `--shadow-level-{1,2,3}`, `--radius-{xs,sm,md,tile,card,panel,pill}`, `--zgui-corner-shape`, `--font-{sans,mono,display,display-numeric}`
+- `--shadow-level-{1,2,3}`, `--radius-{xs,sm,md,tile,card,panel,pill}`, `--zgui-corner-shape`, `--font-{sans,mono,display,display-numeric,dot,serif}`
+- `--polarity-{paper,ink,signal,glass,image}-{surface,ink,muted,accent,accent-ink,border,scrim}`, `--shape-{default,avatar}-{radius,corner}`
 - `--state-{hover,focus,pressed,dragged}`, `--disabled-{ink,container}`
 
 `--font-display` defaults to `var(--font-sans)` for the Lock Screen, Calendar and Clock & weather clocks. Battery and OSD readouts use `--font-display-numeric` (default `var(--font-mono)`). For a dot-matrix face, set `--font-display: "Doto", "JetBrains Mono", monospace; --font-display-numeric: var(--font-display);` on `:root`. Doto ships with the shell under the SIL Open Font License.
@@ -140,8 +150,8 @@ Theme-aware surface roots expose `data-theme-mode="dark"` or `"light"`, `data-us
 | Launcher | `.zs-overlay-backdrop`, `.zs-launcher`, `.zs-launcher-search`, `.zs-launcher-row` | Search `data-composite-input`, `data-focused`; row `data-selected` |
 | Overview | `.zs-overview`, `.zs-overview-workspace`, `.zs-overview-window` | Workspace `data-active`, window `data-focused`, child `data-state`, `data-urgent` |
 | Clipboard | `.zs-clipboard`, `.zs-clipboard-row`, `.zs-clipboard-preview` | Row `data-selected` |
-| Dialogs | `.zs-dialog`, `.zs-polkit-dialog`, `.zs-power-dialog` | Dialog `data-error`; child `data-tone`, `data-focused`, `data-error`, `data-selected` |
-| Lock screen | `.zs-lock`, `.zs-lock-scrim`, `.zs-lock-hero`, `.zs-lock-clock`, `.zs-lock-auth`, `.zs-lock-avatar`, `.zs-lock-input`, `.zs-lock-capsule`, `.zs-lock-date`, `.zs-lock-status`, `.zs-lock-media`, `.zs-lock-dot`, `.zs-lock-power` | Root `data-stage` (ambient, auth), `data-motion`; layers `data-interactive`; visible capsule `data-focused`, `data-error`; media `data-compact`; dot `data-error` |
+| Dialogs | `.zs-dialog`, `.zs-power-dialog` | Child `data-tone`, `data-selected` |
+| Lock screen | `.zs-lock`, `.zs-lock-scrim`, `.zs-lock-hero`, `.zs-lock-clock`, `.zs-lock-avatar`, `.zs-lock-date`, `.zs-lock-media` | Root `data-stage` (ambient, auth), `data-motion`; media `data-compact` |
 | OSD | `.zs-osd`, `.zs-osd-icon`, `.zs-idle-warning` | Pill `data-mode`, icon `data-muted` |
 | Desktop widgets | `.zs-widgets-layer`, `.zs-widget-tile`, `.zs-widget-editor`, `.zs-widget-header`, `.zs-widget-title`, `.zs-widget-clock`, `.zs-widget-metric`, `.zs-widget-media`, `.zs-widget-calendar` | Tile `data-widget-id` (e.g. `clock-weather`, `system-telemetry`, `now-playing`, `calendar-agenda`), `data-material`, `data-active`, `data-editing`, `data-dragging` |
 | Input method | `.zs-kimpanel`, `.zs-kimpanel-candidate` | `data-layout` (vertical, horizontal), candidate `data-active` |
@@ -149,10 +159,12 @@ Theme-aware surface roots expose `data-theme-mode="dark"` or `"light"`, `data-us
 | Buttons | `.zs-button`, `.zs-icon-button`, `.zs-chip` | `data-variant`, `data-size`, `data-neutral`, `data-danger`, `data-selected` |
 | Switch | `.zs-switch`, `.zs-switch-thumb` | `data-checked`, `data-switch-root`, `data-switch-thumb`, thumb `data-disabled` |
 | Slider | `.zs-slider`, `.zs-slider-track`, `.zs-slider-thumb`, `.zs-slider-stop`, `.zs-slider-icon`, `.zs-slider-value` | `data-slider`, `data-progress`, `data-compact`, `data-disabled`, `data-percent-fill`, `data-slider-thumb`, `data-dragging` |
-| Other controls | `.zs-segmented`, `.zs-segmented-indicator`, `.zs-progress`, `.zs-card`, `.zs-input` | `data-compact`, `data-recessed`, `data-interactive`; child `data-selected`, `data-tone`; composite wrapper `data-focused` |
+| Other controls | `.zs-segmented`, `.zs-segmented-indicator`, `.zs-segmented-item`, `.zs-progress`, `.zs-card`, `.zs-input` | `data-compact`, `data-recessed`, `data-interactive`; child `data-selected`, `data-tone`; composite wrapper `data-focused` |
 | Media scrubber | `.zs-wavy-progress`, `.zs-wavy-wave` | Wave `data-flat`; for a straight fill use `.zs-wavy-progress { --wavy-flat-display: flex; } .zs-wavy-wave { display: none; }` |
 | Vector icons | `.zs-icon` | `--icon-stroke-width` accepts a length such as `1.5px`; omit it for size-relative strokes |
 | Plugins | `.zs-plugin-widget`, `.zs-plugin-panel` | Widget `data-vertical` |
+
+Authentication controls are not styling hooks. Remove these blocked selectors from older themes: `.zs-polkit-dialog`, `.zs-lock-auth`, `.zs-lock-input`, `.zs-lock-capsule`, `.zs-lock-status`, `.zs-lock-dot` and `.zs-lock-power`.
 
 ## Bus and CLI
 
@@ -162,6 +174,7 @@ Use the [public bus](architecture.md) for runtime commands. `theme.get` reads th
 | --- | --- |
 | `theme.list` | `{}` → `{themes, search_dirs}`. Entries include ID, name, description, author, version, source, shadowing, modes, palette mode, preview colors, `valid` and `error`. |
 | `theme.rescan` | `{}` → reload the selection and return the same catalog shape, including invalid entries. |
+| `theme.preset` | `{}` or `{"id":null}` → active `{id, name, preset}` or null. A named `id` reads that theme without activating it. |
 | `theme.stylesheet` | `{}` → committed `{id, revision, css_sha256, css}` or null. Pass `{"id":"ink"}` to request a specific theme; inactive previews use revision zero. |
 | `theme.set` | `{"user_theme":"ink"}` selects at runtime; null resets, omission preserves the selection. Other options include `mode`, `variant`, `backend`, `gtk_linking` and either `seed` or `wallpaper`. |
 

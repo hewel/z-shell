@@ -16,7 +16,7 @@ import {
   type NativeKeyEvent,
   type NativeNode,
 } from "@hewel/zgui";
-import { M3Button, M3DialogShell } from "@z-shell/sdk/primitives";
+import { M3Button } from "@z-shell/sdk/primitives";
 import { ShellLayerSurface } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../icons.tsx";
 import {
@@ -157,14 +157,18 @@ function PolkitContent(props: {
     <box
       inert={props.inert}
       {...shellThemeRootAttrs(theme.data(), backdropBlurEnabled())}
-      class={cx("zs-overlay-backdrop", styles.backdrop)}
+      class={styles.backdrop}
       style={scrimMotionStyle(props.opacity())}
     >
-      <M3DialogShell
-        class={cx("zs-polkit-dialog", styles.dialog)}
+      <column
+        layout
+        role="dialog"
+        ariaModal
+        onClick={(event) => event.stopPropagation()}
+        class={cx(styles.dialog, "shell-auth-card")}
         testId="polkit-card"
         ariaLabel="Authentication required"
-        error={Boolean(errorText())}
+        data-error={errorText() ? "true" : null}
         ref={setCardNode}
         style={{ ...cardMotion() }}
       >
@@ -256,7 +260,7 @@ function PolkitContent(props: {
           >
             <TextField
               testId="polkit-input"
-              class={cx("zs-input", styles.textField, "shell-composite-field")}
+              class={cx(styles.textField, "shell-composite-field")}
               ariaLabel={prompt()}
               placeholder={prompt()}
               secure={!props.active().echo_on && !revealSecret()}
@@ -322,7 +326,7 @@ function PolkitContent(props: {
             Authenticate
           </M3Button>
         </row>
-      </M3DialogShell>
+      </column>
     </box>
   );
 }

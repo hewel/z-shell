@@ -1,0 +1,96 @@
+@layer z-shell.components {
+  .center,
+  .cell,
+  .date,
+  .gauge,
+  .stats {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .date {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .date > column {
+    align-items: center;
+  }
+  .wide {
+    flex-direction: row;
+    gap: 24px;
+  }
+  .day {
+    font-family: var(--font-serif);
+    font-size: var(--_day);
+    line-height: var(--_day);
+    font-weight: 400;
+  }
+  .meta,
+  .number {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 10px;
+    line-height: 13px;
+  }
+  .cell {
+    width: calc(var(--_cell) + 3px);
+    height: var(--_cell);
+    border-radius: var(--radius-pill);
+  }
+  .number {
+    font-size: var(--_number);
+    line-height: var(--_cell);
+  }
+  .caption,
+  .meta {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .caption {
+    font-family: var(--font-sans);
+    font-size: 12px;
+  }
+  .dots,
+  .stat {
+    font-family: var(--font-dot);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat {
+    font-size: 13px;
+  }
+  .stats {
+    gap: 8px;
+  }
+  .gauge,
+  .photo {
+    position: relative;
+    flex-shrink: 0;
+  }
+  .absolute {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .cover {
+    object-fit: cover;
+  }
+  .cutout {
+    object-fit: contain;
+  }
+  .outside {
+    opacity: 0.35;
+  }
+  .legend {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 8px 14px;
+  }
+}

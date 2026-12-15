@@ -74,6 +74,64 @@ export const M3_DURATIONS = Object.freeze({
   long4: 600,
 } as const);
 
+export type MotionProfile = "expressive" | "mechanical" | "glass" | "retro";
+export type MotionIntent =
+  | "control.press"
+  | "control.toggle"
+  | "panel.enter"
+  | "panel.exit"
+  | "surface.morph"
+  | "selection.move"
+  | "layout.reflow";
+
+export type ResolvedMotionV1 =
+  | { readonly spatial: false; readonly durationMs: number; readonly spring: null }
+  | { readonly spatial: true; readonly durationMs: number; readonly spring: SpringSpec };
+
+const intentRoles = {
+  "control.press": "fastSpatial",
+  "control.toggle": "fastSpatial",
+  "panel.enter": "defaultSpatial",
+  "panel.exit": "fastSpatial",
+  "surface.morph": "slowSpatial",
+  "selection.move": "fastSpatial",
+  "layout.reflow": "defaultSpatial",
+} as const satisfies Record<MotionIntent, SpringRole>;
+
+const opacityFade = { spatial: false, durationMs: 100, spring: null } as const;
+
+export function resolveMotionIntent(
+  intent: MotionIntent,
+  profile: MotionProfile,
+  scheme: MotionScheme,
+): ResolvedMotionV1 {
+  if (scheme === "reduced" || isHostReducedMotion()) return opacityFade;
+  const role = intentRoles[intent];
+  const tier = role === "fastSpatial" ? 0 : role === "defaultSpatial" ? 1 : 2;
+  switch (profile) {
+    case "expressive":
+      return { spatial: true, durationMs: 200 + tier * 100, spring: M3_SPRINGS[scheme][role] };
+    case "mechanical":
+      return {
+        spatial: true,
+        durationMs: 120 + tier * 40,
+        spring: { stiffness: 3200 - tier * 700, dampingRatio: 1 },
+      };
+    case "glass":
+      return {
+        spatial: true,
+        durationMs: 300 + tier * 80,
+        spring: { stiffness: 480 - tier * 130, dampingRatio: 0.95 },
+      };
+    case "retro":
+      return {
+        spatial: true,
+        durationMs: 80 + tier * 20,
+        spring: { stiffness: 3800 - tier * 500, dampingRatio: 1 },
+      };
+  }
+}
+
 export function isSpatialRole(role: SpringRole): boolean {
   return role === "fastSpatial" || role === "defaultSpatial" || role === "slowSpatial";
 }

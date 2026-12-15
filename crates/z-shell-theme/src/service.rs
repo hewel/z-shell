@@ -36,8 +36,14 @@ fn theme_change<'de, D: serde::Deserializer<'de>>(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StylesheetParams {
+struct ThemeIdParams {
     id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BlobParams {
+    token: String,
 }
 
 impl ThemeEngine {
@@ -72,6 +78,14 @@ impl ThemeEngine {
                 "Rescan shell themes and reload the selected theme",
             ),
             (
+                "theme.preset",
+                "Fetch the active theme's layout recommendations or preview a preset by ID",
+            ),
+            (
+                "theme.fetch-blob",
+                "Fetch a small active theme image (privileged host only)",
+            ),
+            (
                 "theme.stylesheet",
                 "Fetch committed shell CSS or preview a theme by ID",
             ),
@@ -84,8 +98,24 @@ impl ThemeEngine {
                     let engine = upgrade(&weak);
                     Box::pin(async move {
                         let engine = engine?;
+                        if name == "theme.fetch-blob" {
+                            if call.caller.role != z_shell_protocol::ClientRole::PrivilegedHost {
+                                return Err(RpcError::new(ErrorCode::PermissionDenied, "theme.fetch-blob requires the privileged host channel"));
+                            }
+                            let params: BlobParams = parse_params(call.params.payload)?;
+                            let (bytes, mime) = engine.fetch_theme_asset(&params.token).await.ok_or_else(|| RpcError::new(ErrorCode::NotFound, "unknown theme asset"))?;
+                            // JSON arrays require up to four bytes per octet plus the RPC envelope.
+                            if bytes.len() > (z_shell_protocol::MAX_FRAME_BYTES - 4096) / 4 {
+                                return Err(RpcError::new(ErrorCode::ResourceExhausted, "use the media socket for large theme assets"));
+                            }
+                            return result(serde_json::json!({"mime":mime,"byte_len":bytes.len(),"bytes":bytes}));
+                        }
+                        if name == "theme.preset" {
+                            let params: ThemeIdParams = parse_params(call.params.payload)?;
+                            return result(serde_json::json!(engine.preset(params.id).await.map_err(theme_rpc_error)?));
+                        }
                         if name == "theme.stylesheet" {
-                            let params: StylesheetParams = parse_params(call.params.payload)?;
+                            let params: ThemeIdParams = parse_params(call.params.payload)?;
                             let payload = engine
                                 .stylesheet(params.id)
                                 .await

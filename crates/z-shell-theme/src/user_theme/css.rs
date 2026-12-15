@@ -88,10 +88,51 @@ impl<'a> Compiler<'a> {
                 .take_while(|p| p.starts_with(&self.root))
                 .map(Path::to_owned),
         );
+        let bytes = Self::read_bytes(&self.dir, relative, limit)?;
+        let text = String::from_utf8(bytes).map_err(|e| {
+            let line = line_number(&e.as_bytes()[..e.utf8_error().valid_up_to()]);
+            UserTheme(format!("{name}:{line}: invalid UTF-8"))
+        })?;
+        if let Some(i) = text
+            .bytes()
+            .position(|b| b < 32 && !matches!(b, b'\t' | b'\n' | b'\r'))
+        {
+            return Err(UserTheme(format!(
+                "{name}:{}: invalid control character",
+                line_number(&text.as_bytes()[..i])
+            )));
+        }
+        Ok(Some((target, text)))
+    }
+
+    pub(super) fn asset_root(&self) -> Result<File, ThemeError> {
+        self.dir.try_clone().map_err(|source| ThemeError::Io {
+            operation: "pin asset directory",
+            path: self.root.clone(),
+            source,
+        })
+    }
+
+    pub(super) fn watch_asset(&mut self, path: &Path) {
+        self.watched
+            .extend(path.ancestors().skip(1).map(|dir| self.root.join(dir)));
+    }
+
+    pub(super) fn read_bytes(
+        dir: &File,
+        relative: &Path,
+        limit: usize,
+    ) -> Result<Vec<u8>, ThemeError> {
+        let name = relative.display();
+        let io_error = |source| ThemeError::Io {
+            operation: "read theme file",
+            path: relative.to_owned(),
+            source,
+        };
         // Pin the resolved inode before checking its type. Never open a device or block on a FIFO,
         // even if an editor replaces a path between canonicalization and the read.
         let fd = openat2(
-            &self.dir,
+            dir,
             relative,
             OFlags::PATH | OFlags::CLOEXEC,
             Mode::empty(),
@@ -116,20 +157,7 @@ impl<'a> Compiler<'a> {
         if bytes.len() > limit {
             return Err(too_large());
         }
-        let text = String::from_utf8(bytes).map_err(|e| {
-            let line = line_number(&e.as_bytes()[..e.utf8_error().valid_up_to()]);
-            UserTheme(format!("{name}:{line}: invalid UTF-8"))
-        })?;
-        if let Some(i) = text
-            .bytes()
-            .position(|b| b < 32 && !matches!(b, b'\t' | b'\n' | b'\r'))
-        {
-            return Err(UserTheme(format!(
-                "{name}:{}: invalid control character",
-                line_number(&text.as_bytes()[..i])
-            )));
-        }
-        Ok(Some((target, text)))
+        Ok(bytes)
     }
 
     pub fn assemble(
@@ -267,16 +295,52 @@ impl<'a> Scanner<'a> {
         Err(self.error(start, "unterminated string"))
     }
 
+    fn check_selector(&self, at: usize, value: &str, attribute: bool) -> Result<(), ThemeError> {
+        const PROTECTED: [&str; 7] = [
+            "zs-polkit-dialog",
+            "zs-lock-auth",
+            "zs-lock-input",
+            "zs-lock-capsule",
+            "zs-lock-status",
+            "zs-lock-dot",
+            "zs-lock-power",
+        ];
+        if attribute && value.contains('\\') {
+            return Err(self.error(at, "escaped CSS attribute selectors are unsupported"));
+        }
+        for name in PROTECTED {
+            let forbidden = if attribute {
+                value
+                    .as_bytes()
+                    .windows(name.len())
+                    .any(|w| w.eq_ignore_ascii_case(name.as_bytes()))
+            } else {
+                value == name
+            };
+            if forbidden {
+                return Err(self.error(
+                    at,
+                    &format!("protected auth selector \".{name}\" is not allowed in user themes"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn next_import(&mut self) -> Result<Option<(usize, &'a str)>, ThemeError> {
         let mut braces = Vec::new();
         let mut media = false;
+        let mut brackets = 0_usize;
         let bytes = self.text.as_bytes();
         loop {
             self.trivia()?;
             let at = self.pos;
             let Some(&b) = bytes.get(at) else { break };
             if matches!(b, b'\'' | b'"') {
-                self.quoted()?;
+                let value = self.quoted()?;
+                if brackets > 0 {
+                    self.check_selector(at, value, true)?;
+                }
                 continue;
             }
             self.pos += 1;
@@ -289,6 +353,8 @@ impl<'a> Scanner<'a> {
                     braces.pop().ok_or_else(|| self.error(at, "unexpected }"))?;
                     media = false;
                 }
+                b'[' => brackets += 1,
+                b']' => brackets = brackets.saturating_sub(1),
                 b';' => media = false,
                 b'\\' => return Err(self.error(at, "escaped CSS identifiers are unsupported")),
                 b'@' | b'-' | b'_' | b'a'..=b'z' | b'A'..=b'Z' | 128..=255 => {
@@ -298,6 +364,9 @@ impl<'a> Scanner<'a> {
                         self.pos += 1;
                     }
                     let word = &self.text[at..self.pos];
+                    if brackets > 0 || at > 0 && bytes[at - 1] == b'.' {
+                        self.check_selector(at, word, brackets > 0)?;
+                    }
                     self.trivia()?;
                     if word.eq_ignore_ascii_case("@import") {
                         if !braces.is_empty() || media {

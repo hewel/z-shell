@@ -1,0 +1,28 @@
+@layer z-shell.components {
+  .strip {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+  }
+  .date {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .widget {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    max-width: 220px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    background-color: var(--color-surface-container);
+    color: var(--color-on-surface);
+  }
+}

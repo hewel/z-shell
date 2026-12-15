@@ -74,10 +74,7 @@
   color: var(--color-on-surface-variant);
 }
 
-.zs-lock-status,
-.zs-lock-power,
 .zs-lock-media,
-.zs-lock-capsule,
 .zs-osd {
   --zgui-corner-shape: round;
   border: 1px solid var(--border-hairline);
@@ -86,34 +83,15 @@
   box-shadow: none;
 }
 
-.zs-lock-status {
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-}
-
 .zs-lock-media[data-compact="false"] {
   border-radius: 24px;
   padding: 16px;
 }
 
-.zs-lock-power control,
 .zs-lock-media control:not([data-slider]):not([data-progress]),
 .zs-osd-icon {
   --zgui-corner-shape: round;
   border-radius: 999px;
-}
-
-.zs-lock-capsule[data-focused="true"] {
-  border-color: var(--color-primary);
-}
-
-.zs-lock-capsule[data-error="true"] {
-  border-color: var(--nothing-red);
-}
-
-.zs-lock-dot[data-error="true"] {
-  color: var(--nothing-red);
 }
 
 .zs-osd-icon[data-muted="true"] {

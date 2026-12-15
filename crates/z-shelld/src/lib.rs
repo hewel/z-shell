@@ -588,6 +588,7 @@ impl DaemonApp {
             paths.media_socket_path().to_path_buf(),
             Arc::clone(&media_registry),
             media::MediaBlobSources {
+                theme: theme.clone(),
                 desktop: desktop.as_ref().map(Arc::downgrade),
                 clipboard: Arc::downgrade(&clipboard),
                 plugins: Arc::downgrade(&plugins_service),
@@ -871,10 +872,11 @@ async fn apply_and_publish_settings(
         || guard.theme.seed_color != fresh.theme.seed_color
         || guard.theme.backend != fresh.theme.backend
         || guard.theme.gtk_linking != fresh.theme.gtk_linking;
-    let summary_changed = guard.public_summary() != fresh.public_summary();
+    // Appearance overrides and layouts are live settings, not palette inputs.
+    let summary = fresh.public_summary();
+    let summary_changed = guard.public_summary() != summary;
     *guard = fresh.clone();
-    let summary_json =
-        serde_json::to_value(guard.public_summary()).expect("PublicSettingsSummary serializes");
+    let summary_json = serde_json::to_value(summary).expect("PublicSettingsSummary serializes");
 
     if plugins_changed && let Some(plugins) = targets.plugins.upgrade() {
         plugins.apply_settings(&fresh);

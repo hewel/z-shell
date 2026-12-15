@@ -1,0 +1,46 @@
+@layer z-shell.components {
+  .clock {
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+  }
+  .left {
+    align-items: flex-start;
+  }
+  .right {
+    align-items: flex-end;
+  }
+  .numerals {
+    font-size: var(--_size);
+    line-height: var(--_size);
+    letter-spacing: -0.02em;
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    align-items: center;
+  }
+  .minimal {
+    font-weight: 300;
+  }
+  .modular,
+  .stacked {
+    font-weight: 900;
+    letter-spacing: -0.04em;
+  }
+  .serif {
+    font-family: var(--font-serif);
+    font-weight: 400;
+  }
+  .dot {
+    font-family: var(--font-dot);
+    font-weight: 850;
+  }
+  .regular {
+    font-weight: 400;
+  }
+  .medium {
+    font-weight: 500;
+  }
+  .bold {
+    font-weight: 700;
+  }
+}

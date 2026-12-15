@@ -31,6 +31,10 @@
       {
         "family": "Doto",
         "path": "assets/fonts/Doto-Variable.ttf"
+      },
+      {
+        "family": "Instrument Serif",
+        "path": "assets/fonts/InstrumentSerif-Regular.ttf"
       }
     ],
     "capabilities": {

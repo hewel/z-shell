@@ -251,6 +251,7 @@ describe("zshell oxlint design plugin", () => {
       "QuickSettingsSubpages.tsx": `export function BluetoothPage() { return <Show when={!dev().connected}><Action label="Remove" /></Show>; }`,
       "OsdOverlay.tsx": `export const x = <text data-tabular="true" style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>68%</text>;`,
       "Clock.tsx": `export const clock = <text style={{ fontFamily: "var(--font-display)", fontVariantNumeric: "tabular-nums" }}>12:30</text>;`,
+      "Date.tsx": `export const date = <row><text style={{ fontFamily: "var(--font-dot)" }}>MON</text><text style={{ fontFamily: "var(--font-serif)" }}>June</text></row>;`,
       "LauncherOverlay.tsx": `
         export const x = <row data-composite-input="true"><ShellIcon name="search" /><TextField class="shell-composite-field" onFocus={() => {}} onBlur={() => {}} value="" /></row>;
       `,

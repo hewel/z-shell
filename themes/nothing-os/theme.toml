@@ -1,4 +1,4 @@
-schema_version = 1
+schema_version = 2
 name = "Nothing OS"
 description = "Industrial monochrome, dot-matrix display typography, and Nothing Red signal accents inspired by Nothing OS"
 author = "z-shell"
@@ -85,3 +85,51 @@ scrim = "#000000"
 
 [defaults]
 backdrop_blur = false
+
+[typography]
+sans = "Roboto Flex"
+mono = "JetBrains Mono"
+display = "Doto"
+display_numeric = "Doto"
+dot = "Doto"
+serif = "Instrument Serif"
+
+[icons]
+pack = "nothing"
+
+[motion]
+profile = "mechanical"
+
+[shapes]
+default = "circle"
+avatar = "circle"
+
+[assets]
+glyph = "assets/glyph-sticker.png"
+
+[preset]
+backdrop_blur = false
+quick_settings_layout = "bento"
+quick_settings_tiles = [
+  { id = "wifi", x = 0, y = 0, w = 2, h = 1, shape = "pill", polarity = "paper", face = "nothing:bento-tile" },
+  { id = "bluetooth", x = 2, y = 0, w = 2, h = 1, shape = "pill", polarity = "auto", face = "nothing:bento-tile" },
+  { id = "keep-awake", x = 0, y = 1, w = 1, h = 1, shape = "circle", polarity = "signal", face = "nothing:bento-tile" },
+  { id = "dnd", x = 1, y = 1, w = 1, h = 1, shape = "circle", polarity = "paper", face = "nothing:bento-tile" },
+  { id = "power-profile", x = 2, y = 1, w = 2, h = 1, shape = "pill", polarity = "ink", face = "nothing:bento-tile" },
+  { id = "wallpaper", x = 0, y = 2, w = 2, h = 1, shape = "pill", polarity = "ink", face = "nothing:bento-tile" },
+  { id = "clipboard", x = 2, y = 2, w = 2, h = 1, shape = "pill", polarity = "paper", face = "nothing:bento-tile" },
+]
+desktop_layout = "bento"
+desktop_bento_items = [
+  { instance_id = "dial", content = "clock", face = "nothing:analog", x = 0, y = 0, w = 2, h = 2, shape = "circle", polarity = "ink" },
+  { instance_id = "digits", content = "clock", face = "nothing:dot-stack", x = 2, y = 0, w = 1, h = 2, shape = "pill", polarity = "paper" },
+  { instance_id = "date", content = "calendar-agenda", face = "nothing:serif-date", x = 3, y = 0, w = 2, h = 2, shape = "rounded", polarity = "paper" },
+  { instance_id = "monitor", content = "system-telemetry", face = "nothing:dot-telemetry", x = 0, y = 2, w = 4, h = 2, shape = "rounded", polarity = "ink" },
+  { instance_id = "vinyl", content = "now-playing", face = "nothing:media-card", x = 0, y = 4, w = 4, h = 2, shape = "rounded", polarity = "ink" },
+  { instance_id = "charge", content = "battery", face = "nothing:dot-telemetry", x = 4, y = 2, w = 2, h = 2, shape = "circle", polarity = "paper" },
+  { instance_id = "compass", content = "sticker", face = "nothing:photo-sticker", x = 4, y = 4, w = 2, h = 2, shape = "cutout", polarity = "image", asset = "glyph" },
+]
+lock_clock_face = "analog"
+lock_clock_align = "center"
+lock_clock_weight = "bold"
+lock_widgets = ["date", "battery", "media"]

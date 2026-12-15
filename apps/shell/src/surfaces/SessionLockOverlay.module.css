@@ -200,6 +200,11 @@
     transform-origin: center;
   }
 
+  .trustedClock {
+    align-items: center;
+    gap: 24px;
+  }
+
   .clockSection {
     align-items: center;
     gap: 10px;

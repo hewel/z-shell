@@ -1,0 +1,44 @@
+@layer z-shell.components {
+  .tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: var(--radius-bento);
+  }
+  .content {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    align-items: stretch;
+  }
+  .center {
+    align-items: center;
+    justify-content: center;
+  }
+  .tile:focus-visible {
+    outline: 2px solid var(--_tile-ring);
+    outline-offset: -4px;
+  }
+  .image,
+  .scrim {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .image {
+    object-fit: cover;
+  }
+  .scrim {
+    background: linear-gradient(180deg, transparent 20%, var(--_tile-scrim) 85%);
+  }
+}

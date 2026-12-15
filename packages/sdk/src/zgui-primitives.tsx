@@ -546,7 +546,7 @@ export function M3SegmentedControl<T extends string = string>(
               value={option().id}
               testId={option().testId ?? null}
               disabled={option().disabled ?? false}
-              class={styles.segmentedItem}
+              class={cx("zs-segmented-item", styles.segmentedItem)}
               data-selected={selected() ? "true" : null}
             >
               <row class={styles.pressInner}>

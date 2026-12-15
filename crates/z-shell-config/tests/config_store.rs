@@ -739,6 +739,117 @@ fn invalid_bar_layout_does_not_overwrite_the_committed_file() {
 }
 
 #[test]
+fn design_patch_round_trips_legacy_overrides_and_undo() {
+    let (_dir, store) = test_store();
+    let legacy = patch(
+        &store,
+        json!({"desktop_widgets":{"outputs":{"DP-1":{"items":[]}}}}),
+    )
+    .unwrap();
+    assert_eq!(
+        legacy.desktop_widgets.layout_mode,
+        z_shell_config::DesktopWidgetsLayoutMode::Classic
+    );
+    assert_eq!(legacy.desktop_widgets.outputs["DP-1"].bento_items, None);
+    let tile = json!({"instance_id":"dial","content":"clock","face":"nothing:analog","x":8,"y":8,"w":4,"h":4});
+    let design = json!({
+        "theme":{"icon_pack":"nothing","shape_recipe":"circle","motion_profile":"mechanical"},
+        "desktop_widgets":{"layout_mode":"bento","bento_items":[tile],"outputs":{"DP-2":{"bento_items":[]}}},
+        "quick_settings":{"layout":"bento","tiles":[{"id":"keep-awake","x":0,"y":6,"w":4,"h":2}]},
+        "lock":{"clock_face":"analog","widgets":["weather","media","date","battery"]}
+    });
+    let applied = patch(&store, design.clone()).unwrap();
+    assert_eq!(store.load_settings().unwrap(), applied);
+    let summary = serde_json::to_value(applied.public_summary()).unwrap();
+    assert_eq!(
+        summary["desktop_widgets"]["outputs"]["DP-2"]["bento_items"],
+        json!([])
+    );
+    assert_eq!(
+        summary["desktop_widgets"]["bento_items"][0]["face"],
+        "nothing:analog"
+    );
+    assert_eq!(summary["quick_settings"]["tiles"][0]["id"], "keep-awake");
+    assert_eq!(summary["lock"]["clock_face"], "analog");
+    assert_eq!(summary["theme"]["motion_profile"], "mechanical");
+    let mut invalid = design;
+    invalid["theme"]["icon_pack"] = json!("tabler");
+    invalid["lock"]["widgets"] = json!(["date", "date"]);
+    assert!(patch(&store, invalid).is_err());
+    assert_eq!(store.load_settings().unwrap(), applied);
+    let restored = patch(
+        &store,
+        json!({
+            "theme":{"icon_pack":null,"shape_recipe":null,"motion_profile":null},
+            "desktop_widgets":{"layout_mode":null,"bento_items":null,"outputs":{"DP-2":null}},
+            "quick_settings":{"layout":null,"tiles":null},
+            "lock":{"clock_face":null,"widgets":null}
+        }),
+    )
+    .unwrap();
+    assert_eq!(restored, legacy);
+    let summary = serde_json::to_value(restored.public_summary()).unwrap();
+    assert!(summary.get("lock").is_none() && summary.get("quick_settings").is_none());
+}
+
+#[test]
+fn invalid_grids_are_rejected_even_when_inactive() {
+    let (_dir, store) = test_store();
+    let tile = |id: &str, x, y| json!({"instance_id":id,"content":"clock","x":x,"y":y,"w":2,"h":2});
+    let quick = |id: &str, x, y| json!({"id":id,"x":x,"y":y,"w":2,"h":2});
+    for items in [
+        json!([tile("a", 0, 0), tile("b", 1, 1)]),
+        json!([tile("a", 0, 0), tile("a", 2, 0)]),
+        json!([tile("a", 255, 0)]),
+        json!([tile("a", 0, 11)]),
+        json!([tile("A", 0, 0)]),
+    ] {
+        assert!(patch(&store, json!({"desktop_widgets":{"bento_items":items}})).is_err());
+        assert!(
+            patch(
+                &store,
+                json!({"desktop_widgets":{"outputs":{"DP-1":{"items":[],"bento_items":items}}}})
+            )
+            .is_err()
+        );
+    }
+    let mut items: Vec<_> = (0..49).map(|i| json!({"instance_id":i.to_string(),"content":"battery","x":i%12,"y":i/12,"w":1,"h":1})).collect();
+    assert!(patch(&store, json!({"desktop_widgets":{"bento_items":items}})).is_err());
+    items.pop();
+    patch(&store, json!({"desktop_widgets":{"bento_items":items}})).unwrap();
+    for (key, value) in [
+        ("asset", json!("../file")),
+        ("face", json!("bad face")),
+        ("face", JsonValue::Null),
+        ("w", json!(0)),
+        ("h", json!(5)),
+    ] {
+        let mut item = tile("a", 0, 0);
+        item[key] = value;
+        assert!(patch(&store, json!({"desktop_widgets":{"bento_items":[item]}})).is_err());
+    }
+    for tiles in [
+        json!([quick("wifi", 0, 0), quick("dnd", 1, 1)]),
+        json!([quick("wifi", 0, 0), quick("wifi", 2, 0)]),
+        json!([quick("wifi", 3, 0)]),
+        json!([quick("wifi", 0, 7)]),
+        json!([{"id":"wifi","x":0,"y":0,"w":1,"h":3}]),
+        json!([{"id":"wifi","x":0,"y":0,"w":1,"h":1,"face":null}]),
+    ] {
+        assert!(patch(&store, json!({"quick_settings":{"tiles":tiles}})).is_err());
+    }
+    assert!(patch(&store, json!({"theme":{"icon_pack":"Upper"}})).is_err());
+    assert!(patch(&store, json!({"lock":{"clock_face":"plugin:clock"}})).is_err());
+    assert!(
+        patch(
+            &store,
+            json!({"lock":{"widgets":["date","battery","media","weather","date"]}})
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn desktop_widget_overrides_replace_inherited_cells_and_invalid_patches_are_atomic() {
     let (_dir, store) = test_store();
     let left = |id: &str, row, col| json!({"id": id, "side": "left", "row": row, "col": col});

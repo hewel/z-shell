@@ -7,7 +7,12 @@ import { BusRpcError, MAX_SAFE_JS_INT, type ErrorCode } from "./protocol.ts";
 export const MEDIA_PROTOCOL_VERSION = 1 as const;
 const MAX_CONCURRENT_MEDIA_REQUESTS = 3;
 
-export type DaemonMediaDomain = "notifications" | "tray" | "clipboard" | "plugins.catalog";
+export type DaemonMediaDomain =
+  | "notifications"
+  | "tray"
+  | "clipboard"
+  | "plugins.catalog"
+  | "theme_assets";
 
 export interface MediaHelloResult {
   readonly protocol_version: number;
@@ -45,6 +50,8 @@ export function mediaDomainFromCommand(fetchCommand: string): DaemonMediaDomain 
       return "tray";
     case "clipboard.fetch-blob":
       return "clipboard";
+    case "theme.fetch-blob":
+      return "theme_assets";
     case "plugins.catalog.fetch-blob":
       return "plugins.catalog";
     default:

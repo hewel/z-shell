@@ -23,10 +23,6 @@
   --color-tertiary: var(--color-secondary);
 }
 
-.zs-icon {
-  --icon-stroke-width: 1.5px;
-}
-
 .zs-card,
 .zs-input {
   --zgui-corner-shape: round;
@@ -38,6 +34,7 @@
 .zs-chip,
 .zs-segmented,
 .zs-segmented-indicator,
+.zs-segmented-item,
 .zs-switch,
 .zs-switch-thumb,
 .zs-slider-icon,

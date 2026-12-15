@@ -6,6 +6,18 @@
     pointer-events: none;
   }
 
+  .bento {
+    position: absolute;
+    pointer-events: auto;
+  }
+  .face {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
   .tile {
     --widget-ink: var(--color-on-surface);
     --widget-muted: var(--color-on-surface-variant);

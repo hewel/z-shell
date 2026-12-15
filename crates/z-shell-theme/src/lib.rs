@@ -16,7 +16,8 @@ pub use gtk::{GtkLinkStatus, GtkLinker};
 pub use hct::{Hct, Rgb};
 pub use palette::{ColorScheme, TonalPalette, TonalScale, is_dark_at, parse_seed};
 pub use user_theme::{
-    ActiveUserThemeSnapshot, PaletteMode, ThemeCatalog, ThemeModeChoice, ThemeStylesheetPayload,
-    UserThemeSummary, ValidatedUserTheme, discover_themes, validate_theme_dir,
+    ActiveUserThemeSnapshot, PaletteMode, ThemeCatalog, ThemeModeChoice, ThemePresetManifest,
+    ThemePresetPayload, ThemeShapes, ThemeStylesheetPayload, ThemeTypography, UserThemeSummary,
+    ValidatedUserTheme, discover_themes, validate_theme_dir,
 };
 pub use wallpaper::{dominant_color, dominant_color_from_path};

@@ -366,6 +366,20 @@
     justify-content: center;
   }
 
+  .circleAvatar {
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background-color: var(--color-primary-container);
+  }
+  .bentoGrid {
+    position: relative;
+    width: 100%;
+    flex-shrink: 0;
+  }
+  .bentoCell {
+    position: absolute;
+  }
+
   .avatarRosette {
     position: absolute;
     inset: 0px;

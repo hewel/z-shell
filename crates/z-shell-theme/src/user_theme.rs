@@ -1,4 +1,6 @@
 //! XDG theme discovery, offline validation and effective palette selection.
+mod assets;
+pub(crate) use assets::Asset;
 mod css;
 
 use crate::{
@@ -11,7 +13,13 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use z_shell_config::{ThemeDirSource, ThemeSearchDir, ThemeVariant, valid_theme_id};
+use z_shell_config::{
+    BentoTilePlacement, DesktopWidgetsLayoutMode, LockClockAlign, LockClockFace, LockClockWeight,
+    LockWidgetSlot, MotionProfile, QuickSettingsBentoTile, QuickSettingsLayoutMode, ShapeRecipe,
+    ThemeDirSource, ThemeSearchDir, ThemeVariant, valid_design_slug, valid_theme_id,
+    validate_bento_items, validate_lock_widgets, validate_quick_settings_tiles,
+};
+use z_shell_protocol::MediaRef;
 
 const MAX_THEMES: usize = 256;
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
@@ -44,6 +52,20 @@ pub struct ActiveUserThemeSnapshot {
     pub css_sha256: String,
     pub css_bytes: usize,
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub typography: Option<ThemeTypography>,
+    #[serde(default)]
+    pub icon_pack: Option<String>,
+    #[serde(default)]
+    pub motion_profile: Option<MotionProfile>,
+    #[serde(default)]
+    pub shapes: Option<ThemeShapes>,
+    #[serde(default)]
+    pub defaults_backdrop_blur: Option<bool>,
+    #[serde(default)]
+    pub has_preset: bool,
+    #[serde(default)]
+    pub assets: BTreeMap<String, MediaRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +84,8 @@ pub struct ThemeCatalog {
 
 #[derive(Debug, Serialize)]
 pub struct UserThemeSummary {
+    #[serde(default)]
+    pub has_preset: bool,
     pub id: String,
     pub name: String,
     pub description: Option<String>,
@@ -95,6 +119,126 @@ struct Manifest {
     palette: Palette,
     #[serde(default)]
     defaults: Defaults,
+    typography: Option<ThemeTypography>,
+    icons: Option<Icons>,
+    motion: Option<Motion>,
+    shapes: Option<ThemeShapes>,
+    preset: Option<ThemePresetManifest>,
+    assets: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemeTypography {
+    pub sans: Option<String>,
+    pub mono: Option<String>,
+    pub display: Option<String>,
+    pub display_numeric: Option<String>,
+    pub dot: Option<String>,
+    pub serif: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Icons {
+    pack: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Motion {
+    profile: Option<MotionProfile>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemeShapes {
+    pub default: Option<ShapeRecipe>,
+    pub avatar: Option<ShapeRecipe>,
+}
+
+/// Optional recommendations in `theme.toml` schema_version = 2. Never applied on selection.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemePresetManifest {
+    pub backdrop_blur: Option<bool>,
+    pub desktop_layout: Option<DesktopWidgetsLayoutMode>,
+    pub desktop_bento_items: Option<Vec<BentoTilePlacement>>,
+    pub quick_settings_layout: Option<QuickSettingsLayoutMode>,
+    pub quick_settings_tiles: Option<Vec<QuickSettingsBentoTile>>,
+    pub lock_clock_face: Option<LockClockFace>,
+    pub lock_clock_align: Option<LockClockAlign>,
+    pub lock_clock_weight: Option<LockClockWeight>,
+    pub lock_widgets: Option<Vec<LockWidgetSlot>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemePresetPayload {
+    pub id: String,
+    pub name: String,
+    pub preset: ThemePresetManifest,
+}
+
+impl Manifest {
+    fn validate_design(&self) -> Result<(), ThemeError> {
+        if !matches!(self.schema_version, 1 | 2) || self.selector_api != 1 {
+            return Err(UserTheme(
+                "theme.toml: expected schema_version 1 or 2 and selector_api 1".into(),
+            ));
+        }
+        if self.schema_version == 1
+            && (self.typography.is_some()
+                || self.icons.is_some()
+                || self.motion.is_some()
+                || self.shapes.is_some()
+                || self.preset.is_some()
+                || self.assets.is_some())
+        {
+            return Err(UserTheme("theme.toml: typography, icons, motion, shapes, preset and assets require schema_version = 2".into()));
+        }
+        if let Some(t) = &self.typography {
+            for font in [
+                &t.sans,
+                &t.mono,
+                &t.display,
+                &t.display_numeric,
+                &t.dot,
+                &t.serif,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if font.len() > 128
+                    || font.contains(['{', '}', ';'])
+                    || font.chars().any(char::is_control)
+                    || font
+                        .as_bytes()
+                        .windows(4)
+                        .any(|s| s.eq_ignore_ascii_case(b"url("))
+                {
+                    return Err(UserTheme("theme.toml: invalid typography family".into()));
+                }
+            }
+        }
+        if let Some(Icons { pack: Some(pack) }) = &self.icons
+            && !valid_design_slug(pack)
+        {
+            return Err(UserTheme("theme.toml: invalid icons.pack".into()));
+        }
+        if let Some(p) = &self.preset {
+            let invalid = |e| UserTheme(format!("theme.toml: preset: {e}"));
+            if let Some(items) = &p.desktop_bento_items {
+                validate_bento_items(items).map_err(invalid)?;
+            }
+            if let Some(tiles) = &p.quick_settings_tiles {
+                validate_quick_settings_tiles(tiles).map_err(invalid)?;
+            }
+            if let Some(slots) = &p.lock_widgets {
+                validate_lock_widgets(slots).map_err(invalid)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn selector_api() -> u32 {
@@ -217,6 +361,14 @@ pub struct ValidatedUserTheme {
     pub modes: Vec<ThemeModeChoice>,
     pub palette_mode: PaletteMode,
     pub backdrop_blur: Option<bool>,
+    pub typography: Option<ThemeTypography>,
+    pub icon_pack: Option<String>,
+    pub motion_profile: Option<MotionProfile>,
+    pub shapes: Option<ThemeShapes>,
+    #[serde(skip)]
+    pub preset: Option<ThemePresetManifest>,
+    #[serde(skip)]
+    pub(crate) assets: BTreeMap<String, Asset>,
     #[serde(skip)]
     palette: Palette,
     #[serde(skip)]
@@ -293,11 +445,7 @@ fn validate(
             .map_or("schema_version = 1", |(_, text)| text),
     )
     .map_err(|e| UserTheme(format!("theme.toml: {e}")))?;
-    if m.schema_version != 1 || m.selector_api != 1 {
-        return Err(UserTheme(
-            "theme.toml: schema_version and selector_api must be 1".into(),
-        ));
-    }
+    m.validate_design()?;
     if m.modes.is_empty() {
         return Err(UserTheme("theme.toml: modes cannot be empty".into()));
     }
@@ -309,6 +457,7 @@ fn validate(
     m.palette.dark.validate()?;
     m.palette.light.validate()?;
     let css = compiler.assemble(m.stylesheets, manifest.is_none())?;
+    let assets = assets::validate(&mut compiler, m.assets.unwrap_or_default())?;
     Ok(ValidatedUserTheme {
         id: id.into(),
         name: m.name.unwrap_or_else(|| id.into()),
@@ -320,6 +469,12 @@ fn validate(
         palette_mode: m.palette.mode,
         palette: m.palette,
         backdrop_blur: m.defaults.backdrop_blur,
+        typography: m.typography,
+        icon_pack: m.icons.and_then(|icons| icons.pack),
+        motion_profile: m.motion.and_then(|motion| motion.profile),
+        shapes: m.shapes,
+        preset: m.preset,
+        assets,
         css,
     })
 }
@@ -404,6 +559,7 @@ pub fn discover_themes(dirs: &[ThemeSearchDir]) -> ThemeCatalog {
                 palette_mode: PaletteMode::Adaptive,
                 preview_colors: vec![],
                 valid: false,
+                has_preset: false,
                 error: None,
                 id,
             };
@@ -430,6 +586,7 @@ pub fn discover_themes(dirs: &[ThemeSearchDir]) -> ThemeCatalog {
                     summary.modes = theme.modes;
                     summary.palette_mode = theme.palette_mode;
                     summary.valid = true;
+                    summary.has_preset = theme.preset.is_some();
                 }
                 Err(error) => summary.error = Some(compact(error.to_string())),
             }

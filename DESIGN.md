@@ -134,7 +134,13 @@ The theme engine generates 31 semantic CSS custom properties (`--color-*`) acros
 
 ## Typography
 
-Hero clocks use `--font-display` (Roboto Flex by default). Battery and OSD readouts preserve JetBrains Mono through `--font-display-numeric`. [Nothing OS](themes/nothing-os/theme.toml) selects the bundled SIL OFL Doto face for both, plus Bar time and widget metrics. Its light and dark surfaces use round corners, technical rules and red state markers. Use the [Selector API v1](docs/specs/theming.md#selector-api-v1) hooks for widget IDs, Lock Screen capsules, Quick Settings tiles, sliders, media tracks and vector icons rather than targeting private module classes.
+Hero clocks use `--font-display` (Roboto Flex by default). Battery and OSD readouts preserve JetBrains Mono through `--font-display-numeric`. [Nothing OS](themes/nothing-os/theme.toml) pairs bundled Doto dot-matrix digits with Instrument Serif calendar dates. Use the [Selector API v1](docs/specs/theming.md#selector-api-v1) hooks, never private module classes or authentication controls.
+
+### Bento and Faces
+
+Classic layouts retain Material Expressive geometry. Bento uses four columns for Quick Settings and twelve for Desktop Widgets. A span of `n` cells measures `n × unit + (n − 1) × gap`; snap both edges and keep content inside the shape inset. Mix `circle`, `pill`, `rounded`, `squircle` and transparent `cutout` shapes independently of `auto`, `paper`, `ink`, `signal`, `glass` and `image` polarities. Signal red is an accent, not a system-wide error color.
+
+The shell supplies measured boxes, appearance, data and narrow actions to clock, control, readout and media Faces. Unknown IDs fall back to Material in the requested slot. Use the same Faces with deterministic data for preset previews. Lock clocks are a separate trusted built-in set.
 
 Use `var(--font-sans)` (`Roboto Flex`, fallback `sans-serif`) for UI copy and `var(--font-mono)` (`JetBrains Mono`, fallback `monospace`) with `tabular-nums` for live percentages, timers, paths, IDs, and shortcut hints.
 

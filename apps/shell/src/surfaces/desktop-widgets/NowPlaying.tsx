@@ -13,7 +13,7 @@ import {
 import { useWidgetClock } from "./clock.ts";
 import styles from "./Widgets.module.css";
 
-export function NowPlaying() {
+export function useNowPlaying() {
   const { media, mediaClient, invokePublic } = useShellStore();
   const player = createMemo(() => selectActiveMediaPlayer(media.data()));
   const title = createMemo(() => {
@@ -47,6 +47,33 @@ export function NowPlaying() {
     const id = player()?.id;
     if (id) void invokePublic(`media.${action}`, { player_id: id });
   };
+  const seek = (ratio: number) => {
+    const current = player();
+    const duration = length();
+    if (current?.capabilities.can_seek && duration)
+      void invokePublic("media.set-position", {
+        player_id: current.id,
+        position_us: Math.round(duration * ratio),
+      });
+  };
+  return {
+    player,
+    title,
+    byline,
+    sourceCount,
+    src,
+    length,
+    playing,
+    position,
+    fraction,
+    command,
+    seek,
+  };
+}
+
+export function NowPlaying() {
+  const { player, title, byline, sourceCount, src, length, playing, position, fraction, command } =
+    useNowPlaying();
   return (
     <Show
       when={player()}

@@ -35,6 +35,7 @@ import {
   getMountedShellLayerNamespaces,
   openZguiMediaConnection,
   setGlobalMotionScheme,
+  useGlobalMotionScheme,
   useTopic,
   type BarWidgetDensity,
   type DaemonMediaCache,
@@ -56,12 +57,23 @@ import {
   type QuickTasksList,
 } from "./desktop-widget-layout.ts";
 import { shellServiceRuntime } from "./plugins/services.ts";
-import type { ThemeCatalogSnapshot, ThemeTopicSnapshot } from "./theme.ts";
+import {
+  readHostBackgroundBlurSupported,
+  useSessionAppearance,
+  type ThemeCatalogSnapshot,
+  type ThemeTopicSnapshot,
+  type ThemePresetPayload,
+} from "./theme.ts";
+import {
+  resolveShellAppearance,
+  setActiveIconPack,
+  type ResolvedShellAppearance,
+} from "./appearance/index.ts";
+import { resolveChromeGeometry } from "./bento/chrome-geometry.ts";
 import {
   formatSurfaceName,
   isSessionLockActive,
   resolveActiveMonitor,
-  resolveBarLayout,
   resolveBarPopupAnchor,
   resolvePinnedOutput,
 } from "./topics.ts";
@@ -326,7 +338,13 @@ export interface ShellStore extends ShellTopics {
   readonly hostHello: Accessor<BusHelloResult | undefined>;
   readonly lastError: Accessor<string | undefined>;
   readonly notificationMediaCache: DaemonMediaCache;
+  readonly themeMediaCache: DaemonMediaCache;
+  toggleDoNotDisturb(): void;
+  readonly presetUndo: Accessor<Record<string, unknown> | undefined>;
+  setPresetUndo(snapshot: Record<string, unknown> | undefined): void;
   readonly themeCatalog: Accessor<ThemeCatalogSnapshot | undefined>;
+  readonly resolvedAppearance: Accessor<ResolvedShellAppearance>;
+  fetchThemePreset(id?: string | null): Promise<ThemePresetPayload | null>;
   loadThemeCatalog(): Promise<void>;
   rescanThemeCatalog(): Promise<void>;
   readonly wallpaperCatalog: Accessor<WallpaperListResponse | undefined>;
@@ -556,7 +574,11 @@ export function createShellStore(): ShellStore {
     // Keep the logical panel state available to control callers without an output.
     if (!monitor)
       return { parentSurface: "", anchorRect: { x: 0, y: 0, width: size, height: size } };
-    const layout = resolveBarLayout(topics.settings.data()?.bar, monitor, topics.outputs.data());
+    const { bar: layout } = resolveChromeGeometry(
+      topics.settings.data()?.bar,
+      monitor,
+      topics.outputs.data(),
+    );
     const align = id === "calendar" ? "center" : "end";
     return {
       parentSurface: formatSurfaceName("bar", monitor.id),
@@ -1089,6 +1111,9 @@ export function createShellStore(): ShellStore {
     }),
   );
   const notificationMediaCache = createDaemonMediaCache({ maxEntries: 32 });
+  const themeMediaCache = createDaemonMediaCache({ maxEntries: 32 });
+  const [presetUndo, setPresetUndo] = createSignal<Record<string, unknown>>();
+  onCleanup(() => themeMediaCache.clear());
   const [binaryMediaClient, setBinaryMediaClient] = createSignal<DaemonMediaClient>();
   const [mediaStatus, setMediaStatus] = createSignal<SocketStatus>("disconnected");
   const [mediaChannelSupported, setMediaChannelSupported] = createSignal(false);
@@ -1414,9 +1439,42 @@ export function createShellStore(): ShellStore {
     }),
   );
   const barLayout = createMemo(() => decodeBarLayout(topics.settings.data()?.bar.layout));
-  const desktopWidgetSettings = createMemo(
-    () => decodeDesktopWidgets(topics.settings.data()?.desktop_widgets) ?? DEFAULT_DESKTOP_WIDGETS,
+  const desktopWidgetSettings = createMemo(() => {
+    const widgets = topics.settings.data()?.desktop_widgets;
+    if (!widgets) return DEFAULT_DESKTOP_WIDGETS;
+    // Project only the classic fields into the strict v1 decoder. The original topic retains
+    // independently inherited Bento grids, including explicit empty output overrides.
+    const { enabled, material, items, outputs } = widgets;
+    const classic = {
+      enabled,
+      material,
+      items,
+      outputs: Object.fromEntries(
+        Object.entries(outputs ?? {}).map(([name, layout]) => [name, { items: layout?.items }]),
+      ),
+    };
+    return decodeDesktopWidgets(classic) ?? DEFAULT_DESKTOP_WIDGETS;
+  });
+  const backdropBlurEnabled = () => topics.settings.data()?.theme.backdrop_blur === true;
+  const motionScheme = useGlobalMotionScheme();
+  const resolvedAppearance = createMemo(() => {
+    const theme = topics.theme.data();
+    return resolveShellAppearance({
+      theme,
+      settings: topics.settings.data(),
+      dark: theme?.dark ?? true,
+      backdropBlur: backdropBlurEnabled() && readHostBackgroundBlurSupported(),
+      reducedMotion: motionScheme() === "reduced",
+    });
+  });
+  useSessionAppearance(resolvedAppearance);
+  createEffect(
+    () => resolvedAppearance().iconPack,
+    (pack) => {
+      setActiveIconPack(pack);
+    },
   );
+  onCleanup(() => setActiveIconPack("tabler"));
 
   const invokePublic: ShellStore["invokePublic"] = <T = unknown>(name: string, payload?: unknown) =>
     invoke(publicClient(), name, payload) as Promise<
@@ -1592,7 +1650,12 @@ export function createShellStore(): ShellStore {
   });
 
   return {
-    backdropBlurEnabled: () => topics.settings.data()?.theme.backdrop_blur === true,
+    backdropBlurEnabled,
+    resolvedAppearance,
+    fetchThemePreset: (id = null) =>
+      invokePublic<ThemePresetPayload | null>("theme.preset", { id }).then(
+        (result) => result?.data ?? null,
+      ),
     notificationPopupTarget,
     monitors,
     activeMonitor,
@@ -1617,6 +1680,13 @@ export function createShellStore(): ShellStore {
     hostHello,
     lastError,
     notificationMediaCache,
+    themeMediaCache,
+    toggleDoNotDisturb() {
+      const snapshot = topics.notifications.data();
+      if (snapshot?.available) void invokePublic("notifications.set-dnd", { dnd: !snapshot.dnd });
+    },
+    presetUndo,
+    setPresetUndo,
     wallpaperCatalog,
     wallpaperCatalogKey,
     loadWallpaperCatalog,

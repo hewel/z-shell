@@ -200,6 +200,29 @@ pub enum MotionScheme {
     Reduced,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum MotionProfile {
+    #[default]
+    Expressive,
+    Mechanical,
+    Glass,
+    Retro,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ShapeRecipe {
+    #[default]
+    Expressive,
+    Circle,
+    Pill,
+    Squircle,
+    Sharp,
+}
+
 /// General daemon-wide switches.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -496,11 +519,239 @@ pub struct WidgetPlacement {
     pub col: u8,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum DesktopWidgetsLayoutMode {
+    #[default]
+    Classic,
+    Bento,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum BentoTileShape {
+    #[default]
+    Rounded,
+    Circle,
+    Pill,
+    Squircle,
+    Cutout,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum BentoTilePolarity {
+    #[default]
+    Auto,
+    Paper,
+    Ink,
+    Signal,
+    Glass,
+    Image,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum BentoTileContent {
+    Clock,
+    Weather,
+    ClockWeather,
+    NowPlaying,
+    SystemTelemetry,
+    AiQuota,
+    KeepAwake,
+    CalendarAgenda,
+    QuickTasks,
+    Battery,
+    Photo,
+    Sticker,
+}
+
+/// One independently addressable tile in a 12×12 desktop grid.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BentoTilePlacement {
+    pub instance_id: String,
+    pub content: BentoTileContent,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
+    pub x: u8,
+    pub y: u8,
+    pub w: u8,
+    pub h: u8,
+    #[serde(default)]
+    pub shape: BentoTileShape,
+    #[serde(default)]
+    pub polarity: BentoTilePolarity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum QuickSettingsLayoutMode {
+    #[default]
+    Classic,
+    Bento,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum QuickSettingsTileId {
+    Wifi,
+    Bluetooth,
+    KeepAwake,
+    PowerProfile,
+    Wallpaper,
+    Clipboard,
+    Dnd,
+    NightLight,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuickSettingsBentoTile {
+    pub id: QuickSettingsTileId,
+    pub x: u8,
+    pub y: u8,
+    pub w: u8,
+    pub h: u8,
+    #[serde(default)]
+    pub shape: BentoTileShape,
+    #[serde(default)]
+    pub polarity: BentoTilePolarity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct QuickSettingsConfig {
+    pub layout: QuickSettingsLayoutMode,
+    /// Empty selects the active design system's layout.
+    pub tiles: Vec<QuickSettingsBentoTile>,
+}
+
+impl QuickSettingsConfig {
+    fn is_default(&self) -> bool {
+        self.layout == QuickSettingsLayoutMode::Classic && self.tiles.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LockClockFace {
+    #[default]
+    Minimal,
+    Modular,
+    Serif,
+    Dot,
+    Analog,
+    Stacked,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LockClockAlign {
+    #[default]
+    Center,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LockClockWeight {
+    #[default]
+    Regular,
+    Medium,
+    Bold,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LockWidgetSlot {
+    Date,
+    Battery,
+    Media,
+    Weather,
+}
+
+/// Lock customization is limited to trusted, built-in faces and slots.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LockScreenSettings {
+    pub clock_face: LockClockFace,
+    pub clock_align: LockClockAlign,
+    pub clock_weight: LockClockWeight,
+    pub widgets: Vec<LockWidgetSlot>,
+}
+
+impl LockScreenSettings {
+    const WIDGETS: [LockWidgetSlot; 3] = [
+        LockWidgetSlot::Date,
+        LockWidgetSlot::Battery,
+        LockWidgetSlot::Media,
+    ];
+
+    fn is_default(&self) -> bool {
+        self.clock_face == LockClockFace::Minimal
+            && self.clock_align == LockClockAlign::Center
+            && self.clock_weight == LockClockWeight::Regular
+            && self.widgets == Self::WIDGETS
+    }
+}
+
+impl Default for LockScreenSettings {
+    fn default() -> Self {
+        Self {
+            clock_face: LockClockFace::default(),
+            clock_align: LockClockAlign::default(),
+            clock_weight: LockClockWeight::default(),
+            widgets: Self::WIDGETS.to_vec(),
+        }
+    }
+}
+
 /// Connector override; an empty list intentionally suppresses the inherited template.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "OutputLayoutWire")]
 pub struct WidgetOutputLayout {
     pub items: Vec<WidgetPlacement>,
+    /// Absent inherits the global grid; an explicit empty grid suppresses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bento_items: Option<Vec<BentoTilePlacement>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutputLayoutWire {
+    items: Option<Vec<WidgetPlacement>>,
+    bento_items: Option<Vec<BentoTilePlacement>>,
+}
+
+impl TryFrom<OutputLayoutWire> for WidgetOutputLayout {
+    type Error = &'static str;
+
+    fn try_from(layout: OutputLayoutWire) -> Result<Self, Self::Error> {
+        if layout.items.is_none() && layout.bento_items.is_none() {
+            return Err("output override requires items or bento_items");
+        }
+        Ok(Self {
+            items: layout.items.unwrap_or_default(),
+            bento_items: layout.bento_items,
+        })
+    }
 }
 
 /// Desktop widget template and per-connector overrides.
@@ -511,6 +762,10 @@ pub struct DesktopWidgetsSettings {
     pub material: DesktopWidgetMaterial,
     pub items: Vec<WidgetPlacement>,
     pub outputs: BTreeMap<String, WidgetOutputLayout>,
+    #[serde(default)]
+    pub layout_mode: DesktopWidgetsLayoutMode,
+    #[serde(default)]
+    pub bento_items: Vec<BentoTilePlacement>,
 }
 
 const DEFAULT_WIDGET_PLACEMENTS: [WidgetPlacement; 7] = {
@@ -568,6 +823,8 @@ impl Default for DesktopWidgetsSettings {
             enabled: false,
             material: DesktopWidgetMaterial::Tonal,
             items: DEFAULT_WIDGET_PLACEMENTS.to_vec(),
+            layout_mode: DesktopWidgetsLayoutMode::Classic,
+            bento_items: Vec::new(),
             outputs: BTreeMap::new(),
         }
     }
@@ -578,6 +835,8 @@ impl DesktopWidgetsSettings {
         !self.enabled
             && self.material == DesktopWidgetMaterial::Tonal
             && self.items == DEFAULT_WIDGET_PLACEMENTS
+            && self.layout_mode == DesktopWidgetsLayoutMode::Classic
+            && self.bento_items.is_empty()
             && self.outputs.is_empty()
     }
 }
@@ -723,6 +982,12 @@ pub fn valid_theme_id(id: &str) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ThemeSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_pack: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_profile: Option<MotionProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_recipe: Option<ShapeRecipe>,
     /// Optional directory ID layered over the built-in theme.
     #[serde(default)]
     pub user_theme: Option<String>,
@@ -1210,6 +1475,10 @@ pub struct PublicSettingsSummary {
     /// Desktop widget settings, omitted when unchanged from the disabled default.
     #[serde(default, skip_serializing_if = "DesktopWidgetsSettings::is_default")]
     pub desktop_widgets: DesktopWidgetsSettings,
+    #[serde(default, skip_serializing_if = "QuickSettingsConfig::is_default")]
+    pub quick_settings: QuickSettingsConfig,
+    #[serde(default, skip_serializing_if = "LockScreenSettings::is_default")]
+    pub lock: LockScreenSettings,
     /// Dynamic theme preferences.
     pub theme: ThemeSettings,
     /// Input method display preferences.
@@ -1240,6 +1509,10 @@ pub struct UserSettings {
     /// Desktop widget layout and material.
     #[serde(default, skip_serializing_if = "DesktopWidgetsSettings::is_default")]
     pub desktop_widgets: DesktopWidgetsSettings,
+    #[serde(default, skip_serializing_if = "QuickSettingsConfig::is_default")]
+    pub quick_settings: QuickSettingsConfig,
+    #[serde(default, skip_serializing_if = "LockScreenSettings::is_default")]
+    pub lock: LockScreenSettings,
     /// Dynamic theme preferences.
     pub theme: ThemeSettings,
     /// Input method integration preferences.
@@ -1270,6 +1543,8 @@ impl UserSettings {
             general: self.general.clone(),
             bar: self.bar.redacted_for_public(),
             desktop_widgets: self.desktop_widgets.clone(),
+            quick_settings: self.quick_settings.clone(),
+            lock: self.lock.clone(),
             theme: self.theme.clone(),
             ime: self.ime.clone(),
             polkit: self.polkit.clone(),
@@ -1469,6 +1744,17 @@ impl UserSettings {
             validate_bar_layout(layout)?;
         }
         validate_widget_placements("desktop_widgets.items", &self.desktop_widgets.items)?;
+        if self
+            .theme
+            .icon_pack
+            .as_deref()
+            .is_some_and(|s| !valid_design_slug(s))
+        {
+            return Err("theme.icon_pack must be a lowercase slug (1–64 characters)".into());
+        }
+        validate_quick_settings_tiles(&self.quick_settings.tiles)?;
+        validate_lock_widgets(&self.lock.widgets)?;
+        validate_bento_items(&self.desktop_widgets.bento_items)?;
         for (output, layout) in &self.desktop_widgets.outputs {
             if !is_valid_output_selector(output) || output.trim() != output {
                 return Err(format!(
@@ -1479,6 +1765,9 @@ impl UserSettings {
                 &format!("desktop_widgets.outputs.{output}.items"),
                 &layout.items,
             )?;
+            if let Some(items) = &layout.bento_items {
+                validate_bento_items(items).map_err(|e| format!("output {output}: {e}"))?;
+            }
         }
         validate_bar_tray(&self.bar.tray)?;
         validate_plugin_sources(&self.plugins.sources)?;
@@ -1486,14 +1775,111 @@ impl UserSettings {
     }
 }
 
+fn slug_byte(b: u8) -> bool {
+    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_')
+}
+
+/// Shared identifier syntax for design system assets, icon packs and instances.
+pub fn valid_design_slug(slug: &str) -> bool {
+    (1..=64).contains(&slug.len()) && slug.bytes().all(slug_byte)
+}
+
 fn is_valid_slug(slug: &str) -> bool {
-    !slug.is_empty()
-        && slug.len() <= 64
-        && slug
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-        && !slug.starts_with('-')
-        && !slug.ends_with('-')
+    valid_design_slug(slug) && !slug.starts_with('-') && !slug.ends_with('-')
+}
+
+fn place_tile<const ROWS: usize>(
+    rows: &mut [u16; ROWS],
+    columns: u8,
+    max_height: u8,
+    [x, y, w, h]: [u8; 4],
+    face: Option<&str>,
+) -> Result<(), &'static str> {
+    if !(1..=4).contains(&w)
+        || !(1..=max_height).contains(&h)
+        || x.saturating_add(w) > columns
+        || usize::from(y.saturating_add(h)) > ROWS
+    {
+        return Err("invalid span or out of bounds");
+    }
+    if let Some(face) = face
+        && (!(1..=96).contains(&face.len())
+            || !face
+                .bytes()
+                .all(|b| slug_byte(b) || matches!(b, b':' | b'/')))
+    {
+        return Err("invalid face ID");
+    }
+    let mask = ((1_u16 << w) - 1) << x;
+    for row in &mut rows[usize::from(y)..usize::from(y + h)] {
+        if *row & mask != 0 {
+            return Err("overlapping tiles");
+        }
+        *row |= mask;
+    }
+    Ok(())
+}
+
+/// Validates a complete desktop grid, including inactive templates and preset grids.
+pub fn validate_bento_items(items: &[BentoTilePlacement]) -> Result<(), String> {
+    if items.len() > 48 {
+        return Err("desktop_widgets.bento_items supports at most 48 tiles".into());
+    }
+    let mut rows = [0; 12];
+    let mut ids = BTreeSet::new();
+    for (i, tile) in items.iter().enumerate() {
+        if !valid_design_slug(&tile.instance_id) || !ids.insert(&tile.instance_id) {
+            return Err(format!(
+                "desktop_widgets.bento_items[{i}]: invalid or duplicate instance_id"
+            ));
+        }
+        if tile.asset.as_deref().is_some_and(|s| !valid_design_slug(s)) {
+            return Err(format!(
+                "desktop_widgets.bento_items[{i}]: invalid asset ID"
+            ));
+        }
+        place_tile(
+            &mut rows,
+            12,
+            4,
+            [tile.x, tile.y, tile.w, tile.h],
+            tile.face.as_deref(),
+        )
+        .map_err(|e| format!("desktop_widgets.bento_items[{i}]: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Validates a 4×8 Quick Settings grid.
+pub fn validate_quick_settings_tiles(tiles: &[QuickSettingsBentoTile]) -> Result<(), String> {
+    let mut rows = [0; 8];
+    for (i, tile) in tiles.iter().enumerate() {
+        if tiles[..i].iter().any(|other| other.id == tile.id) {
+            return Err(format!("quick_settings.tiles[{i}]: duplicate id"));
+        }
+        place_tile(
+            &mut rows,
+            4,
+            2,
+            [tile.x, tile.y, tile.w, tile.h],
+            tile.face.as_deref(),
+        )
+        .map_err(|e| format!("quick_settings.tiles[{i}]: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Lock widgets may occupy at most four distinct slots.
+pub fn validate_lock_widgets(widgets: &[LockWidgetSlot]) -> Result<(), String> {
+    if widgets.len() > 4
+        || widgets
+            .iter()
+            .enumerate()
+            .any(|(i, slot)| widgets[..i].contains(slot))
+    {
+        return Err("lock.widgets requires at most four unique slots".into());
+    }
+    Ok(())
 }
 
 fn is_valid_output_selector(output: &str) -> bool {

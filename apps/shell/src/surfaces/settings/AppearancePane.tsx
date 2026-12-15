@@ -14,7 +14,22 @@ import { M3SegmentedControl, M3Switch } from "@z-shell/sdk/primitives";
 import { formatBackgroundBlurMode, useBackgroundBlurMode, useDaemonMedia } from "@z-shell/sdk/zgui";
 import { ShellIcon } from "../../icons.tsx";
 import { useShellStore } from "../../store.ts";
-import { THEME_SEED_SWATCHES, type UserThemeSummary } from "../../theme.ts";
+import {
+  THEME_SEED_SWATCHES,
+  type UserThemeSummary,
+  type ThemePresetManifest,
+  type ActiveUserThemeSnapshot,
+} from "../../theme.ts";
+import { BentoTile } from "../../bento/BentoTile.tsx";
+import {
+  TrustedLockClock,
+  createMockClockProps,
+  createMockControlTileProps,
+  createMockFaceBox,
+  renderFaceSafely,
+} from "../../faces/index.ts";
+import { defaultLock, faceAppearance } from "../desktop-widgets/face-model.ts";
+import type { LockScreenSettings, PublicSettingsSummary } from "../../topics.ts";
 import { resolveMonitorWallpaper, type CatalogEntry, type MotionScheme } from "../../topics.ts";
 import styles from "./AppearancePane.module.css";
 import { muted, onPrimary } from "./shared.tsx";
@@ -125,6 +140,358 @@ function ThemeOption(props: {
         </Show>
       </row>
     </Button>
+  );
+}
+
+const sections = [
+  { key: "theme", label: "Appearance" },
+  { key: "quick_settings", label: "Quick Settings Bento" },
+  { key: "desktop_widgets", label: "Desktop Bento widgets" },
+  { key: "lock", label: "Lock screen clock & widgets" },
+] as const;
+type Section = (typeof sections)[number]["key"];
+
+function presetChanges(
+  theme: ActiveUserThemeSnapshot,
+  p: ThemePresetManifest,
+  settings: PublicSettingsSummary,
+) {
+  const changes: Partial<
+    Record<Section, { patch: Record<string, unknown>; before: Record<string, unknown> }>
+  > = {};
+  function section(
+    key: Section,
+    values: Record<string, unknown>,
+    current: Record<string, unknown>,
+  ) {
+    const patch: Record<string, unknown> = {},
+      before: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(values)) {
+      if (value == null) continue;
+      patch[field] = value;
+      before[field] = current[field] ?? null;
+    }
+    if (Object.keys(patch).length) changes[key] = { patch, before };
+  }
+  section(
+    "theme",
+    {
+      icon_pack: theme.icon_pack,
+      motion_profile: theme.motion_profile,
+      shape_recipe: theme.shapes?.default,
+      backdrop_blur: p.backdrop_blur,
+    },
+    settings.theme,
+  );
+  section(
+    "quick_settings",
+    { layout: p.quick_settings_layout, tiles: p.quick_settings_tiles },
+    { layout: "classic", tiles: [], ...settings.quick_settings },
+  );
+  section(
+    "desktop_widgets",
+    {
+      enabled: p.desktop_layout != null || p.desktop_bento_items != null ? true : null,
+      layout_mode: p.desktop_layout,
+      bento_items: p.desktop_bento_items,
+    },
+    { enabled: false, layout_mode: "classic", bento_items: [], ...settings.desktop_widgets },
+  );
+  section(
+    "lock",
+    {
+      clock_face: p.lock_clock_face,
+      clock_align: p.lock_clock_align,
+      clock_weight: p.lock_clock_weight,
+      widgets: p.lock_widgets,
+    },
+    { ...defaultLock, ...settings.lock },
+  );
+  return changes;
+}
+
+function MiniLock(props: { lock: Omit<LockScreenSettings, "widgets"> }) {
+  const clock = createMockClockProps({ box: createMockFaceBox(2, 1, "rounded", 64) });
+  return (
+    <BentoTile
+      shape="rounded"
+      polarity="ink"
+      box={clock.box}
+      appearance={clock.appearance.appearance}
+      align="stretch"
+    >
+      <TrustedLockClock
+        {...clock}
+        face={props.lock.clock_face}
+        align={props.lock.clock_align}
+        weight={props.lock.clock_weight}
+      />
+    </BentoTile>
+  );
+}
+
+function PresetStrip(props: { preset: ThemePresetManifest }) {
+  const store = useShellStore();
+  const clock = createMemo(() =>
+    props.preset.desktop_bento_items?.find(
+      (t) => t.content === "clock" || t.content === "clock-weather",
+    ),
+  );
+  const control = () => props.preset.quick_settings_tiles?.[0];
+  const clockBox = createMemo(() =>
+    createMockFaceBox(clock()?.w ?? 2, clock()?.h ?? 2, clock()?.shape ?? "circle", 36),
+  );
+  const tileBox = createMemo(() =>
+    createMockFaceBox(
+      control()?.w ?? 2,
+      control()?.h ?? 1,
+      control()?.shape ?? "pill",
+      control()?.h === 2 ? 36 : 80,
+    ),
+  );
+  const lock = () => ({
+    clock_face: props.preset.lock_clock_face ?? "minimal",
+    clock_align: props.preset.lock_clock_align ?? "center",
+    clock_weight: props.preset.lock_clock_weight ?? "regular",
+  });
+  return (
+    <row inert testId="preset-preview" class={styles.preview}>
+      <BentoTile
+        shape={clockBox().shape}
+        polarity={clock()?.polarity ?? "auto"}
+        appearance={store.resolvedAppearance()}
+        box={clockBox()}
+      >
+        {renderFaceSafely(
+          "clock",
+          clock()?.face,
+          createMockClockProps({
+            box: clockBox(),
+            appearance: faceAppearance(store.resolvedAppearance(), clock()?.polarity ?? "auto"),
+          }),
+        )}
+      </BentoTile>
+      <BentoTile
+        shape={tileBox().shape}
+        polarity={control()?.polarity ?? "auto"}
+        appearance={store.resolvedAppearance()}
+        box={tileBox()}
+        align="stretch"
+      >
+        {renderFaceSafely(
+          "control.tile",
+          control()?.face ??
+            (store.resolvedAppearance().iconPack === "nothing" ||
+            store.resolvedAppearance().motionProfile === "mechanical"
+              ? "nothing:bento-tile"
+              : "material:control-tile"),
+          createMockControlTileProps({
+            box: tileBox(),
+            appearance: faceAppearance(store.resolvedAppearance(), control()?.polarity ?? "auto"),
+          }),
+        )}
+      </BentoTile>
+      <MiniLock lock={lock()} />
+    </row>
+  );
+}
+
+function LookAndFeel() {
+  const store = useShellStore();
+  const active = () => store.theme.data()?.user_theme;
+  const [preset, setPreset] = createSignal<ThemePresetManifest>();
+  const [excluded, setExcluded] = createSignal<readonly Section[]>([]);
+  const [error, setError] = createSignal<string>();
+  const [saving, setSaving] = createSignal(false);
+  createEffect(
+    () => (active()?.has_preset ? `${active()?.id}:${active()?.revision}` : null),
+    (key) => {
+      setPreset(undefined);
+      setError(undefined);
+      setExcluded([]);
+      if (!key) return;
+      let disposed = false;
+      void store.fetchThemePreset().then((payload) => {
+        if (disposed) return;
+        if (payload && payload.id === active()?.id) setPreset(payload.preset);
+        else setError("Couldn’t load the preset. Rescan shell themes to retry.");
+      });
+      return () => {
+        disposed = true;
+      };
+    },
+  );
+  const changes = createMemo(() => {
+    const theme = active(),
+      p = preset(),
+      settings = store.settings.data();
+    return theme && p && settings ? presetChanges(theme, p, settings) : {};
+  });
+  const available = createMemo(() => sections.filter(({ key }) => changes()[key]));
+  const selected = () => available().filter(({ key }) => !excluded().includes(key));
+  async function save(patch: Record<string, unknown>, before?: Record<string, unknown>) {
+    if (saving()) return;
+    setSaving(true);
+    setError(undefined);
+    const result = await store.invokeHostResult("settings.patch", patch);
+    if (result.ok) store.setPresetUndo(before);
+    else setError(result.error);
+    setSaving(false);
+  }
+  function apply() {
+    const patch: Record<string, unknown> = {},
+      before: Record<string, unknown> = {};
+    for (const { key } of selected()) {
+      const change = changes()[key]!;
+      patch[key] = change.patch;
+      before[key] = change.before;
+    }
+    void save(patch, before);
+  }
+  return (
+    <Show when={active()?.has_preset || store.presetUndo()}>
+      <row class={styles.cardHeaderRow}>
+        <text class={styles.sectionTitle}>Look & Feel preset</text>
+        <row class={styles.actionRow}>
+          <Show when={store.presetUndo()}>
+            {(undo) => (
+              <Button
+                testId="preset-undo"
+                class={styles.compactMutedButton}
+                disabled={saving() || !store.hostClient()}
+                onClick={() => void save(undo())}
+              >
+                <text>Undo preset</text>
+              </Button>
+            )}
+          </Show>
+          <Show when={preset()}>
+            <Button
+              testId="preset-apply"
+              class={styles.compactButton}
+              disabled={saving() || !store.hostClient() || !selected().length}
+              onClick={apply}
+            >
+              <text>Apply preset</text>
+            </Button>
+          </Show>
+        </row>
+      </row>
+      <Show when={error()}>
+        {(message) => (
+          <text role="status" class={styles.themeError}>
+            {message()}
+          </text>
+        )}
+      </Show>
+      <Show when={preset()}>
+        {(p) => (
+          <>
+            <PresetStrip preset={p()} />
+            <row class={styles.choices}>
+              <For each={available()}>
+                {({ key, label }) => (
+                  <row class={styles.choice}>
+                    <M3Switch
+                      testId={`preset-${key}`}
+                      ariaLabel={label}
+                      checked={!excluded().includes(key)}
+                      onToggle={() =>
+                        setExcluded((prev) =>
+                          prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+                        )
+                      }
+                    />
+                    <text>{label}</text>
+                  </row>
+                )}
+              </For>
+            </row>
+          </>
+        )}
+      </Show>
+    </Show>
+  );
+}
+
+const quickLayouts = [
+  { id: "classic", label: "Classic", testId: "qs-layout-classic" },
+  { id: "bento", label: "Bento", testId: "qs-layout-bento" },
+] as const;
+const desktopLayouts = quickLayouts.map(({ id, label }) => ({
+  id,
+  label,
+  testId: `desktop-layout-${id}`,
+}));
+const faces = (["minimal", "modular", "serif", "dot", "analog", "stacked"] as const).map((id) => ({
+  id,
+  label: id[0]!.toUpperCase() + id.slice(1),
+  testId: `lock-face-${id}`,
+}));
+const aligns = [
+  { id: "left", label: "Left", testId: "lock-align-left" },
+  { id: "center", label: "Center", testId: "lock-align-center" },
+  { id: "right", label: "Right", testId: "lock-align-right" },
+] as const;
+function SurfaceControls() {
+  const { settings, invokeHost } = useShellStore();
+  const lock = () => settings.data()?.lock ?? defaultLock;
+  // A radio selection can arrive through both focus and click before the topic updates.
+  function select(section: Section, field: string) {
+    let pending: string | undefined;
+    return (value: string) => {
+      if (pending === value) return;
+      pending = value;
+      void invokeHost("settings.patch", { [section]: { [field]: value } }).finally(() => {
+        if (pending === value) pending = undefined;
+      });
+    };
+  }
+  const selectFace = select("lock", "clock_face");
+  const selectAlign = select("lock", "clock_align");
+  const selectQuick = select("quick_settings", "layout");
+  const selectDesktop = select("desktop_widgets", "layout_mode");
+  return (
+    <column layout="position" class={styles.card}>
+      <text class={styles.sectionTitle}>Surfaces & Lock clock</text>
+      <row class={styles.actionRow}>
+        <MiniLock lock={lock()} />
+        <column class={styles.cardMeta}>
+          <M3SegmentedControl
+            ariaLabel="Lock clock face"
+            options={faces}
+            value={lock().clock_face}
+            onChange={selectFace}
+          />
+          <M3SegmentedControl
+            ariaLabel="Clock alignment"
+            options={aligns}
+            value={lock().clock_align}
+            onChange={selectAlign}
+          />
+        </column>
+      </row>
+      <row class={styles.splitRow}>
+        <column class={styles.cardMeta}>
+          <text class={styles.cardSubtitle}>Quick Settings</text>
+          <M3SegmentedControl
+            ariaLabel="Quick Settings layout"
+            options={quickLayouts}
+            value={settings.data()?.quick_settings?.layout ?? "classic"}
+            onChange={selectQuick}
+          />
+        </column>
+        <column class={styles.cardMeta}>
+          <text class={styles.cardSubtitle}>Desktop Widgets</text>
+          <M3SegmentedControl
+            ariaLabel="Desktop Widgets layout"
+            options={desktopLayouts}
+            value={settings.data()?.desktop_widgets?.layout_mode ?? "classic"}
+            onChange={selectDesktop}
+          />
+        </column>
+      </row>
+    </column>
   );
 }
 
@@ -395,6 +762,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
         <Show when={themeCatalog()?.search_dirs[0]}>
           {(path) => <text class={cx(styles.wallpaperMeta)}>{path()}</text>}
         </Show>
+        <LookAndFeel />
       </column>
 
       <row layout="position" class={cx(styles.splitRow)}>
@@ -561,6 +929,7 @@ export function AppearancePane(props?: { readonly onOpenLibrary?: () => void }):
           onToggle={() => patchTheme({ backdrop_blur: !currentBackdropBlur() })}
         />
       </row>
+      <SurfaceControls />
     </column>
   );
 }

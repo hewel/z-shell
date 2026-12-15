@@ -7,6 +7,20 @@ import {
   runWithOwner,
   type Accessor,
 } from "@hewel/zgui";
+import type { MediaRef } from "@z-shell/sdk";
+import { resolveShapeStyle, type ResolvedShellAppearance } from "./appearance/appearance.ts";
+import type {
+  BentoTilePlacement,
+  DesktopWidgetsLayoutMode,
+  LockClockAlign,
+  LockClockFace,
+  LockClockWeight,
+  LockWidgetSlot,
+  MotionProfile,
+  QuickSettingsBentoTile,
+  QuickSettingsLayoutMode,
+  ShapeRecipe,
+} from "./topics.ts";
 import { SHELL_MOTION_CSS } from "./motion.ts";
 import type { ShellStore } from "./store.ts";
 
@@ -57,6 +71,30 @@ export const THEME_SEED_SWATCHES = [
 
 export type ThemeColorScheme = Readonly<Record<keyof typeof SHELL_DEFAULT_SCHEME, string>>;
 
+export type ThemeTypography = Readonly<
+  Record<"sans" | "mono" | "display" | "display_numeric" | "dot" | "serif", string | null>
+>;
+export interface ThemeShapes {
+  readonly default: ShapeRecipe | null;
+  readonly avatar: ShapeRecipe | null;
+}
+export interface ThemePresetManifest {
+  readonly backdrop_blur: boolean | null;
+  readonly desktop_layout: DesktopWidgetsLayoutMode | null;
+  readonly desktop_bento_items: readonly BentoTilePlacement[] | null;
+  readonly quick_settings_layout: QuickSettingsLayoutMode | null;
+  readonly quick_settings_tiles: readonly QuickSettingsBentoTile[] | null;
+  readonly lock_clock_face: LockClockFace | null;
+  readonly lock_clock_align: LockClockAlign | null;
+  readonly lock_clock_weight: LockClockWeight | null;
+  readonly lock_widgets: readonly LockWidgetSlot[] | null;
+}
+export interface ThemePresetPayload {
+  readonly id: string;
+  readonly name: string;
+  readonly preset: ThemePresetManifest;
+}
+
 export interface ActiveUserThemeSnapshot {
   readonly id: string;
   readonly name: string;
@@ -67,6 +105,13 @@ export interface ActiveUserThemeSnapshot {
   readonly css_sha256: string;
   readonly css_bytes: number;
   readonly warnings: readonly string[];
+  readonly typography: ThemeTypography | null;
+  readonly icon_pack: string | null;
+  readonly motion_profile: MotionProfile | null;
+  readonly shapes: ThemeShapes | null;
+  readonly defaults_backdrop_blur: boolean | null;
+  readonly has_preset: boolean;
+  readonly assets: Readonly<Record<string, MediaRef>>;
 }
 
 export interface UserThemeSummary {
@@ -77,6 +122,7 @@ export interface UserThemeSummary {
   readonly version: string | null;
   readonly source: "user" | "system";
   readonly shadows_system: boolean;
+  readonly has_preset: boolean;
   readonly modes: readonly ("dark" | "light")[];
   readonly palette_mode: "adaptive" | "seed" | "static";
   readonly preview_colors: readonly string[];
@@ -174,7 +220,7 @@ export const SHELL_SURFACE_MATERIALS = Object.freeze({
   }),
 });
 
-function readHostBackgroundBlurSupported(): boolean {
+export function readHostBackgroundBlurSupported(): boolean {
   try {
     return getBackgroundBlurSupported();
   } catch {
@@ -186,6 +232,7 @@ export function buildThemeStylesheet(
   scheme: ThemeColorScheme,
   dark: boolean,
   blurSupported = false,
+  appearance?: ResolvedShellAppearance,
 ): string {
   const shadows = dark ? SHELL_ELEVATION_SHADOWS.dark : SHELL_ELEVATION_SHADOWS.light;
   const material = !blurSupported
@@ -208,6 +255,19 @@ export function buildThemeStylesheet(
   for (const { role, property, fallback } of roles) {
     const value = scheme?.[role];
     css += ` ${property}: ${typeof value === "string" && hexColor.test(value) ? value : fallback};`;
+  }
+  if (appearance) {
+    const fonts = appearance.typography;
+    css += ` --font-sans: ${fonts.sans}; --font-mono: ${fonts.mono}; --font-display: ${fonts.display}; --font-display-numeric: ${fonts.displayNumeric}; --font-dot: ${fonts.dot}; --font-serif: ${fonts.serif};`;
+    for (const key of ["paper", "ink", "signal", "glass", "image"] as const) {
+      const p = appearance.polarities[key];
+      const prefix = `--polarity-${key}`;
+      css += ` ${prefix}-surface: ${p.surface}; ${prefix}-ink: ${p.ink}; ${prefix}-muted: ${p.mutedInk}; ${prefix}-accent: ${p.accent}; ${prefix}-accent-ink: ${p.accentInk}; ${prefix}-border: ${p.border}; ${prefix}-scrim: ${p.scrim};`;
+    }
+    for (const key of ["default", "avatar"] as const) {
+      const shape = resolveShapeStyle(appearance.shapes[key]);
+      css += ` --shape-${key}-radius: ${shape.radius}; --shape-${key}-corner: ${shape.cornerShape};`;
+    }
   }
   return `${css} } }`;
 }
@@ -266,6 +326,14 @@ function createUserThemeSheet(
   return update;
 }
 
+// Surfaces may have different owners (and wrapped topic accessors) in the same host session.
+const sessionAppearances = new Map<number, Accessor<ResolvedShellAppearance>>();
+export function useSessionAppearance(appearance: Accessor<ResolvedShellAppearance>) {
+  const generation = getSessionGeneration();
+  sessionAppearances.set(generation, appearance);
+  onCleanup(() => sessionAppearances.delete(generation));
+}
+
 const sessionThemes = new Map<
   number,
   {
@@ -273,6 +341,7 @@ const sessionThemes = new Map<
     updateUserTheme: (active: ActiveUserThemeSnapshot | null | undefined) => void;
     snapshot?: ThemeTopicSnapshot | undefined;
     blurSupported?: boolean | undefined;
+    appearance?: ResolvedShellAppearance | undefined;
     css?: string;
     dispose?: () => void;
     disposeMotion?: () => void;
@@ -295,6 +364,7 @@ export function useShellTheme(
     sessionThemes.set(generation, session);
   }
   const registration = session;
+  const appearance = sessionAppearances.get(generation);
   registration.users++;
   // Existing surfaces and the shell root can share this registration. A
   // surface closing must not remove the stylesheet from the others.
@@ -306,11 +376,17 @@ export function useShellTheme(
     registration.disposeMotion?.();
   });
   createEffect(
-    () => [theme(), backdropBlurEnabled() && readHostBackgroundBlurSupported()] as const,
-    ([snapshot, blurSupported]) => {
+    () =>
+      [
+        theme(),
+        backdropBlurEnabled() && readHostBackgroundBlurSupported(),
+        appearance?.(),
+      ] as const,
+    ([snapshot, blurSupported, resolved]) => {
       if (
         registration.css !== undefined &&
         registration.snapshot === snapshot &&
+        registration.appearance === resolved &&
         registration.blurSupported === blurSupported
       ) {
         return;
@@ -320,7 +396,9 @@ export function useShellTheme(
         snapshot?.scheme ?? SHELL_DEFAULT_SCHEME,
         snapshot?.dark ?? true,
         blurSupported,
+        resolved,
       );
+      registration.appearance = resolved;
       if (css !== registration.css) {
         registration.dispose = mountSessionSheet("z-shell-theme", css);
         registration.css = css;

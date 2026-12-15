@@ -74,7 +74,7 @@ const SHADOW_BLACK_RGBA_RE = /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0?\.\d+\s*\)$/i;
 const COLOR_VAR_RE = /var\(\s*--color-([a-z0-9-]+)\s*(?:,[^)]*)?\)/g;
 const MOBILE_COPY_RE = /\b(?:tap\s+to|long[- ]press)\b/i;
 const SUPPRESSION_RE = /\b(?:oxlint|eslint)-disable(?:-next-line|-line)?\b/;
-const FONT_TOKEN_RE = /^(?:var\(--font-(?:sans|mono|display|display-numeric)\)|inherit)$/;
+const FONT_TOKEN_RE = /^(?:var\(--font-(?:sans|mono|display|display-numeric|dot|serif)\)|inherit)$/;
 const OUTLINE_NONE_RE = /^(?:none|0(?:px)?)$/i;
 const WAVY_TRACK_FILE = "WavyProgressTrack.tsx";
 const SCALLOP_ALLOWED_FILES = new Set([
@@ -1006,6 +1006,9 @@ const rules = {
       schema: [],
     },
     create(context) {
+      // The recipe source defines the semantic polarity colors consumed by UI code.
+      if (/(?:^|\/)apps\/shell\/src\/appearance\/appearance\.ts$/u.test(context.filename))
+        return {};
       const checkText = (node, text, allowShadowBlack = false) => {
         if (!text) return;
         if (hasDisallowedRawColor(text, allowShadowBlack)) {
@@ -1548,7 +1551,7 @@ const rules = {
                 if (!FONT_TOKEN_RE.test(decl.value.trim())) {
                   context.report({
                     node: mod.importNode,
-                    message: `${mod.basename} (${block.selectors.join(", ")}): do not hardcode font-family "${decl.value}". Use a shell font token (sans, mono, display, display-numeric) or inherit from :root.`,
+                    message: `${mod.basename} (${block.selectors.join(", ")}): do not hardcode font-family "${decl.value}". Use a shell font token (sans, mono, display, display-numeric, dot, serif) or inherit from :root.`,
                   });
                 }
               }
@@ -1563,7 +1566,7 @@ const rules = {
             if (val !== null && !FONT_TOKEN_RE.test(val.trim())) {
               context.report({
                 node: branch,
-                message: `Do not hardcode fontFamily "${val}". Use a shell font token (sans, mono, display, display-numeric) or inherit from :root.`,
+                message: `Do not hardcode fontFamily "${val}". Use a shell font token (sans, mono, display, display-numeric, dot, serif) or inherit from :root.`,
               });
             }
           });
@@ -1731,7 +1734,9 @@ const rules = {
         basename === "MediaPanel.tsx" ||
         basename === "SessionLockOverlay.tsx" ||
         /(?:^|\/)apps\/shell\/src\/surfaces\/desktop-widgets\//u.test(filename);
-      const allowScallop = SCALLOP_ALLOWED_FILES.has(basename);
+      const allowScallop =
+        SCALLOP_ALLOWED_FILES.has(basename) ||
+        /(?:^|\/)apps\/shell\/src\/appearance\/(?:appearance|icon-packs)\.ts$/u.test(filename);
 
       const reportScallop = (node) => {
         context.report({
@@ -1845,7 +1850,12 @@ const rules = {
 
       return {
         Property(node) {
-          if (basename !== "icons.tsx" && basename !== "tabler-icons.generated.ts") return;
+          if (
+            basename !== "icons.tsx" &&
+            basename !== "icon-packs.ts" &&
+            basename !== "tabler-icons.generated.ts"
+          )
+            return;
           if (propertyName(node) !== "viewBox") return;
           const parentProp = node.parent?.type === "ObjectExpression" ? node.parent.parent : null;
           const iconName = parentProp?.type === "Property" ? propertyName(parentProp) : null;

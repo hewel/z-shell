@@ -214,7 +214,22 @@ async fn read_binary_image_frame(stream: &mut UnixStream) -> Vec<u8> {
 #[tokio::test]
 async fn media_socket_auth_binary_fetch_and_lock_privacy_guard() {
     let dir = TempDir::new().unwrap();
-    let paths = isolated_paths(dir.path());
+    let themes = dir.path().join("themes");
+    let root = themes.join("kit");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("theme.toml"),
+        "schema_version=2\n[assets]\nsticker='image.webp'",
+    )
+    .unwrap();
+    fs::write(root.join("theme.css"), ".zs-lock-clock {}").unwrap();
+    let image = root.join("image.webp");
+    image::RgbaImage::new(4, 4).save(&image).unwrap();
+    let paths =
+        isolated_paths(dir.path()).with_theme_search_dirs(vec![z_shell_config::ThemeSearchDir {
+            path: themes,
+            source: z_shell_config::ThemeDirSource::User,
+        }]);
     let dbus = TestDbus::spawn();
 
     let pam = dir.path().join("mock-pam-helper.sh");
@@ -288,6 +303,21 @@ async fn media_socket_auth_binary_fetch_and_lock_privacy_guard() {
     assert_eq!(hello_ok["type"], "hello_ok");
     assert_eq!(hello_ok["protocol_version"], 1);
     assert!(hello_ok["max_image_bytes"].as_u64().unwrap_or(0) > 0);
+
+    ok(&host,"settings.patch",json!({"theme":{"user_theme":"kit"},"quick_settings":{"layout":"bento"},"lock":{"clock_face":"dot"}})).await;
+    let settings = sub_until(&mut public, "settings", |s| {
+        s["lock"]["clock_face"] == "dot"
+    })
+    .await;
+    assert_eq!(settings["quick_settings"]["layout"], "bento");
+    let theme = sub_until(&mut public, "theme", |s| s["user_theme"]["id"] == "kit").await;
+    let token = &theme["user_theme"]["assets"]["sticker"]["token"];
+    assert_eq!(
+        err_code(&public, "theme.fetch-blob", json!({"token":token})).await,
+        ErrorCode::PermissionDenied
+    );
+    let fallback = ok(&host, "theme.fetch-blob", json!({"token":token})).await;
+    assert_eq!(fallback["bytes"], json!(fs::read(&image).unwrap()));
 
     // Wait for notifications service and emit a notification carrying raw RGBA image-data.
     sub_until(&mut public, "desktop.notifications", |d| {
@@ -402,6 +432,25 @@ async fn media_socket_auth_binary_fetch_and_lock_privacy_guard() {
     assert_eq!(locked_clip_err["type"], "error");
     assert_eq!(locked_clip_err["id"], 3);
     assert_eq!(locked_clip_err["code"], "permission_denied");
+
+    // Theme media remains available under lock without exposing file paths.
+    write_control_frame(
+        &mut media,
+        &json!({"type":"fetch","id":5,"domain":"theme_assets","token":token}),
+    )
+    .await;
+    let meta = read_control_frame(&mut media).await;
+    assert_eq!(meta["mime"], "image/webp");
+    assert_eq!(
+        read_binary_image_frame(&mut media).await,
+        fs::read(&image).unwrap()
+    );
+    write_control_frame(
+        &mut media,
+        &json!({"type":"fetch","id":6,"domain":"theme_assets","token":"../image.webp"}),
+    )
+    .await;
+    assert_eq!(read_control_frame(&mut media).await["code"], "not_found");
 
     // Legacy host RPCs must also enforce the same lock privacy guard.
     assert_eq!(
